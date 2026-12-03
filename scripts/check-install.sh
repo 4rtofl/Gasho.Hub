@@ -126,7 +126,11 @@ else
   echo "--- the release, with a database there already"
   # A Gasho server run before by hand: the release's own gasho-hub makes its database (and registers a browser).
   mkdir "$work/unpacked"
-  tar -xzf "$work/good/$version"/*.tar.gz -C "$work/unpacked"
+  case $(uname -s) in
+    Darwin) mine=darwin-arm64 ;;
+    *) mine=linux-x64 ;;
+  esac
+  tar -xzf "$work/good/$version/gasho-hub-$mine.tar.gz" -C "$work/unpacked"
   "$work/unpacked/gasho-hub" pair >/dev/null || fail "could not make a database"
   [ -f "$db" ] || fail "no database in $db"
   GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" || fail "install.sh failed"
