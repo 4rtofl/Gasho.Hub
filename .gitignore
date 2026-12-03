@@ -2,3 +2,4 @@ node_modules/
 tests/parity/.cache/
 tests/parity/.out/
 spikes/*/target/
+/target/

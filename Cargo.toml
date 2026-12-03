@@ -1,0 +1,23 @@
+[package]
+name = "gasho-hub"
+# Laravel Rust 版は 1.x から始める（TypeScript 版は npm の 0.x）。版は scripts/release.ts が決める（Gasho.Hub#4）。
+version = "1.0.0-dev"
+edition = "2024"
+rust-version = "1.99"
+license = "MPL-2.0"
+publish = false
+
+[[bin]]
+name = "gasho-hub"
+path = "src/main.rs"
+
+[dependencies]
+# Laravel Rust はベータなので版を固定する。上げるときは Issue を立て、確認を通してから上げる（Gasho.Hub#4）。
+laravel-rust = { version = "=0.1.5", default-features = false, features = ["database-sqlite"] }
+# Migrator（起動と check-db で migrate を流す）は laravel から公開されていないので、同じ版を直接使う。
+laravel_database = { package = "laravel-rust-database", version = "=0.1.5", default-features = false, features = ["database-sqlite"] }
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+serde_json = "1.0.154"

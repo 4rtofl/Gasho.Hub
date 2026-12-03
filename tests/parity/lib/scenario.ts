@@ -15,6 +15,17 @@ import { canonical, firstDifference, Normalizer } from "./normalize.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MODE = process.env.PARITY_MODE === "record" ? "record" : "check";
+
+/**
+ * The scenarios whose features the Rust gasho-hub has (ported.txt). Against it, only those are checked until every
+ * feature is moved (Gasho.Hub#4, step 4); PARITY_ALL=1 checks all of them anyway.
+ */
+function ported(): Set<string> | undefined {
+  if (IMPL !== "rust" || process.env.PARITY_ALL === "1") return undefined;
+  const text = fs.readFileSync(path.join(ROOT, "ported.txt"), "utf8");
+  return new Set(text.split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean));
+}
+const PORTED = ported();
 const WAIT_MS = 5_000;
 
 type Entry = Record<string, unknown>;
@@ -296,7 +307,8 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
 export function scenario(source: string, title: string, fn: (s: Scene) => Promise<void>, opts: { timeout?: number } = {}): void {
   const [file = "", line = ""] = source.split(":");
   const out = path.join(ROOT, "recordings", file.replace(/\.test\.ts$/, ""), `${line}.json`);
-  test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000 }, async () => {
+  const skip = PORTED && !PORTED.has(source) ? "not ported to the Rust gasho-hub yet (tests/parity/ported.txt)" : false;
+  test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000, skip }, async () => {
     if (MODE === "record") {
       assert.equal(IMPL, "ts", "recordings are made with the TypeScript gasho-hub");
       const a = await runOnce(fn);

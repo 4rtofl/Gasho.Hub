@@ -1,0 +1,29 @@
+//! The Laravel Rust application: its database, its migrations, and its HTTP API.
+use std::path::Path;
+
+use laravel::foundation::ApplicationBuilder;
+
+/// The application, on the database `db_file`. What it reads is set here rather than left to a `.env` in the folder it
+/// runs from, so that no stray file changes which database it opens.
+pub fn configure(db_file: &Path) -> ApplicationBuilder {
+    laravel::Application::configure()
+        .with_envs([
+            ("APP_ENV", "production".to_owned()),
+            ("DB_CONNECTION", "sqlite".to_owned()),
+            ("DATABASE_URL", format!("sqlite://{}?mode=rwc", db_file.display())),
+        ])
+        .with_migrations(migrations())
+        // The TypeScript gasho-hub serves any host name (a LAN address, a tailnet name) and limits who may connect by
+        // their address instead (netallow.ts); TrustHosts would answer 400 to any host but APP_URL's.
+        .with_middleware(|middleware, _| {
+            middleware.trust_hosts(["*"]);
+        })
+        .with_routing(|routing, _| {
+            routing.api(crate::web::api);
+        })
+}
+
+/// The migrations of hub.db, in name order.
+pub fn migrations() -> laravel::db::Migrations {
+    laravel::db::migrations!("database/migrations")
+}
