@@ -199,6 +199,18 @@ mod tests {
         assert!(!r.blocked("a", 1000));
     }
 
+    /// apps/hub/test/auth.test.ts:31 (4rtofl/Gasho 3cbef57), with the clock given.
+    #[test]
+    fn rate_limiter_blocks_after_the_limit_within_the_window() {
+        let r = RateLimiter::new(3, 1000);
+        for _ in 0..3 {
+            r.fail("ip", 0);
+        }
+        assert!(r.blocked("ip", 10));
+        assert!(!r.blocked("other", 10));
+        assert!(!r.blocked("ip", 1001));
+    }
+
     #[test]
     fn hashes() {
         assert!(same_hash(&hash_secret("x"), &hash_secret("x")));

@@ -1119,4 +1119,154 @@ mod tests {
             "1 以上にしてください。"
         );
     }
+
+    /// apps/hub/test/catalog.test.ts:111 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn compare_versions_orders_plugin_versions() {
+        assert_eq!(compare_versions("1.2.0", "1.10.0"), Ordering::Less);
+        assert_eq!(compare_versions("2.0.0", "1.99.99"), Ordering::Greater);
+        assert_eq!(compare_versions("1.0.0", "1.0.0"), Ordering::Equal);
+        assert_eq!(compare_versions("1.0.0-beta.1", "1.0.0"), Ordering::Less);
+    }
+
+    /// apps/hub/test/plugins.test.ts:109 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn setting_problem_checks_values_against_their_settings() {
+        let n = json!({ "type": "number", "scope": "server", "label": "n", "min": 0, "max": 10 });
+        assert_eq!(setting_problem(&n, Some(&json!(5))), None);
+        assert!(setting_problem(&n, Some(&json!(11))).unwrap().contains("10 以下"));
+        assert!(setting_problem(&n, Some(&json!("5"))).unwrap().contains('数'));
+        let s =
+            json!({ "type": "select", "scope": "server", "label": "s", "options": [{ "value": "a", "label": "A" }] });
+        assert_eq!(setting_problem(&s, Some(&json!("a"))), None);
+        assert!(setting_problem(&s, Some(&json!("b"))).is_some());
+    }
+
+    /// plugins.test.ts's manifest.
+    fn manifest() -> Value {
+        json!({
+            "id": "hello", "name": "Hello", "version": "1.0.0", "api": "1.2",
+            "web": { "js": "web.js", "css": "web.css" },
+            "daemon": { "js": "daemon.js" },
+            "methods": { "greet": { "kind": "read" }, "save": { "kind": "write", "timeoutSeconds": 30 } },
+            "settings": {
+                "interval": { "type": "number", "scope": "server", "label": "間隔", "default": 60, "min": 0, "max": 3600 },
+                "compact": { "type": "boolean", "scope": "browser", "label": "詰めて出す" },
+            },
+        })
+    }
+
+    fn with(base: &Value, extra: &Value) -> Value {
+        let mut v = base.clone();
+        for (k, x) in extra.as_object().unwrap() {
+            if x.is_null() {
+                v.as_object_mut().unwrap().remove(k);
+            } else {
+                v[k] = x.clone();
+            }
+        }
+        v
+    }
+
+    fn files(names: &[&str]) -> HashSet<String> {
+        names.iter().map(|n| (*n).to_owned()).collect()
+    }
+
+    /// apps/hub/test/plugins.test.ts:55 (4rtofl/Gasho 3cbef57). `undefined` in the TypeScript test is `null` here: the
+    /// key is left out.
+    #[test]
+    fn check_manifest_takes_a_good_manifest_and_says_what_is_wrong_with_a_bad_one() {
+        let all = files(&["gasho-plugin.json", "web.js", "web.css", "daemon.js"]);
+        let ok = check_manifest(&manifest(), Some("hello"), &all).unwrap();
+        assert_eq!(ok["methods"]["save"]["timeoutSeconds"], json!(30));
+        // A number of seconds with a fraction is still taken, as a whole number of at least 1.
+        for (t, whole) in [(1.005, 1), (2.5, 3), (0.4, 1), (119.6, 120), (120.0, 120)] {
+            let m = with(
+                &manifest(),
+                &json!({ "methods": { "save": { "kind": "write", "timeoutSeconds": t } } }),
+            );
+            let r = check_manifest(&m, Some("hello"), &all).unwrap();
+            assert_eq!(r["methods"]["save"]["timeoutSeconds"], json!(whole), "{t}");
+        }
+        assert_eq!(ok.get("genre"), None);
+        // A genre is kept whatever its id, as long as it is of the right form: which genres there are is up to the
+        // catalog.
+        let g = check_manifest(&with(&manifest(), &json!({ "genre": "devtools" })), Some("hello"), &all).unwrap();
+        assert_eq!(g["genre"], json!("devtools"));
+        let bad = |m: Value, folder: &str, f: &HashSet<String>| {
+            check_manifest(&with(&manifest(), &m), Some(folder), f)
+                .err()
+                .unwrap_or_default()
+        };
+        let says = |said: String, part: &str| assert!(said.contains(part), "{said:?} should say {part:?}");
+        says(bad(json!({ "id": "Hello" }), "hello", &all), "id");
+        says(bad(json!({}), "other", &all), "フォルダーの名前");
+        says(bad(json!({ "api": "2.0" }), "hello", &all), "API 2.0");
+        says(bad(json!({ "api": "1.23" }), "hello", &all), "API 1.23");
+        says(
+            bad(json!({ "api": "1.22" }), "hello", &all),
+            "この Gasho は 1.21 までです",
+        );
+        says(bad(json!({ "version": "1" }), "hello", &all), "version");
+        says(bad(json!({ "genre": "Dev Tools" }), "hello", &all), "genre");
+        says(bad(json!({ "genre": ["devtools"] }), "hello", &all), "genre");
+        says(bad(json!({ "web": { "js": "../x.js" } }), "hello", &all), "web.js");
+        says(
+            bad(json!({}), "hello", &files(&["gasho-plugin.json", "web.js", "web.css"])),
+            "daemon.js のファイル（daemon.js）がありません",
+        );
+        says(
+            bad(json!({ "web": null, "daemon": null }), "hello", &all),
+            "web・daemon・theme",
+        );
+        says(
+            bad(json!({ "methods": { "go": { "kind": "maybe" } } }), "hello", &all),
+            "kind",
+        );
+        says(bad(json!({ "permissions": ["root"] }), "hello", &all), "permissions");
+        says(
+            bad(
+                json!({ "settings": { "x": { "type": "select", "scope": "server", "label": "x", "options": [] } } }),
+                "hello",
+                &all,
+            ),
+            "options",
+        );
+
+        // A theme alone is a plugin (API 1.6). Only Gasho's names, and values that stay one CSS value.
+        let theme = json!({ "id": "hello", "name": "Hello", "version": "1.0.0", "api": "1.6", "theme": { "background": " #10141c ", "neutral-950": "oklch(0.2 0 0)" } });
+        let only_manifest = files(&["gasho-plugin.json"]);
+        let t = check_manifest(&theme, Some("hello"), &only_manifest).unwrap();
+        assert_eq!(
+            t["theme"],
+            json!({ "background": "#10141c", "neutral-950": "oklch(0.2 0 0)" })
+        );
+        let bad_theme = |m: Value| {
+            check_manifest(&with(&theme, &m), Some("hello"), &only_manifest)
+                .err()
+                .unwrap_or_default()
+        };
+        says(bad_theme(json!({ "api": "1.5" })), "api を 1.6 以上");
+        says(bad_theme(json!({ "theme": {} })), "1つ以上");
+        says(
+            bad_theme(json!({ "theme": { "color-white": "#fff" } })),
+            "color-white という名前はありません",
+        );
+        says(
+            bad_theme(json!({ "theme": { "__proto__": "#fff" } })),
+            "__proto__ という名前はありません",
+        );
+        says(
+            bad_theme(json!({ "theme": { "background": "red; color: blue" } })),
+            "theme.background",
+        );
+        says(
+            bad_theme(json!({ "theme": { "background": "#000 } body { display: none" } })),
+            "theme.background",
+        );
+        says(
+            bad_theme(json!({ "theme": { "background": "x".repeat(65) } })),
+            "theme.background",
+        );
+    }
 }

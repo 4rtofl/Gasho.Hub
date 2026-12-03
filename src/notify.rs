@@ -216,3 +216,65 @@ impl NotificationGate {
         send
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// hub.test.ts's session.
+    fn session() -> Value {
+        json!({ "sessionId": "s1", "cwd": "/home/rg/repos/Bobert", "title": "プラグインの整理", "status": "idle", "rcMode": "server", "prLinks": [], "managed": true })
+    }
+
+    /// apps/hub/test/hub.test.ts:309 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn notification_for_covers_permission_idle_and_errors_and_ignores_other_events() {
+        let s = session();
+        let ev = |extra: Value| {
+            let mut e = json!({ "sessionId": "s1", "at": 1 });
+            for (k, v) in extra.as_object().unwrap() {
+                e[k] = v.clone();
+            }
+            e
+        };
+        let kind = |n: Option<Value>| n.and_then(|n| n["kind"].as_str().map(str::to_owned));
+        assert_eq!(
+            kind(notification_for(
+                "m",
+                &ev(json!({ "event": "Notification", "notificationType": "permission_prompt" })),
+                Some(&s),
+                "1".into()
+            ))
+            .as_deref(),
+            Some("permission")
+        );
+        assert_eq!(
+            kind(notification_for(
+                "m",
+                &ev(json!({ "event": "Notification", "notificationType": "idle_prompt" })),
+                Some(&s),
+                "2".into()
+            ))
+            .as_deref(),
+            Some("idle")
+        );
+        assert_eq!(
+            kind(notification_for(
+                "m",
+                &ev(json!({ "event": "StopFailure" })),
+                Some(&s),
+                "3".into()
+            ))
+            .as_deref(),
+            Some("error")
+        );
+        assert_eq!(
+            notification_for("m", &ev(json!({ "event": "PreToolUse" })), Some(&s), "4".into()),
+            None
+        );
+        assert_eq!(
+            notification_for("m", &ev(json!({ "event": "Stop" })), None, "5".into()).map(|n| n["title"].clone()),
+            Some(json!("s1 の応答が終わりました"))
+        );
+    }
+}

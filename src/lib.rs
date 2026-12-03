@@ -23,6 +23,7 @@ pub mod serve;
 pub mod service;
 pub mod store;
 pub mod tar;
+pub mod timers;
 pub mod web;
 
 /// The version of this gasho-hub: x.y.z, x fixed at 1 (the TypeScript one is npm's 0.x). scripts/release.ts writes it

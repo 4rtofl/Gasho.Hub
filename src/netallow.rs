@@ -111,4 +111,34 @@ mod tests {
             "GASHO_ALLOW_NETS: bad prefix: 10.0.0.0/x"
         );
     }
+
+    /// apps/hub/test/auth.test.ts:39 (4rtofl/Gasho 3cbef57). A peer's address comes as an `IpAddr`, without the zone
+    /// ("fe80::1%eth0") Node.js gives; a request without one is refused before the list is asked (serve.rs).
+    #[test]
+    fn allow_list_lan_by_default_tailscale_on_request_public_addresses_refused() {
+        let ip = |a: &str| a.parse::<IpAddr>().unwrap();
+        let lan = AllowList::new(&parse_nets(None)).unwrap();
+        for a in [
+            "127.0.0.1",
+            "::1",
+            "::ffff:192.168.1.5",
+            "192.168.1.5",
+            "10.1.2.3",
+            "172.20.0.1",
+            "fe80::1",
+            "fd00::1",
+        ] {
+            assert!(lan.allows(ip(a)), "{a}");
+        }
+        for a in ["8.8.8.8", "::ffff:1.1.1.1", "2001:db8::1", "100.64.1.1", "172.32.0.1"] {
+            assert!(!lan.allows(ip(a)), "{a}");
+        }
+        let with_tailscale = AllowList::new(&parse_nets(Some("lan,tailscale"))).unwrap();
+        assert!(with_tailscale.allows(ip("100.101.102.103")));
+        let custom = AllowList::new(&parse_nets(Some("192.168.10.0/24"))).unwrap();
+        assert!(custom.allows(ip("192.168.10.9")));
+        assert!(!custom.allows(ip("127.0.0.1")));
+        assert!(AllowList::new(&["not-an-ip/8".into()]).is_err());
+        assert_eq!(normalize(ip("::ffff:10.0.0.1")), ip("10.0.0.1"));
+    }
 }

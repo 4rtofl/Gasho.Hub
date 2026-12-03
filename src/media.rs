@@ -303,4 +303,23 @@ mod tests {
         assert!(matches(Some("W/\"a\", \"b\""), "\"a\""));
         assert_eq!(query_path(Some("x=1&path=%2Fa%20b+c.png")), "/a b c.png");
     }
+
+    /// apps/hub/test/media.test.ts:194 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn byte_range_reads_one_range_several_or_one_it_does_not_understand_mean_the_whole_file() {
+        use ByteRange::{Part, Unsatisfiable};
+        assert_eq!(byte_range(Some("bytes=0-499"), 1000), Some(Part(0, 499)));
+        assert_eq!(byte_range(Some("bytes=500-"), 1000), Some(Part(500, 999)));
+        assert_eq!(byte_range(Some("bytes=900-2000"), 1000), Some(Part(900, 999)));
+        assert_eq!(byte_range(Some("bytes=-100"), 1000), Some(Part(900, 999)));
+        assert_eq!(byte_range(Some("bytes=-2000"), 1000), Some(Part(0, 999)));
+        assert_eq!(byte_range(Some("bytes=1000-"), 1000), Some(Unsatisfiable));
+        assert_eq!(byte_range(Some("bytes=-0"), 1000), Some(Unsatisfiable));
+        assert_eq!(byte_range(Some("bytes=0-"), 0), Some(Unsatisfiable));
+        assert_eq!(byte_range(None, 1000), None);
+        assert_eq!(byte_range(Some("bytes=0-1,5-6"), 1000), None);
+        assert_eq!(byte_range(Some("bytes=5-1"), 1000), None);
+        assert_eq!(byte_range(Some("items=0-1"), 1000), None);
+        assert_eq!(byte_range(Some("bytes=-"), 1000), None);
+    }
 }

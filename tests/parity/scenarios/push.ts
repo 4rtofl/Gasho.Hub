@@ -146,6 +146,10 @@ scenario("push.test.ts:164", "a notification goes, encrypted, to the subscriptio
   s.fact("done", await w.svc.take(1));
   // Both for a permission, but not to a browser on screen.
   b.send({ type: "presence", visible: true });
+  // The presence and the hook come on two connections: the pong says the Gasho server has taken the presence before
+  // the hook is sent.
+  b.send({ type: "ping" });
+  await b.next("pong");
   d.send({ type: "hook", event: { sessionId: "s1", event: "Notification", notificationType: "permission_prompt", at: 2, summary: "rm -rf" } });
   s.fact("permission", await w.svc.take(1));
   s.fact("more", await w.svc.count());

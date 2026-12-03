@@ -126,16 +126,10 @@ impl LatestCheck {
         Value::Object(self.state.lock().expect("latest").clone())
     }
 
-    /// Looks the versions up now and every interval after.
+    /// Looks the versions up now; the scheduler looks them up again every interval (timers.rs).
     pub fn start(self: &Arc<Self>) {
         let me = self.clone();
-        tokio::spawn(async move {
-            let mut every = tokio::time::interval(LATEST_INTERVAL);
-            loop {
-                every.tick().await;
-                me.check(false).await;
-            }
-        });
+        tokio::spawn(async move { me.check(false).await });
     }
 
     fn emit(&self) {

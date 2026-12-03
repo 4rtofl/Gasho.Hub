@@ -309,4 +309,112 @@ mod tests {
             "ファイルとフォルダーが同じ名前です（a）。"
         );
     }
+
+    fn pax(records: &[(&str, &str)]) -> Vec<u8> {
+        let mut out = String::new();
+        for (k, v) in records {
+            let body = format!(" {k}={v}\n");
+            let mut n = body.len() + 1;
+            while format!("{n}{body}").len() != n {
+                n = format!("{n}{body}").len();
+            }
+            out.push_str(&format!("{n}{body}"));
+        }
+        out.into_bytes()
+    }
+
+    fn refused(gz: &[u8]) -> String {
+        read_tgz(gz, &LIMITS).err().unwrap_or_default()
+    }
+
+    const LIMITS: Limits = Limits {
+        max_bytes: 1024 * 1024,
+        max_files: 50,
+    };
+
+    /// apps/hub/test/catalog.test.ts:61 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn read_tgz_reads_files_and_folders_and_refuses_links_odd_paths_and_archives_over_the_limits() {
+        let a = read_tgz(
+            &tgz(&[
+                ("./", b'5', b""),
+                ("./assets/", b'5', b""),
+                ("./web.js", b'0', b"export {}"),
+                ("./assets/a.js", b'0', b"a"),
+            ]),
+            &LIMITS,
+        )
+        .unwrap();
+        assert_eq!(a.dirs, ["assets"]);
+        assert_eq!(
+            a.files,
+            [
+                ("web.js".to_owned(), b"export {}".to_vec()),
+                ("assets/a.js".to_owned(), b"a".to_vec())
+            ]
+        );
+        // A long name in a pax header.
+        let long = format!("{}/x.js", "d".repeat(120));
+        let records = pax(&[("path", &long)]);
+        let a = read_tgz(&tgz(&[("PaxHeader", b'x', &records), ("short", b'0', b"x")]), &LIMITS).unwrap();
+        assert_eq!(a.files[0].0, long);
+
+        let has = |gz: Vec<u8>, part: &str| {
+            let said = refused(&gz);
+            assert!(said.contains(part), "{said:?} should say {part:?}");
+        };
+        has(tgz(&[("/etc/passwd", b'0', b"x")]), "パス");
+        has(tgz(&[("../up.js", b'0', b"x")]), "パス");
+        has(tgz(&[("a/../../b", b'0', b"x")]), "パス");
+        has(tgz(&[("link", b'2', b"")]), "リンク");
+        has(tgz(&[("hard", b'1', b"")]), "リンク");
+        has(tgz(&[("fifo", b'6', b"")]), "ふつうのファイル");
+        has(tgz(&[("a.js", b'0', b"1"), ("a.js", b'0', b"2")]), "2回");
+        has(tgz(&[("a", b'0', b"1"), ("a/b", b'0', b"2")]), "同じ名前");
+        let big = vec![0u8; usize::try_from(LIMITS.max_bytes).unwrap() + 1];
+        has(tgz(&[("big", b'0', &big)]), "大きすぎ");
+        let names: Vec<String> = (0..=LIMITS.max_files).map(|i| format!("f{i}")).collect();
+        let many: Vec<(&str, u8, &[u8])> = names.iter().map(|n| (n.as_str(), b'0', b"x".as_slice())).collect();
+        has(tgz(&many), "多すぎ");
+        has(b"not gzip".to_vec(), "gzip");
+        // The checksum no longer fits.
+        let mut broken = header("a.js", b'0', 1);
+        broken[0] = b'b';
+        broken.extend(vec![0u8; BLOCK * 3]);
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut gz, &broken).unwrap();
+        has(gz.finish().unwrap(), "壊れて");
+    }
+
+    /// apps/hub/test/catalog.test.ts:91 (4rtofl/Gasho 3cbef57): what tar makes of a dist folder. Skipped without tar.
+    #[test]
+    fn read_tgz_reads_what_tar_makes_of_a_dist_folder() {
+        if std::process::Command::new("tar").arg("--version").output().is_err() {
+            eprintln!("no tar: skipped");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("gasho-tar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let long = format!("{}.js", "n".repeat(110));
+        std::fs::create_dir_all(dir.join("dist").join("assets")).unwrap();
+        std::fs::write(dir.join("dist").join("gasho-plugin.json"), "{}").unwrap();
+        std::fs::write(dir.join("dist").join("assets").join(&long), "chunk").unwrap();
+        let out = dir.join("p.tgz");
+        // Without COPYFILE_DISABLE, macOS's tar adds the files' extended attributes as "._" files.
+        let made = std::process::Command::new("tar")
+            .arg("-czf")
+            .arg(&out)
+            .arg("-C")
+            .arg(dir.join("dist"))
+            .arg(".")
+            .env("COPYFILE_DISABLE", "1")
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let archive = read_tgz(&std::fs::read(&out).unwrap(), &LIMITS).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut files: Vec<String> = archive.files.into_iter().map(|(p, _)| p).collect();
+        files.sort();
+        assert_eq!(files, [format!("assets/{long}"), "gasho-plugin.json".to_owned()]);
+    }
 }

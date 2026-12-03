@@ -16,6 +16,7 @@ use crate::config::Config;
 use crate::netallow::AllowList;
 use crate::self_update::{UpdateSetup, Updater, UpdaterOptions};
 use crate::store::Store;
+use crate::timers::Timers;
 use crate::web::{self, Web};
 
 /// The update of this Gasho server (self_update.rs): how it was installed, and the database it copies.
@@ -128,21 +129,16 @@ async fn serve(
     let allow = AllowList::new(&config.allow_nets)?;
     // Before the database: another Gasho server on the port (the one being replaced, still running) is not a failure
     // of this version; the service tries again.
-    let address = format!("{}:{}", config.host, config.port);
-    let listener = match tokio::net::TcpListener::bind(&address).await {
-        Ok(l) => l,
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            return Err(Failure::PortInUse(format!(
-                "port {} on {} is in use (another Gasho server?); trying again later",
-                config.port, config.host
-            )));
-        }
-        Err(e) => return Err(format!("{address}: {e}").into()),
-    };
+    let listener = bind(&config.host, config.port).await?;
     if let Some(parent) = config.db_file.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    let app = crate::app::configure(&config.db_file)
+    let timers = Arc::new(Timers::default());
+    let app = crate::app::serving(&config.db_file, allow, config.web_dist.clone())
+        .with_schedule({
+            let timers = timers.clone();
+            move |schedule, _| crate::timers::define(schedule, &timers)
+        })
         .try_create()
         .map_err(|e| e.to_string())?;
     let migrations = crate::app::migrations();
@@ -159,17 +155,18 @@ async fn serve(
         .map_err(|e| e.to_string())?;
     app.boot().await.map_err(|e| e.to_string())?;
 
-    let web = Web::new(store.clone(), allow, config.web_dist.clone());
+    let web: Arc<Web> = app
+        .scope(async || laravel::resolve::<Arc<Web>>().await.map(|w| Arc::clone(&*w)))
+        .await
+        .map_err(|e| e.to_string())?;
     web::install(web.clone());
     let devices = store.list_devices().await.map_err(|e| e.to_string())?;
-    // Old events and notifications are forgotten every hour.
-    tokio::spawn({
+    // Old events and notifications are forgotten every hour (forgotten once above, as the server started).
+    timers.prune.start({
         let store = store.clone();
-        async move {
-            let mut every = tokio::time::interval(std::time::Duration::from_secs(3600));
-            every.tick().await;
-            loop {
-                every.tick().await;
+        move || {
+            let store = store.clone();
+            async move {
                 if let Err(e) = store.prune(crate::auth::now_ms()).await {
                     log(&format!("cannot forget old rows: {e}"));
                 }
@@ -206,9 +203,21 @@ async fn serve(
     let registry = crate::plugins::Registry::new(config.plugins_dir.clone(), config.plugin_cache_dir.clone());
     registry.start().await;
     crate::plugins::set_registry(registry.clone());
-    crate::relay::start(web.clone(), registry, catalog, server, push, latest)
+    crate::relay::start(web.clone(), registry, catalog.clone(), server, push, latest.clone())
         .await
         .map_err(|e| e.to_string())?;
+    // Read once as the relay started (relay/mod.rs); again every interval from now.
+    timers.catalog.start(move || {
+        let catalog = catalog.clone();
+        async move { catalog.read(0).await }
+    });
+    if let Some(latest) = latest {
+        timers.latest.start(move || {
+            let latest = latest.clone();
+            async move { latest.check(false).await }
+        });
+    }
+    crate::timers::drive(app.clone());
 
     let relay = crate::relay::routes();
     let api = app.into_router();
@@ -258,6 +267,19 @@ async fn serve(
         .map_err(|e| Failure::Other(e.to_string()))
 }
 
+/// Listens on `host`:`port`. A port in use (another Gasho server, the one being replaced and still running) is said as
+/// such, and is not a failure of this version on trial: the service tries again.
+async fn bind(host: &str, port: u16) -> Result<tokio::net::TcpListener, Failure> {
+    let address = format!("{host}:{port}");
+    match tokio::net::TcpListener::bind(&address).await {
+        Ok(l) => Ok(l),
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => Err(Failure::PortInUse(format!(
+            "port {port} on {host} is in use (another Gasho server?); trying again later"
+        ))),
+        Err(e) => Err(Failure::Other(format!("{address}: {e}"))),
+    }
+}
+
 /// Who may connect is checked first, for every request; then the path says which part answers.
 async fn route(web: &Web, relay: axum::Router, api: axum::Router, request: Request) -> Response {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
@@ -291,4 +313,24 @@ fn refused(peer: Option<std::net::IpAddr>) {
 /// A line of the log. The service (systemd, launchd) adds the time.
 pub fn log(line: &str) {
     eprintln!("[gasho-hub] {line}");
+}
+
+#[cfg(test)]
+mod tests {
+    /// apps/hub/test/service.test.ts:186 (4rtofl/Gasho 3cbef57): a port counts as in use while something listens on it.
+    #[tokio::test]
+    async fn a_port_counts_as_in_use_while_something_listens_on_it() {
+        let held = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = held.local_addr().unwrap().port();
+        // Not a failure of a version on trial: the service tries again.
+        let Err(super::Failure::PortInUse(said)) = super::bind("127.0.0.1", port).await else {
+            panic!("the port in use was not said as such");
+        };
+        assert_eq!(
+            said,
+            format!("port {port} on 127.0.0.1 is in use (another Gasho server?); trying again later")
+        );
+        drop(held);
+        assert!(super::bind("127.0.0.1", port).await.is_ok());
+    }
 }

@@ -15,41 +15,36 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  fmt:
-    name: fmt
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo fmt --all --check
-
+  # The Rust tests and lints on macOS (Linux: the rust job below).
   check:
-    name: ${{ matrix.command }} (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.command }} (darwin-arm64)
+    runs-on: macos-15
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         command: [clippy, test]
-        platform: [linux-x64, darwin-arm64]
         include:
-          - platform: linux-x64
-            os: ubuntu-latest
-          - platform: darwin-arm64
-            os: macos-15
           - command: clippy
             run: cargo clippy --all-targets --locked -- -D warnings
           - command: test
             run: cargo test --locked
     steps:
       - uses: actions/checkout@v4
+      # tests/hub_db.rs runs Node 24.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ matrix.command }}-${{ matrix.platform }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: ${{ matrix.command }}-${{ matrix.platform }}-
+          key: ${{ matrix.command }}-darwin-arm64-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.command }}-darwin-arm64-
       - run: ${{ matrix.run }}
 
   # The scripts of the release and of its checks (scripts/**/*.test.ts), with each machine's sh.
@@ -317,6 +312,31 @@ jobs:
       - run: npm run hub-db:test
         env:
           HUB_DB_DIR: ${{ runner.temp }}/hub-db
+
+  # The Rust gasho-hub's own tests (its unit tests, the HTTP API through Laravel Rust's test client, the scheduler's
+  # timers), formatting and lints. tests/hub_db.rs runs Node 24 to make a hub.db of the TypeScript gasho-hub.
+  rust:
+    name: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rust-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-cargo-${{ runner.os }}-
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
 
   # The Cloudflare Worker of gasho.4rtofl.org/hub/ (infra/install): its tests, on Node.js 24's own test runner, need
   # no npm install.
