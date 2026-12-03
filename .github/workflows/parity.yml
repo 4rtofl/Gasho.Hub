@@ -1,0 +1,70 @@
+# The parity tests (Gasho.Hub#4, "動作の一致の基準と試験"): every scenario is run against the Rust gasho-hub and compared
+# with its recording in tests/parity/recordings/ (made with the TypeScript gasho-hub). They are for the move to Rust
+# only: they run when a pull request or a push changes the Rust gasho-hub's code, not for a change to the tests alone,
+# and not until there is a Rust gasho-hub (Cargo.toml). Recording again with the TypeScript gasho-hub is done by hand (npm run parity:record).
+name: Parity
+
+on:
+  pull_request:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - src/**
+      - migrations/**
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - src/**
+      - migrations/**
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes its older run useless; on main, every commit keeps its own result.
+concurrency:
+  group: parity-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  parity:
+    name: parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PARITY_IMPL: rust
+      PARITY_HUB_BIN: ${{ github.workspace }}/target/release/gasho-hub
+    steps:
+      - uses: actions/checkout@v4
+      # Before the Rust gasho-hub is there, there is nothing to compare.
+      - id: rust
+        run: |
+          if [ -f Cargo.toml ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "No Cargo.toml yet: nothing to compare."; fi
+      - if: steps.rust.outputs.present
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - if: steps.rust.outputs.present
+        run: npm ci
+      - if: steps.rust.outputs.present
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: parity-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: parity-cargo-${{ runner.os }}-
+      - if: steps.rust.outputs.present
+        run: cargo build --release --locked
+      - if: steps.rust.outputs.present
+        run: npm run parity:check
+      # What a failing scenario recorded, to compare with tests/parity/recordings/.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-out
+          path: tests/parity/.out/
+          if-no-files-found: ignore

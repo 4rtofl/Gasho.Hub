@@ -1,0 +1,53 @@
+{
+  "parties": {
+    "daemon": [
+      {
+        "out": {
+          "daemonVersion": "test",
+          "machineId": "<uuid-1>",
+          "token": "<token-1>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      }
+    ],
+    "http": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<token-1>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "server.test.ts:117",
+  "title": "a working server registers with a code, gets a token, and its hello is accepted"
+}
