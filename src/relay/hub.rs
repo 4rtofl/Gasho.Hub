@@ -84,6 +84,8 @@ pub enum Event {
     /// The latest published versions changed (or a browser asked for them again).
     Latest(Value),
     CheckRevocations,
+    /// The screen it serves was rebuilt (its build.json says another build): pages are told, to reload.
+    WebBuildChanged,
     Media {
         machine: String,
         session_id: String,
@@ -144,6 +146,15 @@ const FILES_SINCE: (i64, i64) = (0, 11);
 const FILES_TOO_OLD: &str = "この working server の gasho-daemon は古いため、ファイルを扱えません。gasho-daemon を 0.11.0 以上に更新してください。";
 pub const UPDATING: &str = "Gasho サーバーを更新しています。起動し直したら、もう一度試してください。";
 
+/// The build of the screen in `web_dist` (its build.json's `build`), as the TypeScript gasho-hub's webBuildOf reads it.
+pub fn web_build_of(web_dist: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(web_dist.join("build.json")).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    str(get(&v, "build"))
+        .filter(|b| !b.is_empty() && js::len(b) <= 100)
+        .map(str::to_owned)
+}
+
 /// The Gasho server itself for browsers: its version, plugin API, the build of the screen it serves, its update.
 pub struct ServerSource {
     pub web_dist: std::path::PathBuf,
@@ -160,11 +171,7 @@ impl ServerSource {
 
     /// The build of the screen it serves (web/build.json), to tell pages when it changed.
     fn web_build(&self) -> Option<String> {
-        let text = std::fs::read_to_string(self.web_dist.join("build.json")).ok()?;
-        let v: Value = serde_json::from_str(&text).ok()?;
-        str(get(&v, "build"))
-            .filter(|b| !b.is_empty() && js::len(b) <= 100)
-            .map(str::to_owned)
+        web_build_of(&self.web_dist)
     }
 
     pub fn info(&self) -> Value {
@@ -359,6 +366,7 @@ impl Hub {
                 self.broadcast(&msg);
             }
             Event::CheckRevocations => self.check_revocations().await?,
+            Event::WebBuildChanged => self.broadcast_server().await?,
             Event::Media {
                 machine,
                 session_id,

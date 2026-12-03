@@ -1,0 +1,82 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>",
+            "web": "b1"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "in": {
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>",
+            "web": "b2"
+          },
+          "type": "server"
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "cli.ts:100",
+  "title": "pages are told when the screen it serves is rebuilt (its build.json says another build), and only then"
+}
