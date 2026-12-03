@@ -15,8 +15,20 @@ pub fn configure(db_file: &Path) -> ApplicationBuilder {
         .with_migrations(migrations())
         // The TypeScript gasho-hub serves any host name (a LAN address, a tailnet name) and limits who may connect by
         // their address instead (netallow.ts); TrustHosts would answer 400 to any host but APP_URL's.
+        // Laravel Rust's global middleware change what the TypeScript gasho-hub answers: SecurityHeaders adds headers,
+        // TrimStrings and ConvertEmptyStringsToNull change the input, HandleCors answers other origins, SpoofMethods
+        // takes a method from a form field, and TrustHosts answers 400 to any host name but APP_URL's (the TypeScript
+        // gasho-hub serves any: a LAN address, a tailnet name). Who may connect is checked by address instead
+        // (netallow.rs, serve.rs).
         .with_middleware(|middleware, _| {
-            middleware.trust_hosts(["*"]);
+            use laravel::http::middleware::{ConvertEmptyStringsToNull, HandleCors, SecurityHeaders, SpoofMethods, TrimStrings, TrustHosts};
+            middleware
+                .remove::<SecurityHeaders>()
+                .remove::<TrustHosts>()
+                .remove::<HandleCors>()
+                .remove::<SpoofMethods>()
+                .remove::<TrimStrings>()
+                .remove::<ConvertEmptyStringsToNull>();
         })
         .with_routing(|routing, _| {
             routing.api(crate::web::api);
