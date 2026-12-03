@@ -5,21 +5,23 @@ Rust 版の gasho-hub は、TypeScript 版と同じ振る舞いをめざしま�
 
 ## Gasho サーバー自身の更新（ServerInfo の `update`）
 
-ブラウザーに渡す ServerInfo（`snapshot` と `server` の `server`。`pluginApi` を持つもの）の `update` です。
+ブラウザーに渡す ServerInfo（`snapshot` と `server` の `server`。`pluginApi` を持つもの）の `update` です。どう入れたかで答えが変わり、入れ方そのものが TypeScript 版と Rust 版で違うので、比べません（`allowDifferences` が `update` を外します）。
 
-- TypeScript 版は、リポジトリの clone から動かしているときに「git pull して画面をビルドし直し（npm run web:build）……」と答えます。
-- Rust 版は、どう入れたかの見分け（`install.sh` で入れた形、常駐、試しの起動）を段 5 で移すまで、いつも `canUpdate: false` と、cargo build で動かしているという `reason` を答えます。
+- TypeScript 版は、npm の `@4rtofl/gasho-hub` を `npx`・`npm install -g`・`service install` で入れます。clone から動かしているときは「git pull して画面をビルドし直し（npm run web:build）……」、npx などで動かしているときは `npx @4rtofl/gasho-hub service install` を `command` に入れて答えます。
+- Rust 版は、`install.sh`（`gasho-hub install`）で `versions/<版>/` に入れたものだけを更新できます。clone から動かしているときは「git pull して cargo build し直し……」、常駐させずに動かしているときは `curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh` を `command` に入れて答えます。npx・`npm install -g` の形はありません。
 
-段 5 で更新を移したら、ここを見直します。
+試験の Gasho サーバーは、どちらも clone（Rust 版は `target/release/gasho-hub`）から動かすので、`canUpdate: false` で、理由の文だけが違います。
+
+`install.sh` で入れた形での更新（`canUpdate: true`・`installed`・`previous`・`progress`・`failed`・`rolledBack` と、`hub.update`）、試しの起動と戻し、TS 版からの切り替えは、この試験ではなく、`src/self_update/tests.rs` と CI の `scripts/check-install.sh`・`scripts/check-update.sh` で確かめます。`update.json`・`trial.json`・`rollback.json`・`last-error.json` の形は TypeScript 版と同じです。
 
 ## コマンドラインの使い方の表示（`usage:`）
 
 コマンドを間違えたときに出す使い方の文です。試験は、使い方を出したことだけを比べます（`lib/scenario.ts` の `cli` が `<usage>` に置き換えます）。
 
-- TypeScript 版は、どう起動したか（clone の `node apps/hub/src/cli.ts`、npx、`gasho-hub`）でコマンドの名前を変え、`service` のコマンドと hub.env の場所も書きます。
-- Rust 版は、いつも `gasho-hub` と書きます。`service` のコマンドは段 5 で移すまで書きません。
+- TypeScript 版は、どう起動したか（clone の `node apps/hub/src/cli.ts`、npx、`gasho-hub`）でコマンドの名前を変えます。
+- Rust 版は、いつも `gasho-hub` と書きます。`install`（install.sh が流す）があり、`service install` は入っている版の常駐の設定を書き直すだけです（TypeScript 版の `service install` は、npm からその版を入れるところからします）。
 
-終了コードと、標準出力に出すものは、同じです。
+`service install`・`service print`・`service use <版>`・hub.env の場所は、両方が書きます。終了コードと、標準出力に出すものは、同じです。
 
 ## 最新版の調べ方（`latest`）
 

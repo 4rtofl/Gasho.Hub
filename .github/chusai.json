@@ -1,0 +1,10 @@
+{
+  "install": ["cargo fetch", "npm ci"],
+  "verify": [
+    "cargo fmt --all --check",
+    "cargo clippy --all-targets --locked -- -D warnings",
+    "cargo test --locked",
+    "node --test scripts/*.test.ts scripts/*/*.test.ts"
+  ],
+  "lockfile": "cargo update --workspace"
+}

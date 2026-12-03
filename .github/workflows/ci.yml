@@ -15,6 +15,280 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  fmt:
+    name: fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo fmt --all --check
+
+  check:
+    name: ${{ matrix.command }} (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        command: [clippy, test]
+        platform: [linux-x64, darwin-arm64]
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+          - platform: darwin-arm64
+            os: macos-15
+          - command: clippy
+            run: cargo clippy --all-targets --locked -- -D warnings
+          - command: test
+            run: cargo test --locked
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ matrix.command }}-${{ matrix.platform }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.command }}-${{ matrix.platform }}-
+      - run: ${{ matrix.run }}
+
+  # The scripts of the release and of its checks (scripts/**/*.test.ts), with each machine's sh.
+  scripts:
+    name: scripts (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+          - platform: darwin-arm64
+            os: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --test scripts/*.test.ts scripts/*/*.test.ts
+
+  # The files of a release, as the release builds them (.github/workflows/release.yml): gasho-hub for each machine,
+  # built on a runner of its own (scripts/native.ts), and the screen of Gasho.Web at web/COMMIT (scripts/web.ts), packed
+  # into a tarball each with manifest.json and install.sh (scripts/pack.ts). Each machine checks them as install.sh and
+  # an update read them, and runs what its tarball has (scripts/check-release.ts).
+  native:
+    name: native (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+          - platform: darwin-arm64
+            os: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: native-${{ matrix.platform }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: native-${{ matrix.platform }}-
+      # The static build for Linux links with musl.
+      - if: matrix.platform == 'linux-x64'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: node scripts/native.ts ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: native/
+          if-no-files-found: error
+          retention-days: 3
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/web.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist/web/
+          if-no-files-found: error
+          retention-days: 3
+
+  package:
+    name: package
+    needs: [native, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: native
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: dist/web
+      - run: node scripts/pack.ts
+        env:
+          GASHO_NATIVE_REQUIRED: "1"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 3
+
+  tarball:
+    name: tarball (${{ matrix.platform }})
+    needs: package
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+          - platform: darwin-arm64
+            os: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist/release
+      - run: node scripts/check-release.ts
+        env:
+          GASHO_NATIVE_REQUIRED: "1"
+
+  # install.sh of the release, as a machine runs it (scripts/check-install.sh), into the runner's own home: a tarball
+  # that does not match changes nothing; the release is put in versions/<version>/ with `current`,
+  # ~/.local/bin/gasho-hub and the service's file, and the service runs it and serves the screen. "from-ts" starts from
+  # the TypeScript gasho-hub (npm's 0.x, built from 4rtofl/Gasho at tests/parity/ts-hub/COMMIT and set up by its own
+  # `service install`): the release told to fail as it starts goes back to it (install.sh ends with 1), and then the
+  # release takes over from it with its database (0). On Linux, a stand-in for systemctl runs the service (a runner has
+  # no user systemd: scripts/fake-systemd/); on macOS, launchd.
+  install:
+    name: install.sh (${{ matrix.platform }}${{ matrix.from-ts && ', from-ts' || '' }})
+    needs: [package, web]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux-x64, darwin-arm64]
+        from-ts: [false, true]
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+          - platform: darwin-arm64
+            os: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: dist/web
+      - run: sh scripts/check-install.sh ${{ matrix.from-ts && '--from-ts' || '' }} dist/release
+      - if: always()
+        name: the service and its log
+        run: |
+          if [ "$(uname -s)" = Darwin ]; then
+            launchctl print "gui/$(id -u)/local.gasho.hub" | head -n 30 || true
+            tail -n 80 ~/Library/Logs/gasho-hub.log || true
+          fi
+
+  # The update from Gasho, as a machine runs it (scripts/check-update.sh): the release and the next version
+  # (scripts/next-release.ts: this source with z + 1) are served as gasho.4rtofl.org/hub/ serves them, with its two
+  # redirects (scripts/serve-releases.ts). The release is installed with its install.sh, and a browser asks the
+  # service's gasho-hub to update (hub.update): a release that does not match changes nothing, the next one is confirmed
+  # after its trial, one that fails as it starts goes back by itself, and going back downloads nothing.
+  update:
+    name: update (${{ matrix.platform }})
+    needs: [package, web]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+          - platform: darwin-arm64
+            os: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: native-${{ matrix.platform }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: native-${{ matrix.platform }}-
+      - if: matrix.platform == 'linux-x64'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: dist/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: dist/web
+      - name: the release and the next version
+        run: |
+          from=$(node -p 'JSON.parse(require("fs").readFileSync("dist/release/manifest.json", "utf8")).version')
+          to=$(node --input-type=module -e 'import { nextVersion } from "./scripts/next-release.ts"; console.log(nextVersion(process.argv[1]))' "$from")
+          mkdir -p dist/releases
+          cp -R dist/release "dist/releases/$from"
+          node scripts/next-release.ts "$to" --platform ${{ matrix.platform }}
+          printf 'FROM=%s\nTO=%s\n' "$from" "$to" >>"$GITHUB_ENV"
+      - run: sh scripts/check-update.sh dist/releases "$FROM" "$TO"
+      - if: always()
+        name: the service and its log
+        run: |
+          if [ "$(uname -s)" = Darwin ]; then
+            launchctl print "gui/$(id -u)/local.gasho.hub" | head -n 30 || true
+            tail -n 80 ~/Library/Logs/gasho-hub.log || true
+          fi
+
   # Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the Laravel Rust gasho-hub's migrations keep hub.db so that the
   # TypeScript gasho-hub (its Store, copied in tests/ts-hub/) still opens it. The Rust tests (tests/hub_db.rs) leave
   # their databases in HUB_DB_DIR, and the TypeScript side opens them next, with the files it makes itself.

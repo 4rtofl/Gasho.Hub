@@ -10,14 +10,18 @@ on:
     paths:
       - Cargo.toml
       - Cargo.lock
+      - build.rs
       - src/**
+      - database/**
       - migrations/**
   push:
     branches: [main]
     paths:
       - Cargo.toml
       - Cargo.lock
+      - build.rs
       - src/**
+      - database/**
       - migrations/**
 
 permissions:

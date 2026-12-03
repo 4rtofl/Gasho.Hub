@@ -1,0 +1,137 @@
+# Publishes gasho-hub to the GitHub Releases of this repository from main, when what goes into it changed since its last
+# release (scripts/release.ts decides the version, commits it to main, tags the commit hub-v<version> and makes the
+# release), as Gasho.Daemon's release.yml does for gasho-daemon. It runs only when started (workflow_dispatch): by
+# hand, or by the Cloudflare Worker that starts the releases of Gasho every 15 minutes, once this repository is added to
+# it.
+#
+# A release has gasho-hub-darwin-arm64.tar.gz and gasho-hub-linux-x64.tar.gz (each with gasho-hub and web/, the screen
+# of 4rtofl/Gasho.Web at the commit in web/COMMIT), manifest.json, and install.sh with the version and the SHA-256 of
+# each tarball written into it (scripts/pack.ts), and the provenance of each tarball (artifact attestations:
+# gh attestation verify <tarball> -R 4rtofl/Gasho.Hub). gasho.4rtofl.org/hub/ (infra/install) serves them. While the
+# Actions variable HUB_PRERELEASE is true, it is a pre-release. What it needs (RELEASE_DEPLOY_KEY) is in
+# docs/development.md.
+#
+# The plan job decides what to release, the native job builds gasho-hub on a runner of each machine (it carries the
+# version, so after it is written), and the release job builds the screen, packs and publishes. All build from the
+# commit the plan chose (ref).
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write # the commit of the version, the tag and the release
+  pull-requests: read # the labels and titles of the merged pull requests
+  id-token: write # the attestations
+  attestations: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+      ref: ${{ steps.plan.outputs.ref }}
+      release: ${{ steps.plan.outputs.release }}
+      todo: ${{ steps.plan.outputs.todo }}
+      pending: ${{ steps.plan.outputs.pending }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: plan
+        run: node scripts/release.ts plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  native:
+    needs: plan
+    if: needs.plan.outputs.todo == 'true'
+    strategy:
+      matrix:
+        include:
+          - platform: darwin-arm64
+            runner: macos-15
+          - platform: linux-x64
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: needs.plan.outputs.release == 'true'
+        run: node scripts/release.ts apply
+      # The static build for Linux links with musl.
+      - if: matrix.platform == 'linux-x64'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: node scripts/native.ts ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: native/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [plan, native]
+    if: ${{ !cancelled() && needs.plan.outputs.todo == 'true' && needs.native.result == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      PLAN: ${{ needs.plan.outputs.plan }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      # The release is not built without the program of each machine (scripts/pack.ts).
+      GASHO_NATIVE_REQUIRED: "1"
+    steps:
+      # main needs the approval of its code owner, and only the repository's deploy keys may push to it directly. The
+      # release commit goes through the write deploy key in RELEASE_DEPLOY_KEY: checkout makes origin an SSH remote with
+      # it, and release.ts pushes there.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: native
+          merge-multiple: true
+      - if: needs.plan.outputs.release == 'true'
+        run: node scripts/release.ts apply
+      - if: needs.plan.outputs.release == 'true'
+        run: cargo test --locked
+      # The screen of Gasho.Web at web/COMMIT, built as hub-<version> (a page of another build reloads).
+      - run: node scripts/web.ts
+      # The tarballs, manifest.json and install.sh in dist/release, checked as install.sh and an update read them.
+      - run: node scripts/release.ts pack
+      - run: node scripts/check-release.ts
+      - id: commit
+        if: needs.plan.outputs.release == 'true'
+        run: node scripts/release.ts commit
+      # The new tag, or the tag of an earlier run whose release is not published yet (a run publishes one of them).
+      - id: tag
+        run: echo "tag=${{ steps.commit.outputs.tag || needs.plan.outputs.pending }}" >> "$GITHUB_OUTPUT"
+      - if: steps.tag.outputs.tag != ''
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/release/*.tar.gz
+      - if: steps.tag.outputs.tag != ''
+        run: node scripts/release.ts publish
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          HUB_PRERELEASE: ${{ vars.HUB_PRERELEASE }}

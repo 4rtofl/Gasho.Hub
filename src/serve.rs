@@ -120,6 +120,11 @@ async fn serve(
     db_cell: Arc<OnceLock<AnyConnection>>,
     on_trial: bool,
 ) -> Result<(), Failure> {
+    // For the checks of the trial (scripts/check-install.sh, check-update.sh): the version named fails as it starts,
+    // so that it goes back to the one before.
+    if std::env::var("GASHO_HUB_FAIL_ON_START").is_ok_and(|v| v == crate::VERSION) {
+        return Err(format!("GASHO_HUB_FAIL_ON_START={}: stopped as told", crate::VERSION).into());
+    }
     let allow = AllowList::new(&config.allow_nets)?;
     // Before the database: another Gasho server on the port (the one being replaced, still running) is not a failure
     // of this version; the service tries again.
