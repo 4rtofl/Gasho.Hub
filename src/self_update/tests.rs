@@ -778,3 +778,72 @@ fn the_typescript_gasho_hubs_files_are_read_as_it_writes_them() {
     std::fs::write(&s.layout.trial_file, r#"{"from":"latest","to":"0.28.1"}"#).unwrap();
     assert_eq!(read_trial(&s.layout.trial_file), None);
 }
+
+#[test]
+fn after_going_back_the_start_of_the_version_before_keeps_the_copy_of_the_database_from_before_the_update() {
+    let s = setup();
+    release_in(&version_dir(&s.layout, "1.0.0"), "1.0.0", false, true);
+    release_in(&version_dir(&s.layout, "1.1.0"), "1.1.0", false, true);
+    // 1.0.0 → 1.1.0: the copy taken before the switch; 1.1.0 migrated hub.db, failed on trial and went back.
+    std::fs::write(db_copy_before(&s.db, "1.1.0"), "before 1.1.0").unwrap();
+    begin_trial(&s.layout, "1.0.0", "1.1.0", 1).unwrap();
+    let log = |_: &str| {};
+    assert_eq!(start_on_trial(&s.layout, "1.1.0", &log, 2), None);
+    assert_eq!(start_on_trial(&s.layout, "1.1.0", &log, 3), Some("1.0.0".into()));
+    // 1.0.0 starts, not on trial: what serve.rs does then.
+    let r = updater(&s, Opts::default());
+    r.updater.load();
+    assert!(!r.updater.on_trial());
+    r.updater.prune();
+    assert_eq!(
+        std::fs::read_to_string(db_copy_before(&s.db, "1.1.0")).unwrap(),
+        "before 1.1.0"
+    );
+}
+
+#[test]
+fn a_confirm_keeps_the_copy_of_the_version_that_went_back_last() {
+    let s = setup();
+    for v in ["1.0.0", "1.1.0", "1.2.0"] {
+        release_in(&version_dir(&s.layout, v), v, false, true);
+        std::fs::write(db_copy_before(&s.db, v), v).unwrap();
+    }
+    std::fs::write(
+        &s.layout.rollback_file,
+        r#"{"from":"1.1.0","to":"1.0.0","error":"x","at":1}"#,
+    )
+    .unwrap();
+    begin_trial(&s.layout, "1.0.0", "1.2.0", 2).unwrap();
+    let r = updater(
+        &s,
+        Opts {
+            version: "1.2.0",
+            ..Opts::default()
+        },
+    );
+    r.updater.load();
+    r.updater.confirm();
+    assert!(db_copy_before(&s.db, "1.2.0").exists());
+    assert!(db_copy_before(&s.db, "1.1.0").exists());
+    assert!(!db_copy_before(&s.db, "1.0.0").exists());
+}
+
+#[test]
+fn current_is_never_switched_to_a_version_that_is_not_whole() {
+    let s = setup();
+    release_in(&version_dir(&s.layout, "1.0.0"), "1.0.0", false, true);
+    switch_to(&s.layout, "1.0.0").unwrap();
+    // Not there, and half put in place (gasho-hub that may not be run yet).
+    assert!(switch_to(&s.layout, "1.0.1").is_err());
+    let half = version_dir(&s.layout, "1.0.2");
+    std::fs::create_dir_all(&half).unwrap();
+    std::fs::write(half.join("gasho-hub"), "").unwrap();
+    assert!(switch_to(&s.layout, "1.0.2").is_err());
+    assert!(begin_trial(&s.layout, "1.0.0", "1.0.2", 1).is_err());
+    assert!(!s.layout.trial_file.exists());
+    assert_eq!(current_version(&s.layout).as_deref(), Some("1.0.0"));
+    // The TypeScript one, by its cli.js.
+    ts_version_in(&version_dir(&s.layout, "0.28.1"));
+    switch_to(&s.layout, "0.28.1").unwrap();
+    assert_eq!(current_version(&s.layout).as_deref(), Some("0.28.1"));
+}

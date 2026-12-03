@@ -8,7 +8,7 @@
 #   - to the second: switched, restarted and confirmed after its trial; current, update.json, the copy of the database
 #     from before, and the event in the operations log say so
 #   - back to the first, told to fail as it starts (GASHO_HUB_FAIL_ON_START): it goes back to the second by itself,
-#     and the Gasho server says why (rolledBack)
+#     the Gasho server says why (rolledBack), and the copy of the database from before it is kept
 #   - back to the first: switched to without downloading it
 #
 #   sh scripts/check-update.sh <releases> <from> <to>
@@ -131,6 +131,9 @@ done
 client wait "$url" "$cookie" "$to" 60 >/dev/null || fail "the service did not go back to $to"
 [ "$(readlink "$root/current")" = "versions/$to" ] || fail "current links to $(readlink "$root/current"), not versions/$to"
 info | grep -q "\"rolledBack\":{[^}]*GASHO_HUB_FAIL_ON_START" || fail "the server does not say it went back, and why: $(info)"
+# The copy from before the version that failed (it may have migrated hub.db) outlives the start of the one it went
+# back to.
+[ -f "$db.before-$from" ] || fail "$db.before-$from is gone after going back to $to"
 echo "✓ $from went back to $to: $(cat "$root/rollback.json")"
 sed -i.bak '/GASHO_HUB_FAIL_ON_START/d' "$config_dir/hub.env"
 

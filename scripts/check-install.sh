@@ -10,6 +10,7 @@
 #         runs again, and rollback.json says why
 #       - the release: install.sh ends with 0 once its trial is over; the browser registered under the TypeScript one
 #         is still registered (the database carried over), and hub.db.before-<version> is kept
+#   - without --from-ts: a database is there already (a Gasho server run by hand); install.sh keeps a copy of it
 #   - the release: versions/<version>/ (gasho-hub and web/), `current`, ~/.local/bin/gasho-hub, the service's file
 #     (/bin/sh, which starts current's gasho-hub); the service's Gasho server says its version, and serves the screen
 #   - install.sh again: it is installed already (0)
@@ -122,8 +123,14 @@ if [ -n "$from_ts" ]; then
   grep -q "\"from\": \"$ts\"" "$root/update.json" || fail "update.json does not say it came from $ts: $(cat "$root/update.json")"
   [ ! -e "$root/rollback.json" ] || fail "rollback.json is left"
 else
-  echo "--- the release"
+  echo "--- the release, with a database there already"
+  # A Gasho server run before by hand: the release's own gasho-hub makes its database (and registers a browser).
+  mkdir "$work/unpacked"
+  tar -xzf "$work/good/$version"/*.tar.gz -C "$work/unpacked"
+  "$work/unpacked/gasho-hub" pair >/dev/null || fail "could not make a database"
+  [ -f "$db" ] || fail "no database in $db"
   GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" || fail "install.sh failed"
+  [ -f "$db.before-$version" ] || fail "the database there before ($db.before-$version) is not kept"
 fi
 
 [ "$(readlink "$root/current")" = "versions/$version" ] || fail "current links to $(readlink "$root/current"), not versions/$version"

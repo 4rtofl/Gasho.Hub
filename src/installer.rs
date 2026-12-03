@@ -444,6 +444,14 @@ pub async fn install(args: &[String], layout: &Layout) -> Result<u8, String> {
             }
         }
         Found::Nothing => {
+            // A database already there (a Gasho server run before, from a clone or by hand): kept as it is before
+            // this version migrates it.
+            if cfg.db_file.exists() {
+                let copy = self_update::db_copy_before(&cfg.db_file, version);
+                self_update::remove_db(&copy);
+                copy_db(copy.clone()).await?;
+                println!("kept the database as it is now in {}", copy.display());
+            }
             service::write_service_file(&file, &text)?;
             self_update::switch_to(layout, version).map_err(|e| format!("{}: {e}", layout.current.display()))?;
             let start = !service::port_in_use(&cfg.host, cfg.port);

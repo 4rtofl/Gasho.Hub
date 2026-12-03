@@ -136,8 +136,29 @@ pub fn write_json(file: &Path, value: &Value) -> std::io::Result<()> {
     std::fs::rename(&tmp, file)
 }
 
-/// Points `current` at `version`, at once: the link is made aside and renamed over the old one.
+/// Whether `versions/<version>` holds a version that can be started: the Rust gasho-hub that may be run, or the
+/// TypeScript one's cli.js. A folder that another process is still putting in place (or removing) is not one.
+pub fn startable(layout: &Layout, version: &str) -> bool {
+    let dir = version_dir(layout, version);
+    crate::install::executable(&binary_in(&dir)) || crate::install::cli_in(&dir).is_file()
+}
+
+fn not_startable(layout: &Layout, version: &str) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!(
+            "{} is not a whole version (no gasho-hub to run)",
+            version_dir(layout, version).display()
+        ),
+    )
+}
+
+/// Points `current` at `version`, at once: the link is made aside and renamed over the old one. Refused unless the
+/// version is there whole (`startable`), so that `current` never links to a folder half put in place or removed.
 pub fn switch_to(layout: &Layout, version: &str) -> std::io::Result<()> {
+    if !startable(layout, version) {
+        return Err(not_startable(layout, version));
+    }
     std::fs::create_dir_all(&layout.root)?;
     let mut tmp = layout.current.clone().into_os_string();
     tmp.push(format!(".{}", std::process::id()));
@@ -175,6 +196,9 @@ pub fn installed_versions(layout: &Layout, node: &str) -> Vec<String> {
 
 /// Starts the trial of `to`: written before `current` is switched, so that the new version's starts are counted.
 pub fn begin_trial(layout: &Layout, from: &str, to: &str, now: i64) -> std::io::Result<()> {
+    if !startable(layout, to) {
+        return Err(not_startable(layout, to));
+    }
     std::fs::create_dir_all(&layout.root)?;
     let _ = std::fs::remove_file(&layout.last_error_file);
     let trial = Trial {
@@ -858,6 +882,8 @@ impl Updater {
             return;
         };
         let layout = self.layout();
+        // The version that went back last: its copy of the database (taken before it migrated it) stays.
+        let rolled_back = read_record(&layout.rollback_file).map(|r| r.from);
         let record = js::object([
             ("from", Some(Value::from(trial.from.as_str()))),
             ("to", Some(Value::from(self.o.version.as_str()))),
@@ -882,6 +908,7 @@ impl Updater {
         crate::serve::log(&format!("{} started well; it is no longer on trial", self.o.version));
         self.load();
         self.prune();
+        self.prune_db_copies(rolled_back.as_deref());
         (self.o.changed)();
     }
 
@@ -900,8 +927,9 @@ impl Updater {
     }
 
     /// Removes the folders of the versions no longer needed (all but the running one, the one to go back to and the
-    /// one `current` links to), what an update left half done, and the copies of the database but this version's.
-    /// Returns the versions removed.
+    /// one `current` links to) and what an update left half done. Returns the versions removed. The copies of the
+    /// database are not touched here: a start after going back must keep the copy from before the version that
+    /// migrated it (`prune_db_copies`, at a confirm only).
     pub fn prune(&self) -> Vec<String> {
         let (previous, busy, trial) = {
             let s = self.state();
@@ -949,22 +977,36 @@ impl Updater {
                 removed.push(name);
             }
         }
-        let db = &self.o.db_file;
-        if let (Some(dir), Some(name)) = (db.parent(), db.file_name()) {
-            let prefix = format!("{}.before-", name.to_string_lossy());
-            let mine = format!("{prefix}{}", self.o.version);
-            for e in std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok) {
-                let n = e.file_name().to_string_lossy().into_owned();
-                if n.starts_with(&prefix) && n != mine {
-                    let _ = std::fs::remove_file(e.path());
-                }
-            }
-        }
         if !removed.is_empty() {
             crate::serve::log(&format!("removed the versions no longer used: {}", removed.join(", ")));
             self.load();
         }
         removed
+    }
+}
+
+impl Updater {
+    /// At a confirm: removes the copies of the database (hub.db.before-<version>) but this version's and `keep`'s (the
+    /// version that went back last).
+    fn prune_db_copies(&self, keep: Option<&str>) {
+        if !self.managed() {
+            return;
+        }
+        let db = &self.o.db_file;
+        let (Some(dir), Some(name)) = (db.parent(), db.file_name()) else {
+            return;
+        };
+        let prefix = format!("{}.before-", name.to_string_lossy());
+        let kept: Vec<String> = std::iter::once(self.o.version.as_str())
+            .chain(keep)
+            .map(|v| format!("{prefix}{v}"))
+            .collect();
+        for e in std::fs::read_dir(dir).into_iter().flatten().filter_map(Result::ok) {
+            let n = e.file_name().to_string_lossy().into_owned();
+            if n.starts_with(&prefix) && !kept.contains(&n) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
     }
 }
 

@@ -12,9 +12,13 @@ npm ci && node --test scripts/*.test.ts scripts/*/*.test.ts   # リリースの 
 
 動作の一致の試験（TypeScript 版の記録と比べる）は `tests/parity/` にあります。
 
+記録は Gasho サーバーの版を、どこに出ても `<hub-version>` に置き換えます。ソースの版（1.0.0）は試験のプラグインの版と同じなので、試験の Gasho サーバーは CI（parity.yml）と同じく `1.0.0-dev` でビルドします（`src/lib.rs` はあとで戻す）。
+
 ```sh
-cargo build --release
-PARITY_IMPL=rust PARITY_HUB_BIN=$PWD/target/release/gasho-hub npm run parity:check
+sed -i 's/^pub const VERSION: &str = ".*";$/pub const VERSION: \&str = "1.0.0-dev";/' src/lib.rs
+CARGO_TARGET_DIR=target/parity-build cargo build --release
+git checkout src/lib.rs
+PARITY_IMPL=rust PARITY_HUB_BIN=$PWD/target/parity-build/release/gasho-hub npm run parity:check
 ```
 
 `gasho-hub start` を手元で試すときは、動いている Gasho サーバーのデータベースを使わないように、`HOME`・`XDG_DATA_HOME`・`XDG_CONFIG_HOME`・`GASHO_HUB_PORT` を一時フォルダーと別のポートに向けます。

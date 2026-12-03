@@ -7,8 +7,9 @@
 //
 // VERSION is the source's version with z + 1 by default; DIR is dist/releases. With PLATFORM (one of RELEASE_TARGETS),
 // it is built as the release builds it (linux-x64: static, with musl) instead of for this machine as it is. The copy
-// is in target/next-release, and builds into this checkout's target/ (CARGO_TARGET_DIR), so that only what changed is
-// built again.
+// is in target/next-release, and builds into target/next-release-build (CARGO_TARGET_DIR), not this checkout's
+// target/: the copy's package has the same name, and cargo, sharing one folder, would take one's build for the other's
+// (a build of this checkout after it would keep the copy's program, with the other version).
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -52,7 +53,7 @@ function main(): void {
   const rs = path.join(copy, LIB_RS);
   fs.writeFileSync(rs, withVersion(fs.readFileSync(rs, "utf8"), version));
   // The screen of this checkout (dist/web, built by scripts/web.ts).
-  const env = { ...process.env, CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR ?? path.join(ROOT, "target"), GASHO_WEB_DIR: WEB_DIR };
+  const env = { ...process.env, CARGO_TARGET_DIR: path.join(ROOT, "target", "next-release-build"), GASHO_WEB_DIR: WEB_DIR };
   execFileSync(process.execPath, ["scripts/native.ts", ...(platform ? [platform] : [])], { cwd: copy, stdio: "inherit", env });
   execFileSync(process.execPath, ["scripts/pack.ts"], { cwd: copy, stdio: "inherit", env });
   const to = path.join(out, version);

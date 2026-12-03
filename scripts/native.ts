@@ -48,6 +48,12 @@ function build(platform: string, target: string | undefined): void {
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(path.join(targetDir, ...(target ? [target] : []), "release", BINARY), path.join(dir, BINARY));
   fs.chmodSync(path.join(dir, BINARY), 0o755);
+  // A build that cargo took from another copy of this source (next-release.ts) says another version.
+  if (platform === `${process.platform}-${process.arch}`) {
+    const said = execFileSync(path.join(dir, BINARY), ["version"], { encoding: "utf8" }).trim();
+    const want = /^pub const VERSION: &str = "([^"]*)";$/m.exec(fs.readFileSync(path.join(ROOT, "src", "lib.rs"), "utf8"))?.[1];
+    if (said !== want) throw new Error(`the gasho-hub built says ${said}, not ${want}: build it again after cargo clean -p gasho-hub`);
+  }
   fs.writeFileSync(path.join(dir, SOURCE_FILE), `${sourceHash()}\n`);
   console.log(`built ${path.relative(process.cwd(), path.join(dir, BINARY))}`);
 }
