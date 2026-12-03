@@ -1,0 +1,475 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "73611532a55707d0b3a1f11082957e3fd7f77558dd4641f14a9eb52d1f739ad8",
+                "size": 301,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "out": {
+          "plugin": "hello",
+          "requestId": "i1",
+          "type": "plugin.install"
+        }
+      },
+      {
+        "in": {
+          "requestId": "i1",
+          "result": {
+            "error": "中身の id（other）がカタログ（hello）と違います。",
+            "ok": false
+          },
+          "type": "plugin.result"
+        }
+      },
+      {
+        "out": {
+          "refresh": true,
+          "type": "plugin.catalog.get"
+        }
+      },
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "loading": true,
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "73611532a55707d0b3a1f11082957e3fd7f77558dd4641f14a9eb52d1f739ad8",
+                "size": 301,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "type": "plugin.catalog"
+        }
+      },
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "c5faad8217d162969253629a14e94f7ae7470f7ba418d21dc21ebd4eb8d7a6ee",
+                "size": 302,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "type": "plugin.catalog"
+        }
+      },
+      {
+        "out": {
+          "plugin": "hello",
+          "requestId": "i2",
+          "type": "plugin.install"
+        }
+      },
+      {
+        "in": {
+          "requestId": "i2",
+          "result": {
+            "error": "中身の版（0.9.0）がカタログ（1.0.0）と違います。",
+            "ok": false
+          },
+          "type": "plugin.result"
+        }
+      },
+      {
+        "out": {
+          "refresh": true,
+          "type": "plugin.catalog.get"
+        }
+      },
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "loading": true,
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "c5faad8217d162969253629a14e94f7ae7470f7ba418d21dc21ebd4eb8d7a6ee",
+                "size": 302,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "type": "plugin.catalog"
+        }
+      },
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "c5e7af27352e8bafc3e199725d11dc6d47e9f59fd7e43ec796757636a93df023",
+                "size": 278,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "type": "plugin.catalog"
+        }
+      },
+      {
+        "out": {
+          "plugin": "hello",
+          "requestId": "i3",
+          "type": "plugin.install"
+        }
+      },
+      {
+        "in": {
+          "requestId": "i3",
+          "result": {
+            "error": "アーカイブにリンクがあります（web.js）。",
+            "ok": false
+          },
+          "type": "plugin.result"
+        }
+      },
+      {
+        "out": {
+          "refresh": true,
+          "type": "plugin.catalog.get"
+        }
+      },
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "loading": true,
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "c5e7af27352e8bafc3e199725d11dc6d47e9f59fd7e43ec796757636a93df023",
+                "size": 278,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "type": "plugin.catalog"
+        }
+      },
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "ae75fe5f84f85fe2018ce49560b9c083839a877edc1e1d46b14525eb1e34e3b5",
+                "size": 15,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "type": "plugin.catalog"
+        }
+      },
+      {
+        "out": {
+          "plugin": "hello",
+          "requestId": "i4",
+          "type": "plugin.install"
+        }
+      },
+      {
+        "in": {
+          "requestId": "i4",
+          "result": {
+            "error": "gzip のファイルとして読めません。",
+            "ok": false
+          },
+          "type": "plugin.result"
+        }
+      },
+      {
+        "out": {
+          "refresh": true,
+          "type": "plugin.catalog.get"
+        }
+      },
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "loading": true,
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "ae75fe5f84f85fe2018ce49560b9c083839a877edc1e1d46b14525eb1e34e3b5",
+                "size": 15,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "type": "plugin.catalog"
+        }
+      },
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "plugins": [
+              {
+                "api": "1.99",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "a0dbeb8b59553aa51d5f4e07909629173601bd224c1bd387b6c92c8af76dc066",
+                "size": 349,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "type": "plugin.catalog"
+        }
+      },
+      {
+        "out": {
+          "plugin": "hello",
+          "requestId": "i5",
+          "type": "plugin.install"
+        }
+      },
+      {
+        "in": {
+          "requestId": "i5",
+          "result": {
+            "error": "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.21 までです。",
+            "ok": false
+          },
+          "type": "plugin.result"
+        }
+      },
+      {
+        "out": {
+          "plugin": "nope",
+          "requestId": "i6",
+          "type": "plugin.install"
+        }
+      },
+      {
+        "in": {
+          "requestId": "i6",
+          "result": {
+            "error": "カタログにこのプラグインはありません。一覧を読み直してください。",
+            "ok": false
+          },
+          "type": "plugin.result"
+        }
+      }
+    ],
+    "browser:later": [
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "plugins": [
+              {
+                "api": "1.99",
+                "daemon": true,
+                "file": "hello-1.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v1.0.0",
+                "sha256": "a0dbeb8b59553aa51d5f4e07909629173601bd224c1bd387b6c92c8af76dc066",
+                "size": 349,
+                "version": "1.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "closed": 1005
+      }
+    ],
+    "facts": [
+      {
+        "plugins folder": []
+      },
+      {
+        "plugins folder after": []
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "Mac"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "Mac"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-2>.<browser-token:Mac>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "catalog.test.ts:374",
+  "title": "a release that is not what the catalog says, or needs a newer plugin API, is not added"
+}

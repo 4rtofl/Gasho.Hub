@@ -1,0 +1,636 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [
+            {
+              "daemon": {},
+              "dev": false,
+              "enabled": true,
+              "hash": "2dc772c712d89c11",
+              "id": "hello",
+              "manifest": {
+                "api": "1.2",
+                "daemon": {
+                  "js": "daemon.js"
+                },
+                "id": "hello",
+                "methods": {
+                  "greet": {
+                    "kind": "read"
+                  },
+                  "save": {
+                    "kind": "write",
+                    "timeoutSeconds": 30
+                  }
+                },
+                "name": "Hello",
+                "settings": {
+                  "compact": {
+                    "label": "詰めて出す",
+                    "scope": "browser",
+                    "type": "boolean"
+                  },
+                  "interval": {
+                    "default": 60,
+                    "label": "間隔",
+                    "max": 3600,
+                    "min": 0,
+                    "scope": "server",
+                    "type": "number"
+                  }
+                },
+                "version": "1.0.0",
+                "web": {
+                  "css": "web.css",
+                  "js": "web.js"
+                }
+              },
+              "shared": {},
+              "values": {
+                "interval": 60
+              },
+              "web": {
+                "css": "/plugins/hello/2dc772c712d89c11/web.css",
+                "js": "/plugins/hello/2dc772c712d89c11/web.js"
+              }
+            }
+          ],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "in": {
+          "plugins": [
+            {
+              "daemon": {},
+              "dev": false,
+              "enabled": true,
+              "hash": "c976f44055246396",
+              "id": "hello",
+              "manifest": {
+                "api": "1.2",
+                "daemon": {
+                  "js": "daemon.js"
+                },
+                "id": "hello",
+                "methods": {
+                  "greet": {
+                    "kind": "read"
+                  },
+                  "save": {
+                    "kind": "write",
+                    "timeoutSeconds": 30
+                  }
+                },
+                "name": "Hello",
+                "settings": {
+                  "compact": {
+                    "label": "詰めて出す",
+                    "scope": "browser",
+                    "type": "boolean"
+                  },
+                  "interval": {
+                    "default": 60,
+                    "label": "間隔",
+                    "max": 3600,
+                    "min": 0,
+                    "scope": "server",
+                    "type": "number"
+                  }
+                },
+                "version": "1.0.0",
+                "web": {
+                  "css": "web.css",
+                  "js": "web.js"
+                }
+              },
+              "shared": {},
+              "values": {
+                "interval": 60
+              },
+              "web": {
+                "css": "/plugins/hello/c976f44055246396/web.css",
+                "js": "/plugins/hello/c976f44055246396/web.js"
+              }
+            }
+          ],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "plugins": [
+            {
+              "daemon": {},
+              "dev": false,
+              "enabled": true,
+              "error": "新しい版に問題があります：gasho-plugin.json を JSON として読めません。",
+              "hash": "c976f44055246396",
+              "id": "hello",
+              "manifest": {
+                "api": "1.2",
+                "daemon": {
+                  "js": "daemon.js"
+                },
+                "id": "hello",
+                "methods": {
+                  "greet": {
+                    "kind": "read"
+                  },
+                  "save": {
+                    "kind": "write",
+                    "timeoutSeconds": 30
+                  }
+                },
+                "name": "Hello",
+                "settings": {
+                  "compact": {
+                    "label": "詰めて出す",
+                    "scope": "browser",
+                    "type": "boolean"
+                  },
+                  "interval": {
+                    "default": 60,
+                    "label": "間隔",
+                    "max": 3600,
+                    "min": 0,
+                    "scope": "server",
+                    "type": "number"
+                  }
+                },
+                "version": "1.0.0",
+                "web": {
+                  "css": "web.css",
+                  "js": "web.js"
+                }
+              },
+              "shared": {},
+              "values": {
+                "interval": 60
+              },
+              "web": {
+                "css": "/plugins/hello/c976f44055246396/web.css",
+                "js": "/plugins/hello/c976f44055246396/web.js"
+              }
+            }
+          ],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "plugins": [
+            {
+              "daemon": {},
+              "dev": false,
+              "enabled": true,
+              "error": "新しい版に問題があります：EACCES: permission denied, open '<dir-1>/plugins/hello/web.js'",
+              "hash": "c976f44055246396",
+              "id": "hello",
+              "manifest": {
+                "api": "1.2",
+                "daemon": {
+                  "js": "daemon.js"
+                },
+                "id": "hello",
+                "methods": {
+                  "greet": {
+                    "kind": "read"
+                  },
+                  "save": {
+                    "kind": "write",
+                    "timeoutSeconds": 30
+                  }
+                },
+                "name": "Hello",
+                "settings": {
+                  "compact": {
+                    "label": "詰めて出す",
+                    "scope": "browser",
+                    "type": "boolean"
+                  },
+                  "interval": {
+                    "default": 60,
+                    "label": "間隔",
+                    "max": 3600,
+                    "min": 0,
+                    "scope": "server",
+                    "type": "number"
+                  }
+                },
+                "version": "1.0.0",
+                "web": {
+                  "css": "web.css",
+                  "js": "web.js"
+                }
+              },
+              "shared": {},
+              "values": {
+                "interval": 60
+              },
+              "web": {
+                "css": "/plugins/hello/c976f44055246396/web.css",
+                "js": "/plugins/hello/c976f44055246396/web.js"
+              }
+            }
+          ],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "plugins": [
+            {
+              "daemon": {},
+              "dev": true,
+              "enabled": true,
+              "hash": "2dc772c712d89c11",
+              "id": "hello",
+              "manifest": {
+                "api": "1.2",
+                "daemon": {
+                  "js": "daemon.js"
+                },
+                "id": "hello",
+                "methods": {
+                  "greet": {
+                    "kind": "read"
+                  },
+                  "save": {
+                    "kind": "write",
+                    "timeoutSeconds": 30
+                  }
+                },
+                "name": "Hello",
+                "settings": {
+                  "compact": {
+                    "label": "詰めて出す",
+                    "scope": "browser",
+                    "type": "boolean"
+                  },
+                  "interval": {
+                    "default": 60,
+                    "label": "間隔",
+                    "max": 3600,
+                    "min": 0,
+                    "scope": "server",
+                    "type": "number"
+                  }
+                },
+                "version": "1.0.0",
+                "web": {
+                  "css": "web.css",
+                  "js": "web.js"
+                }
+              },
+              "shared": {},
+              "values": {
+                "interval": 60
+              },
+              "web": {
+                "css": "/plugins/hello/2dc772c712d89c11/web.css",
+                "js": "/plugins/hello/2dc772c712d89c11/web.js"
+              }
+            }
+          ],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "plugins": [
+            {
+              "dev": true,
+              "enabled": true,
+              "error": "リンク先のフォルダーがありません。",
+              "id": "gone",
+              "manifest": {
+                "api": "",
+                "id": "gone",
+                "name": "gone",
+                "version": ""
+              },
+              "shared": {},
+              "values": {}
+            },
+            {
+              "daemon": {},
+              "dev": true,
+              "enabled": true,
+              "hash": "2dc772c712d89c11",
+              "id": "hello",
+              "manifest": {
+                "api": "1.2",
+                "daemon": {
+                  "js": "daemon.js"
+                },
+                "id": "hello",
+                "methods": {
+                  "greet": {
+                    "kind": "read"
+                  },
+                  "save": {
+                    "kind": "write",
+                    "timeoutSeconds": 30
+                  }
+                },
+                "name": "Hello",
+                "settings": {
+                  "compact": {
+                    "label": "詰めて出す",
+                    "scope": "browser",
+                    "type": "boolean"
+                  },
+                  "interval": {
+                    "default": 60,
+                    "label": "間隔",
+                    "max": 3600,
+                    "min": 0,
+                    "scope": "server",
+                    "type": "number"
+                  }
+                },
+                "version": "1.0.0",
+                "web": {
+                  "css": "web.css",
+                  "js": "web.js"
+                }
+              },
+              "shared": {},
+              "values": {
+                "interval": 60
+              },
+              "web": {
+                "css": "/plugins/hello/2dc772c712d89c11/web.css",
+                "js": "/plugins/hello/2dc772c712d89c11/web.js"
+              }
+            }
+          ],
+          "type": "plugins"
+        }
+      }
+    ],
+    "http": [
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/2dc772c712d89c11/web.js"
+        },
+        "res": {
+          "body": "export default {}",
+          "headers": {
+            "cache-control": "private, max-age=31536000, immutable",
+            "content-type": "text/javascript; charset=utf-8",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/2dc772c712d89c11/web.css"
+        },
+        "res": {
+          "body": ".x{}",
+          "headers": {
+            "cache-control": "private, max-age=31536000, immutable",
+            "content-type": "text/css; charset=utf-8",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/2dc772c712d89c11/gasho-plugin.json"
+        },
+        "res": {
+          "body": {
+            "api": "1.2",
+            "daemon": {
+              "js": "daemon.js"
+            },
+            "id": "hello",
+            "methods": {
+              "greet": {
+                "kind": "read"
+              },
+              "save": {
+                "kind": "write",
+                "timeoutSeconds": 30
+              }
+            },
+            "name": "Hello",
+            "settings": {
+              "compact": {
+                "label": "詰めて出す",
+                "scope": "browser",
+                "type": "boolean"
+              },
+              "interval": {
+                "default": 60,
+                "label": "間隔",
+                "max": 3600,
+                "min": 0,
+                "scope": "server",
+                "type": "number"
+              }
+            },
+            "version": "1.0.0",
+            "web": {
+              "css": "web.css",
+              "js": "web.js"
+            }
+          },
+          "headers": {
+            "cache-control": "private, max-age=31536000, immutable",
+            "content-type": "application/json",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/2dc772c712d89c11/..%2Fhello%2Fweb.js"
+        },
+        "res": {
+          "body": "not found",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 404
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/2dc772c712d89c11/%E0%A4%A"
+        },
+        "res": {
+          "body": "not found",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 404
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/2dc772c712d89c11/nope.js"
+        },
+        "res": {
+          "body": "not found",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 404
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/0123456789abcdef/web.js"
+        },
+        "res": {
+          "body": "not found",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 404
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/plugins/hello/2dc772c712d89c11/web.js"
+        },
+        "res": {
+          "body": "this browser is not registered",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 401
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/2dc772c712d89c11/web.js"
+        },
+        "res": {
+          "body": "export default {}",
+          "headers": {
+            "cache-control": "private, max-age=31536000, immutable",
+            "content-type": "text/javascript; charset=utf-8",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/plugins/hello/c976f44055246396/web.js"
+        },
+        "res": {
+          "body": "export default { sidebar: [] }",
+          "headers": {
+            "cache-control": "private, max-age=31536000, immutable",
+            "content-type": "text/javascript; charset=utf-8",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "plugins.test.ts:119",
+  "title": "the registry reads plugin folders, copies each version into the cache, and keeps the last good one on errors"
+}

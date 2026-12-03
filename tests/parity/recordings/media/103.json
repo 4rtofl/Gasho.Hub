@@ -1,0 +1,515 @@
+{
+  "parties": {
+    "daemon:ubuntu": [
+      {
+        "out": {
+          "daemonVersion": "0.18.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-2>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-2>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 10,
+          "offset": 10,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-3>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<10 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 10,
+            "size": 1000
+          },
+          "requestId": "<uuid-3>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-4>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-4>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 10,
+          "offset": 990,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-5>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<10 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 990,
+            "size": 1000
+          },
+          "requestId": "<uuid-5>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-6>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-6>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 5,
+          "offset": 995,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-7>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<5 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 995,
+            "size": 1000
+          },
+          "requestId": "<uuid-7>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-8>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-8>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-9>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-9>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 2,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-10>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<2 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-10>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-11>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-11>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 1000,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-12>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<1000 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-12>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-13>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-13>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 1000,
+          "offset": 0,
+          "path": "/tmp/claude-1000/x/scratchpad/shot.png",
+          "requestId": "<uuid-14>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<1000 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 1000
+          },
+          "requestId": "<uuid-14>",
+          "type": "media"
+        }
+      }
+    ],
+    "http": [
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-15>.<browser-token:iPhone>",
+            "range": "bytes=10-19"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fclaude-1000%2Fx%2Fscratchpad%2Fshot.png"
+        },
+        "res": {
+          "body": "KLMNOPQRST",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-range": "bytes 10-19/1000",
+            "content-type": "image/png",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 206
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-15>.<browser-token:iPhone>",
+            "range": "bytes=990-"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fclaude-1000%2Fx%2Fscratchpad%2Fshot.png"
+        },
+        "res": {
+          "body": "CDEFGHIJKL",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-range": "bytes 990-999/1000",
+            "content-type": "image/png",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 206
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-15>.<browser-token:iPhone>",
+            "range": "bytes=-5"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fclaude-1000%2Fx%2Fscratchpad%2Fshot.png"
+        },
+        "res": {
+          "body": "HIJKL",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-range": "bytes 995-999/1000",
+            "content-type": "image/png",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 206
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-15>.<browser-token:iPhone>",
+            "range": "bytes=1000-"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fclaude-1000%2Fx%2Fscratchpad%2Fshot.png"
+        },
+        "res": {
+          "body": "range not satisfiable",
+          "headers": {
+            "content-range": "bytes */1000",
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 416
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-15>.<browser-token:iPhone>",
+            "range": "bytes=0-1"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fclaude-1000%2Fx%2Fscratchpad%2Fshot.png"
+        },
+        "res": {
+          "body": "AB",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-range": "bytes 0-1/1000",
+            "content-type": "image/png",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 206
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-15>.<browser-token:iPhone>",
+            "if-range": "\"old\"",
+            "range": "bytes=0-1"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fclaude-1000%2Fx%2Fscratchpad%2Fshot.png"
+        },
+        "res": {
+          "body": "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKL",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-type": "image/png",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-15>.<browser-token:iPhone>",
+            "range": "bytes=0-1,3-4"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fclaude-1000%2Fx%2Fscratchpad%2Fshot.png"
+        },
+        "res": {
+          "body": "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKL",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-type": "image/png",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-15>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-15>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "media.test.ts:103",
+  "title": "a Range gets that part of the file; a suffix the end of it; one beyond the file is refused"
+}

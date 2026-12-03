@@ -1,7 +1,8 @@
 # The parity tests (Gasho.Hub#4, "動作の一致の基準と試験"): every scenario is run against the Rust gasho-hub and compared
 # with its recording in tests/parity/recordings/ (made with the TypeScript gasho-hub). They are for the move to Rust
 # only: they run when a pull request or a push changes the Rust gasho-hub's code, not for a change to the tests alone,
-# and not until there is a Rust gasho-hub (Cargo.toml). Recording again with the TypeScript gasho-hub is done by hand (npm run parity:record).
+# and not until there is a Rust gasho-hub (Cargo.toml). Until every feature is moved (Gasho.Hub#4, step 4), only the
+# scenarios listed in tests/parity/ported.txt are checked; the others are skipped. Recording again with the TypeScript gasho-hub is done by hand (npm run parity:record).
 name: Parity
 
 on:

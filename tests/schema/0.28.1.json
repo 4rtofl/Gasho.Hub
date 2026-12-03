@@ -1,0 +1,305 @@
+{
+  "schema": 7,
+  "tables": {
+    "devices": [
+      {
+        "name": "id",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 1
+      },
+      {
+        "name": "kind",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "name",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "token_hash",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "created_at",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "last_seen_at",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "revoked_at",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "events": [
+      {
+        "name": "id",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 1
+      },
+      {
+        "name": "at",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "data",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "machines": [
+      {
+        "name": "id",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 1
+      },
+      {
+        "name": "last_seen",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "daemon_version",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "sessions",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "meta": [
+      {
+        "name": "key",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 1
+      },
+      {
+        "name": "value",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "notifications": [
+      {
+        "name": "id",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 1
+      },
+      {
+        "name": "at",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "read",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "data",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "pairing_codes": [
+      {
+        "name": "code_hash",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 1
+      },
+      {
+        "name": "created_at",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "expires_at",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "used_at",
+        "type": "INTEGER",
+        "notnull": false,
+        "pk": 0
+      },
+      {
+        "name": "created_by",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 0
+      }
+    ],
+    "plugin_settings": [
+      {
+        "name": "plugin",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "key",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 2
+      },
+      {
+        "name": "value",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "plugin_shared": [
+      {
+        "name": "plugin",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "key",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 2
+      },
+      {
+        "name": "value",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "plugins": [
+      {
+        "name": "id",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 1
+      },
+      {
+        "name": "enabled",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "machines",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "push_subscriptions": [
+      {
+        "name": "endpoint",
+        "type": "TEXT",
+        "notnull": false,
+        "pk": 1
+      },
+      {
+        "name": "device_id",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "p256dh",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "auth",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "kinds",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      },
+      {
+        "name": "created_at",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "token_days": [
+      {
+        "name": "machine",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "day",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 2
+      },
+      {
+        "name": "tokens",
+        "type": "INTEGER",
+        "notnull": true,
+        "pk": 0
+      }
+    ],
+    "worktree_names": [
+      {
+        "name": "machine",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 1
+      },
+      {
+        "name": "path",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 2
+      },
+      {
+        "name": "name",
+        "type": "TEXT",
+        "notnull": true,
+        "pk": 0
+      }
+    ]
+  }
+}

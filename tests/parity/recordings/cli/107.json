@@ -1,0 +1,130 @@
+{
+  "parties": {
+    "cli": [
+      {
+        "args": [
+          "devices"
+        ],
+        "code": 0,
+        "stderr": "",
+        "stdout": "<uuid-1>  machine  ubuntu  (last seen: never)\n<uuid-2>  machine  mac  (last seen: never)\n"
+      },
+      {
+        "args": [
+          "revoke",
+          "<uuid-2>"
+        ],
+        "code": 0,
+        "stderr": "",
+        "stdout": "revoked <uuid-2>\n"
+      },
+      {
+        "args": [
+          "revoke",
+          "<uuid-2>"
+        ],
+        "code": 0,
+        "stderr": "",
+        "stdout": "no active device <uuid-2>\n"
+      },
+      {
+        "args": [
+          "revoke"
+        ],
+        "code": 2,
+        "stderr": "<usage>",
+        "stdout": ""
+      }
+    ],
+    "facts": [
+      {
+        "pair": {
+          "lines": [
+            "registration code: <code>",
+            "valid until <time> (single use)",
+            "- browser: open the Gasho server and enter the code",
+            "- working server: npx @4rtofl/gasho-daemon register --server http://<this server>:7740 --code <code>",
+            ""
+          ],
+          "stderr": ""
+        }
+      }
+    ],
+    "http": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-cli>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<token-1>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-cli>",
+            "kind": "machine",
+            "name": "again"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "error": "the code is wrong, used or expired"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 400
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "mac"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "mac",
+            "token": "<machine-token:mac>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "cli.test.ts:107",
+  "title": "pair issues a code the Gasho server takes once; devices lists the registrations, and revoke takes one off"
+}

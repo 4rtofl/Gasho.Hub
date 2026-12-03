@@ -1,0 +1,45 @@
+# Checks every pull request and every push to main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes its older run useless; on main, every commit keeps its own result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the Laravel Rust gasho-hub's migrations keep hub.db so that the
+  # TypeScript gasho-hub (its Store, copied in tests/ts-hub/) still opens it. The Rust tests (tests/hub_db.rs) leave
+  # their databases in HUB_DB_DIR, and the TypeScript side opens them next, with the files it makes itself.
+  hub-db:
+    name: hub-db
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: hub-db-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: hub-db-cargo-${{ runner.os }}-
+      - run: cargo test --locked --test hub_db
+        env:
+          HUB_DB_DIR: ${{ runner.temp }}/hub-db
+      - run: npm run hub-db:test
+        env:
+          HUB_DB_DIR: ${{ runner.temp }}/hub-db
