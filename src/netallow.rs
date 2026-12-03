@@ -5,8 +5,16 @@ use std::net::IpAddr;
 use ipnet::IpNet;
 
 /// This machine and private LAN ranges (IPv4 private and link-local, IPv6 ULA and link-local).
-pub const LAN_NETS: &[&str] =
-    &["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"];
+pub const LAN_NETS: &[&str] = &[
+    "127.0.0.0/8",
+    "::1/128",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+    "fc00::/7",
+    "fe80::/10",
+];
 
 /// Tailscale's address ranges, for global access through Tailscale.
 pub const TAILSCALE_NETS: &[&str] = &["100.64.0.0/10", "fd7a:115c:a1e0::/48"];
@@ -14,7 +22,9 @@ pub const TAILSCALE_NETS: &[&str] = &["100.64.0.0/10", "fd7a:115c:a1e0::/48"];
 /// GASHO_ALLOW_NETS: CIDRs separated by commas, and the aliases "lan" and "tailscale". Unset or empty is "lan".
 pub fn parse_nets(spec: Option<&str>) -> Vec<String> {
     let lan = || LAN_NETS.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-    let Some(spec) = spec.filter(|s| !s.trim().is_empty()) else { return lan() };
+    let Some(spec) = spec.filter(|s| !s.trim().is_empty()) else {
+        return lan();
+    };
     let mut out = Vec::new();
     for part in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         match part {
@@ -40,11 +50,17 @@ impl AllowList {
                 Some((a, p)) => (a, Some(p)),
                 None => (cidr.as_str(), None),
             };
-            let addr: IpAddr = addr.parse().map_err(|_| format!("GASHO_ALLOW_NETS: not an IP network: {cidr}"))?;
+            let addr: IpAddr = addr
+                .parse()
+                .map_err(|_| format!("GASHO_ALLOW_NETS: not an IP network: {cidr}"))?;
             let max = if addr.is_ipv4() { 32 } else { 128 };
             let prefix = match prefix {
                 None => max,
-                Some(p) => p.parse::<u8>().ok().filter(|p| *p <= max).ok_or_else(|| format!("GASHO_ALLOW_NETS: bad prefix: {cidr}"))?,
+                Some(p) => p
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|p| *p <= max)
+                    .ok_or_else(|| format!("GASHO_ALLOW_NETS: bad prefix: {cidr}"))?,
             };
             list.push(IpNet::new(addr, prefix).map_err(|_| format!("GASHO_ALLOW_NETS: bad prefix: {cidr}"))?);
         }
@@ -86,7 +102,13 @@ mod tests {
 
     #[test]
     fn bad_networks_are_refused() {
-        assert_eq!(AllowList::new(&["nope".into()]).unwrap_err(), "GASHO_ALLOW_NETS: not an IP network: nope");
-        assert_eq!(AllowList::new(&["10.0.0.0/x".into()]).unwrap_err(), "GASHO_ALLOW_NETS: bad prefix: 10.0.0.0/x");
+        assert_eq!(
+            AllowList::new(&["nope".into()]).unwrap_err(),
+            "GASHO_ALLOW_NETS: not an IP network: nope"
+        );
+        assert_eq!(
+            AllowList::new(&["10.0.0.0/x".into()]).unwrap_err(),
+            "GASHO_ALLOW_NETS: bad prefix: 10.0.0.0/x"
+        );
     }
 }

@@ -1,0 +1,24 @@
+{
+  "parties": {
+    "cli": [
+      {
+        "args": [
+          "version"
+        ],
+        "code": 0,
+        "stderr": "",
+        "stdout": "<hub-version>\n"
+      }
+    ],
+    "facts": [
+      {
+        "unknown command": {
+          "stdout": "",
+          "usage": true
+        }
+      }
+    ]
+  },
+  "source": "cli.test.ts:127",
+  "title": "version prints the version alone (an update compares it), and an unknown command the usage"
+}

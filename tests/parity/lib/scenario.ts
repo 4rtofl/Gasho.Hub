@@ -86,9 +86,12 @@ export class Peer {
     });
   }
 
-  /** Sends a message (a Buffer is sent as it is, as a text frame: one that is not UTF-8). */
-  send(m: unknown): void {
-    this.rec.add(this.name, { out: Buffer.isBuffer(m) ? { bytes: [...m] } : m });
+  /**
+   * Sends a message (a Buffer is sent as it is, as a text frame: one that is not UTF-8). `recorded`, when given, is
+   * recorded in its place: what stands for a message too large to keep in a recording.
+   */
+  send(m: unknown, recorded?: unknown): void {
+    this.rec.add(this.name, { out: recorded ?? (Buffer.isBuffer(m) ? { bytes: [...m] } : m) });
     this.ws.send(Buffer.isBuffer(m) ? m : JSON.stringify(m), { binary: false });
   }
 
@@ -188,7 +191,10 @@ export class Scene {
   /** A command of the server's command line, recorded with what it printed and how it ended. */
   cli(hub: Hub, args: string[], env: Record<string, string> = {}) {
     const r = hub.cli(args, env);
-    this.rec.add("cli", { args, code: r.code, stdout: r.stdout, stderr: r.stderr });
+    // The usage is written for people, and names the command as it was run: only that it was shown is compared
+    // (differences.md).
+    const stderr = r.stderr.startsWith("usage:") ? "<usage>" : r.stderr;
+    this.rec.add("cli", { args, code: r.code, stdout: r.stdout, stderr });
     return r;
   }
 
@@ -275,9 +281,17 @@ export class Scene {
     return out;
   }
 
+  private disposers: (() => Promise<void>)[] = [];
+
+  /** Something of the scenario's own (a fake service) to close when it ends, after its Gasho servers. */
+  onDispose(close: () => Promise<void>): void {
+    this.disposers.push(close);
+  }
+
   async dispose(): Promise<void> {
     for (const p of this.peers) p.terminate();
     for (const h of this.hubs) await h.dispose();
+    for (const close of this.disposers) await close();
   }
 }
 
@@ -286,6 +300,44 @@ function withLogs(scene: Scene, e: unknown): Error {
   const logs = scene.hubs.map((h, i) => `--- Gasho server ${i + 1} ---\n${h.log.slice(-4000)}`).join("\n");
   return new Error(`${e instanceof Error ? e.stack : String(e)}\n${logs}`);
 }
+
+/**
+ * What the Rust gasho-hub says differently on purpose (differences.md) is set aside before comparing, in both the
+ * recording and what was seen: the update of the Gasho server itself in its ServerInfo (the object with `pluginApi`).
+ */
+function allowDifferences(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(allowDifferences);
+  if (!v || typeof v !== "object") return v;
+  const o = v as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(o)) out[k] = allowDifferences(x);
+  if ("pluginApi" in o && "version" in o && "update" in o) out.update = "<the Gasho server's own update: differences.md>";
+  return out;
+}
+
+/**
+ * A peer's messages as two lists, what it received (`in`, with how it closed) and what it sent (`out`), each in its
+ * order. Whether a message the scenario did not wait for came before or after the scenario's next message is timing in
+ * the test's own process, not something the Gasho server decides: two Gasho servers that send the same messages in the
+ * same order can be recorded in different interleavings. (A recording keeps them interleaved, as they were seen.)
+ */
+function byDirection(parties: unknown): unknown {
+  if (!parties || typeof parties !== "object") return parties;
+  const out: Record<string, unknown> = {};
+  for (const [party, list] of Object.entries(parties as Record<string, unknown>)) {
+    if (!Array.isArray(list) || !list.some((e) => e && typeof e === "object" && ("in" in e || "out" in e))) {
+      out[party] = list;
+      continue;
+    }
+    const sent = list.filter((e) => e && typeof e === "object" && "out" in e);
+    const received = list.filter((e) => !(e && typeof e === "object" && "out" in e));
+    out[party] = { received, sent };
+  }
+  return out;
+}
+
+/** What the Gasho servers of the last run printed, shown when its recording differs. */
+let lastLogs = "";
 
 async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, unknown>> {
   const scene = new Scene();
@@ -297,6 +349,7 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
     throw withLogs(scene, e);
   } finally {
     await scene.dispose();
+    lastLogs = scene.hubs.map((h, i) => `--- Gasho server ${i + 1} ---\n${h.log.slice(-4000)}`).join("\n");
   }
 }
 
@@ -321,12 +374,12 @@ export function scenario(source: string, title: string, fn: (s: Scene) => Promis
     }
     const got = await runOnce(fn);
     const want = (JSON.parse(fs.readFileSync(out, "utf8")) as { parties: unknown }).parties;
-    const d = firstDifference(want, got);
+    const d = firstDifference(byDirection(allowDifferences(want)), byDirection(allowDifferences(got)));
     if (d) {
       const actual = path.join(ROOT, ".out", IMPL, path.relative(path.join(ROOT, "recordings"), out));
       fs.mkdirSync(path.dirname(actual), { recursive: true });
       fs.writeFileSync(actual, `${canonical({ source, title, parties: got })}\n`);
-      assert.fail(`differs from the recording at ${d.at}: expected ${canonical(d.expected)}, got ${canonical(d.actual)} (all of it: ${actual})`);
+      assert.fail(`differs from the recording at ${d.at}: expected ${canonical(d.expected)}, got ${canonical(d.actual)} (all of it: ${actual})\n${lastLogs}`);
     }
   });
 }

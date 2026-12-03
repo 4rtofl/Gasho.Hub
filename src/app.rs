@@ -21,7 +21,9 @@ pub fn configure(db_file: &Path) -> ApplicationBuilder {
         // gasho-hub serves any: a LAN address, a tailnet name). Who may connect is checked by address instead
         // (netallow.rs, serve.rs).
         .with_middleware(|middleware, _| {
-            use laravel::http::middleware::{ConvertEmptyStringsToNull, HandleCors, SecurityHeaders, SpoofMethods, TrimStrings, TrustHosts};
+            use laravel::http::middleware::{
+                ConvertEmptyStringsToNull, HandleCors, SecurityHeaders, SpoofMethods, TrimStrings, TrustHosts,
+            };
             middleware
                 .remove::<SecurityHeaders>()
                 .remove::<TrustHosts>()

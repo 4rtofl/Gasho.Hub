@@ -44,13 +44,21 @@ pub struct Web {
 
 impl Web {
     pub fn new(store: Store, allow: AllowList, web_dist: PathBuf) -> Arc<Self> {
-        Arc::new(Self { store, allow, web_dist, pair_limiter: RateLimiter::new(10, 10 * 60_000), devices: broadcast::channel(256).0 })
+        Arc::new(Self {
+            store,
+            allow,
+            web_dist,
+            pair_limiter: RateLimiter::new(10, 10 * 60_000),
+            devices: broadcast::channel(256).0,
+        })
     }
 
     /// The browser of the request's cookie, if it is registered.
     pub async fn browser(&self, headers: &HeaderMap) -> laravel::Result<Option<Device>> {
         let cookie = headers.get(header::COOKIE).and_then(|v| v.to_str().ok());
-        let Some((id, token)) = parse_device_cookie(cookie) else { return Ok(None) };
+        let Some((id, token)) = parse_device_cookie(cookie) else {
+            return Ok(None);
+        };
         self.store.verify_device(&id, &token, Some(DeviceKind::Browser)).await
     }
 
@@ -67,7 +75,10 @@ impl Web {
         if !self.store.rename_device(id, name).await? {
             return Ok(false);
         }
-        let _ = self.devices.send(DeviceChange::Renamed { id: id.to_owned(), name: name.to_owned() });
+        let _ = self.devices.send(DeviceChange::Renamed {
+            id: id.to_owned(),
+            name: name.to_owned(),
+        });
         Ok(true)
     }
 }
@@ -109,7 +120,8 @@ fn json(status: u16, body: &impl Serialize, headers: &[(header::HeaderName, Stri
     for (k, v) in headers {
         res = res.header(k, v);
     }
-    res.body(Body::from(serde_json::to_vec(body).unwrap_or_default())).unwrap_or_default()
+    res.body(Body::from(serde_json::to_vec(body).unwrap_or_default()))
+        .unwrap_or_default()
 }
 
 pub fn text(status: u16, body: &'static str) -> Response<Body> {
@@ -141,9 +153,19 @@ struct Req {
 /// The request, and its body apart (a body is not shared between tasks, the rest is).
 fn req(request: Request) -> (Req, Body) {
     let request = request.into_http();
-    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| netallow::normalize(c.0.ip()));
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| netallow::normalize(c.0.ip()));
     let (parts, body) = request.into_parts();
-    (Req { method: parts.method, headers: parts.headers, peer }, body)
+    (
+        Req {
+            method: parts.method,
+            headers: parts.headers,
+            peer,
+        },
+        body,
+    )
 }
 
 impl Req {
@@ -159,18 +181,24 @@ impl Req {
                 return Err(err(403, "cross-origin request"));
             }
         }
-        if self.method != Method::GET && !self.header(header::CONTENT_TYPE).unwrap_or("").starts_with("application/json") {
+        if self.method != Method::GET
+            && !self
+                .header(header::CONTENT_TYPE)
+                .unwrap_or("")
+                .starts_with("application/json")
+        {
             return Err(err(415, "send application/json"));
         }
         Ok(())
     }
-
 }
 
 /// The body as JSON: `{}` when empty.
 async fn read_json(body: Body) -> Result<Value, HttpError> {
     {
-        let bytes = axum::body::to_bytes(body, MAX_BODY).await.map_err(|_| err(413, "request too large"))?;
+        let bytes = axum::body::to_bytes(body, MAX_BODY)
+            .await
+            .map_err(|_| err(413, "request too large"))?;
         if bytes.is_empty() {
             return Ok(Value::Object(serde_json::Map::new()));
         }
@@ -179,25 +207,30 @@ async fn read_json(body: Body) -> Result<Value, HttpError> {
 }
 
 impl Req {
-
     fn https(&self) -> bool {
         self.header(header::HeaderName::from_static("x-forwarded-proto")) == Some("https")
     }
 
     async fn browser(&self) -> Result<Device, HttpError> {
-        web().browser(&self.headers).await?.ok_or_else(|| err(401, "this browser is not registered"))
+        web()
+            .browser(&self.headers)
+            .await?
+            .ok_or_else(|| err(401, "this browser is not registered"))
     }
 }
 
 /// The host (and port, unless it is the scheme's own) of an origin, as `new URL(origin).host`.
-fn url_host(origin: &str) -> Option<String> {
+pub(crate) fn url_host(origin: &str) -> Option<String> {
     let (scheme, rest) = origin.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     if scheme.is_empty() || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h).to_ascii_lowercase();
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, h)| h)
+        .to_ascii_lowercase();
     if authority.is_empty() {
         return None;
     }
@@ -207,7 +240,9 @@ fn url_host(origin: &str) -> Option<String> {
         _ => None,
     };
     Some(match default {
-        Some(port) if authority.ends_with(port) && !authority.ends_with("]") => authority[..authority.len() - port.len()].to_owned(),
+        Some(port) if authority.ends_with(port) && !authority.ends_with("]") => {
+            authority[..authority.len() - port.len()].to_owned()
+        }
         _ => authority,
     })
 }
@@ -275,33 +310,54 @@ async fn pair(request: Request) -> Response<Body> {
     if r.method != Method::POST {
         return not_found().await;
     }
-    answer(async {
-        r.check_same_origin()?;
-        let w = web();
-        let ip = r.peer.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
-        if w.pair_limiter.blocked(&ip, now_ms()) {
-            return Err(err(429, "too many attempts; wait a few minutes"));
+    answer(
+        async {
+            r.check_same_origin()?;
+            let w = web();
+            let ip = r.peer.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
+            if w.pair_limiter.blocked(&ip, now_ms()) {
+                return Err(err(429, "too many attempts; wait a few minutes"));
+            }
+            let https = r.https();
+            let body = read_json(body).await?;
+            let kind = field(&body, "kind")?
+                .and_then(Value::as_str)
+                .and_then(DeviceKind::parse)
+                .ok_or_else(|| err(400, "kind must be browser or machine"))?;
+            let name = clean_name(field(&body, "name")?)?;
+            let consumed = match field(&body, "code")? {
+                Some(Value::String(code)) => w.store.consume_pairing_code(code, now_ms()).await?,
+                _ => false,
+            };
+            if !consumed {
+                w.pair_limiter.fail(&ip, now_ms());
+                return Err(err(400, "the code is wrong, used or expired"));
+            }
+            let (device, token) = w.store.create_device(kind, &name, now_ms()).await?;
+            if kind == DeviceKind::Machine {
+                return Ok(json(
+                    201,
+                    &Paired {
+                        device_id: device.id,
+                        name: device.name,
+                        token: Some(token),
+                    },
+                    &[],
+                ));
+            }
+            let cookie = device_cookie(&device.id, &token, https);
+            Ok(json(
+                201,
+                &Paired {
+                    device_id: device.id,
+                    name: device.name,
+                    token: None,
+                },
+                &[(header::SET_COOKIE, cookie)],
+            ))
         }
-        let https = r.https();
-        let body = read_json(body).await?;
-        let kind = field(&body, "kind")?.and_then(Value::as_str).and_then(DeviceKind::parse).ok_or_else(|| err(400, "kind must be browser or machine"))?;
-        let name = clean_name(field(&body, "name")?)?;
-        let consumed = match field(&body, "code")? {
-            Some(Value::String(code)) => w.store.consume_pairing_code(code, now_ms()).await?,
-            _ => false,
-        };
-        if !consumed {
-            w.pair_limiter.fail(&ip, now_ms());
-            return Err(err(400, "the code is wrong, used or expired"));
-        }
-        let (device, token) = w.store.create_device(kind, &name, now_ms()).await?;
-        if kind == DeviceKind::Machine {
-            return Ok(json(201, &Paired { device_id: device.id, name: device.name, token: Some(token) }, &[]));
-        }
-        let cookie = device_cookie(&device.id, &token, https);
-        Ok(json(201, &Paired { device_id: device.id, name: device.name, token: None }, &[(header::SET_COOKIE, cookie)]))
-    }
-    .await)
+        .await,
+    )
 }
 
 #[derive(Serialize)]
@@ -319,11 +375,23 @@ async fn me(request: Request) -> Response<Body> {
     if r.method != Method::GET {
         return not_found().await;
     }
-    answer(async {
-        let d = r.browser().await?;
-        Ok(json(200, &Me { id: d.id, kind: d.kind, name: d.name, created_at: d.created_at, current: true }, &[]))
-    }
-    .await)
+    answer(
+        async {
+            let d = r.browser().await?;
+            Ok(json(
+                200,
+                &Me {
+                    id: d.id,
+                    kind: d.kind,
+                    name: d.name,
+                    created_at: d.created_at,
+                    current: true,
+                },
+                &[],
+            ))
+        }
+        .await,
+    )
 }
 
 async fn logout(request: Request) -> Response<Body> {
@@ -331,13 +399,15 @@ async fn logout(request: Request) -> Response<Body> {
     if r.method != Method::POST {
         return not_found().await;
     }
-    answer(async {
-        r.check_same_origin()?;
-        let d = r.browser().await?;
-        web().revoke_device(&d.id).await?;
-        Ok(json(200, &OK, &[(header::SET_COOKIE, clear_device_cookie())]))
-    }
-    .await)
+    answer(
+        async {
+            r.check_same_origin()?;
+            let d = r.browser().await?;
+            web().revoke_device(&d.id).await?;
+            Ok(json(200, &OK, &[(header::SET_COOKIE, clear_device_cookie())]))
+        }
+        .await,
+    )
 }
 
 #[derive(Serialize)]
@@ -352,13 +422,23 @@ async fn devices(request: Request) -> Response<Body> {
     if r.method != Method::GET {
         return not_found().await;
     }
-    answer(async {
-        let me = r.browser().await?;
-        let list: Vec<Listed> =
-            web().store.list_devices().await?.into_iter().map(|d| Listed { current: d.id == me.id, device: d }).collect();
-        Ok(json(200, &list, &[]))
-    }
-    .await)
+    answer(
+        async {
+            let me = r.browser().await?;
+            let list: Vec<Listed> = web()
+                .store
+                .list_devices()
+                .await?
+                .into_iter()
+                .map(|d| Listed {
+                    current: d.id == me.id,
+                    device: d,
+                })
+                .collect();
+            Ok(json(200, &list, &[]))
+        }
+        .await,
+    )
 }
 
 async fn pairing_codes(request: Request) -> Response<Body> {
@@ -366,18 +446,26 @@ async fn pairing_codes(request: Request) -> Response<Body> {
     if r.method != Method::POST {
         return not_found().await;
     }
-    answer(async {
-        r.check_same_origin()?;
-        let d = r.browser().await?;
-        let code = web().store.create_pairing_code(&format!("device:{}", d.id), now_ms()).await?;
-        Ok(json(201, &code, &[]))
-    }
-    .await)
+    answer(
+        async {
+            r.check_same_origin()?;
+            let d = r.browser().await?;
+            let code = web()
+                .store
+                .create_pairing_code(&format!("device:{}", d.id), now_ms())
+                .await?;
+            Ok(json(201, &code, &[]))
+        }
+        .await,
+    )
 }
 
 /// A device id as the TypeScript gasho-hub's route takes it: 36 of 0-9, a-f and "-".
 fn is_device_id(id: &str) -> bool {
-    id.len() == 36 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
+    id.len() == 36
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
 }
 
 async fn device(request: Request) -> Response<Body> {
@@ -387,25 +475,31 @@ async fn device(request: Request) -> Response<Body> {
     if !is_device_id(&id) || !(r.method == Method::PATCH || r.method == Method::DELETE) {
         return not_found().await;
     }
-    answer(async {
-        r.check_same_origin()?;
-        let me = r.browser().await?;
-        let w = web();
-        if r.method == Method::DELETE {
-            if !w.revoke_device(&id).await? {
+    answer(
+        async {
+            r.check_same_origin()?;
+            let me = r.browser().await?;
+            let w = web();
+            if r.method == Method::DELETE {
+                if !w.revoke_device(&id).await? {
+                    return Err(err(404, "no such device"));
+                }
+                let headers = if id == me.id {
+                    vec![(header::SET_COOKIE, clear_device_cookie())]
+                } else {
+                    vec![]
+                };
+                return Ok(json(200, &OK, &headers));
+            }
+            let body = read_json(body).await?;
+            let name = clean_name(field(&body, "name")?)?;
+            if !w.rename_device(&id, &name).await? {
                 return Err(err(404, "no such device"));
             }
-            let headers = if id == me.id { vec![(header::SET_COOKIE, clear_device_cookie())] } else { vec![] };
-            return Ok(json(200, &OK, &headers));
+            Ok(json(200, &OK, &[]))
         }
-        let body = read_json(body).await?;
-        let name = clean_name(field(&body, "name")?)?;
-        if !w.rename_device(&id, &name).await? {
-            return Err(err(404, "no such device"));
-        }
-        Ok(json(200, &OK, &[]))
-    }
-    .await)
+        .await,
+    )
 }
 
 // ---- files ----
@@ -505,8 +599,18 @@ async fn serve_static(web_dist: &Path, pathname: &str) -> Response<Body> {
     let served = file.strip_prefix(&root).map(Path::to_path_buf).unwrap_or_default();
     let hashed = served.starts_with("assets");
     let worker = served == Path::new("sw.js");
-    let cache = if worker { "no-store" } else if hashed { "public, max-age=31536000, immutable" } else { "no-cache" };
-    send_file(&file, &[(header::CONTENT_TYPE, mime_of(&file)), (header::CACHE_CONTROL, cache)]).await
+    let cache = if worker {
+        "no-store"
+    } else if hashed {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    send_file(
+        &file,
+        &[(header::CONTENT_TYPE, mime_of(&file)), (header::CACHE_CONTROL, cache)],
+    )
+    .await
 }
 
 /// Any path but `/api/`: the plugins' files, the media of sessions, and the screen.
@@ -522,8 +626,36 @@ pub async fn files(request: axum::extract::Request) -> Response<Body> {
                 return text(500, "internal error");
             }
         }
-        // The plugins (plugins.rs) and the media of sessions (the relay) come with their parts of step 4.
-        return text(404, "not found");
+        if pathname.starts_with("/media/") {
+            return crate::media::serve(request).await;
+        }
+        // A plugin's files: /plugins/<id>/<hash>/<file>. The hash is the version, so a file never changes under its
+        // URL.
+        let parts: Option<Vec<String>> = pathname["/plugins/".len()..]
+            .split('/')
+            .map(crate::auth::decode_uri_component)
+            .collect();
+        let file = parts.and_then(|p| {
+            let (id, hash) = (
+                p.first().cloned().unwrap_or_default(),
+                p.get(1).cloned().unwrap_or_default(),
+            );
+            let rest = p.get(2..).map(|r| r.join("/")).unwrap_or_default();
+            crate::plugins::registry()?.file_path(&id, &hash, &rest)
+        });
+        let Some(file) = file else {
+            return text(404, "not found");
+        };
+        let mime = mime_of(&file);
+        return send_file(
+            &file,
+            &[
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "private, max-age=31536000, immutable"),
+                (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            ],
+        )
+        .await;
     }
     serve_static(&w.web_dist, &pathname).await
 }

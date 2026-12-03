@@ -113,6 +113,9 @@ export class Hub {
       if (proc.exitCode !== null) throw new Error(`the Gasho server ended with ${proc.exitCode} while starting:\n${this.log}`);
       try {
         await fetch(`${this.url}/api/health`, { signal: AbortSignal.timeout(1000) });
+        // The catalog is read as it starts (with a gh that fails at once, unless a scenario says otherwise): over
+        // before a browser connects, so that its snapshot does not depend on how fast that was.
+        await new Promise((r) => setTimeout(r, 300));
         return;
       } catch {
         if (Date.now() > until) throw new Error(`the Gasho server did not answer in 20 s:\n${this.log}`);

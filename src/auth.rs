@@ -39,15 +39,25 @@ pub fn same_hash(a: &str, b: &str) -> bool {
 /// "ABCD-EF23": 8 characters from a 31-letter alphabet.
 pub fn new_pairing_code() -> String {
     let mut rng = rand::rng();
-    let s: String = (0..8).map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char).collect();
+    let s: String = (0..8)
+        .map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char)
+        .collect();
     format!("{}-{}", &s[..4], &s[4..])
 }
 
 /// Takes lower case, spaces and missing hyphens.
 pub fn normalize_code(input: &str) -> String {
     // toUpperCase, then only A-Z and 0-9 are kept.
-    let s: String = input.to_uppercase().chars().filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit()).collect();
-    if s.len() == 8 { format!("{}-{}", &s[..4], &s[4..]) } else { s }
+    let s: String = input
+        .to_uppercase()
+        .chars()
+        .filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        .collect();
+    if s.len() == 8 {
+        format!("{}-{}", &s[..4], &s[4..])
+    } else {
+        s
+    }
 }
 
 /// The cookies of a `Cookie` header. A value that is not URI-encoded (set by another app on the same host name) is
@@ -62,7 +72,10 @@ pub fn parse_cookies(header: Option<&str>) -> HashMap<String, String> {
             continue;
         }
         let value = part[i + 1..].trim();
-        out.insert(key.to_owned(), decode_uri_component(value).unwrap_or_else(|| value.to_owned()));
+        out.insert(
+            key.to_owned(),
+            decode_uri_component(value).unwrap_or_else(|| value.to_owned()),
+        );
     }
     out
 }
@@ -116,12 +129,17 @@ pub struct RateLimiter {
 
 impl RateLimiter {
     pub fn new(limit: u32, window_ms: i64) -> Self {
-        Self { limit, window_ms, hits: Mutex::new(HashMap::new()) }
+        Self {
+            limit,
+            window_ms,
+            hits: Mutex::new(HashMap::new()),
+        }
     }
 
     pub fn blocked(&self, key: &str, now: i64) -> bool {
         let hits = self.hits.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        hits.get(key).is_some_and(|&(count, reset_at)| reset_at > now && count >= self.limit)
+        hits.get(key)
+            .is_some_and(|&(count, reset_at)| reset_at > now && count >= self.limit)
     }
 
     pub fn fail(&self, key: &str, now: i64) {
@@ -137,7 +155,9 @@ impl RateLimiter {
 
 /// Milliseconds since 1970, as Date.now().
 pub fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 #[cfg(test)]
@@ -157,7 +177,10 @@ mod tests {
 
     #[test]
     fn cookies() {
-        assert_eq!(parse_device_cookie(Some("a=1; b = 2; gasho_device=id.tok")), Some(("id".into(), "tok".into())));
+        assert_eq!(
+            parse_device_cookie(Some("a=1; b = 2; gasho_device=id.tok")),
+            Some(("id".into(), "tok".into()))
+        );
         assert_eq!(parse_device_cookie(Some("gasho_device=nodot")), None);
         assert_eq!(parse_device_cookie(Some("gasho_device=.x")), None);
         assert_eq!(parse_device_cookie(Some("gasho_device=x.")), None);

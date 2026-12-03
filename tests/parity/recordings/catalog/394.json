@@ -1,0 +1,182 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "checkedAt": "<time>",
+            "plugins": [
+              {
+                "api": "1.0",
+                "daemon": true,
+                "file": "hello-2.0.0.tgz",
+                "id": "hello",
+                "name": "Hello",
+                "release": "hello-v2.0.0",
+                "sha256": "0ee993169840da1fcb3c9e1ad1a91cd55e69af7743899a657b905cec17f9aaa2",
+                "size": 348,
+                "version": "2.0.0"
+              }
+            ],
+            "repo": "o/plugins",
+            "updatedAt": "<time>"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [
+            {
+              "daemon": {},
+              "dev": true,
+              "enabled": true,
+              "hash": "f9cfc796f5ac3cee",
+              "id": "hello",
+              "manifest": {
+                "api": "1.0",
+                "daemon": {
+                  "js": "daemon.js"
+                },
+                "id": "hello",
+                "methods": {
+                  "greet": {
+                    "kind": "read"
+                  }
+                },
+                "name": "Hello",
+                "settings": {
+                  "interval": {
+                    "default": 60,
+                    "label": "間隔",
+                    "scope": "server",
+                    "type": "number"
+                  }
+                },
+                "version": "1.0.0",
+                "web": {
+                  "js": "web.js"
+                }
+              },
+              "shared": {},
+              "values": {
+                "interval": 60
+              },
+              "web": {
+                "js": "/plugins/hello/f9cfc796f5ac3cee/web.js"
+              }
+            }
+          ],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "out": {
+          "plugin": "hello",
+          "requestId": "u1",
+          "type": "plugin.update"
+        }
+      },
+      {
+        "in": {
+          "requestId": "u1",
+          "result": {
+            "error": "開発中のプラグイン（リンクしたもの）は、カタログから更新しません。",
+            "ok": false
+          },
+          "type": "plugin.result"
+        }
+      },
+      {
+        "out": {
+          "plugin": "hello",
+          "requestId": "r1",
+          "type": "plugin.remove"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:plugin.remove",
+            "machine": "",
+            "sessionId": "",
+            "summary": "Hello [link] (by <uuid-1>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "requestId": "r1",
+          "result": {
+            "ok": true
+          },
+          "type": "plugin.result"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "plugins folder": []
+      },
+      {
+        "the developed folder stays": [
+          "daemon.js",
+          "gasho-plugin.json",
+          "web.js"
+        ]
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "catalog.test.ts:394",
+  "title": "a plugin being developed (a link) is not updated from the catalog, and removing it removes only the link"
+}

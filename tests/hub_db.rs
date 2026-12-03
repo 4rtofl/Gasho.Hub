@@ -55,13 +55,21 @@ fn seeded(dir: &Path) -> (PathBuf, Value) {
         .current_dir(root())
         .output()
         .expect("Node 24 runs tests/hub-db/seed.ts");
-    assert!(out.status.success(), "seed.ts: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "seed.ts: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let manifest = std::fs::read_to_string(file.with_extension("db.json")).unwrap();
     (file, serde_json::from_str(&manifest).unwrap())
 }
 
 async fn count(db: &AnyConnection, table: &str) -> i64 {
-    db.query(AssertSqlSafe(format!("SELECT count(*) FROM \"{table}\""))).scalar().await.unwrap().unwrap_or(0)
+    db.query(AssertSqlSafe(format!("SELECT count(*) FROM \"{table}\"")))
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap_or(0)
 }
 
 async fn tables(db: &AnyConnection) -> Vec<String> {
@@ -76,10 +84,21 @@ async fn tables(db: &AnyConnection) -> Vec<String> {
 async fn schema(db: &AnyConnection) -> Schema {
     let mut out = Schema::new();
     for table in tables(db).await {
-        let rows = db.query(AssertSqlSafe(format!("PRAGMA table_info(\"{table}\")"))).select().await.unwrap();
+        let rows = db
+            .query(AssertSqlSafe(format!("PRAGMA table_info(\"{table}\")")))
+            .select()
+            .await
+            .unwrap();
         let columns = rows
             .iter()
-            .map(|c| (c.try_get("name").unwrap(), c.try_get("type").unwrap(), c.try_get::<i64>("notnull").unwrap() == 1, c.try_get("pk").unwrap()))
+            .map(|c| {
+                (
+                    c.try_get("name").unwrap(),
+                    c.try_get("type").unwrap(),
+                    c.try_get::<i64>("notnull").unwrap() == 1,
+                    c.try_get("pk").unwrap(),
+                )
+            })
             .collect();
         out.insert(table, columns);
     }
@@ -96,18 +115,34 @@ async fn counts(db: &AnyConnection) -> BTreeMap<String, i64> {
 }
 
 async fn min_schema(db: &AnyConnection) -> i64 {
-    let v: Option<String> = db.query("SELECT value FROM meta WHERE key = 'min_schema'").scalar().await.unwrap();
+    let v: Option<String> = db
+        .query("SELECT value FROM meta WHERE key = 'min_schema'")
+        .scalar()
+        .await
+        .unwrap();
     v.and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
 /// Leaves a database in HUB_DB_DIR as `name`, with its manifest, for the TypeScript gasho-hub to open.
 async fn leave(file: &Path, name: &str, manifest: &Value) {
-    let Some(dir) = std::env::var_os("HUB_DB_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = std::env::var_os("HUB_DB_DIR").map(PathBuf::from) else {
+        return;
+    };
     // Into the file itself, so that a copy of it is the whole database.
-    on(file, async |db| db.query("PRAGMA wal_checkpoint(TRUNCATE)").unprepared().await.map(|_| ())).await;
+    on(file, async |db| {
+        db.query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unprepared()
+            .await
+            .map(|_| ())
+    })
+    .await;
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(file, dir.join(name)).unwrap();
-    std::fs::write(dir.join(format!("{name}.json")), serde_json::to_string_pretty(manifest).unwrap()).unwrap();
+    std::fs::write(
+        dir.join(format!("{name}.json")),
+        serde_json::to_string_pretty(manifest).unwrap(),
+    )
+    .unwrap();
 }
 
 fn empty_manifest() -> Value {
@@ -126,7 +161,14 @@ fn release_schema(file: &Path) -> (i64, Schema) {
             .as_array()
             .unwrap()
             .iter()
-            .map(|c| (c["name"].as_str().unwrap().to_owned(), c["type"].as_str().unwrap().to_owned(), c["notnull"].as_bool().unwrap(), c["pk"].as_i64().unwrap()))
+            .map(|c| {
+                (
+                    c["name"].as_str().unwrap().to_owned(),
+                    c["type"].as_str().unwrap().to_owned(),
+                    c["notnull"].as_bool().unwrap(),
+                    c["pk"].as_i64().unwrap(),
+                )
+            })
             .collect();
         out.insert(table.clone(), columns);
     }
@@ -142,11 +184,15 @@ async fn an_empty_database_gets_the_tables_of_schema_7() {
         Ok((db::user_version(&db).await?, schema(&db).await))
     })
     .await;
-    assert!(db::SCHEMA_VERSION >= 7);
+    const { assert!(db::SCHEMA_VERSION >= 7) };
     assert_eq!(version, db::SCHEMA_VERSION);
     let (_, ts) = release_schema(&root().join("tests/schema/0.28.1.json"));
     for (table, columns) in &ts {
-        assert_eq!(got.get(table), Some(columns), "table {table} as the TypeScript gasho-hub 0.28.1 makes it");
+        assert_eq!(
+            got.get(table),
+            Some(columns),
+            "table {table} as the TypeScript gasho-hub 0.28.1 makes it"
+        );
     }
     leave(&file, "empty.db", &empty_manifest()).await;
 }
@@ -162,7 +208,10 @@ async fn a_hub_db_of_the_typescript_gasho_hub_keeps_its_rows_and_its_version() {
     })
     .await;
     assert!(ran > 0, "the migrations ran on it");
-    assert!(after_version >= before_version, "user_version went down from {before_version} to {after_version}");
+    assert!(
+        after_version >= before_version,
+        "user_version went down from {before_version} to {after_version}"
+    );
     for (table, n) in &before {
         assert_eq!(after.get(table), Some(n), "rows of {table}");
     }
@@ -208,12 +257,25 @@ async fn no_migration_leaves_user_version_below_7_or_lowers_it() {
         for k in 1..=steps.len() {
             let some = Migrations::__new(0, false, steps[..k].to_vec());
             let version = on(&file, async |db| {
-                Migrator { connection: db.clone(), migrations: &some }.migrate(|_| {}).await?;
+                Migrator {
+                    connection: db.clone(),
+                    migrations: &some,
+                }
+                .migrate(|_| {})
+                .await?;
                 db::user_version(&db).await
             })
             .await;
-            assert!(version >= 7, "{}: user_version {version} after {k} migrations", file.display());
-            assert!(version >= last, "{}: user_version went down from {last} to {version}", file.display());
+            assert!(
+                version >= 7,
+                "{}: user_version {version} after {k} migrations",
+                file.display()
+            );
+            assert!(
+                version >= last,
+                "{}: user_version went down from {last} to {version}",
+                file.display()
+            );
             last = version;
         }
     }
@@ -228,7 +290,10 @@ async fn a_table_or_column_gone_or_changed_needs_min_schema_raised() {
         Ok((schema(&db).await, min_schema(&db).await))
     })
     .await;
-    let mut releases: Vec<_> = std::fs::read_dir(root().join("tests/schema")).unwrap().map(|e| e.unwrap().path()).collect();
+    let mut releases: Vec<_> = std::fs::read_dir(root().join("tests/schema"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
     releases.sort();
     assert!(!releases.is_empty(), "tests/schema has no release");
     for release in releases {
@@ -242,7 +307,9 @@ async fn a_table_or_column_gone_or_changed_needs_min_schema_raised() {
             for column in columns {
                 match current.iter().find(|c| c.0 == column.0) {
                     None => changes.push(format!("column {table}.{} is gone", column.0)),
-                    Some(c) if c != column => changes.push(format!("column {table}.{} changed: {column:?} → {c:?}", column.0)),
+                    Some(c) if c != column => {
+                        changes.push(format!("column {table}.{} changed: {column:?} → {c:?}", column.0))
+                    }
                     Some(_) => {}
                 }
             }
@@ -263,15 +330,27 @@ async fn a_database_only_a_newer_gasho_hub_may_open_is_refused_and_left_as_it_wa
     let newer = db::SCHEMA_VERSION + 1;
     let migrations = app::migrations();
     let before = on(&file, async |db| {
-        db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('min_schema', ?)").bind(newer.to_string()).statement().await?;
-        db.query(AssertSqlSafe(format!("PRAGMA user_version = {newer}"))).unprepared().await?;
+        db.query("INSERT OR REPLACE INTO meta (key, value) VALUES ('min_schema', ?)")
+            .bind(newer.to_string())
+            .statement()
+            .await?;
+        db.query(AssertSqlSafe(format!("PRAGMA user_version = {newer}")))
+            .unprepared()
+            .await?;
         Ok((schema(&db).await, counts(&db).await))
     })
     .await;
     let app = app::configure(&file).create();
-    let refused = app.scope(async || db::migrate(&laravel::db::default_connection()?, &migrations).await).await;
-    let error = refused.expect_err("a database with min_schema above this gasho-hub's schema was opened").to_string();
-    assert!(error.contains(&format!("schema {newer} 以上の新しい Gasho サーバーでしか開けません")), "{error}");
+    let refused = app
+        .scope(async || db::migrate(&laravel::db::default_connection()?, &migrations).await)
+        .await;
+    let error = refused
+        .expect_err("a database with min_schema above this gasho-hub's schema was opened")
+        .to_string();
+    assert!(
+        error.contains(&format!("schema {newer} 以上の新しい Gasho サーバーでしか開けません")),
+        "{error}"
+    );
     let after = on(&file, async |db| Ok((schema(&db).await, counts(&db).await))).await;
     assert_eq!(before, after, "refusing it changed the database");
     let mut refuses = manifest;

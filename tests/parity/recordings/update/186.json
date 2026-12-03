@@ -1,0 +1,761 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": true,
+            "daemonVersion": "0.21.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "0.21.0",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": false,
+              "command": "npx @4rtofl/gasho-daemon@latest service install",
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "reason": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "r-0.21.0",
+          "type": "daemon.update",
+          "version": "0.22.0"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "r-0.21.0",
+          "result": {
+            "error": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": false,
+            "daemonVersion": "0.21.0",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": false,
+              "command": "npx @4rtofl/gasho-daemon@latest service install",
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "reason": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "0.21.1",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "0.21.1",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": false,
+              "command": "npx @4rtofl/gasho-daemon@latest service install",
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "reason": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "r-0.21.1",
+          "type": "daemon.update",
+          "version": "0.22.0"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "r-0.21.1",
+          "result": {
+            "error": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": false,
+            "daemonVersion": "0.21.1",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": false,
+              "command": "npx @4rtofl/gasho-daemon@latest service install",
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "reason": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "0.21.2",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "0.21.2",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": true,
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "installed": [
+                "0.20.0"
+              ],
+              "previous": "0.20.0"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "r-0.21.2",
+          "type": "daemon.update",
+          "version": "0.22.0"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:daemon.update",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "0.21.2 → 0.22.0 (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "r-0.21.2",
+          "result": {
+            "ok": true
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": false,
+            "daemonVersion": "0.21.2",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": true,
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "installed": [
+                "0.20.0"
+              ],
+              "previous": "0.20.0"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "0.9.30",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "0.9.30",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": false,
+              "command": "npx @4rtofl/gasho-daemon@latest service install",
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "reason": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "r-0.9.30",
+          "type": "daemon.update",
+          "version": "0.22.0"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "r-0.9.30",
+          "result": {
+            "error": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": false,
+            "daemonVersion": "0.9.30",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": false,
+              "command": "npx @4rtofl/gasho-daemon@latest service install",
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "reason": "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "1.0.0",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": true,
+            "daemonVersion": "1.0.0",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": true,
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "installed": [
+                "0.20.0"
+              ],
+              "previous": "0.20.0"
+            }
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "r-1.0.0",
+          "type": "daemon.update",
+          "version": "0.22.0"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:daemon.update",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "1.0.0 → 0.22.0 (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "r-1.0.0",
+          "result": {
+            "ok": true
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "connected": false,
+            "daemonVersion": "1.0.0",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "update": {
+              "canUpdate": true,
+              "failed": {
+                "at": 1,
+                "error": "E404",
+                "version": "0.22.0"
+              },
+              "installed": [
+                "0.20.0"
+              ],
+              "previous": "0.20.0"
+            }
+          },
+          "type": "machine"
+        }
+      }
+    ],
+    "daemon:0.21.0": [
+      {
+        "out": {
+          "daemonVersion": "0.21.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "out": {
+          "canLaunch": true,
+          "folders": [],
+          "type": "capabilities",
+          "update": {
+            "canUpdate": true,
+            "failed": {
+              "at": 1,
+              "error": "E404",
+              "version": "0.22.0"
+            },
+            "installed": [
+              "0.20.0"
+            ],
+            "previous": "0.20.0"
+          }
+        }
+      },
+      {
+        "closed": 1005
+      }
+    ],
+    "daemon:0.21.1": [
+      {
+        "out": {
+          "daemonVersion": "0.21.1",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "out": {
+          "canLaunch": true,
+          "folders": [],
+          "type": "capabilities",
+          "update": {
+            "canUpdate": true,
+            "failed": {
+              "at": 1,
+              "error": "E404",
+              "version": "0.22.0"
+            },
+            "installed": [
+              "0.20.0"
+            ],
+            "previous": "0.20.0"
+          }
+        }
+      },
+      {
+        "closed": 1005
+      }
+    ],
+    "daemon:0.21.2": [
+      {
+        "out": {
+          "daemonVersion": "0.21.2",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "out": {
+          "canLaunch": true,
+          "folders": [],
+          "type": "capabilities",
+          "update": {
+            "canUpdate": true,
+            "failed": {
+              "at": 1,
+              "error": "E404",
+              "version": "0.22.0"
+            },
+            "installed": [
+              "0.20.0"
+            ],
+            "previous": "0.20.0"
+          }
+        }
+      },
+      {
+        "in": {
+          "requestId": "<uuid-3>",
+          "type": "daemon.update",
+          "version": "0.22.0"
+        }
+      },
+      {
+        "out": {
+          "requestId": "<uuid-3>",
+          "result": {
+            "ok": true
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "closed": 1005
+      }
+    ],
+    "daemon:0.9.30": [
+      {
+        "out": {
+          "daemonVersion": "0.9.30",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "out": {
+          "canLaunch": true,
+          "folders": [],
+          "type": "capabilities",
+          "update": {
+            "canUpdate": true,
+            "failed": {
+              "at": 1,
+              "error": "E404",
+              "version": "0.22.0"
+            },
+            "installed": [
+              "0.20.0"
+            ],
+            "previous": "0.20.0"
+          }
+        }
+      },
+      {
+        "closed": 1005
+      }
+    ],
+    "daemon:1.0.0": [
+      {
+        "out": {
+          "daemonVersion": "1.0.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "out": {
+          "canLaunch": true,
+          "folders": [],
+          "type": "capabilities",
+          "update": {
+            "canUpdate": true,
+            "failed": {
+              "at": 1,
+              "error": "E404",
+              "version": "0.22.0"
+            },
+            "installed": [
+              "0.20.0"
+            ],
+            "previous": "0.20.0"
+          }
+        }
+      },
+      {
+        "in": {
+          "requestId": "<uuid-4>",
+          "type": "daemon.update",
+          "version": "0.22.0"
+        }
+      },
+      {
+        "out": {
+          "requestId": "<uuid-4>",
+          "result": {
+            "ok": true
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "closed": 1005
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-2>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "update.test.ts:186",
+  "title": "a gasho-daemon from before the package was renamed is told to be moved by hand, not updated"
+}

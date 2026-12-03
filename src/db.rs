@@ -23,7 +23,10 @@ pub async fn check_min_schema(db: &AnyConnection) -> laravel::Result<()> {
     if !db.schema().has_table("meta").await? {
         return Ok(());
     }
-    let min: Option<String> = db.query("SELECT value FROM meta WHERE key = 'min_schema'").scalar().await?;
+    let min: Option<String> = db
+        .query("SELECT value FROM meta WHERE key = 'min_schema'")
+        .scalar()
+        .await?;
     let min = min.and_then(|m| m.parse::<i64>().ok()).unwrap_or(0);
     if min > SCHEMA_VERSION {
         return Err(laravel::abort_with(
@@ -54,10 +57,20 @@ pub async fn user_version(db: &AnyConnection) -> laravel::Result<i64> {
 pub async fn migrate(db: &AnyConnection, migrations: &Migrations) -> laravel::Result<usize> {
     check_min_schema(db).await?;
     db.query("PRAGMA journal_mode = WAL").unprepared().await?;
-    let ran = Migrator { connection: db.clone(), migrations }.migrate(|_| {}).await?;
+    let ran = Migrator {
+        connection: db.clone(),
+        migrations,
+    }
+    .migrate(|_| {})
+    .await?;
     let version = user_version(db).await?;
     if version < 7 {
-        return Err(laravel::abort_with(500, format!("hub.db の user_version が {version} です。7 より小さいと、TypeScript 版の gasho-hub がマシン・イベント・通知を消します。")));
+        return Err(laravel::abort_with(
+            500,
+            format!(
+                "hub.db の user_version が {version} です。7 より小さいと、TypeScript 版の gasho-hub がマシン・イベント・通知を消します。"
+            ),
+        ));
     }
     Ok(ran)
 }
