@@ -817,4 +817,48 @@ mod tests {
         assert!(!is_base64("a=b="));
         assert_eq!(base64_bytes("aGk="), 2);
     }
+
+    /// apps/hub/test/hub.test.ts:1204 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn validate_command_checks_an_answer_to_a_permission_request() {
+        let ok = json!({ "type": "permission.answer", "sessionId": "s1", "permissionId": "p1", "decision": "allow" });
+        let with = |extra: Value| {
+            let mut c = ok.clone();
+            for (k, v) in extra.as_object().unwrap() {
+                c[k] = v.clone();
+            }
+            validate_command(&c)
+        };
+        assert_eq!(validate_command(&ok), None);
+        assert_eq!(with(json!({ "decision": "always" })), None);
+        assert!(with(json!({ "permissionId": "" })).is_some());
+        assert!(with(json!({ "decision": "maybe" })).is_some());
+        // Answers to Claude's questions, the mode an approved plan goes on in, and what to tell Claude on a denial.
+        assert_eq!(
+            with(json!({ "answers": [{ "picked": [1] }, { "picked": [0, 2], "text": "ほかにも" }] })),
+            None
+        );
+        assert_eq!(
+            with(json!({ "answers": [{ "picked": [], "text": "どちらでもない" }] })),
+            None
+        );
+        assert!(with(json!({ "answers": [] })).is_some());
+        assert!(with(json!({ "answers": [{ "picked": [-1] }] })).is_some());
+        assert!(with(json!({ "answers": [{ "picked": [1.5] }] })).is_some());
+        assert!(with(json!({ "answers": [{ "picked": "1" }] })).is_some());
+        assert!(with(json!({ "answers": [{ "picked": [], "text": 3 }] })).is_some());
+        assert!(
+            with(json!({ "answers": [{ "picked": [], "text": "あ".repeat(4001) }] }))
+                .unwrap_or_default()
+                .contains("4000文字まで")
+        );
+        assert_eq!(with(json!({ "mode": "auto" })), None);
+        assert_eq!(with(json!({ "mode": "default" })), None);
+        assert!(with(json!({ "mode": "bypassPermissions" })).is_some());
+        assert_eq!(
+            with(json!({ "decision": "deny", "message": "ファイル名を変えて" })),
+            None
+        );
+        assert!(with(json!({ "decision": "deny", "message": "x".repeat(20_001) })).is_some());
+    }
 }

@@ -1,6 +1,6 @@
 //! gasho-hub's settings: the environment variables of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57,
 //! apps/hub/src/config.ts), with the same defaults.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::netallow;
 
@@ -26,14 +26,19 @@ fn home() -> PathBuf {
 /// hub.env, the Gasho server's own settings (GASHO_HUB_PORT and the like): GASHO_HUB_ENV, or
 /// `$XDG_CONFIG_HOME/gasho/hub.env` (`~/.config/gasho/hub.env`); none for GASHO_HUB_ENV=off.
 pub fn env_file() -> Option<PathBuf> {
-    match std::env::var_os("GASHO_HUB_ENV") {
+    env_file_of(|name| std::env::var_os(name))
+}
+
+/// [`env_file`], with the environment `env` reads.
+pub fn env_file_of(env: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    match env("GASHO_HUB_ENV") {
         Some(v) if v == "off" => None,
         Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
         _ => {
-            let config = std::env::var_os("XDG_CONFIG_HOME")
+            let config = env("XDG_CONFIG_HOME")
                 .filter(|c| !c.is_empty())
                 .map(PathBuf::from)
-                .unwrap_or_else(|| home().join(".config"));
+                .unwrap_or_else(|| env("HOME").map(PathBuf::from).unwrap_or_default().join(".config"));
             Some(config.join("gasho").join("hub.env"))
         }
     }
@@ -95,7 +100,22 @@ pub fn parse_env(text: &str) -> Vec<(String, String)> {
 /// said on standard error. Called first, before any thread starts.
 pub fn load_env_file() {
     let Some(file) = env_file() else { return };
-    let text = match std::fs::read(&file) {
+    read_env_file(
+        &file,
+        |key, value| {
+            if std::env::var_os(key).is_none() {
+                // SAFETY: called at the start of main, before any other thread runs.
+                unsafe { std::env::set_var(key, value) };
+            }
+        },
+        |said| eprintln!("{said}"),
+    );
+}
+
+/// Reads the env file `file`, giving each name and value to `set`; what cannot be read is given to `say`, but for a
+/// file that is not there.
+pub fn read_env_file(file: &Path, mut set: impl FnMut(&str, &str), say: impl FnOnce(String)) {
+    let text = match std::fs::read(file) {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         // Node.js's loadEnvFile says ENOENT for a file it may not read, too, and the TypeScript gasho-hub says nothing
         // of either.
@@ -108,26 +128,21 @@ pub fn load_env_file() {
             return;
         }
         Err(e) if e.raw_os_error() == Some(21) => {
-            eprintln!(
+            return say(format!(
                 "could not read {0}: Contents of '{0}' should be a valid string.",
                 file.display()
-            );
-            return;
+            ));
         }
         Err(e) => {
-            eprintln!(
+            return say(format!(
                 "could not read {}: {}",
                 file.display(),
-                crate::js::node_error(&e, "open", &file)
-            );
-            return;
+                crate::js::node_error(&e, "open", file)
+            ));
         }
     };
     for (key, value) in parse_env(&text) {
-        if std::env::var_os(&key).is_none() {
-            // SAFETY: called at the start of main, before any other thread runs.
-            unsafe { std::env::set_var(&key, value) };
-        }
+        set(&key, &value);
     }
 }
 
@@ -199,7 +214,7 @@ impl Config {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_env;
+    use super::*;
 
     #[test]
     fn env_files_read_as_node_reads_them() {
@@ -217,5 +232,59 @@ mod tests {
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
         assert_eq!(got, want);
+    }
+
+    /// apps/hub/test/service.test.ts:162 (4rtofl/Gasho 3cbef57): hub.env is read into the environment, a value set in
+    /// the shell wins, and only a file that is there but unreadable is reported. The environment is a map here.
+    #[test]
+    fn hub_env_is_read_a_value_set_in_the_shell_wins_and_only_a_file_there_but_unreadable_is_reported() {
+        let dir = std::env::temp_dir().join(format!("gasho-hub-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("hub.env");
+        std::fs::write(&file, "GASHO_TEST_FROM_FILE=file\nGASHO_TEST_SET=file\n").unwrap();
+        let mut env: std::collections::HashMap<String, String> =
+            [("GASHO_TEST_SET".to_owned(), "shell".to_owned())].into();
+        let mut said: Vec<String> = Vec::new();
+        let mut load = |file: &Path, env: &mut std::collections::HashMap<String, String>| {
+            read_env_file(
+                file,
+                |k, v| {
+                    env.entry(k.to_owned()).or_insert_with(|| v.to_owned());
+                },
+                |s| said.push(s),
+            );
+        };
+        load(&file, &mut env);
+        assert_eq!(env["GASHO_TEST_FROM_FILE"], "file");
+        assert_eq!(env["GASHO_TEST_SET"], "shell");
+        load(&dir.join("none.env"), &mut env);
+        load(&dir, &mut env);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].starts_with(&format!("could not read {}: ", dir.display())),
+            "{}",
+            said[0]
+        );
+
+        let of = |pairs: &[(&str, &str)]| {
+            let map: std::collections::HashMap<String, String> =
+                pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+            env_file_of(move |k| map.get(k).map(Into::into))
+        };
+        assert_eq!(of(&[("GASHO_HUB_ENV", "off")]), None);
+        assert_eq!(
+            of(&[("XDG_CONFIG_HOME", "/cfg")]),
+            Some(PathBuf::from("/cfg/gasho/hub.env"))
+        );
+        assert_eq!(
+            of(&[("HOME", "/home/x")]),
+            Some(PathBuf::from("/home/x/.config/gasho/hub.env"))
+        );
+        assert_eq!(
+            of(&[("GASHO_HUB_ENV", "/etc/gasho.env")]),
+            Some(PathBuf::from("/etc/gasho.env"))
+        );
     }
 }

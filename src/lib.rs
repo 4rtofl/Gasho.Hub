@@ -18,6 +18,7 @@ pub mod relay;
 pub mod serve;
 pub mod store;
 pub mod tar;
+pub mod timers;
 pub mod web;
 
 /// The version of this gasho-hub.

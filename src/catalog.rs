@@ -13,7 +13,7 @@ const CATALOG_RELEASE: &str = "catalog";
 /// A browser's ask reads the catalog again when it was read longer ago than this; it is read every 6 hours anyway.
 pub const CATALOG_MAX_AGE_MS: i64 = 10 * 60_000;
 const RETRY_AFTER_MS: i64 = 60_000;
-const READ_EVERY: Duration = Duration::from_secs(6 * 3600);
+pub const READ_EVERY: Duration = Duration::from_secs(6 * 3600);
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(30);
 const CATALOG_MAX_BYTES: u64 = 1024 * 1024;
 /// A plugin's file, at most (unpacked, it may hold 20 MB).
@@ -469,16 +469,10 @@ impl CatalogSource {
         let _ = self.changes.send(());
     }
 
-    /// Reads it now, and every 6 hours.
+    /// Reads it now; the scheduler reads it again every 6 hours (timers.rs).
     pub fn start(self: &std::sync::Arc<Self>) {
         let me = self.clone();
-        tokio::spawn(async move {
-            let mut every = tokio::time::interval(READ_EVERY);
-            loop {
-                every.tick().await;
-                me.read(0).await;
-            }
-        });
+        tokio::spawn(async move { me.read(0).await });
     }
 
     /// Reads the catalog again, unless it was read less than `max_age_ms` ago (or, after a failure, tried less than a
@@ -613,5 +607,72 @@ mod tests {
             gh_problem(&failed("To get started, run: gh auth login")),
             "Gasho サーバーのマシンの gh が GitHub にログインしていません（gh auth login）。"
         );
+    }
+
+    /// The entry of catalog.test.ts's `release("1.0.0")`.
+    fn good() -> Value {
+        json!({ "id": "hello", "name": "Hello", "version": "1.0.0", "api": "1.0", "daemon": true, "release": "hello-v1.0.0", "file": "hello-1.0.0.tgz", "sha256": "0123456789abcdef".repeat(4), "size": 512 })
+    }
+
+    fn with(base: &Value, extra: &Value) -> Value {
+        let mut v = base.clone();
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    }
+
+    /// apps/hub/test/catalog.test.ts:173 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn parse_catalog_keeps_the_right_entries_and_names_the_others() {
+        let good = good();
+        let raw = json!({ "plugins": [
+            good,
+            with(&good, &json!({ "id": "x/y" })),
+            with(&good, &json!({ "id": "other", "release": "evil" })),
+            with(&good, &json!({ "sha256": "nope" })),
+            good,
+        ] });
+        let (plugins, genres, _, skipped) = parse_catalog(&raw).unwrap();
+        assert_eq!(plugins, [good]);
+        assert!(genres.is_empty());
+        assert_eq!(skipped.len(), 3);
+        assert!(parse_catalog(&json!({ "nope": true })).is_err());
+    }
+
+    /// apps/hub/test/catalog.test.ts:183 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn parse_catalog_keeps_the_genres_in_their_order_and_a_plugins_genre_when_it_is_of_the_right_form() {
+        let good = good();
+        let raw = json!({
+            "genres": [
+                { "id": "integration", "name": " 連携 " },
+                { "id": "Bad Id", "name": "x" },
+                { "id": "workflow", "name": "" },
+                { "id": "devtools", "name": "開発ツール" },
+                { "id": "integration", "name": "again" },
+                "theme",
+            ],
+            "plugins": [
+                with(&good, &json!({ "genre": "integration" })),
+                with(&good, &json!({ "id": "odd", "release": "odd-v1.0.0", "file": "odd-1.0.0.tgz", "genre": "Not An Id" })),
+            ],
+        });
+        let (plugins, genres, _, skipped) = parse_catalog(&raw).unwrap();
+        assert_eq!(
+            genres,
+            [
+                json!({ "id": "integration", "name": "連携" }),
+                json!({ "id": "devtools", "name": "開発ツール" })
+            ]
+        );
+        assert_eq!(
+            plugins
+                .iter()
+                .map(|p| (p["id"].as_str().unwrap(), p.get("genre").and_then(Value::as_str)))
+                .collect::<Vec<_>>(),
+            [("hello", Some("integration")), ("odd", None)]
+        );
+        assert_eq!(skipped.len(), 3);
     }
 }

@@ -13,7 +13,10 @@ use std::sync::{Arc, OnceLock};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderMap, HeaderValue, Method, Response, StatusCode, header};
-use laravel::http::Request;
+// The routes take the request as axum gives it, not Laravel Rust's `Request`: that one reads a JSON body before the
+// route runs and answers one it cannot read itself (400 `{"message": "Invalid JSON body: …"}`), where the TypeScript
+// gasho-hub answers `{"error": "invalid JSON"}` (and 413 past 64 KB); each route reads its body itself.
+use axum::extract::Request;
 use laravel::prelude::Router as Routes;
 use serde::Serialize;
 use serde_json::Value;
@@ -85,13 +88,19 @@ impl Web {
 
 static WEB: OnceLock<Arc<Web>> = OnceLock::new();
 
-/// Sets what the routes share; once, as gasho-hub starts.
+/// Sets what the files (outside Laravel Rust) share; once, as gasho-hub starts. It is the application's own `Web`
+/// (app.rs `serving`), which the routes of the API resolve from the application instead.
 pub fn install(web: Arc<Web>) {
     let _ = WEB.set(web);
 }
 
 fn web() -> &'static Arc<Web> {
-    WEB.get().expect("web::install runs before the routes are served")
+    WEB.get().expect("web::install runs before the files are served")
+}
+
+/// What the routes of the API share: the application's `Web` (app.rs `serving`).
+async fn api_web() -> Result<Arc<Web>, HttpError> {
+    Ok(Arc::clone(&*laravel::resolve::<Arc<Web>>().await?))
 }
 
 // ---- answers ----
@@ -152,7 +161,6 @@ struct Req {
 
 /// The request, and its body apart (a body is not shared between tasks, the rest is).
 fn req(request: Request) -> (Req, Body) {
-    let request = request.into_http();
     let peer = request
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
@@ -212,7 +220,8 @@ impl Req {
     }
 
     async fn browser(&self) -> Result<Device, HttpError> {
-        web()
+        api_web()
+            .await?
             .browser(&self.headers)
             .await?
             .ok_or_else(|| err(401, "this browser is not registered"))
@@ -313,7 +322,7 @@ async fn pair(request: Request) -> Response<Body> {
     answer(
         async {
             r.check_same_origin()?;
-            let w = web();
+            let w = api_web().await?;
             let ip = r.peer.map_or_else(|| "unknown".to_owned(), |ip| ip.to_string());
             if w.pair_limiter.blocked(&ip, now_ms()) {
                 return Err(err(429, "too many attempts; wait a few minutes"));
@@ -403,7 +412,7 @@ async fn logout(request: Request) -> Response<Body> {
         async {
             r.check_same_origin()?;
             let d = r.browser().await?;
-            web().revoke_device(&d.id).await?;
+            api_web().await?.revoke_device(&d.id).await?;
             Ok(json(200, &OK, &[(header::SET_COOKIE, clear_device_cookie())]))
         }
         .await,
@@ -425,7 +434,8 @@ async fn devices(request: Request) -> Response<Body> {
     answer(
         async {
             let me = r.browser().await?;
-            let list: Vec<Listed> = web()
+            let list: Vec<Listed> = api_web()
+                .await?
                 .store
                 .list_devices()
                 .await?
@@ -450,7 +460,8 @@ async fn pairing_codes(request: Request) -> Response<Body> {
         async {
             r.check_same_origin()?;
             let d = r.browser().await?;
-            let code = web()
+            let code = api_web()
+                .await?
                 .store
                 .create_pairing_code(&format!("device:{}", d.id), now_ms())
                 .await?;
@@ -469,7 +480,7 @@ fn is_device_id(id: &str) -> bool {
 }
 
 async fn device(request: Request) -> Response<Body> {
-    let path = request.path().to_owned();
+    let path = request.uri().path().to_owned();
     let (r, body) = req(request);
     let id = path.strip_prefix("/api/devices/").unwrap_or("").to_owned();
     if !is_device_id(&id) || !(r.method == Method::PATCH || r.method == Method::DELETE) {
@@ -479,7 +490,7 @@ async fn device(request: Request) -> Response<Body> {
         async {
             r.check_same_origin()?;
             let me = r.browser().await?;
-            let w = web();
+            let w = api_web().await?;
             if r.method == Method::DELETE {
                 if !w.revoke_device(&id).await? {
                     return Err(err(404, "no such device"));

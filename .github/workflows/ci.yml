@@ -44,6 +44,31 @@ jobs:
         env:
           HUB_DB_DIR: ${{ runner.temp }}/hub-db
 
+  # The Rust gasho-hub's own tests (its unit tests, the HTTP API through Laravel Rust's test client, the scheduler's
+  # timers), formatting and lints. tests/hub_db.rs runs Node 24 to make a hub.db of the TypeScript gasho-hub.
+  rust:
+    name: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rust-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-cargo-${{ runner.os }}-
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
   # The Cloudflare Worker of gasho.4rtofl.org/hub/ (infra/install): its tests, on Node.js 24's own test runner, need
   # no npm install.
   install-worker:
