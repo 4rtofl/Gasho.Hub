@@ -96,6 +96,10 @@ pub enum Event {
     PluginsChanged(u64),
     /// An operation on plugins, done in a task of its own, to record.
     PluginAudit(Value),
+    /// The update of the Gasho server holds new commands (with why), or takes them again (self_update.rs).
+    Hold(Option<String>),
+    /// The Gasho server's own state (its update) changed: browsers are told.
+    ServerChanged,
     /// A plugin added, updated or removed (or not).
     PluginManaged {
         conn: ConnId,
@@ -143,15 +147,15 @@ pub const UPDATING: &str = "Gasho サーバーを更新しています。起動�
 /// The Gasho server itself for browsers: its version, plugin API, the build of the screen it serves, its update.
 pub struct ServerSource {
     pub web_dist: std::path::PathBuf,
+    /// Its update from Gasho (self_update.rs); None in the tests, where it says it cannot be updated as from a clone.
+    pub updater: Option<std::sync::Arc<crate::self_update::Updater>>,
 }
 
 impl ServerSource {
-    fn update_info() -> Value {
-        // Updates from Gasho come with step 5 of Gasho.Hub#4 (the layout, install.sh, the trial).
-        json!({
-            "canUpdate": false,
-            "reason": "リポジトリから cargo build で動かしているので、Gasho からは更新できません。git pull して cargo build し直し、Gasho サーバーを動かし直してください。",
-        })
+    fn update_info(&self) -> Value {
+        self.updater
+            .as_ref()
+            .map_or_else(crate::self_update::repo_info, |u| u.info())
     }
 
     /// The build of the screen it serves (web/build.json), to tell pages when it changed.
@@ -168,15 +172,22 @@ impl ServerSource {
             ("version", Some(Value::from(crate::VERSION))),
             ("pluginApi", Some(Value::from(PLUGIN_API))),
             ("web", self.web_build().map(Value::from)),
-            ("update", Some(Self::update_info())),
+            ("update", Some(self.update_info())),
         ])
     }
 
-    fn update(_version: &str) -> Value {
-        let info = Self::update_info();
+    fn update(&self, version: &str) -> Value {
+        if let Some(u) = &self.updater {
+            return u.start(version);
+        }
+        let info = self.update_info();
         json!({ "ok": false, "error": info.get("reason").cloned().unwrap_or_else(|| Value::from("Gasho からは更新できません。")) })
     }
 }
+
+/// The commands under way (waiting for a working server's answer) and the plugin calls and changes: an update waits
+/// for them (Hub.inFlight).
+pub static IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// The plugin API this Gasho server gives (plugins.ts).
 pub const PLUGIN_API: &str = "1.21";
@@ -316,6 +327,10 @@ impl Hub {
             if let Err(err) = self.handle(e).await {
                 crate::serve::log(&format!("relay error {err}"));
             }
+            IN_FLIGHT.store(
+                self.commands.len() + self.plugins.in_flight(),
+                std::sync::atomic::Ordering::Relaxed,
+            );
             self.flush().await;
         }
     }
@@ -361,6 +376,11 @@ impl Hub {
                 result,
             } => self.on_plugin_managed(conn, &request_id, &id, result),
             Event::Latest(latest) => self.broadcast(&json!({ "type": "latest", "latest": latest })),
+            Event::Hold(why) => {
+                self.plugins.holding.clone_from(&why);
+                self.holding = why;
+            }
+            Event::ServerChanged => self.broadcast_server().await?,
         }
         Ok(())
     }
@@ -1224,7 +1244,20 @@ impl Hub {
             }
             "hub.update" => {
                 let Some(rid) = request_id() else { return Ok(()) };
-                let result = ServerSource::update(str(get(&msg, "version")).unwrap_or_default());
+                let version = str(get(&msg, "version")).unwrap_or_default().to_owned();
+                let result = self.server.update(&version);
+                if result.get("ok") == Some(&Value::Bool(true)) {
+                    // The operations log: which version the Gasho server went to, and who asked.
+                    let event = json!({
+                        "machine": "",
+                        "sessionId": "",
+                        "event": "Gasho:hub.update",
+                        "at": now(),
+                        "summary": format!("Gasho サーバー {} → {version} (by {device_id})", crate::VERSION),
+                    });
+                    self.store.add_event(&event).await?;
+                    self.broadcast(&json!({ "type": "event", "event": event }));
+                }
                 self.server_result(conn, &rid, result);
             }
             "defaultAgent.set" => {

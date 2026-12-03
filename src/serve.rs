@@ -7,17 +7,119 @@ use axum::extract::{ConnectInfo, Request};
 use axum::response::Response;
 use tower::ServiceExt;
 
+use std::sync::OnceLock;
+
+use laravel::db::AnyConnection;
+
 use crate::catalog::{CatalogSource, DEFAULT_PLUGIN_REPO};
 use crate::config::Config;
 use crate::netallow::AllowList;
+use crate::self_update::{UpdateSetup, Updater, UpdaterOptions};
 use crate::store::Store;
 use crate::web::{self, Web};
 
+/// The update of this Gasho server (self_update.rs): how it was installed, and the database it copies.
+fn updater(config: &Config, setup: UpdateSetup, db: Arc<OnceLock<AnyConnection>>) -> Arc<Updater> {
+    let copy_db: crate::self_update::CopyDb = Arc::new(move |to| {
+        let db = db.get().cloned();
+        Box::pin(async move {
+            let db = db.ok_or("the database is not open yet")?;
+            crate::db::copy_to(&db, &to).await.map_err(|e| e.to_string())
+        })
+    });
+    Updater::new(UpdaterOptions {
+        setup,
+        version: crate::VERSION.into(),
+        node: crate::service::service_node(),
+        releases: crate::install::releases_base(),
+        db_file: config.db_file.clone(),
+        copy_db,
+        in_flight: Box::new(crate::relay::in_flight),
+        hold: Box::new(|why| crate::relay::send(crate::relay::Event::Hold(why))),
+        changed: Box::new(|| crate::relay::send(crate::relay::Event::ServerChanged)),
+        exit: Box::new(|code| std::process::exit(code)),
+        drain: crate::self_update::DRAIN,
+        poll: crate::self_update::DRAIN_POLL,
+        now: Box::new(crate::self_update::now_ms),
+    })
+}
+
+/// Serves until stopped. A version on trial (started by an update) is confirmed once it has been up for a while with
+/// its checks passed; when it fails to start, why is kept for the version before (self_update.rs).
+///
 /// # Errors
 ///
 /// When the settings are wrong, the database cannot be opened or migrated, the application cannot boot, or the address
 /// cannot be bound.
-pub async fn start(config: Config) -> Result<(), String> {
+pub async fn start(config: Config, setup: UpdateSetup) -> Result<(), String> {
+    let db = Arc::new(OnceLock::new());
+    let updater = updater(&config, setup, db.clone());
+    updater.load();
+    let on_trial = updater.on_trial();
+    let result = serve(config, updater.clone(), db, on_trial).await;
+    match &result {
+        // Another Gasho server on the port (the one being replaced, still running) is not a failure of this version:
+        // the service tries again.
+        Err(Failure::PortInUse(_)) => updater.stopped_on_trial(),
+        Err(Failure::Other(e)) => updater.record_failure(e),
+        Ok(()) => updater.stopped_on_trial(),
+    }
+    result.map_err(|e| match e {
+        Failure::PortInUse(e) | Failure::Other(e) => e,
+    })
+}
+
+enum Failure {
+    PortInUse(String),
+    Other(String),
+}
+
+impl From<String> for Failure {
+    fn from(e: String) -> Self {
+        Self::Other(e)
+    }
+}
+
+/// How a version on trial checks itself before it is confirmed: it answers, and its screen is there.
+async fn self_check(config: &Config) -> Result<(), String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let host = match config.host.as_str() {
+        "0.0.0.0" | "" => "127.0.0.1",
+        "::" => "::1",
+        h => h,
+    };
+    // Any answer counts: a narrow GASHO_ALLOW_NETS answers 403 to the loopback.
+    let asked = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let mut c = tokio::net::TcpStream::connect((host, config.port)).await?;
+        c.write_all(b"GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n")
+            .await?;
+        let mut head = [0u8; 12];
+        c.read_exact(&mut head).await?;
+        if head.starts_with(b"HTTP/") {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("not an HTTP answer"))
+        }
+    })
+    .await;
+    match asked {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return Err(format!("/api/health に答えませんでした：{e}")),
+        Err(_) => return Err("/api/health に答えませんでした：時間切れ".into()),
+    }
+    let index = config.web_dist.join("index.html");
+    if !index.is_file() {
+        return Err(format!("画面（{}）がありません。", index.display()));
+    }
+    Ok(())
+}
+
+async fn serve(
+    config: Config,
+    updater: Arc<Updater>,
+    db_cell: Arc<OnceLock<AnyConnection>>,
+    on_trial: bool,
+) -> Result<(), Failure> {
     let allow = AllowList::new(&config.allow_nets)?;
     // Before the database: another Gasho server on the port (the one being replaced, still running) is not a failure
     // of this version; the service tries again.
@@ -25,12 +127,12 @@ pub async fn start(config: Config) -> Result<(), String> {
     let listener = match tokio::net::TcpListener::bind(&address).await {
         Ok(l) => l,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            return Err(format!(
+            return Err(Failure::PortInUse(format!(
                 "port {} on {} is in use (another Gasho server?); trying again later",
                 config.port, config.host
-            ));
+            )));
         }
-        Err(e) => return Err(format!("{address}: {e}")),
+        Err(e) => return Err(format!("{address}: {e}").into()),
     };
     if let Some(parent) = config.db_file.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
@@ -43,6 +145,7 @@ pub async fn start(config: Config) -> Result<(), String> {
         .scope(async || {
             let db = laravel::db::default_connection()?;
             crate::db::migrate(&db, &migrations).await?;
+            let _ = db_cell.set(db.clone());
             let store = Store::new(db);
             store.prune(crate::auth::now_ms()).await?;
             Ok::<_, laravel::Error>(store)
@@ -93,6 +196,7 @@ pub async fn start(config: Config) -> Result<(), String> {
         .then(|| crate::latest::LatestCheck::new(crate::latest::releases_lookup(context)));
     let server = crate::relay::hub::ServerSource {
         web_dist: config.web_dist.clone(),
+        updater: Some(updater.clone()),
     };
     let registry = crate::plugins::Registry::new(config.plugins_dir.clone(), config.plugin_cache_dir.clone());
     registry.start().await;
@@ -118,6 +222,25 @@ pub async fn start(config: Config) -> Result<(), String> {
     if devices.is_empty() {
         log("no devices are registered yet; run \"gasho-hub pair\" to get a code");
     }
+    if on_trial {
+        // Confirmed once up for a while with its checks passed; else it ends, and its next start goes back.
+        let trial_ms = crate::self_update::trial_ms_of(std::env::var("GASHO_HUB_PROBATION_MS").ok().as_deref());
+        log(&format!("on trial: confirmed in {} s if all is well", trial_ms / 1000));
+        let (updater, config) = (updater.clone(), config.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(trial_ms.unsigned_abs())).await;
+            match self_check(&config).await {
+                Ok(()) => updater.confirm(),
+                Err(e) => {
+                    log(&format!("stopped: {e}"));
+                    updater.record_failure(&e);
+                    std::process::exit(1);
+                }
+            }
+        });
+    } else {
+        updater.prune();
+    }
     axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async {
             let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM");
@@ -127,7 +250,7 @@ pub async fn start(config: Config) -> Result<(), String> {
             }
         })
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| Failure::Other(e.to_string()))
 }
 
 /// Who may connect is checked first, for every request; then the path says which part answers.

@@ -140,6 +140,18 @@ pub async fn start(
     Ok(())
 }
 
+/// Tells the relay's task of something that happened outside it (the update: self_update.rs); nothing before it runs.
+pub fn send(e: Event) {
+    if let Some(relay) = RELAY.get() {
+        let _ = relay.events.send(e);
+    }
+}
+
+/// The commands under way, for an update to wait for.
+pub fn in_flight() -> usize {
+    hub::IN_FLIGHT.load(Ordering::Relaxed)
+}
+
 /// Part of a file Claude sent in a session, read from its working server (for `/media/`).
 pub async fn media(machine: String, session_id: String, file: String, offset: i64, length: i64) -> MediaAnswer {
     let Some(relay) = RELAY.get() else {

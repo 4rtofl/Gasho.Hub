@@ -6,11 +6,21 @@ use laravel::foundation::ApplicationBuilder;
 /// The application, on the database `db_file`. What it reads is set here rather than left to a `.env` in the folder it
 /// runs from, so that no stray file changes which database it opens.
 pub fn configure(db_file: &Path) -> ApplicationBuilder {
+    configure_mode(db_file, "rwc")
+}
+
+/// The application on the database `db_file` opened read only, to copy it while another Gasho server keeps it (an
+/// install that takes over from it: installer.rs).
+pub fn configure_read_only(db_file: &Path) -> ApplicationBuilder {
+    configure_mode(db_file, "ro")
+}
+
+fn configure_mode(db_file: &Path, mode: &str) -> ApplicationBuilder {
     laravel::Application::configure()
         .with_envs([
             ("APP_ENV", "production".to_owned()),
             ("DB_CONNECTION", "sqlite".to_owned()),
-            ("DATABASE_URL", format!("sqlite://{}?mode=rwc", db_file.display())),
+            ("DATABASE_URL", format!("sqlite://{}?mode={mode}", db_file.display())),
         ])
         .with_migrations(migrations())
         // The TypeScript gasho-hub serves any host name (a LAN address, a tailnet name) and limits who may connect by

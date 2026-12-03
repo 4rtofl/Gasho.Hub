@@ -3,3 +3,5 @@ tests/parity/.cache/
 tests/parity/.out/
 spikes/*/target/
 /target/
+/native/
+/dist/
