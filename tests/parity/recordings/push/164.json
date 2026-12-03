@@ -69,6 +69,16 @@
           "type": "presence",
           "visible": true
         }
+      },
+      {
+        "out": {
+          "type": "ping"
+        }
+      },
+      {
+        "in": {
+          "type": "pong"
+        }
       }
     ],
     "browser:iPhone": [
