@@ -41,3 +41,5 @@ flate2 = "1"
 
 [dev-dependencies]
 serde_json = "1.0.154"
+# Paused time, for the timers (timers.rs) and the scheduler's test.
+tokio = { version = "1", features = ["full", "test-util"] }

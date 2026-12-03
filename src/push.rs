@@ -178,6 +178,13 @@ pub fn encrypt_payload(
     Ok(out)
 }
 
+/// Encrypts a message for a subscription, with a new salt and ephemeral key.
+pub fn encrypt_for(plaintext: &[u8], p256dh: &str, auth: &str) -> Result<Vec<u8>, String> {
+    let mut salt = [0u8; 16];
+    rand::rng().fill(&mut salt);
+    encrypt_payload(plaintext, p256dh, auth, salt, &new_secret())
+}
+
 /// What a notification says on the lock screen: the session's name and what happened, nothing of the conversation.
 /// A plugin's notification says what its title says (written for this, without the body).
 pub fn push_payload_of(n: &Value, label: &str, badge: usize) -> Value {
@@ -302,16 +309,8 @@ impl Push {
                     .unwrap_or_default()
             },
         );
-        let mut salt = [0u8; 16];
-        rand::rng().fill(&mut salt);
-        let prepared = vapid_authorization(&s.endpoint, &self.keys, &self.subject, crate::auth::now_ms()).and_then(
-            |authorization| {
-                Ok((
-                    authorization,
-                    encrypt_payload(payload, &s.p256dh, &s.auth, salt, &new_secret())?,
-                ))
-            },
-        );
+        let prepared = vapid_authorization(&s.endpoint, &self.keys, &self.subject, crate::auth::now_ms())
+            .and_then(|authorization| Ok((authorization, encrypt_for(payload, &s.p256dh, &s.auth)?)));
         let (authorization, body) = match prepared {
             Ok(p) => p,
             Err(e) => return crate::serve::log(&format!("web push: could not send to {host}: {e}")),
@@ -446,5 +445,90 @@ mod tests {
         let http = json!({ "endpoint": "http://push.example/x", "keys": { "p256dh": p256dh, "auth": auth } });
         assert!(check_subscription(&http).is_none());
         assert_eq!(check_kinds(&json!(["idle", "done", "x"])), vec!["done", "idle"]);
+    }
+
+    /// Decrypts an aes128gcm message as the browser does (RFC 8291), with its key and secret.
+    fn decrypt(body: &[u8], ua: &SecretKey, auth: &[u8]) -> Vec<u8> {
+        use aes_gcm::aead::{Aead, KeyInit};
+        let salt = &body[..16];
+        let rs = u32::from_be_bytes(body[16..20].try_into().unwrap());
+        let idlen = usize::from(body[20]);
+        let as_public = &body[21..21 + idlen];
+        let data = &body[21 + idlen..];
+        assert_eq!(rs, 4096);
+        assert!(data.len() <= 4096);
+        let as_key = p256::PublicKey::from_sec1_bytes(as_public).unwrap();
+        let shared = p256::ecdh::diffie_hellman(ua.to_nonzero_scalar(), as_key.as_affine());
+        let ua_public = ua.public_key().to_encoded_point(false);
+        let info = [b"WebPush: info\0".as_slice(), ua_public.as_bytes(), as_public].concat();
+        let ikm = hkdf(auth, shared.raw_secret_bytes(), &info, 32);
+        let cek = hkdf(salt, &ikm, b"Content-Encoding: aes128gcm\0", 16);
+        let nonce: [u8; 12] = hkdf(salt, &ikm, b"Content-Encoding: nonce\0", 12).try_into().unwrap();
+        let plain = aes_gcm::Aes128Gcm::new_from_slice(&cek)
+            .unwrap()
+            .decrypt(&nonce.into(), data)
+            .unwrap();
+        assert_eq!(plain.last(), Some(&2), "the last record's delimiter");
+        plain[..plain.len() - 1].to_vec()
+    }
+
+    /// apps/hub/test/push.test.ts:82 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn the_encryption_is_what_a_browser_decrypts() {
+        let ua = new_secret();
+        let mut auth = [0u8; 16];
+        rand::rng().fill(&mut auth);
+        let (p256dh, auth_b64) = (public_key_of(&ua), URL_SAFE_NO_PAD.encode(auth));
+        let text = serde_json::to_vec(&json!({ "title": "こんにちは" })).unwrap();
+        let body = encrypt_for(&text, &p256dh, &auth_b64).unwrap();
+        assert_eq!(decrypt(&body, &ua, &auth), text);
+        // A new salt and key each time.
+        let again = encrypt_for(&text, &p256dh, &auth_b64).unwrap();
+        assert_ne!(again[..86], body[..86]);
+    }
+
+    /// apps/hub/test/push.test.ts:91 (4rtofl/Gasho 3cbef57), with the clock given; that the keys are made once and
+    /// kept is tests/units.rs's (it needs hub.db).
+    #[test]
+    fn the_vapid_header_is_a_jwt_for_the_push_services_origin_signed_with_the_key_browsers_subscribe_with() {
+        use p256::ecdsa::signature::Verifier;
+        let secret = new_secret();
+        let keys = VapidKeys {
+            public_key: public_key_of(&secret),
+            secret,
+        };
+        // Date.UTC(2026, 10, 16)
+        let now = 1_794_787_200_000;
+        let h = vapid_authorization("https://web.push.apple.com/QGxx/abc", &keys, DEFAULT_VAPID_SUBJECT, now).unwrap();
+        let (t, k) = h.strip_prefix("vapid t=").unwrap().split_once(", k=").unwrap();
+        assert_eq!(k, keys.public_key);
+        let parts: Vec<&str> = t.split('.').collect();
+        assert_eq!(parts.len(), 3);
+        let part = |i: usize| serde_json::from_slice::<Value>(&from_b64url(parts[i])).unwrap();
+        assert_eq!(part(0), json!({ "typ": "JWT", "alg": "ES256" }));
+        assert_eq!(
+            part(1),
+            json!({ "aud": "https://web.push.apple.com", "exp": now / 1000 + 12 * 3600, "sub": "https://github.com/4rtofl/Gasho" })
+        );
+        let raw = from_b64url(k);
+        assert_eq!(raw.len(), 65);
+        let verifying = p256::ecdsa::VerifyingKey::from_sec1_bytes(&raw).unwrap();
+        let signature = p256::ecdsa::Signature::from_slice(&from_b64url(parts[2])).unwrap();
+        verifying
+            .verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &signature)
+            .unwrap();
+    }
+
+    /// apps/hub/test/push.test.ts:354 (4rtofl/Gasho 3cbef57).
+    #[test]
+    fn the_lock_screen_shows_a_plugins_title_and_gashos_fixed_words_for_the_others() {
+        let n = json!({ "id": "1", "machine": "m", "sessionId": "s", "at": 1, "kind": "done", "title": "s の応答が終わりました", "body": "会話の中身", "read": false });
+        assert_eq!(push_payload_of(&n, "s", 0)["body"], json!("応答が終わりました"));
+        let mut with_plugin = n.clone();
+        with_plugin["title"] = json!("#5 のレビューが終わりました");
+        with_plugin["plugin"] = json!("github-review");
+        let said = push_payload_of(&with_plugin, "s", 0);
+        assert_eq!(said["body"], json!("#5 のレビューが終わりました"));
+        assert_eq!(said["kind"], json!("done"));
     }
 }
