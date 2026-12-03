@@ -1,0 +1,183 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "sessionId": "s1",
+          "type": "git.graph.get"
+        }
+      },
+      {
+        "in": {
+          "error": "この working server はオフラインです。",
+          "machine": "<uuid-1>",
+          "sessionId": "s1",
+          "type": "git.graph"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": true,
+            "daemonVersion": "0.3.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "sessionId": "s1",
+          "type": "git.graph.get"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": false,
+            "daemonVersion": "0.3.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "error": "working server との接続が切れました。",
+          "machine": "<uuid-1>",
+          "sessionId": "s1",
+          "type": "git.graph"
+        }
+      }
+    ],
+    "daemon:ubuntu": [
+      {
+        "out": {
+          "daemonVersion": "0.3.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "requestId": "<uuid-2>",
+          "sessionId": "s1",
+          "type": "git.graph.get"
+        }
+      },
+      {
+        "closed": 1005
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-3>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-3>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "hub.test.ts:491",
+  "title": "git.graph.get fails when the working server is offline or disconnects"
+}

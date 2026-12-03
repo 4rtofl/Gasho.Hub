@@ -1,0 +1,521 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "out": {
+          "content": "メモ",
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "w0",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": true,
+            "daemonVersion": "0.10.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "w0",
+          "result": {
+            "error": "この working server の gasho-daemon は古いため、ファイルを扱えません。gasho-daemon を 0.11.0 以上に更新してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": true,
+            "daemonVersion": "0.11.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "content": "これは秘密の本文",
+          "create": true,
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "w1",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:file.write",
+            "machine": "<uuid-1>",
+            "sessionId": "s1",
+            "summary": "notes/a.md [new] [1KB] (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "w1",
+          "result": {
+            "ok": true,
+            "written": {
+              "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "mtime": 5,
+              "size": 24
+            }
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "out": {
+          "baseHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "content": "新しい本文",
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "w2",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:file.write",
+            "machine": "<uuid-1>",
+            "sessionId": "s1",
+            "summary": "notes/a.md [1KB] (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "w2",
+          "result": {
+            "conflict": true,
+            "error": "このファイルは、開いたあとで変更されています。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "out": {
+          "content": "",
+          "create": true,
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "v0",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "baseHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "content": "メモ",
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "v1",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "content": "メモ",
+          "machine": "<uuid-1>",
+          "path": "",
+          "requestId": "v2",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "content": "メモ",
+          "machine": "<uuid-1>",
+          "path": "../a.md",
+          "requestId": "v3",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "content": "メモ",
+          "machine": "<uuid-1>",
+          "path": "/home/rg/a.md",
+          "requestId": "v4",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "content": 3,
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "v5",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "content": "<string 349526 chars, sha256 0f19ffddd7c76ff0>",
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "v6",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "baseHash": "abc",
+          "content": "メモ",
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "v7",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "content": "メモ",
+          "create": "yes",
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "v8",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:file.write",
+            "machine": "<uuid-1>",
+            "sessionId": "s1",
+            "summary": "notes/a.md [new] [0KB] (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:file.write",
+            "machine": "<uuid-1>",
+            "sessionId": "s1",
+            "summary": "notes/a.md [1KB] (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "v2",
+          "result": {
+            "error": "ファイルを指定してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "v3",
+          "result": {
+            "error": "セッションのフォルダーの中のパスを指定してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "v4",
+          "result": {
+            "error": "セッションのフォルダーの中のパスを指定してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "v5",
+          "result": {
+            "error": "ファイルの中身が正しくありません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "v6",
+          "result": {
+            "error": "保存できるのは 1MB までです。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "v7",
+          "result": {
+            "error": "ファイルの版の指定が正しくありません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "v8",
+          "result": {
+            "error": "作成の指定が正しくありません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      }
+    ],
+    "daemon-0.10.0": [
+      {
+        "out": {
+          "daemonVersion": "0.10.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "closed": 4002
+      }
+    ],
+    "daemon-0.11.0": [
+      {
+        "out": {
+          "daemonVersion": "0.11.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "content": "これは秘密の本文",
+          "create": true,
+          "path": "notes/a.md",
+          "requestId": "<uuid-3>",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "requestId": "<uuid-3>",
+          "result": {
+            "ok": true,
+            "written": {
+              "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "mtime": 5,
+              "size": 24
+            }
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "baseHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "content": "新しい本文",
+          "path": "notes/a.md",
+          "requestId": "<uuid-4>",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "out": {
+          "requestId": "<uuid-4>",
+          "result": {
+            "conflict": true,
+            "error": "このファイルは、開いたあとで変更されています。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "content": "",
+          "create": true,
+          "path": "notes/a.md",
+          "requestId": "<uuid-5>",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
+        "in": {
+          "baseHash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "content": "メモ",
+          "path": "notes/a.md",
+          "requestId": "<uuid-6>",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-2>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "hub.test.ts:1352",
+  "title": "writing a file is checked, goes to a gasho-daemon 0.11.0 or later, and the audit log keeps its path and size, never its text"
+}

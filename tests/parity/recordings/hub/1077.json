@@ -1,0 +1,398 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "ws",
+          "parent": "/home/rg/repos",
+          "requestId": "f0",
+          "type": "folder.create"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": true,
+            "daemonVersion": "0.9.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "f0",
+          "result": {
+            "error": "この working server の gasho-daemon は古いため、フォルダーの作成と clone を扱えません。gasho-daemon を更新してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "out": {
+          "cwd": "/home/rg/repos/ws",
+          "machine": "<uuid-1>",
+          "requestId": "l0",
+          "trust": true,
+          "type": "session.launch"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "l0",
+          "result": {
+            "error": "この working server の gasho-daemon は古いため、Gasho からフォルダーを信頼できません。gasho-daemon を更新してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "out": {
+          "cwd": "/home/rg/repos/zen",
+          "machine": "<uuid-1>",
+          "requestId": "l1",
+          "type": "session.launch"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:session.launch",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "/home/rg/repos/zen (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": true,
+            "daemonVersion": "0.10.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "ws",
+          "parent": "/home/rg/repos",
+          "requestId": "f1",
+          "type": "folder.create"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:folder.create",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "/home/rg/repos/ws (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "f1",
+          "result": {
+            "ok": true,
+            "path": "/home/rg/repos/ws"
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "parent": "/home/rg/repos/ws",
+          "repo": "cli/cli",
+          "requestId": "c1",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:repo.clone",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "cli/cli → /home/rg/repos/ws (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "out": {
+          "cwd": "/home/rg/repos/ws/cli",
+          "machine": "<uuid-1>",
+          "requestId": "l2",
+          "type": "session.launch"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:session.launch",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "/home/rg/repos/ws/cli (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "l2",
+          "result": {
+            "error": "このフォルダーは、まだ Claude Code に信頼されていません。",
+            "needsTrust": true,
+            "ok": false,
+            "trustWarnings": [
+              "⚠ This folder …"
+            ]
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "out": {
+          "cwd": "/home/rg/repos/ws/cli",
+          "machine": "<uuid-1>",
+          "requestId": "l3",
+          "trust": true,
+          "type": "session.launch"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:session.launch",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "/home/rg/repos/ws/cli [trust] (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      }
+    ],
+    "daemon-0.10.0": [
+      {
+        "out": {
+          "daemonVersion": "0.10.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "name": "ws",
+          "parent": "/home/rg/repos",
+          "requestId": "<uuid-3>",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "requestId": "<uuid-3>",
+          "result": {
+            "ok": true,
+            "path": "/home/rg/repos/ws"
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "parent": "/home/rg/repos/ws",
+          "repo": "cli/cli",
+          "requestId": "<uuid-4>",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "in": {
+          "cwd": "/home/rg/repos/ws/cli",
+          "requestId": "<uuid-5>",
+          "type": "session.launch"
+        }
+      },
+      {
+        "out": {
+          "requestId": "<uuid-5>",
+          "result": {
+            "error": "このフォルダーは、まだ Claude Code に信頼されていません。",
+            "needsTrust": true,
+            "ok": false,
+            "trustWarnings": [
+              "⚠ This folder …"
+            ]
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "cwd": "/home/rg/repos/ws/cli",
+          "requestId": "<uuid-6>",
+          "trust": true,
+          "type": "session.launch"
+        }
+      }
+    ],
+    "daemon-0.9.0": [
+      {
+        "out": {
+          "daemonVersion": "0.9.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "cwd": "/home/rg/repos/zen",
+          "requestId": "<uuid-7>",
+          "type": "session.launch"
+        }
+      },
+      {
+        "closed": 4002
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-2>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "hub.test.ts:1077",
+  "title": "making folders, cloning and trusting go to a gasho-daemon 0.10.0 or later, and are recorded"
+}

@@ -1,0 +1,82 @@
+{
+  "parties": {
+    "http": [
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/assets/index-AbCd1234.js"
+        },
+        "res": {
+          "body": "",
+          "headers": {
+            "cache-control": "public, max-age=31536000, immutable",
+            "content-type": "text/javascript; charset=utf-8"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/manifest.webmanifest"
+        },
+        "res": {
+          "body": {},
+          "headers": {
+            "cache-control": "no-cache",
+            "content-type": "application/manifest+json"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/sw.js"
+        },
+        "res": {
+          "body": "",
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "text/javascript; charset=utf-8"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/sessions/x"
+        },
+        "res": {
+          "body": "<!doctype html>",
+          "headers": {
+            "cache-control": "no-cache",
+            "content-type": "text/html; charset=utf-8"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/locked.txt"
+        },
+        "res": {
+          "body": "internal error",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 500
+        }
+      }
+    ]
+  },
+  "source": "server.test.ts:190",
+  "title": "only the hashed files under assets/ are cached for good; the browser asks again for the others, and never keeps the Service Worker"
+}

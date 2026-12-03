@@ -1,0 +1,219 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "r0",
+          "sessionId": "s1",
+          "type": "session.skills"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": true,
+            "daemonVersion": "0.19.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "r0",
+          "result": {
+            "error": "この working server の gasho-daemon は古いため、スキルの候補を出せません。gasho-daemon を更新してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "canListSkills": true,
+            "connected": true,
+            "daemonVersion": "0.19.0",
+            "folders": [],
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": []
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "r1",
+          "sessionId": "s1",
+          "type": "session.skills"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "r1",
+          "result": {
+            "ok": true,
+            "skills": [
+              {
+                "description": "セルフレビューする",
+                "name": "impl-review"
+              }
+            ]
+          },
+          "type": "command.result"
+        }
+      }
+    ],
+    "daemon:ubuntu": [
+      {
+        "out": {
+          "daemonVersion": "0.19.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "out": {
+          "canLaunch": true,
+          "canListSkills": true,
+          "folders": [],
+          "type": "capabilities"
+        }
+      },
+      {
+        "in": {
+          "requestId": "<uuid-2>",
+          "sessionId": "s1",
+          "type": "session.skills"
+        }
+      },
+      {
+        "out": {
+          "requestId": "<uuid-2>",
+          "result": {
+            "ok": true,
+            "skills": [
+              {
+                "description": "セルフレビューする",
+                "name": "impl-review"
+              }
+            ]
+          },
+          "type": "command.result"
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-3>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-3>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "hub.test.ts:1182",
+  "title": "a session's skills are asked of a gasho-daemon that lists them, and are not recorded"
+}

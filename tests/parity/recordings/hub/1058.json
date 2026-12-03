@@ -1,0 +1,519 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [
+            {
+              "connected": true,
+              "daemonVersion": "0.41.0",
+              "id": "<uuid-1>",
+              "lastSeen": "<time>",
+              "name": "ubuntu",
+              "sessions": []
+            }
+          ],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "defaultAgent": "claude",
+            "pluginApi": "1.21",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone から動かしているので、Gasho からは更新できません。git pull して画面をビルドし直し（npm run web:build）、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "ws",
+          "parent": "/home/rg/repos",
+          "requestId": "c0",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "ws",
+          "parent": "repos",
+          "requestId": "c1",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "",
+          "parent": "/home/rg",
+          "requestId": "c2",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": " ws",
+          "parent": "/home/rg",
+          "requestId": "c3",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "..",
+          "parent": "/home/rg",
+          "requestId": "c4",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "a/b",
+          "parent": "/home/rg",
+          "requestId": "c5",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "-x",
+          "parent": "/home/rg",
+          "requestId": "c6",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "a\nb",
+          "parent": "/home/rg",
+          "requestId": "c7",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "parent": "/home/rg",
+          "requestId": "c8",
+          "type": "folder.create"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "gh",
+          "parent": "/home/rg/repos",
+          "repo": "https://github.com/cli/cli.git",
+          "requestId": "c9",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "parent": "/home/rg/repos",
+          "repo": "cli/cli",
+          "requestId": "c10",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "parent": "/home/rg/repos",
+          "repo": " ",
+          "requestId": "c11",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "parent": "/home/rg/repos",
+          "repo": "--upload-pack=x",
+          "requestId": "c12",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "parent": "/home/rg/repos",
+          "repo": "cli/cli extra",
+          "requestId": "c13",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "../x",
+          "parent": "/home/rg/repos",
+          "repo": "cli/cli",
+          "requestId": "c14",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "parent": "~/repos",
+          "repo": "cli/cli",
+          "requestId": "c15",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "out": {
+          "cwd": "/home/rg/repos/cli",
+          "machine": "<uuid-1>",
+          "requestId": "c16",
+          "trust": true,
+          "type": "session.launch"
+        }
+      },
+      {
+        "out": {
+          "cwd": "/home/rg/repos/cli",
+          "machine": "<uuid-1>",
+          "requestId": "c17",
+          "trust": "yes",
+          "type": "session.launch"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:folder.create",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "/home/rg/repos/ws (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c1",
+          "result": {
+            "error": "フォルダーを絶対パスで指定してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c2",
+          "result": {
+            "error": "フォルダーの名前を入れてください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c3",
+          "result": {
+            "error": "フォルダーの名前の前後に空白は使えません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c4",
+          "result": {
+            "error": "このフォルダーの名前は使えません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c5",
+          "result": {
+            "error": "このフォルダーの名前は使えません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c6",
+          "result": {
+            "error": "このフォルダーの名前は使えません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c7",
+          "result": {
+            "error": "このフォルダーの名前は使えません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c8",
+          "result": {
+            "error": "フォルダーの名前が長すぎます。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:repo.clone",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "https://github.com/cli/cli.git → /home/rg/repos/gh (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:repo.clone",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "cli/cli → /home/rg/repos (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c11",
+          "result": {
+            "error": "clone するリポジトリを入れてください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c12",
+          "result": {
+            "error": "リポジトリの指定が正しくありません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c13",
+          "result": {
+            "error": "リポジトリの指定が正しくありません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c14",
+          "result": {
+            "error": "このフォルダーの名前は使えません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c15",
+          "result": {
+            "error": "フォルダーを絶対パスで指定してください。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      },
+      {
+        "in": {
+          "event": {
+            "at": "<time>",
+            "event": "Gasho:session.launch",
+            "machine": "<uuid-1>",
+            "sessionId": "",
+            "summary": "/home/rg/repos/cli [trust] (by <uuid-2>)"
+          },
+          "type": "event"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "requestId": "c17",
+          "result": {
+            "error": "信頼の指定が正しくありません。",
+            "ok": false
+          },
+          "type": "command.result"
+        }
+      }
+    ],
+    "daemon:ubuntu": [
+      {
+        "out": {
+          "daemonVersion": "0.41.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "name": "ws",
+          "parent": "/home/rg/repos",
+          "requestId": "<uuid-3>",
+          "type": "folder.create"
+        }
+      },
+      {
+        "in": {
+          "name": "gh",
+          "parent": "/home/rg/repos",
+          "repo": "https://github.com/cli/cli.git",
+          "requestId": "<uuid-4>",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "in": {
+          "parent": "/home/rg/repos",
+          "repo": "cli/cli",
+          "requestId": "<uuid-5>",
+          "type": "repo.clone"
+        }
+      },
+      {
+        "in": {
+          "cwd": "/home/rg/repos/cli",
+          "requestId": "<uuid-6>",
+          "trust": true,
+          "type": "session.launch"
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-2>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "hub.test.ts:1058",
+  "title": "a folder to make and a repository to clone are checked before they reach the working server"
+}
