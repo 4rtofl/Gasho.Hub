@@ -1,0 +1,32 @@
+# Checks every pull request and every push to main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes its older run useless; on main, every commit keeps its own result.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the TypeScript gasho-hub (its Store, copied in tests/ts-hub/) must still
+  # open a hub.db that the Laravel Rust gasho-hub has used. For now only the TypeScript side runs, on files made the way
+  # Laravel Rust touches a database; the Rust tests (cargo test) will run first and leave their files in HUB_DB_DIR.
+  hub-db:
+    name: hub-db
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run hub-db:test
