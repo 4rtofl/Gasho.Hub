@@ -141,6 +141,18 @@ pub async fn start(
     Ok(())
 }
 
+/// Tells the relay's task of something that happened outside it (the update: self_update.rs); nothing before it runs.
+pub fn send(e: Event) {
+    if let Some(relay) = RELAY.get() {
+        let _ = relay.events.send(e);
+    }
+}
+
+/// The commands under way, for an update to wait for.
+pub fn in_flight() -> usize {
+    hub::IN_FLIGHT.load(Ordering::Relaxed)
+}
+
 /// How long changes to the screen's folder are gathered before its build is read again (watchWebBuild's 300 ms).
 const WEB_BUILD_SETTLE: Duration = Duration::from_millis(300);
 

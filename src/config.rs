@@ -177,17 +177,16 @@ pub fn plugin_cache_dir() -> PathBuf {
     cache.join("gasho").join("hub-plugins")
 }
 
-/// GASHO_WEB_DIST, or the screen beside the program (`<version>/web` beside `<version>/bin/gasho-hub`), as the
-/// TypeScript gasho-hub's package keeps it beside `lib/`.
+/// GASHO_WEB_DIST, or the screen beside the program (`versions/<version>/web` beside `versions/<version>/gasho-hub`, as
+/// the tarball of a release has them; install.rs).
 pub fn web_dist() -> PathBuf {
     if let Some(dir) = std::env::var_os("GASHO_WEB_DIST") {
         return PathBuf::from(dir);
     }
-    let exe = std::env::current_exe().unwrap_or_default();
-    exe.parent()
-        .and_then(std::path::Path::parent)
-        .map(|p| p.join("web"))
-        .unwrap_or_else(|| PathBuf::from("web"))
+    crate::install::this_program()
+        .parent()
+        .map(|p| p.join(crate::install::WEB))
+        .unwrap_or_else(|| PathBuf::from(crate::install::WEB))
 }
 
 impl Config {

@@ -10,14 +10,18 @@ on:
     paths:
       - Cargo.toml
       - Cargo.lock
+      - build.rs
       - src/**
+      - database/**
       - migrations/**
   push:
     branches: [main]
     paths:
       - Cargo.toml
       - Cargo.lock
+      - build.rs
       - src/**
+      - database/**
       - migrations/**
 
 permissions:
@@ -58,6 +62,12 @@ jobs:
             target
           key: parity-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: parity-cargo-${{ runner.os }}-
+      # The recordings write the Gasho server's version as <hub-version> wherever it appears. 1.0.0 (the version in the
+      # source until the first release) is also the version of plugins in the scenarios, so the Gasho server under test
+      # says 1.0.0-dev, as no plugin does.
+      - if: steps.rust.outputs.present
+        run: |
+          sed -i 's/^pub const VERSION: &str = ".*";$/pub const VERSION: \&str = "1.0.0-dev";/' src/lib.rs && grep -q '"1.0.0-dev"' src/lib.rs
       - if: steps.rust.outputs.present
         run: cargo build --release --locked
       - if: steps.rust.outputs.present

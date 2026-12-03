@@ -1,0 +1,3 @@
+#!/bin/sh
+# See systemctl.ts beside this.
+exec node "$(dirname "$0")/systemctl.ts" "$@"

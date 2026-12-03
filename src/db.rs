@@ -74,3 +74,19 @@ pub async fn migrate(db: &AnyConnection, migrations: &Migrations) -> laravel::Re
     }
     Ok(ran)
 }
+
+/// A consistent copy of the database in `to` (a file that is not there), while it is in use: SQLite's VACUUM INTO,
+/// which keeps user_version. An update checks the new version on one and keeps one from before it (self_update.rs).
+///
+/// # Errors
+///
+/// When the copy cannot be written.
+pub async fn copy_to(db: &AnyConnection, to: &std::path::Path) -> laravel::Result<()> {
+    let file = to.to_string_lossy().replace('\'', "''");
+    db.query(laravel_database::db::sqlx::AssertSqlSafe(format!(
+        "VACUUM INTO '{file}'"
+    )))
+    .unprepared()
+    .await?;
+    Ok(())
+}

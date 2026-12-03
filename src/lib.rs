@@ -7,6 +7,8 @@ pub mod auth;
 pub mod catalog;
 pub mod config;
 pub mod db;
+pub mod install;
+pub mod installer;
 pub mod js;
 pub mod latest;
 pub mod media;
@@ -15,11 +17,15 @@ pub mod notify;
 pub mod plugins;
 pub mod push;
 pub mod relay;
+pub mod release;
+pub mod self_update;
 pub mod serve;
+pub mod service;
 pub mod store;
 pub mod tar;
 pub mod timers;
 pub mod web;
 
-/// The version of this gasho-hub.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The version of this gasho-hub: x.y.z, x fixed at 1 (the TypeScript one is npm's 0.x). scripts/release.ts writes it
+/// when it releases (Gasho.Hub#4); `version` says it, and an update checks it.
+pub const VERSION: &str = "1.0.0";

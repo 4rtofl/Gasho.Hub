@@ -1,0 +1,66 @@
+# 開発とリリース
+
+## ビルドと試験
+
+```sh
+cargo build
+cargo fmt --all --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+npm ci && node --test scripts/*.test.ts scripts/*/*.test.ts   # リリースの scripts
+```
+
+動作の一致の試験（TypeScript 版の記録と比べる）は `tests/parity/` にあります。
+
+記録は Gasho サーバーの版を、どこに出ても `<hub-version>` に置き換えます。ソースの版（1.0.0）は試験のプラグインの版と同じなので、試験の Gasho サーバーは CI（parity.yml）と同じく `1.0.0-dev` でビルドします（`src/lib.rs` はあとで戻す）。
+
+```sh
+sed -i 's/^pub const VERSION: &str = ".*";$/pub const VERSION: \&str = "1.0.0-dev";/' src/lib.rs
+CARGO_TARGET_DIR=target/parity-build cargo build --release
+git checkout src/lib.rs
+PARITY_IMPL=rust PARITY_HUB_BIN=$PWD/target/parity-build/release/gasho-hub npm run parity:check
+```
+
+`gasho-hub start` を手元で試すときは、動いている Gasho サーバーのデータベースを使わないように、`HOME`・`XDG_DATA_HOME`・`XDG_CONFIG_HOME`・`GASHO_HUB_PORT` を一時フォルダーと別のポートに向けます。
+
+## 版
+
+gasho-hub の版は `src/lib.rs` の `VERSION` です（`Cargo.toml` の `version` は 0.0.0 のまま使いません）。1.x で、TS 版（npm の 0.x）の続きです。プルリクエストでは版を変えません。リリースのときに `scripts/release.ts` が書いて、main にコミットし、`hub-v<版>` の tag を付けます。
+
+前のリリースからマージされたプルリクエストに `enhancement` のラベルがあれば y を、無ければ z を上げます。tag がまだ無いときは、ソースの版（1.0.0）で出します。
+
+## リリース
+
+`.github/workflows/release.yml`（workflow_dispatch で始める）が、main から出します。
+
+1. plan：前の tag からリリースに入るもの（`src`・`database`・`Cargo.*`・`build.rs`・`web/COMMIT`・リリースの scripts）が変わったかを見て、版を決める
+2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64、musl で静的にリンク）の runner で gasho-hub をビルドする（`scripts/native.ts`）
+3. release：`web/COMMIT` の [Gasho.Web](https://github.com/4rtofl/Gasho.Web) をビルドして（`scripts/web.ts`、ビルド名は `hub-<版>`）、tarball・`manifest.json`・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、版のコミットと tag を push し、artifact attestations を付けて GitHub Releases に出す
+
+Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release にします。`https://gasho.4rtofl.org/hub/`（`infra/install` の Worker）は、最新のリリースの `install.sh` と `latest.json` を出し、版ごとのファイルを GitHub Releases に渡します。pre-release は `latest` に出ません。
+
+要るもの（人が用意する）：
+
+- `RELEASE_DEPLOY_KEY`（Secrets）：main に版のコミットと tag を push するための、書き込みのできるデプロイキーの秘密鍵。ruleset でデプロイキーに main への直接の push を許す
+- `HUB_PRERELEASE`（Variables）：最初は `true`。TS 版からの切り替えを確かめたら外す
+
+## 画面
+
+tarball の `web/` は、`web/COMMIT` に書いた Gasho.Web のコミットの画面です。画面を上げるときは、`web/COMMIT` を書き換えるプルリクエストを出します。手元では次でビルドします（`dist/web/` に置く）。
+
+```sh
+node scripts/web.ts            # GASHO_WEB_REPO=<clone のパス> で、手元の clone から取れる
+```
+
+## 入れ方と更新の確かめ
+
+CI（`.github/workflows/ci.yml`）は、リリースと同じ形で tarball を作り、runner の home に入れて確かめます。
+
+- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。入れたあと、常駐の Gasho サーバーが版を言い、画面を出す。`--from-ts` は、TS 版（`tests/parity/ts-hub/COMMIT` の 4rtofl/Gasho からビルドした 0.x を、TS 版自身の `service install` で常駐させたもの、`scripts/ts-hub-package.ts`）から切り替える。起動で失敗させた版は TS 版に戻り（1）、次は引き継ぐ（0）
+- `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がブラウザーの代わりをする）。リリースと次の版（`scripts/next-release.ts`）を `scripts/serve-releases.ts` で `gasho.4rtofl.org/hub/` と同じ形に出し、合わないリリースでは何も変えず、次の版は試しの期間のあとに確定し、起動で失敗する版は自分で戻り、前の版へは取り直さずに戻る
+
+Linux の runner にはユーザーの systemd が無いので、`scripts/fake-systemd/systemctl`（ユニットを systemd と同じに読み、`INVOCATION_ID` を付けて動かし、失敗したら起動し直す）が代わりをします。macOS は launchd で動かします。
+
+起動で失敗させるのには、`GASHO_HUB_FAIL_ON_START=<版>`（hub.env に書く）を使います。その版は起動するときに失敗します。試しのためのもので、ふだんは使いません。
+
+手元の Linux で流すときは、動いている Gasho に触れないように、`HOME`・`XDG_*` を一時フォルダーに、`GASHO_HUB_PORT` を別のポートに向け、`XDG_RUNTIME_DIR`・`DBUS_SESSION_BUS_ADDRESS` を外します（本物の `systemctl --user` には届かなくなる）。
