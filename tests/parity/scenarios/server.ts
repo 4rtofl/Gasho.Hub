@@ -127,3 +127,22 @@ scenario("server.test.ts:235", "settings left empty in hub.env take their defaul
   s.fact("gh asked about the default repository", args.includes("4rtofl/GashoPlugins"));
   assert.ok(args.length > 0, "gh was not run");
 });
+
+// Not a test of apps/hub/test: watchWebBuild of apps/hub/src/cli.ts (line 100), which the Rust gasho-hub missed
+// (Gasho.Hub#8; Gasho.Web's e2e/tests/web-build.spec.ts found it).
+scenario("cli.ts:100", "pages are told when the screen it serves is rebuilt (its build.json says another build), and only then", async (s) => {
+  const hub = await s.hub({ start: false });
+  const web = path.join(hub.dir, "web");
+  fs.writeFileSync(path.join(web, "index.html"), "<!doctype html>");
+  fs.writeFileSync(path.join(web, "build.json"), JSON.stringify({ build: "b1" }));
+  await hub.start();
+  const b = await s.browser(hub);
+  const c = await s.client(hub, b, { ignore: ["plugin.catalog"] });
+  // Another file, or the same build written again, says nothing.
+  fs.writeFileSync(path.join(web, "index.html"), "<!doctype html><title>x</title>");
+  fs.writeFileSync(path.join(web, "build.json"), JSON.stringify({ build: "b1" }));
+  await new Promise((r) => setTimeout(r, 1000));
+  fs.writeFileSync(path.join(web, "build.json"), JSON.stringify({ build: "b2" }));
+  await c.next("server");
+  await new Promise((r) => setTimeout(r, 1000));
+});
