@@ -54,6 +54,7 @@ pub async fn start(
     latest: Option<Arc<crate::latest::LatestCheck>>,
 ) -> laravel::Result<()> {
     let (events, receiver) = mpsc::unbounded_channel();
+    watch_web_build(server.web_dist.clone(), events.clone());
     let hub = hub::Hub::new(
         web.store.clone(),
         events.clone(),
@@ -138,6 +139,44 @@ pub async fn start(
     });
     catalog.start();
     Ok(())
+}
+
+/// How long changes to the screen's folder are gathered before its build is read again (watchWebBuild's 300 ms).
+const WEB_BUILD_SETTLE: Duration = Duration::from_millis(300);
+
+/// Watches the screen's folder (watchWebBuild of the TypeScript gasho-hub's cli.ts): when its build.json says another
+/// build (`npm run web:build`, an update), pages are told (`server`), and reload or say a new version is there. With no
+/// folder there yet, nothing is watched: pages hear of a new screen when they connect again.
+fn watch_web_build(web_dist: std::path::PathBuf, events: mpsc::UnboundedSender<Event>) {
+    use notify::Watcher;
+    let (changed, mut changes) = mpsc::unbounded_channel::<()>();
+    let watcher = notify::recommended_watcher(move |_: notify::Result<notify::Event>| {
+        let _ = changed.send(());
+    });
+    let Ok(mut watcher) = watcher else { return };
+    if watcher.watch(&web_dist, notify::RecursiveMode::NonRecursive).is_err() {
+        return;
+    }
+    tokio::spawn(async move {
+        // Kept for as long as the folder is watched.
+        let _watcher = watcher;
+        let mut last = hub::web_build_of(&web_dist);
+        while changes.recv().await.is_some() {
+            // Gathers the changes that come within the settling time after one, as a timer restarted by each would.
+            loop {
+                match tokio::time::timeout(WEB_BUILD_SETTLE, changes.recv()).await {
+                    Ok(Some(())) => continue,
+                    Ok(None) => return,
+                    Err(_) => break,
+                }
+            }
+            let now = hub::web_build_of(&web_dist);
+            if now != last {
+                last = now;
+                let _ = events.send(Event::WebBuildChanged);
+            }
+        }
+    });
 }
 
 /// Part of a file Claude sent in a session, read from its working server (for `/media/`).

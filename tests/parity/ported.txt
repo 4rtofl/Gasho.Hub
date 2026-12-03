@@ -113,3 +113,4 @@ update.test.ts:136
 service.test.ts:162
 catalog.test.ts:242
 catalog.test.ts:278
+cli.ts:100
