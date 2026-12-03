@@ -43,3 +43,17 @@ jobs:
       - run: npm run hub-db:test
         env:
           HUB_DB_DIR: ${{ runner.temp }}/hub-db
+
+  # The Cloudflare Worker of gasho.4rtofl.org/hub/ (infra/install): its tests, on Node.js 24's own test runner, need
+  # no npm install.
+  install-worker:
+    name: install-worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+        working-directory: infra/install
