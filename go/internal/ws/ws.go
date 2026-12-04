@@ -2,9 +2,7 @@
 // put in front of the Laravel Go application as plain net/http: Laravel Go offers WebSockets only as Reverb (the
 // Pusher protocol), and its own WebSocket code is internal. This package does not depend on Laravel Go. The library
 // is github.com/coder/websocket.
-//
-// In this step of Gasho.Hub#13 it takes the connections and holds them until they close; what the relay says on them
-// (hello, sessions, hooks, ...) is moved from the Rust gasho-hub (src/relay/) in the next.
+// It takes the connections and runs each until it closes; what the relay says on them is package relay's.
 package ws
 
 import (
@@ -39,11 +37,18 @@ type Relay struct {
 	// Context, when it ends, ends every connection (the server stops); none when nil.
 	Context context.Context
 
+	mu sync.Mutex
+	// stopping is set by Wait: no connection is taken after it, so that none is added while Wait waits.
+	stopping    bool
 	connections sync.WaitGroup
 }
 
-// Wait waits until every connection has ended, or ctx ends (and says why).
+// Wait stops taking connections (503 to any asked for after it), and waits until every connection has ended, or ctx
+// ends (and says why).
 func (relay *Relay) Wait(ctx context.Context) error {
+	relay.mu.Lock()
+	relay.stopping = true
+	relay.mu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		relay.connections.Wait()
@@ -78,7 +83,14 @@ func (relay *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// The TypeScript gasho-hub does not check Origin on /ws/daemon (it limits who may connect by their address,
 	// netallow.ts), and coder/websocket refuses another origin by default: skipped here to keep the same behavior.
+	relay.mu.Lock()
+	if relay.stopping {
+		relay.mu.Unlock()
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	relay.connections.Add(1)
+	relay.mu.Unlock()
 	defer relay.connections.Done()
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {

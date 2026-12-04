@@ -21,6 +21,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/hubdb"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/migrations"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
@@ -50,22 +51,20 @@ func Options(dbFile string) (laravel.Options, error) {
 		// The SQLite driver takes what follows "?" in its URL for parameters.
 		return laravel.Options{}, fmt.Errorf("%s: the name of the database may not have ? or #", file)
 	}
-	vars := environ()
-	// The database is hub.db only: no setting of the shell (DB_CONNECTION, DB_WRITE_URL, ...) points elsewhere.
-	for name := range vars {
-		if strings.HasPrefix(name, "DB_") || strings.HasPrefix(name, "DATABASE_") {
-			delete(vars, name)
-		}
+	// Only these: Laravel Go would read any setting of the shell it knows (LOG_LEVEL, APP_DEBUG, DB_*, ...), and a
+	// value it cannot take stops every command, though gasho-hub has its own settings (GASHO_*) and documents none of
+	// Laravel's.
+	vars := map[string]string{
+		"APP_ENV":      "production",
+		"DATABASE_URL": "sqlite:" + file,
+		// The application's own folder (its public/ and storage/) is the database's, not the working directory's.
+		"APP_BASE_PATH": filepath.Dir(file),
 	}
-	vars["APP_ENV"] = "production"
-	vars["DATABASE_URL"] = "sqlite:" + file
-	// The application's own folder (its public/ and storage/) is the database's, not the working directory's.
-	vars["APP_BASE_PATH"] = filepath.Dir(file)
 	return laravel.Options{
 		Env:        config.NewEnv(vars),
 		Drivers:    []db.Driver{sqlite.Driver},
 		Migrations: migrations.All,
-		Commands:   []laravel.Command{&CheckDB{}},
+		Commands:   []laravel.Command{&CheckDB{}, &Pair{}},
 		Routes:     laravel.Routes{API: api},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// The TypeScript gasho-hub serves any host name (a LAN address, a tailnet name) and limits who may
@@ -73,6 +72,11 @@ func Options(dbFile string) (laravel.Options, error) {
 			// The others change what the TypeScript gasho-hub answers: SecurityHeaders adds headers, HandleCORS
 			// answers other origins, PreventRequestsDuringMaintenance answers 503 in maintenance, SpoofMethods takes a
 			// method from a form field, TrimStrings and ConvertEmptyStrings change the input.
+			// The kernel takes the X-Forwarded-* headers away from any proxy not trusted; the TypeScript gasho-hub
+			// reads X-Forwarded-Proto from anyone, to mark the device cookie Secure behind an HTTPS proxy (Tailscale
+			// serve and the like), as the Laravel Rust gasho-hub trusts every proxy for. Who sent a request for the
+			// limits stays the socket's address (RemoteAddr, which the kernel leaves): tests/parity/differences.md.
+			m.Proxies = []string{"*"}
 			m.Remove(
 				middleware.SecurityHeaders{},
 				middleware.TrustHosts{},
@@ -91,22 +95,13 @@ func Migrate(ctx context.Context, a *laravel.App) (int, error) {
 	return hubdb.Migrate(a.Context(ctx), migrations.All)
 }
 
-func environ() map[string]string {
-	vars := map[string]string{}
-	for _, kv := range os.Environ() {
-		if name, value, ok := strings.Cut(kv, "="); ok {
-			vars[name] = value
-		}
-	}
-	return vars
-}
-
 // ---- the API ----
 
 // api is the routes of the API (/api/...). Each answers its own method only; any other is "not found", as the
 // TypeScript gasho-hub answers.
 func api(route *routing.Router, _ *config.Config) {
 	route.Any("/health", health)
+	route.Any("/pair", pair)
 	route.Fallback(notFound)
 }
 
@@ -122,6 +117,8 @@ func JSON(status int, body any) *web.Response {
 		WithHeader("Content-Type", "application/json; charset=utf-8").
 		WithHeader("Cache-Control", "no-store")
 }
+
+func logError(format string, args ...any) { hublog.Logf(format, args...) }
 
 func notFound(*web.Request) *web.Response { return Error(http.StatusNotFound, "not found") }
 

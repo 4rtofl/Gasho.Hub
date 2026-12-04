@@ -27,6 +27,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/timers"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
@@ -37,8 +38,8 @@ import (
 var ErrPortInUse = errors.New("port in use")
 
 // Start serves until ctx ends, then stops taking connections and starting timers, and waits for the requests, the
-// WebSocket connections and the timers' runs in progress within one deadline (Laravel Go's SERVER_SHUTDOWN_TIMEOUT,
-// 20 s by default).
+// WebSocket connections and the timers' runs in progress within one deadline (Laravel Go's server shutdown timeout:
+// 20 s, as no setting of the shell reaches it).
 func Start(ctx context.Context, cfg config.Config) error {
 	// Before the database: another Gasho server on the port is not a failure of this version.
 	listener, err := Bind(cfg.Host, cfg.Port)
@@ -58,7 +59,11 @@ func Start(ctx context.Context, cfg config.Config) error {
 	// The WebSocket connections end when the server stops (a hijacked connection is not one that Shutdown waits for).
 	relayCtx, stopRelay := context.WithCancel(context.Background())
 	defer stopRelay()
-	relay := &ws.Relay{Context: relayCtx}
+	hub, err := relay.New(application.Context(context.Background()))
+	if err != nil {
+		return err
+	}
+	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
 	server := &http.Server{
 		Handler:           Handler(application, relay, &files.Files{WebDist: cfg.WebDist}),
 		ReadHeaderTimeout: 10 * time.Second,

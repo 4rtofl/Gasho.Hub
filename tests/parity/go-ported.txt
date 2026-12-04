@@ -5,3 +5,7 @@
 cli.test.ts:127
 cli.test.ts:205
 server.test.ts:190
+auth.test.ts:14
+auth.test.ts:69
+hub.test.ts:53
+server.test.ts:137
