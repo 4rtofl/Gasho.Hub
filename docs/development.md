@@ -71,7 +71,7 @@ PARITY_IMPL=go PARITY_HUB_BIN=$PWD/go/bin/release/gasho-hub npm run perf:run -- 
 npm run perf:compare -- /tmp/ts.json /tmp/go.json
 ```
 
-`perf:compare` は、どの中央値も 1 つ目より 10 % を超えて悪くなければ 0 で、超えたもの、または別のマシンで測ったものがあれば 1 で終わります。中継の遅延（`rttP50Ms`・`rttP99Ms`・`bigP50Ms`）は、0.5 ms を超えて悪いときだけ数えます。小さなメッセージの往復は 0.2 ms ほどで、同じ TypeScript 版を 5 回ずつ測っても中央値が 17〜39 % ずれるためです。合格の線は、同じマシンで、ほかの重い処理を止めて測った結果で見ます。CI（perf.yml）は、手で起動したときと測定を変えるプルリクエストで、TypeScript 版と Rust 版を同じ runner で測って比べますが、runner は揺れが大きいので、結果は表に出すだけで落としません。
+`perf:compare` は、どの中央値も 1 つ目より 10 % を超えて悪くなければ 0 で、超えたもの、または別のマシンで測ったものがあれば 1 で終わります。中継の遅延（`rttP50Ms`・`rttP99Ms`・`bigP50Ms`）は、0.5 ms を超えて悪いときだけ数えます。小さなメッセージの往復は 0.2 ms ほどで、同じ TypeScript 版を 5 回ずつ測っても中央値が 17〜39 % ずれるためです。合格の線は、同じマシンで、ほかの重い処理を止めて測った結果で見ます。CI（perf.yml）は、手で起動したときと測定を変えるプルリクエストで、TypeScript 版と Laravel Go 版を同じ runner で測って比べますが、runner は揺れが大きいので、結果は表に出すだけで落としません。
 
 `gasho-hub start` を手元で試すときは、動いている Gasho サーバーのデータベースを使わないように、`HOME`・`XDG_DATA_HOME`・`XDG_CONFIG_HOME`・`GASHO_HUB_PORT` を一時フォルダーと別のポートに向けます。
 

@@ -1,4 +1,4 @@
-# The measurement of tests/perf (Gasho.Hub#13, "合格の線"): the TypeScript gasho-hub and the Rust one, measured one
+# The measurement of tests/perf (Gasho.Hub#13, "合格の線"): the TypeScript gasho-hub and the Laravel Go one, measured one
 # after the other on the same runner, and compared. A runner's numbers vary more than a machine of one's own, so here
 # the comparison is shown (the job's summary and the perf-out artifact), not required: the line of 10 % is checked on
 # one's own machine before step 6. It runs by hand (workflow_dispatch), and when a pull request changes the measurement.
@@ -32,24 +32,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: node --test tests/perf/*.test.ts
-      - uses: actions/cache@v4
+      - uses: actions/setup-go@v5
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: perf-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: perf-cargo-${{ runner.os }}-
-      - run: cargo build --release --locked
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: go build -trimpath -ldflags='-s -w' -o bin/release/gasho-hub ./cmd/gasho-hub
+        working-directory: go
       - run: node tests/perf/run.ts --out tests/perf/.out/ts.json
-      - run: node tests/perf/run.ts --out tests/perf/.out/rust.json
+      - run: node tests/perf/run.ts --out tests/perf/.out/go.json
         env:
-          PARITY_IMPL: rust
-          PARITY_HUB_BIN: ${{ github.workspace }}/target/release/gasho-hub
+          PARITY_IMPL: go
+          PARITY_HUB_BIN: ${{ github.workspace }}/go/bin/release/gasho-hub
       - name: compare
         run: |
           set +e
-          node tests/perf/compare.ts tests/perf/.out/ts.json tests/perf/.out/rust.json > tests/perf/.out/compare.md
+          node tests/perf/compare.ts tests/perf/.out/ts.json tests/perf/.out/go.json > tests/perf/.out/compare.md
           echo "compare.ts ended with $?"
           cat tests/perf/.out/compare.md
           cat tests/perf/.out/compare.md >> "$GITHUB_STEP_SUMMARY"
