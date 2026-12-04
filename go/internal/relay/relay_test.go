@@ -429,3 +429,30 @@ func TestWhatWorkingServersTellReachesTheBrowsers(t *testing.T) {
 		t.Fatalf("memory forgotten: %v", got)
 	}
 }
+
+// The TypeScript gasho-hub exits at once on SIGTERM: once the Gasho server stops, browsers are told of nothing more,
+// not even of a working server whose connection was cut first (hub.test.ts:819, its restart).
+func TestNothingIsSentOnceTheRelayStops(t *testing.T) {
+	h := start(t)
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
+	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
+	cookie := strings.Split(headers.Get("Set-Cookie"), ";")[0]
+	browser, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	browser.next("snapshot")
+	daemon, _ := h.dial("/ws/daemon", nil)
+	daemon.send(map[string]any{"type": "hello", "machineId": m["deviceId"], "token": m["token"], "daemonVersion": "0.37.0"})
+	daemon.next("welcome")
+	browser.next("machine")
+	browser.next("plugins")
+
+	h.hub.Stop()
+	daemon.c.CloseNow()
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if _, data, err := browser.c.Read(ctx); err == nil {
+		t.Fatalf("sent after the relay stopped: %s", data)
+	}
+}
