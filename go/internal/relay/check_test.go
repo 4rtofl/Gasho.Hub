@@ -1,0 +1,176 @@
+package relay
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+// js is a JSON value as the relay reads it.
+func js(t *testing.T, text string) any {
+	t.Helper()
+	var v any
+	if err := json.Unmarshal([]byte(text), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestJavaScriptChecks(t *testing.T) {
+	for _, c := range []struct {
+		v    any
+		n    int64
+		safe bool
+	}{{3.0, 3, true}, {3.5, 0, false}, {"3", 0, false}, {9007199254740992.0, 0, false}} {
+		if n, ok := safeInteger(c.v); n != c.n || ok != c.safe {
+			t.Errorf("safeInteger(%v): %d %v", c.v, n, ok)
+		}
+	}
+	if !truthy("x") || truthy(0.0) || !truthy(map[string]any{}) || truthy(undefined) || truthy(nil) || truthy("") {
+		t.Error("truthy")
+	}
+	if jsLen("😀") != 2 || jsSlice("a😀b", 2) != "a" || jsSlice("a😀b", 3) != "a😀" {
+		t.Error("UTF-16 units")
+	}
+	if !hasControl("a\nb") || hasControl("a b") || !hasControl("\u0085") {
+		t.Error("hasControl")
+	}
+	if jsTrim("　 x \ufeff") != "x" || hasSpace("a\u0085b") {
+		t.Error("white space")
+	}
+	for v, want := range map[any]string{1.0: "1", 1.5: "1.5", 1e21: "1e+21", nil: "null", "s": "s", true: "true"} {
+		if got := jsString(v); got != want {
+			t.Errorf("String(%v): %q", v, got)
+		}
+	}
+	if jsString([]any{1.0, nil, "a"}) != "1,,a" || jsString(map[string]any{}) != "[object Object]" {
+		t.Error("String of an array or an object")
+	}
+	if got := obj("a", 1, "b", undefined, "c", nil); len(got) != 2 || got["c"] != nil {
+		t.Errorf("obj: %v", got)
+	}
+	if string(encode(map[string]any{"a": "<&>"})) != `{"a":"<&>"}` {
+		t.Error("encode escapes HTML")
+	}
+}
+
+// src/relay/check.rs: versions.
+func TestVersions(t *testing.T) {
+	if !versionAtLeast("0.11.2", 0, 11) || versionAtLeast("0.9.9", 0, 10) || versionAtLeast("", 0, 1) || !versionAtLeast("1", 0, 99) {
+		t.Error("versionAtLeast")
+	}
+	if !versionAfter("0.21.2", [3]int64{0, 21, 1}) || versionAfter("0.21.1", [3]int64{0, 21, 1}) {
+		t.Error("versionAfter")
+	}
+}
+
+// src/relay/check.rs: commands.
+func TestCommands(t *testing.T) {
+	if got := validateCommand(js(t, `{"type":"nope"}`)); got != "不明な命令です。" {
+		t.Error(got)
+	}
+	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"","text":"x"}`)); got != "セッションの指定が正しくありません。" {
+		t.Error(got)
+	}
+	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"s","text":" /model opus"}`)); !strings.HasPrefix(got, "モデルは") {
+		t.Error(got)
+	}
+	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"s","text":"/effort ultracode on"}`)); got != "" {
+		t.Error(got)
+	}
+	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"s","text":" ! "}`)); got != "「!」のあとに、実行するコマンドを入れてください。" {
+		t.Error(got)
+	}
+	if got := validateCommand(js(t, `{"type":"session.interrupt","sessionId":"s"}`)); got != "" {
+		t.Error(got)
+	}
+}
+
+// src/relay/check.rs: base64.
+func TestBase64(t *testing.T) {
+	if !isBase64("aGk=") || isBase64("a=b=") || base64Bytes("aGk=") != 2 {
+		t.Error("base64")
+	}
+}
+
+// apps/hub/test/hub.test.ts:1204 (4rtofl/Gasho 3cbef57); src/relay/check.rs.
+func TestValidateCommandChecksAnAnswerToAPermissionRequest(t *testing.T) {
+	with := func(extra string) string {
+		c := js(t, `{"type":"permission.answer","sessionId":"s1","permissionId":"p1","decision":"allow"}`).(map[string]any)
+		for k, v := range js(t, extra).(map[string]any) {
+			c[k] = v
+		}
+		return validateCommand(c)
+	}
+	for _, fine := range []string{
+		`{}`, `{"decision":"always"}`,
+		// Answers to Claude's questions, the mode an approved plan goes on in, and what to tell Claude on a denial.
+		`{"answers":[{"picked":[1]},{"picked":[0,2],"text":"ほかにも"}]}`,
+		`{"answers":[{"picked":[],"text":"どちらでもない"}]}`,
+		`{"mode":"auto"}`, `{"mode":"default"}`,
+		`{"decision":"deny","message":"ファイル名を変えて"}`,
+	} {
+		if got := with(fine); got != "" {
+			t.Errorf("%s: %s", fine, got)
+		}
+	}
+	for _, wrong := range []string{
+		`{"permissionId":""}`, `{"decision":"maybe"}`, `{"answers":[]}`, `{"answers":[{"picked":[-1]}]}`,
+		`{"answers":[{"picked":[1.5]}]}`, `{"answers":[{"picked":"1"}]}`, `{"answers":[{"picked":[],"text":3}]}`,
+		`{"mode":"bypassPermissions"}`, `{"decision":"deny","message":"` + strings.Repeat("x", 20_001) + `"}`,
+	} {
+		if with(wrong) == "" {
+			t.Errorf("%.80s: taken", wrong)
+		}
+	}
+	if got := with(`{"answers":[{"picked":[],"text":"` + strings.Repeat("あ", 4001) + `"}]}`); !strings.Contains(got, "4000文字まで") {
+		t.Error(got)
+	}
+}
+
+func TestAnswerSummaryAndPosixJoin(t *testing.T) {
+	r := js(t, `{"id":"p1","toolName":"AskUserQuestion","questions":[{"header":"色","options":[{"label":"赤"},{"label":"青"}]}]}`)
+	cmd := js(t, `{"decision":"allow","answers":[{"picked":[1,5],"text":" ほか "}]}`)
+	if got := answerSummary(cmd, r); got != "[answer] 色 → 青, ?, ほか" {
+		t.Error(got)
+	}
+	if got := answerSummary(js(t, `{"decision":"deny","message":" 違う "}`), js(t, `{"toolName":"Bash","summary":"ls"}`)); got != "[deny] Bash ls — 違う" {
+		t.Error(got)
+	}
+	if got := answerSummary(js(t, `{"decision":"allow"}`), undefined); got != "[allow]" {
+		t.Error(got)
+	}
+	for _, c := range [][3]string{{"/a/b", "c", "/a/b/c"}, {"/a/b/", "../c", "/a/c"}, {"/", "x", "/x"}, {"", "", "."}, {"a", "b/", "a/b/"}} {
+		if got := posixJoin(c[0], c[1]); got != c[2] {
+			t.Errorf("posixJoin(%q, %q): %q", c[0], c[1], got)
+		}
+	}
+}
+
+func TestWhatWorkingServersTellIsKeptToWhatIsExpected(t *testing.T) {
+	agents := agentsOf(js(t, `{"claude":{"status":"available","version":"2.1.0-beta.1","canLaunch":true,"operations":["model","x","model"]},"codex":{"status":"nope"}}`))
+	if got := string(encode(agents)); got != `{"claude":{"canLaunch":true,"operations":["model"],"status":"available","version":"2.1.0-beta.1"}}` {
+		t.Error(got)
+	}
+	update := updateInfoFor("0.30.0", js(t, `{"canUpdate":true,"installed":["0.29.0","x"],"progress":{"version":"0.31.0","step":"wait","at":5},"trialMs":0}`))
+	if got := string(encode(update)); got != `{"canUpdate":true,"installed":["0.29.0"],"progress":{"at":5,"step":"wait","version":"0.31.0"}}` {
+		t.Error(got)
+	}
+	if got := updateInfoFor("0.21.1", js(t, `{"canUpdate":true,"previous":"0.20.0"}`)).(map[string]any); got["canUpdate"] != false || got["command"] != daemonInstallCommand || defined(get(got, "previous")) {
+		t.Error(got)
+	}
+	if defined(updateInfoOf(undefined)) || defined(agentsOf("x")) || defined(featuresOf(nil)) {
+		t.Error("what is not an object is not kept")
+	}
+	days := tokenDaysOf(js(t, `[["2026-12-01",5],["2026-12-02",-1],["2026-1-03",3],["2026-12-04",2.5],["2026-12-05",0]]`))
+	if len(days) != 2 || days[0] != (tokenDay{"2026-12-01", 5}) || days[1] != (tokenDay{"2026-12-05", 0}) {
+		t.Error(days)
+	}
+	if !isPlanUsage(js(t, `{"at":1,"available":true,"fiveHour":{"percent":3},"models":[{"name":"Opus","percent":1,"resetsAt":2}]}`)) ||
+		isPlanUsage(js(t, `{"at":1,"available":true,"models":[{"name":"","percent":1}]}`)) {
+		t.Error("isPlanUsage")
+	}
+	if !isMemory(js(t, `{"total":2,"used":1}`)) || isMemory(js(t, `{"total":0,"used":0}`)) {
+		t.Error("isMemory")
+	}
+}

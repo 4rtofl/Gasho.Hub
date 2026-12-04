@@ -22,12 +22,18 @@ import (
 	"time"
 
 	laravel "go.laravel.com"
+	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
+	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/catalog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
+	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
+	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/timers"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
@@ -41,6 +47,11 @@ var ErrPortInUse = errors.New("port in use")
 // WebSocket connections and the timers' runs in progress within one deadline (Laravel Go's server shutdown timeout:
 // 20 s, as no setting of the shell reaches it).
 func Start(ctx context.Context, cfg config.Config) error {
+	allowNets := netallow.ParseNets(cfg.AllowNets)
+	allow, err := netallow.New(allowNets)
+	if err != nil {
+		return err
+	}
 	// Before the database: another Gasho server on the port is not a failure of this version.
 	listener, err := Bind(cfg.Host, cfg.Port)
 	if err != nil {
@@ -55,24 +66,55 @@ func Start(ctx context.Context, cfg config.Config) error {
 	if _, err := app.Migrate(ctx, application); err != nil {
 		return err
 	}
+	appCtx := application.Context(context.Background())
+	// Old rows are forgotten as the server starts, and every hour after (Timers).
+	if err := store.Prune(appCtx, auth.NowMs()); err != nil {
+		return err
+	}
+	devices, err := db.SelectOne[int64](appCtx, "SELECT count(*) FROM devices")
+	if err != nil {
+		return err
+	}
+	f, err := newFeatures(appCtx, cfg.PluginsDir, cfg.PluginCacheDir, cfg.WebDist)
+	if err != nil {
+		return err
+	}
 
 	// The WebSocket connections end when the server stops (a hijacked connection is not one that Shutdown waits for).
 	relayCtx, stopRelay := context.WithCancel(context.Background())
 	defer stopRelay()
-	hub, err := relay.New(application.Context(context.Background()))
+	hub, err := relay.New(appCtx, f.sources())
 	if err != nil {
 		return err
 	}
+	f.start(relayCtx, appCtx, hub)
+	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
 	server := &http.Server{
-		Handler:           Handler(application, relay, &files.Files{WebDist: cfg.WebDist}),
+		Handler:           Allow(allow, Handler(application, relay, &files.Files{WebDist: cfg.WebDist})),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// The timers' runs reach the database through the application's context, not through a request's.
-	running := timers.Start(application.Context(context.Background()), logger, Timers()...)
+	running := timers.Start(appCtx, logger, append(Timers(),
+		// Read once as the relay started (f.start); again every interval from now.
+		timers.Timer{Name: "catalog", Every: catalog.ReadEvery, Run: func(ctx context.Context) error {
+			f.catalog.Read(ctx, 0)
+			return nil
+		}},
+		timers.Timer{Name: "latest", Every: latest.Interval, Run: func(ctx context.Context) error {
+			if f.latest != nil {
+				f.latest.Check(ctx, false)
+			}
+			return nil
+		}},
+	)...)
 
 	hublog.Logf("gasho-hub %s listening on %s (db: %s)", version.Version, listener.Addr(), cfg.DBFile)
+	hublog.Logf("allowed networks: %s", strings.Join(allowNets, ", "))
+	if devices == 0 {
+		hublog.Log(`no devices are registered yet; run "gasho-hub pair" to get a code`)
+	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	select {
@@ -84,9 +126,15 @@ func Start(ctx context.Context, cfg config.Config) error {
 	return stop(application, server, stopRelay, relay, running)
 }
 
-// Timers are the timers of gasho-hub: none yet. Old rows forgotten every hour, the plugin catalog read every 6 hours
-// and the latest versions looked up every 30 minutes (src/timers.rs) are moved in the next step of Gasho.Hub#13.
-func Timers() []timers.Timer { return nil }
+// Timers are the timers of gasho-hub (src/timers.rs): old events, notifications and pairing codes forgotten every
+// hour. The plugin catalog read every 6 hours and the latest versions looked up every 30 minutes are Start's, with
+// what they read.
+// The relay's own (its heartbeat, revocations made from the command line, the time-outs of requests) are its own.
+func Timers() []timers.Timer {
+	return []timers.Timer{
+		{Name: "prune", Every: time.Hour, Run: func(ctx context.Context) error { return store.Prune(ctx, auth.NowMs()) }},
+	}
+}
 
 func stop(application *laravel.App, server *http.Server, stopRelay func(), relay *ws.Relay, running *timers.Running) error {
 	timeout := application.Config().Server.ShutdownTimeout

@@ -28,6 +28,7 @@ type hubT struct {
 	t   *testing.T
 	url string
 	ctx context.Context
+	hub *relay.Hub
 }
 
 func start(t *testing.T) *hubT {
@@ -42,13 +43,13 @@ func start(t *testing.T) *hubT {
 		t.Fatal(err)
 	}
 	ctx := a.Context(context.Background())
-	h, err := relay.New(ctx)
+	h, err := relay.New(ctx, relay.Sources{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := httptest.NewServer(serve.Handler(a, &ws.Relay{Serve: h.Serve}, &files.Files{WebDist: dir}))
 	t.Cleanup(s.Close)
-	return &hubT{t, s.URL, ctx}
+	return &hubT{t, s.URL, ctx, h}
 }
 
 func (h *hubT) code() string {
@@ -258,5 +259,173 @@ func TestTheRelay(t *testing.T) {
 	}
 	if page := browser.next("transcript.page"); page["error"] != "working server との接続が切れました。" {
 		t.Fatalf("gone: %v", page)
+	}
+}
+
+// registered is a working server said hello and a browser connected, both registered.
+func (h *hubT) registered(version string) (machine string, daemon, browser *peer, cookie string) {
+	h.t.Helper()
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
+	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
+	cookie = strings.Split(headers.Get("Set-Cookie"), ";")[0]
+	machine = m["deviceId"].(string)
+	browser, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	snapshot := browser.next("snapshot")
+	if snapshot["heartbeat"] != true || snapshot["server"].(map[string]any)["defaultAgent"] != "claude" {
+		h.t.Fatalf("snapshot: %v", snapshot)
+	}
+	daemon, _ = h.dial("/ws/daemon", nil)
+	daemon.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": version})
+	daemon.next("welcome")
+	daemon.next("plugins")
+	browser.next("machine")
+	return machine, daemon, browser, cookie
+}
+
+func TestCommandsAreCheckedRelayedRecordedAndAnswered(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("0.41.0")
+	session := map[string]any{"sessionId": "s1", "cwd": "/home/rg/repos/Bobert", "title": "整理", "status": "idle", "managed": true}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session}})
+	browser.next("machine")
+
+	// Wrong: answered at once, not relayed.
+	browser.send(map[string]any{"type": "session.input", "requestId": "a", "machine": machine, "sessionId": "s1", "text": "  "})
+	if r := browser.next("command.result"); r["requestId"] != "a" || r["result"].(map[string]any)["error"] != "入力が空です。" {
+		t.Fatalf("empty input: %v", r)
+	}
+	browser.send(map[string]any{"type": "session.input", "requestId": "b", "machine": "nowhere", "sessionId": "s1", "text": "x"})
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server はオフラインです。" {
+		t.Fatalf("offline: %v", r)
+	}
+
+	// Relayed with a request id of the relay's, recorded in the operations log, and its result goes back.
+	browser.send(map[string]any{"type": "session.input", "requestId": "c", "machine": machine, "sessionId": "s1", "text": "直して", "model": "opus"})
+	event := browser.next("event")["event"].(map[string]any)
+	if event["event"] != "Gasho:session.input" || !strings.HasPrefix(event["summary"].(string), "直して [model: opus] (by ") {
+		t.Fatalf("audit: %v", event)
+	}
+	input := daemon.next("session.input")
+	if input["requestId"] == "c" || input["machine"] != nil || input["text"] != "直して" {
+		t.Fatalf("relayed: %v", input)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": input["requestId"], "result": map[string]any{"ok": true}})
+	if r := browser.next("command.result"); r["requestId"] != "c" || r["machine"] != machine || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("result: %v", r)
+	}
+
+	// The default effort is kept, told to every browser and gasho-daemon, and given to launches.
+	browser.send(map[string]any{"type": "defaultEffort.set", "requestId": "d", "effort": "high"})
+	if s := browser.next("server")["server"].(map[string]any); s["defaultEffort"] != "high" {
+		t.Fatalf("server: %v", s)
+	}
+	if d := daemon.next("launch.defaults"); d["effort"] != "high" {
+		t.Fatalf("launch.defaults: %v", d)
+	}
+	if r := browser.next("server.result"); r["requestId"] != "d" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("server.result: %v", r)
+	}
+	browser.send(map[string]any{"type": "session.launch", "requestId": "e", "machine": machine, "cwd": "/home/rg"})
+	launch := daemon.next("session.launch")
+	if launch["effort"] != "high" {
+		t.Fatalf("launch: %v", launch)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": launch["requestId"], "result": map[string]any{"ok": true}})
+	browser.next("command.result")
+
+	// While the Gasho server updates itself, commands wait; listings go on.
+	h.hub.Hold(relay.Updating)
+	browser.send(map[string]any{"type": "session.interrupt", "requestId": "f", "machine": machine, "sessionId": "s1"})
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != relay.Updating {
+		t.Fatalf("held: %v", r)
+	}
+	h.hub.Hold("")
+
+	// A hook is kept, and a Stop of a session Gasho started is a notification, which can be read.
+	daemon.send(map[string]any{"type": "hook", "event": map[string]any{"sessionId": "s1", "event": "Stop", "at": 1000, "summary": "終わりました"}})
+	browser.next("event")
+	n := browser.next("notification")["notification"].(map[string]any)
+	if n["title"] != "整理 の応答が終わりました" || n["body"] != "終わりました" || n["read"] != false {
+		t.Fatalf("notification: %v", n)
+	}
+	browser.send(map[string]any{"type": "notification.read", "ids": []any{n["id"]}})
+	browser.next("notification.read")
+	if read, err := db.SelectOne[int64](h.ctx, "SELECT read FROM notifications WHERE id = ?", n["id"]); err != nil || read != 1 {
+		t.Fatalf("read: %d %v", read, err)
+	}
+
+	// A command under way when the working server's registration is revoked fails; the machine goes.
+	browser.send(map[string]any{"type": "session.interrupt", "requestId": "g", "machine": machine, "sessionId": "s1"})
+	daemon.next("session.interrupt")
+	h.hub.DeviceRevoked(machine)
+	if r := browser.next("command.result"); r["requestId"] != "g" || r["result"].(map[string]any)["error"] != "working server の登録が外されました。" {
+		t.Fatalf("revoked: %v", r)
+	}
+	if m := browser.next("machine.removed"); m["id"] != machine {
+		t.Fatalf("removed: %v", m)
+	}
+	if code := daemon.closed(); code != relay.CloseInvalidCredentials {
+		t.Fatalf("daemon closed: %v", code)
+	}
+}
+
+func TestWhatWorkingServersTellReachesTheBrowsers(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("0.41.0")
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canReadUsage": true, "canEnd": "yes",
+		"features": []any{"model", "nope"}, "models": []any{map[string]any{"id": "opus", "name": "Opus"}, map[string]any{"id": "x", "name": "X"}}})
+	m := browser.next("machine")["machine"].(map[string]any)
+	if m["canLaunch"] != true || m["canReadUsage"] != true || m["canEnd"] != nil || len(m["features"].([]any)) != 1 || len(m["models"].([]any)) != 1 {
+		t.Fatalf("capabilities: %v", m)
+	}
+	daemon.send(map[string]any{"type": "memory", "memory": map[string]any{"total": 8, "used": 3}})
+	if got := browser.next("machine.memory"); got["machine"] != machine || got["memory"].(map[string]any)["used"] != float64(3) {
+		t.Fatalf("memory: %v", got)
+	}
+
+	// The plan usage is read when asked for, once.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0})
+	if u := browser.next("machine.usage")["usage"].(map[string]any); u["reading"] != true {
+		t.Fatalf("reading: %v", u)
+	}
+	daemon.next("usage.get")
+	daemon.send(map[string]any{"type": "usage", "error": "読めません"})
+	if u := browser.next("machine.usage")["usage"].(map[string]any); u["error"] != "読めません" || u["reading"] != nil {
+		t.Fatalf("usage: %v", u)
+	}
+
+	daemon.send(map[string]any{"type": "token.days", "days": []any{[]any{time.Now().Format("2006-01-02"), 42}, []any{"x", 1}}})
+	if d := browser.next("token.days.update"); len(d["days"].([]any)) != 1 {
+		t.Fatalf("token.days.update: %v", d)
+	}
+	browser.send(map[string]any{"type": "token.days.get"})
+	if d := browser.next("token.days"); d["reported"] != true || len(d["days"].(map[string]any)[machine].([]any)) != 1 {
+		t.Fatalf("token.days: %v", d)
+	}
+
+	// A worktree named by its working server is told to every browser, and kept.
+	daemon.send(map[string]any{"type": "worktree.name", "requestId": "w", "path": "/home/rg/wt", "name": " 修正 "})
+	if r := daemon.next("worktree.name.result"); r["requestId"] != "w" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("worktree.name: %v", r)
+	}
+	if m := browser.next("machine")["machine"].(map[string]any); m["worktreeNames"].(map[string]any)["/home/rg/wt"] != "修正" {
+		t.Fatalf("worktreeNames: %v", m)
+	}
+
+	// A browser that connects later is given all of it; once the working server goes, its memory is forgotten.
+	later, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	snapshot := later.next("snapshot")
+	if len(snapshot["memory"].(map[string]any)) != 1 || len(snapshot["usage"].(map[string]any)) != 1 || len(snapshot["machines"].([]any)) != 1 {
+		t.Fatalf("snapshot: %v", snapshot)
+	}
+	daemon.c.Close(websocket.StatusNormalClosure, "")
+	if got := browser.next("machine")["machine"].(map[string]any); got["connected"] != false {
+		t.Fatalf("gone: %v", got)
+	}
+	if got := browser.next("machine.memory"); got["memory"] != nil {
+		t.Fatalf("memory forgotten: %v", got)
 	}
 }
