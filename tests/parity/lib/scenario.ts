@@ -314,7 +314,21 @@ function allowDifferences(v: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(o)) out[k] = allowDifferences(x);
   if ("pluginApi" in o && "version" in o && "update" in o) out.update = "<the Gasho server's own update: differences.md>";
+  if (IMPL === "go" && unreadableTarget(o)) {
+    out.res = { ...(out.res as Record<string, unknown>), body: "<a request line Go's net/http cannot read: differences.md>" };
+  }
   return out;
+}
+
+/**
+ * An HTTP exchange whose request line has a URL that cannot be read (a "%" not followed by two hex digits), answered
+ * 400: the Go gasho-hub's net/http answers it before any handler, with a body of its own. Only the body is let go; the
+ * status and the Content-Type are still compared.
+ */
+function unreadableTarget(o: Record<string, unknown>): boolean {
+  const req = o.req as { path?: unknown } | undefined;
+  const res = o.res as { status?: unknown } | undefined;
+  return typeof req?.path === "string" && /%(?![0-9A-Fa-f]{2})/.test(req.path) && res?.status === 400;
 }
 
 /**
