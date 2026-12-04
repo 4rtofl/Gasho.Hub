@@ -124,7 +124,10 @@ func Start(ctx context.Context, cfg config.Config) error {
 		return err
 	case <-ctx.Done():
 	}
-	return stop(application, server, stopRelay, relay, running)
+	return stop(application, server, func() {
+		hub.Stop()
+		stopRelay()
+	}, relay, running)
 }
 
 // screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/, read through the relay),
