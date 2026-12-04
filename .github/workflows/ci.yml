@@ -312,6 +312,19 @@ jobs:
       - run: npm run hub-db:test
         env:
           HUB_DB_DIR: ${{ runner.temp }}/hub-db
+      # The same for the Laravel Go gasho-hub (Gasho.Hub#13): its tests (go/internal/hubdb) leave their databases in a
+      # folder of their own, and the TypeScript side opens them next.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: go test -count=1 ./internal/hubdb/
+        working-directory: go
+        env:
+          HUB_DB_DIR: ${{ runner.temp }}/hub-db-go
+      - run: npm run hub-db:test
+        env:
+          HUB_DB_DIR: ${{ runner.temp }}/hub-db-go
 
   # The Rust gasho-hub's own tests (its unit tests, the HTTP API through Laravel Rust's test client, the scheduler's
   # timers), formatting and lints. tests/hub_db.rs runs Node 24 to make a hub.db of the TypeScript gasho-hub.
@@ -337,6 +350,43 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+
+  # The Laravel Go gasho-hub's own tests (go/, Gasho.Hub#13), formatting and vet, and its builds for each machine of a
+  # release (static, without cgo). go/internal/hubdb runs Node 24 to make a hub.db of the TypeScript gasho-hub.
+  go:
+    name: go
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        working-directory: .
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: go mod verify
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "gofmt -l: $unformatted"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - name: build (linux-x64, darwin-arm64)
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin/linux-x64/gasho-hub ./cmd/gasho-hub
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o bin/darwin-arm64/gasho-hub ./cmd/gasho-hub
+          ls -l bin/*/gasho-hub
 
   # The Cloudflare Worker of gasho.4rtofl.org/hub/ (infra/install): its tests, on Node.js 24's own test runner, need
   # no npm install.

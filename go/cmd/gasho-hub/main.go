@@ -1,0 +1,100 @@
+// The command line of gasho-hub on Laravel Go (Gasho.Hub#13), as src/main.rs of the Rust gasho-hub (and cli.ts of
+// the TypeScript one, 4rtofl/Gasho 3cbef57) has it: `start` (the default) serves; `version` and `check-db` are what an
+// update asks of a version before it switches to it. The commands that work on hub.db run in Laravel Go's console
+// (App.Call), on an application made on that database; Laravel Go's own commands (serve, migrate, ...) are not
+// gasho-hub's, and are not offered. pair, devices, revoke, plugin, install and service are moved from the Rust
+// gasho-hub in the next steps of Gasho.Hub#13.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"go.laravel.com/console"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/app"
+	"github.com/4rtofl/Gasho.Hub/go/internal/config"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/serve"
+	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+)
+
+const usage = `usage:
+  gasho-hub start            start the Gasho server
+  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok
+  gasho-hub version          print the version
+Settings such as GASHO_HUB_PORT go in hub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).`
+
+func main() {
+	os.Exit(run(os.Args[1:]))
+}
+
+func run(args []string) int {
+	// The Gasho server's own settings, read by every command; a value set in the shell wins (GASHO_HUB_ENV=off: not
+	// read). Laravel Go's .env is never read (app.Options).
+	config.LoadEnvFile()
+	command := "start"
+	if len(args) > 0 {
+		command = args[0]
+	}
+	switch command {
+	case "start":
+		return start()
+	case "version":
+		fmt.Println(version.Version)
+		return 0
+	case "check-db":
+		// An update checks that this version opens (and migrates) a copy of the database.
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: gasho-hub check-db <file>")
+			return 2
+		}
+		return call(args[1], args...)
+	default:
+		fmt.Fprintln(os.Stderr, usage)
+		return 2
+	}
+}
+
+// start serves until SIGINT or SIGTERM; a second one ends the process at once.
+func start() int {
+	cfg, err := config.FromEnv()
+	if err != nil {
+		hublog.Log(err.Error())
+		return 1
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop)
+	if err := serve.Start(ctx, cfg); err != nil {
+		hublog.Log(err.Error())
+		return 1
+	}
+	return 0
+}
+
+// call runs a command of Laravel Go's console on an application made on the database dbFile.
+func call(dbFile string, args ...string) int {
+	application, err := app.New(dbFile)
+	if err != nil {
+		hublog.Log(err.Error())
+		return 1
+	}
+	defer application.Close()
+	err = application.Call(context.Background(), console.New(os.Stdin, os.Stdout, os.Stderr), args...)
+	if err == nil {
+		return 0
+	}
+	code := 1
+	if exit, ok := errors.AsType[*console.ExitError](err); ok {
+		code, err = exit.Code, exit.Err
+	}
+	if err != nil {
+		hublog.Log(err.Error())
+	}
+	return code
+}
