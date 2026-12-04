@@ -22,13 +22,11 @@ import (
 const webBuildSettle = 300 * time.Millisecond
 
 // features are what the relay shows of the other parts of gasho-hub (relay::start of the Rust gasho-hub): the plugin
-// catalog, the installed plugins, the latest versions, Web Push and the screen it serves. Only what a snapshot shows of
-// them is moved yet (Gasho.Hub#13); installing plugins, sending Web Push, media, the catalog's API, latest.check and
-// updating are not.
+// catalog, the installed plugins, the latest versions, Web Push and the screen it serves. Not moved yet (Gasho.Hub#13):
+// sending Web Push, media, latest.check and updating.
 type features struct {
 	catalog  *catalog.Source
 	registry *plugins.Registry
-	retained *plugins.Retained
 	latest   *latest.Check // nil when the latest versions are not looked up (GASHO_LATEST_CHECK=off)
 	push     *push.Push
 	webDist  string
@@ -44,7 +42,6 @@ func newFeatures(ctx context.Context, pluginsDir, pluginCacheDir, webDist string
 	f := &features{
 		catalog:  catalog.FromEnv(),
 		registry: plugins.NewRegistry(pluginsDir, pluginCacheDir),
-		retained: &plugins.Retained{},
 		push:     p,
 		webDist:  webDist,
 		appCtx:   ctx,
@@ -58,27 +55,16 @@ func newFeatures(ctx context.Context, pluginsDir, pluginCacheDir, webDist string
 // sources is what the relay asks of them.
 func (f *features) sources() relay.Sources {
 	src := relay.Sources{
-		Catalog: func() any { return f.catalog.Get() },
-		PluginInfos: func(ctx context.Context, machines []relay.PluginMachine) (any, error) {
-			return plugins.Infos(ctx, f.registry.Entries(), func(e plugins.Entry, enabled bool) map[string]plugins.DaemonState {
-				states := make(map[string]plugins.DaemonState, len(machines))
-				for _, m := range machines {
-					// What the gasho-daemons say of their plugins (plugin.status) is not moved yet: a connected one
-					// counts as one that said nothing.
-					states[m.ID] = plugins.DaemonStateOf(e, enabled, m.Connected, nil)
-				}
-				return states
-			})
-		},
-		PluginDaemonEntries: f.daemonEntries,
-		PluginEvents:        func() any { return f.retained.Events() },
-		Server:              func() map[string]any { return relay.ServerInfo(webBuildOf(f.webDist)) },
+		Catalog:       func() any { return f.catalog.Get() },
+		Plugins:       f.registry,
+		PluginManager: &plugins.Manager{Registry: f.registry, Catalog: f.catalog},
+		Server:        func() map[string]any { return relay.ServerInfo(webBuildOf(f.webDist)) },
 		PushInfo: func(ctx context.Context, device string) (any, error) {
 			return f.push.Info(ctx, device)
 		},
 	}
 	// A browser's "read again" (plugin.catalog.get): the catalog is read when older than its age, or now when asked
-	// to refresh. The rest of the catalog's API is not moved yet.
+	// to refresh.
 	src.CatalogRead = func(refresh bool) {
 		age := int64(catalog.MaxAgeMs)
 		if refresh {
@@ -92,40 +78,11 @@ func (f *features) sources() relay.Sources {
 	return src
 }
 
-// daemonEntries is the plugins with a daemon part, as gasho-daemons are told to run them (plugin_daemon_entries).
-func (f *features) daemonEntries(ctx context.Context) (any, error) {
-	out := []any{}
-	for _, e := range f.registry.Entries() {
-		if e.Revision == nil || !e.Revision.Manifest.Has("daemon") {
-			continue
-		}
-		run, err := plugins.Enabled(ctx, e.ID)
-		if err != nil {
-			return nil, err
-		}
-		settings, err := plugins.Values(ctx, e.ID, e.Revision.Manifest)
-		if err != nil {
-			return nil, err
-		}
-		entry := map[string]any{"id": e.ID, "hash": e.Revision.Hash, "run": run, "settings": settings}
-		if permissions, ok := e.Revision.Manifest.Get("permissions"); ok {
-			if list, ok := permissions.([]any); ok {
-				for _, p := range list {
-					if p == "session.notification" {
-						entry["sessionStop"] = true
-					}
-				}
-			}
-		}
-		out = append(out, entry)
-	}
-	return out, nil
-}
-
 // start reads them and tells the relay what changes, until ctx ends (relay::start and serve.rs of the Rust gasho-hub).
 func (f *features) start(ctx, appCtx context.Context, hub *relay.Hub) {
+	// Before the first scan, so that the relay takes in what it read (its generation) before any browser connects.
+	follow(ctx, f.registry.Subscribe, func() { hub.PluginsChanged(f.registry.Generation()) })
 	f.registry.Start(ctx)
-	follow(ctx, f.registry.Subscribe, hub.PluginsChanged)
 	follow(ctx, f.catalog.Subscribe, hub.CatalogChanged)
 	if f.latest != nil {
 		changes, stop := f.latest.Subscribe()

@@ -9,10 +9,8 @@
 // connections too.
 //
 // What other features fill in (the plugin catalog, the plugins, the latest versions, the Gasho server's own info and
-// update, Web Push) comes through Sources. Not here yet (Gasho.Hub#13): the plugin messages (plugin.request,
-// plugin.enable, plugin.setting, plugin.shared, plugin.install, plugin.update, plugin.remove from browsers;
-// plugin.code.get, plugin.response, plugin.event and the plugin part of plugin.status from gasho-daemons) and media
-// (media.get for /media/). Each has a TODO where it plugs in.
+// update, Web Push) comes through Sources; what it does for plugins is in plugins.go. Not here yet (Gasho.Hub#13):
+// media (media.get for /media/), which has a TODO where it plugs in.
 package relay
 
 import (
@@ -27,6 +25,7 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
@@ -90,13 +89,12 @@ type Sources struct {
 	// CatalogRead reads the catalog again (plugin.catalog.get; refresh: whatever its age); every browser hears of it
 	// through CatalogChanged. Default: nothing.
 	CatalogRead func(refresh bool)
-	// PluginInfos is the installed plugins as browsers see them (snapshot.plugins, plugins), with how their daemon
-	// parts stand on each working server the relay knows (machines, in its order). Default: [].
-	PluginInfos func(ctx context.Context, machines []PluginMachine) (any, error)
-	// PluginDaemonEntries is what gasho-daemons are told to run (plugins to a daemon). Default: [].
-	PluginDaemonEntries func(ctx context.Context) (any, error)
-	// PluginEvents is the events of daemon parts kept for browsers that connect (snapshot.pluginEvents). Default: [].
-	PluginEvents func() any
+	// Plugins is the installed plugins (snapshot.plugins, plugins; what gasho-daemons are told to run; the files of
+	// their daemon parts); the relay keeps what browsers change of them in hub.db (package plugins). Default: none.
+	Plugins *plugins.Registry
+	// PluginManager adds plugins from the catalog, updates and removes them (plugin.install, plugin.update,
+	// plugin.remove). Default: refused.
+	PluginManager *plugins.Manager
 	// Latest is the latest published versions (snapshot.latest), absent when false. Default: absent.
 	Latest func() (any, bool)
 	// LatestCheck looks the latest versions up again now (latest.check); browsers hear of them through LatestChanged.
@@ -177,16 +175,16 @@ type Hub struct {
 	daemons     map[string]*conn
 	daemonConns map[*conn]bool
 	// clients are the browsers' connections, in the order they connected.
-	clients   []*conn
-	pending   map[string]*pendingRequest
-	commands  map[string]*pendingCommand
-	seq       uint64
-	holding   string
-	presence  map[*conn]*presence
-	gate      *notificationGate
-	timers    uint64
-	lastInfos string
-	outbox    []outgoing
+	clients  []*conn
+	pending  map[string]*pendingRequest
+	commands map[string]*pendingCommand
+	seq      uint64
+	holding  string
+	presence map[*conn]*presence
+	gate     *notificationGate
+	timers   uint64
+	plugins  pluginHub
+	outbox   []outgoing
 
 	inFlight atomic.Int64
 }
@@ -204,6 +202,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons: map[string]*conn{}, daemonConns: map[*conn]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, gate: newNotificationGate(),
+		plugins: newPluginHub(),
 	}
 	for _, m := range machines {
 		id := m["id"].(string)
@@ -262,32 +261,20 @@ func (h *Hub) ServerChanged() { h.enqueue(h.broadcastServer) }
 // Hold makes commands wait with why (the Gasho server updates itself), or takes them again ("").
 func (h *Hub) Hold(why string) {
 	h.enqueue(func() error {
-		// TODO(Gasho.Hub#13): plugin calls and changes are held too (hub_plugins.rs).
+		// Plugin calls and changes too (onPluginClientMessage).
 		h.holding = why
 		return nil
 	})
 }
 
-// PluginsChanged tells browsers and gasho-daemons of a plugin, its files, its state or its settings changed.
-func (h *Hub) PluginsChanged() {
-	h.enqueue(func() error {
-		// TODO(Gasho.Hub#13): the events kept of plugins no longer there are forgotten (forget_plugin_events).
-		if err := h.pluginsToClients(); err != nil {
-			return err
-		}
-		entries, err := h.pluginDaemonEntries()
-		if err != nil {
-			return err
-		}
-		msg := map[string]any{"type": "plugins", "plugins": entries}
-		for _, d := range h.daemonList() {
-			h.send(d, msg)
-		}
-		return nil
-	})
+// PluginsChanged tells browsers and gasho-daemons of a plugin, its files, its state or its settings changed: the
+// registry read the plugins folder again (generation: its change, taken in once).
+func (h *Hub) PluginsChanged(generation uint64) {
+	h.enqueue(func() error { return h.onPluginsChanged(generation) })
 }
 
-// InFlight is the commands under way (waiting for a working server's answer), for an update to wait for.
+// InFlight is the commands under way (waiting for a working server's answer), with the plugin calls waiting for one
+// and the plugins being added, updated or removed, for an update to wait for.
 func (h *Hub) InFlight() int { return int(h.inFlight.Load()) }
 
 // ---- the event loop ----
@@ -319,8 +306,7 @@ func (h *Hub) run() {
 		if err := f(); err != nil {
 			hublog.Logf("relay error %v", err)
 		}
-		// TODO(Gasho.Hub#13): with the plugin calls and changes under way.
-		h.inFlight.Store(int64(len(h.commands)))
+		h.inFlight.Store(int64(len(h.commands) + h.plugins.inFlight()))
 		h.flush()
 	}
 }
@@ -452,39 +438,6 @@ func (h *Hub) catalog() any {
 	return map[string]any{"plugins": []any{}}
 }
 
-// PluginMachine is a working server the relay knows, for the daemon parts of plugins: Connected when it is connected
-// with a gasho-daemon that said hello.
-type PluginMachine struct {
-	ID        string
-	Connected bool
-}
-
-func (h *Hub) pluginInfos() (any, error) {
-	if h.src.PluginInfos != nil {
-		machines := make([]PluginMachine, 0, len(h.order))
-		for _, id := range h.order {
-			_, daemon := h.daemons[id]
-			machines = append(machines, PluginMachine{ID: id, Connected: isTrue(get(h.machines[id], "connected")) && daemon})
-		}
-		return h.src.PluginInfos(h.ctx, machines)
-	}
-	return []any{}, nil
-}
-
-func (h *Hub) pluginDaemonEntries() (any, error) {
-	if h.src.PluginDaemonEntries != nil {
-		return h.src.PluginDaemonEntries(h.ctx)
-	}
-	return []any{}, nil
-}
-
-func (h *Hub) pluginEvents() any {
-	if h.src.PluginEvents != nil {
-		return h.src.PluginEvents()
-	}
-	return []any{}
-}
-
 func (h *Hub) latest() any {
 	if h.src.Latest != nil {
 		if v, ok := h.src.Latest(); ok {
@@ -533,43 +486,4 @@ func (h *Hub) update(to string) map[string]any {
 		reason = "Gasho からは更新できません。"
 	}
 	return map[string]any{"ok": false, "error": reason}
-}
-
-// ---- plugins: what the relay does for them so far ----
-
-// pluginsToClients tells browsers of the plugins when what they see changed (a daemon part's state, a working server
-// connected or gone).
-func (h *Hub) pluginsToClients() error {
-	plugins, err := h.pluginInfos()
-	if err != nil {
-		return err
-	}
-	text := string(encode(plugins))
-	if text == h.lastInfos {
-		return nil
-	}
-	h.lastInfos = text
-	h.broadcast(map[string]any{"type": "plugins", "plugins": plugins})
-	return nil
-}
-
-// onPluginDaemonReady tells a gasho-daemon said hello what to run.
-func (h *Hub) onPluginDaemonReady(c *conn) error {
-	entries, err := h.pluginDaemonEntries()
-	if err != nil {
-		return err
-	}
-	h.send(c, map[string]any{"type": "plugins", "plugins": entries})
-	return h.pluginsToClients()
-}
-
-// onPluginDaemonClose: a working server is gone.
-func (h *Hub) onPluginDaemonClose(string) error {
-	// TODO(Gasho.Hub#13): its plugin status is forgotten, and the plugin calls under way on it fail.
-	return h.pluginsToClients()
-}
-
-// onPluginClientClose: a browser's page is gone.
-func (*Hub) onPluginClientClose(*conn) {
-	// TODO(Gasho.Hub#13): its plugin calls under way are forgotten.
 }

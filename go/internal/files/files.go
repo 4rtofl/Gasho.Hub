@@ -1,6 +1,7 @@
 // Package files serves the files of the screen (GASHO_WEB_DIST) over plain net/http, in front of the Laravel Go
 // application, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57) and src/web.rs of the Rust gasho-hub
-// serve them: any path but /api/ and the WebSocket relay; a path the screen routes itself gets index.html. A request
+// serve them: any path but /api/ and the WebSocket relay; a path the screen routes itself gets index.html. The
+// installed plugins' files (/plugins/) go to registered browsers only. A request
 // with Range gets the part it asks for (http.ServeContent). This package does not depend on Laravel Go.
 package files
 
@@ -20,14 +21,24 @@ import (
 type Files struct {
 	// WebDist is the built screen.
 	WebDist string
+	// Registered says whether a request comes from a registered browser (its cookie): the installed plugins' files are
+	// for those only. Nil: none is.
+	Registered func(r *http.Request) (bool, error)
+	// PluginFile is a file of a version of a plugin (id, hash, the file relative to its folder), to serve: false when
+	// there is no such file. Nil: none is.
+	PluginFile func(id, hash, rel string) (string, bool)
 }
 
 // ServeHTTP serves the file of the request's path.
 func (f *Files) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pathname := r.URL.EscapedPath()
-	// The installed plugins' files and the media of sessions are for registered browsers only; they are moved from
-	// the Rust gasho-hub (src/plugins.rs, src/media.rs) in the next step of Gasho.Hub#13.
-	if strings.HasPrefix(pathname, "/plugins/") || strings.HasPrefix(pathname, "/media/") {
+	if strings.HasPrefix(pathname, "/plugins/") {
+		f.servePlugin(w, r, pathname)
+		return
+	}
+	// The media of sessions are for registered browsers only; they are moved from the Rust gasho-hub (src/media.rs) in
+	// the next step of Gasho.Hub#13.
+	if strings.HasPrefix(pathname, "/media/") {
 		Text(w, http.StatusNotFound, "not found")
 		return
 	}
@@ -61,6 +72,54 @@ func (f *Files) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		cache = "public, max-age=31536000, immutable"
 	}
 	SendFile(w, r, file, map[string]string{"Content-Type": MimeOf(file), "Cache-Control": cache})
+}
+
+// servePlugin serves a plugin's file, to registered browsers: /plugins/<id>/<hash>/<file>. The hash is the version,
+// so a file never changes under its URL.
+func (f *Files) servePlugin(w http.ResponseWriter, r *http.Request, pathname string) {
+	registered := false
+	if f.Registered != nil {
+		ok, err := f.Registered(r)
+		if err != nil {
+			hublog.Logf("cannot check the cookie: %v", err)
+			Text(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		registered = ok
+	}
+	if !registered {
+		Text(w, http.StatusUnauthorized, "this browser is not registered")
+		return
+	}
+	var parts []string
+	for _, p := range strings.Split(strings.TrimPrefix(pathname, "/plugins/"), "/") {
+		decoded, ok := DecodeURIComponent(p)
+		if !ok {
+			Text(w, http.StatusNotFound, "not found")
+			return
+		}
+		parts = append(parts, decoded)
+	}
+	id, hash, rest := parts[0], "", ""
+	if len(parts) > 1 {
+		hash = parts[1]
+	}
+	if len(parts) > 2 {
+		rest = strings.Join(parts[2:], "/")
+	}
+	file, ok := "", false
+	if f.PluginFile != nil {
+		file, ok = f.PluginFile(id, hash, rest)
+	}
+	if !ok {
+		Text(w, http.StatusNotFound, "not found")
+		return
+	}
+	SendFile(w, r, file, map[string]string{
+		"Content-Type":           MimeOf(file),
+		"Cache-Control":          "private, max-age=31536000, immutable",
+		"X-Content-Type-Options": "nosniff",
+	})
 }
 
 // SendFile sends a file with headers, the part a Range asks for if it asks for one. One that cannot be opened (removed

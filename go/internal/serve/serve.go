@@ -91,7 +91,11 @@ func Start(ctx context.Context, cfg config.Config) error {
 	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
 	server := &http.Server{
-		Handler:           Allow(allow, Handler(application, relay, &files.Files{WebDist: cfg.WebDist})),
+		Handler: Allow(allow, Handler(application, relay, &files.Files{
+			WebDist:    cfg.WebDist,
+			Registered: func(r *http.Request) (bool, error) { return registeredBrowser(appCtx, r) },
+			PluginFile: f.registry.FilePath,
+		})),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -160,6 +164,17 @@ func stop(application *laravel.App, server *http.Server, stopRelay func(), relay
 		hublog.Log("stopped")
 	}
 	return nil
+}
+
+// registeredBrowser says whether a request comes from a registered browser (its cookie gasho_device), as hub.db
+// (ctx) knows it.
+func registeredBrowser(ctx context.Context, r *http.Request) (bool, error) {
+	id, token, ok := auth.ParseDeviceCookie(r.Header.Get("Cookie"))
+	if !ok {
+		return false, nil
+	}
+	d, err := store.VerifyDevice(ctx, id, token, store.Browser)
+	return d != nil, err
 }
 
 // Bind listens on host:port. A port in use is said as such (ErrPortInUse).

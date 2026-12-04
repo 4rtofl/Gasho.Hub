@@ -9,9 +9,10 @@
 // and a version they loaded keeps its files. The folders are watched: a change shows up as a new version (hot
 // reload), or, when the new files fail the checks, as an error while the version before stays in use.
 //
-// Only what the relay needs to tell browsers which plugins are installed and how they stand is here so far:
-// snapshot.plugins (Infos, with Enabled, Values and Shared from hub.db, and DaemonStateOf for the relay to say how
-// each daemon part stands) and snapshot.pluginEvents (Retained). Enabling plugins, their settings and shared values
-// (plugin.enable, plugin.setting, plugin.shared), the calls of web parts and the events of daemon parts, and adding,
-// updating and removing plugins (from the catalog, package catalog) come with the write side.
+// What browsers see of them is Infos (with Enabled, Values and Shared from hub.db, and DaemonStateOf for the relay to
+// say how each daemon part stands); what gasho-daemons are told to run is DaemonEntries. What browsers change of them
+// is kept here too (SetEnabled, SetSetting, SetShared, DisableOtherThemes), as are the kept events of daemon parts
+// (Retained). Manager adds plugins from the catalog (package catalog; InstallRelease, of a release read with package
+// tgz), updates and removes them. The relay (package relay) relays the calls of web parts and the events of daemon
+// parts.
 package plugins

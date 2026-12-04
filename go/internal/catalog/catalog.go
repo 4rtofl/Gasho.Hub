@@ -2,16 +2,18 @@
 // src/catalog.rs of the Rust one. It is catalog.json of the release "catalog" of GashoPlugins (GASHO_PLUGIN_REPO),
 // read with gh (GASHO_GH_BIN), logged in on the Gasho server's machine.
 //
-// Only what the relay needs to show the catalog (snapshot.catalog, plugin.catalog) and to read it again (at the
-// start, every 6 hours, and when a browser asks) is here so far. Fetching a plugin's release and installing it from
-// the catalog (CatalogSource::fetch and install_release of the Rust gasho-hub) come with the plugins' write side:
-// Find gives the entry they start from, and Download fetches any file of a release.
+// The relay shows the catalog (snapshot.catalog, plugin.catalog) and reads it again (at the start, every 6 hours, and
+// when a browser asks). A plugin is added or updated from it with Find (its entry) and Fetch (its release file,
+// checked against the entry); package plugins installs what Fetch gives (install_release of the Rust gasho-hub, which
+// needs the plugins' checks).
 package catalog
 
 import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -562,6 +564,23 @@ func (s *Source) Find(id string) (Entry, bool) {
 		return Entry{}, false
 	}
 	return s.state.Plugins[i], true
+}
+
+// Fetch is a plugin's release file, checked against its entry in the catalog: its size and SHA-256. The error is said
+// for the plugins screen.
+func (s *Source) Fetch(ctx context.Context, e Entry) ([]byte, error) {
+	data, err := Download(ctx, s.gh, s.repo, e.Release, e.File, DownloadTimeout, MaxDownloadBytes)
+	if err != nil {
+		if err.Error() == ReleaseNotFound {
+			return nil, fmt.Errorf("リリース %s が見つかりません。カタログを読み直してください。", e.Release)
+		}
+		return nil, err
+	}
+	sum := sha256.Sum256(data)
+	if int64(len(data)) != e.Size || hex.EncodeToString(sum[:]) != e.SHA256 {
+		return nil, fmt.Errorf("%s がカタログと合いません（大きさか SHA-256 が違います）。", e.File)
+	}
+	return data, nil
 }
 
 // Subscribe gives a channel that gets a value whenever the catalog changes (changes close together are one), and

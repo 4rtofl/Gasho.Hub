@@ -1,9 +1,9 @@
 // The command line of gasho-hub on Laravel Go (Gasho.Hub#13), as src/main.rs of the Rust gasho-hub (and cli.ts of
 // the TypeScript one, 4rtofl/Gasho 3cbef57) has it: `start` (the default) serves; `version` and `check-db` are what an
 // update asks of a version before it switches to it; `pair`, `devices` and `revoke` register devices and take them
-// off. The commands that work on hub.db run in Laravel Go's console (App.Call), on an application made on that
-// database; Laravel Go's own commands (serve, migrate, ...) are not gasho-hub's, and are not offered. plugin, install
-// and service are not moved from the Rust gasho-hub yet (Gasho.Hub#13).
+// off; `plugin` adds, lists and removes the installed plugins. The commands that work on hub.db run in Laravel Go's
+// console (App.Call), on an application made on that database; Laravel Go's own commands (serve, migrate, ...) are
+// not gasho-hub's, and are not offered. install and service are not moved from the Rust gasho-hub yet (Gasho.Hub#13).
 package main
 
 import (
@@ -28,9 +28,15 @@ const usage = `usage:
   gasho-hub pair             issue a registration code (valid for 10 minutes, single use)
   gasho-hub devices          list registered browsers and working servers
   gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)
+  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id
+  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)
+  gasho-hub plugin list                  list the installed plugins
+  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it
   gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok
   gasho-hub version          print the version
-Settings such as GASHO_HUB_PORT go in hub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).`
+The running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of
+GashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in
+hub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).`
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -58,6 +64,8 @@ func run(args []string) int {
 			return 2
 		}
 		return call(config.DBFile(), "revoke", args[1])
+	case "plugin":
+		return plugin(args[1:])
 	case "check-db":
 		// An update checks that this version opens (and migrates) a copy of the database.
 		if len(args) < 2 {

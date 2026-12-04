@@ -306,11 +306,13 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 	if string(none.Events()) != "[]" {
 		t.Errorf("%s", none.Events())
 	}
-	none.Put("a", json.RawMessage(`{"topic":"x"}`), "h1")
-	none.Put("b", json.RawMessage(`{"topic":"y"}`), "h2")
-	none.Put("a", json.RawMessage(`{"topic":"z"}`), "h1")
+	none.Put("p", "m", "a", json.RawMessage(`{"topic":"x"}`), "h1")
+	none.Put("p", "m", "b", json.RawMessage(`{"topic":"y"}`), "h2")
+	none.Put("p", "m", "c", json.RawMessage(`{"topic":"c"}`), "h1")
+	none.Put("p", "m", "a", json.RawMessage(`{"topic":"z"}`), "h1")
 	none.Delete(func(_, hash string) bool { return hash == "h2" })
-	if string(none.Events()) != `[{"topic":"z"}]` {
+	// The newest of a topic is kept last.
+	if string(none.Events()) != `[{"topic":"c"},{"topic":"z"}]` {
 		t.Errorf("%s", none.Events())
 	}
 }
