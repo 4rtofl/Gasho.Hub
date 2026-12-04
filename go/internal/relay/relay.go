@@ -9,8 +9,8 @@
 // each), as the TypeScript gasho-hub wrote what one event sent in one turn.
 //
 // What other features fill in (the plugin catalog, the plugins, the latest versions, the Gasho server's own info and
-// update, Web Push) comes through Sources; what it does for plugins is in plugins.go. Not here yet (Gasho.Hub#13):
-// media (media.get for /media/), which has a TODO where it plugs in.
+// update, Web Push) comes through Sources; what it does for plugins is in plugins.go. The parts of files for /media/
+// are read through Media (media.go).
 package relay
 
 import (
@@ -187,6 +187,9 @@ type Hub struct {
 	outbox   []outgoing
 
 	inFlight atomic.Int64
+
+	// mediaParts are the reads of parts of files for /media/ waiting for their working server's answer (media.go).
+	mediaParts map[string]*pendingMedia
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -202,7 +205,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons: map[string]*conn{}, daemonConns: map[*conn]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, gate: newNotificationGate(),
-		plugins: newPluginHub(),
+		plugins: newPluginHub(), mediaParts: map[string]*pendingMedia{},
 	}
 	for _, m := range machines {
 		id := m["id"].(string)
