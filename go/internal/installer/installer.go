@@ -312,16 +312,16 @@ func serviceFile() (string, error) {
 	return file, nil
 }
 
-// DatabaseCopier copies hub.db (never migrated: the running Gasho server keeps it) into a file, with SQLite's VACUUM
-// INTO. close ends it.
+// DatabaseCopier copies hub.db, opened read only (never migrated: the running Gasho server keeps it), into a file,
+// with SQLite's VACUUM INTO. close ends it.
 func DatabaseCopier(dbFile string) (copy selfupdate.CopyDB, close func(), err error) {
-	a, err := app.NewCopier(dbFile)
+	ro, err := app.ReadOnly(dbFile)
 	if err != nil {
 		return nil, nil, err
 	}
 	return func(ctx context.Context, to string) error {
-		return app.CopyDB(a.Context(ctx), to)
-	}, func() { _ = a.Close() }, nil
+		return app.CopyFrom(ctx, ro, to)
+	}, func() { _ = ro.Close() }, nil
 }
 
 // copierFor is DatabaseCopier when the database is there, else one that copies nothing.
