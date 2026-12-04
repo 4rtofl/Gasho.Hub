@@ -11,8 +11,8 @@
 // What other features fill in (the plugin catalog, the plugins, the latest versions, the Gasho server's own info and
 // update, Web Push) comes through Sources. Not here yet (Gasho.Hub#13): the plugin messages (plugin.request,
 // plugin.enable, plugin.setting, plugin.shared, plugin.install, plugin.update, plugin.remove from browsers;
-// plugin.code.get, plugin.response, plugin.event and the plugin part of plugin.status from gasho-daemons) and media
-// (media.get for /media/). Each has a TODO where it plugs in.
+// plugin.code.get, plugin.response, plugin.event and the plugin part of plugin.status from gasho-daemons). Each has a
+// TODO where it plugs in. The parts of files for /media/ are read through Media (media.go).
 package relay
 
 import (
@@ -189,6 +189,9 @@ type Hub struct {
 	outbox    []outgoing
 
 	inFlight atomic.Int64
+
+	// mediaParts are the reads of parts of files for /media/ waiting for their working server's answer (media.go).
+	mediaParts map[string]*pendingMedia
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -204,6 +207,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons: map[string]*conn{}, daemonConns: map[*conn]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, gate: newNotificationGate(),
+		mediaParts: map[string]*pendingMedia{},
 	}
 	for _, m := range machines {
 		id := m["id"].(string)
