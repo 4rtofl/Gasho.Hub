@@ -983,7 +983,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			const gone = "working server の登録が外されました。"
 			h.failPending(func(r *pendingRequest) bool { return jsEq(r.machine, id) }, gone)
 			h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
-			// TODO(Gasho.Hub#13): the reads of media under way on it fail (fail_media).
+			h.failMedia(id, gone)
 			h.broadcast(map[string]any{"type": "machine.removed", "id": id})
 			if err := h.onPluginDaemonClose(id); err != nil {
 				return err

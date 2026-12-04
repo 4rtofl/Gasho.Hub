@@ -4,9 +4,8 @@
 // push_subscriptions. Each function works on the database of ctx (the application's, through Laravel Go's db
 // package).
 //
-// Only what a browser is told as it connects (snapshot.push: Info) is here so far. Subscribing and unsubscribing
-// (push.subscribe, push.unsubscribe), the encryption of a message (RFC 8291) and its sending (Notify) come with the
-// write side, on the same Push and its Keys.
+// What a browser is told (snapshot.push, push: Info) is here; subscribing and unsubscribing (push.subscribe,
+// push.unsubscribe), the encryption of a message (RFC 8291) and its sending (Notify) are in send.go.
 package push
 
 import (
