@@ -23,7 +23,7 @@ const webBuildSettle = 300 * time.Millisecond
 
 // features are what the relay shows of the other parts of gasho-hub (relay::start of the Rust gasho-hub): the plugin
 // catalog, the installed plugins, the latest versions, Web Push and the screen it serves. Only what a snapshot shows of
-// them is moved yet (Gasho.Hub#13); installing plugins, sending Web Push, media, the catalog's API, latest.check and
+// them is moved yet (Gasho.Hub#13); installing plugins, media, the catalog's API, latest.check and
 // updating are not.
 type features struct {
 	catalog  *catalog.Source
@@ -75,6 +75,17 @@ func (f *features) sources() relay.Sources {
 		Server:              func() map[string]any { return relay.ServerInfo(webBuildOf(f.webDist)) },
 		PushInfo: func(ctx context.Context, device string) (any, error) {
 			return f.push.Info(ctx, device)
+		},
+		PushSubscribe: func(ctx context.Context, device string, subscription, kinds any) error {
+			_, err := f.push.Subscribe(ctx, device, subscription, kinds)
+			return err
+		},
+		PushUnsubscribe: func(ctx context.Context, device string, endpoint any) error {
+			return f.push.Unsubscribe(ctx, device, endpoint)
+		},
+		// Sent in the application's context: its database, and Laravel Go's HTTP client.
+		Notify: func(n map[string]any, label string, badge int, onScreen []string) {
+			f.push.Notify(f.appCtx, n, label, badge, onScreen)
 		},
 	}
 	// A browser's "read again" (plugin.catalog.get): the catalog is read when older than its age, or now when asked

@@ -52,3 +52,13 @@ Laravel Go 版（`go/`、Gasho.Hub#13）は、Laravel Go の kernel に X-Forwar
 試験（`lib/scenario.ts` の `unreadableByGo`・`asGoAnswers`・`allowDifferences`）は、`PARITY_IMPL=go` のときだけ、要求の行の URL が読めない要求を、要求の側だけで（パスで分けずに）選びます。その要求の答えは記録と比べず、Laravel Go 版の答えが、状態 400 で、ヘッダーが Content-Type `text/plain; charset=utf-8` だけであることを確かめます（本文は比べません）。TypeScript 版と Rust 版の check では、今までどおり記録と比べます。
 
 URL として読めても、デコードすると UTF-8 にならないもの（`/%E0%A4` など）は、gasho-hub のハンドラーが TypeScript 版と同じく答えます。
+
+## Web Push の購読の endpoint の読み方（Laravel Go 版）
+
+`push.subscribe` の `endpoint` を確かめるときと、VAPID の `aud`（endpoint の origin）を作るときの、URL の読み方です。
+
+- TypeScript 版は WHATWG URL（`new URL()`）で読みます。Laravel Go 版は Go の `net/url` で読み、scheme が `https`（大文字小文字は見ない）で host があるものを受け取ります。長さは TypeScript 版と同じく UTF-16 の単位で数えます。
+- そのため、ブラウザーが送らない形のいくつかで、受け取るかどうかが違います。`https:x`・`https:/x`・`https:\\x` のように `//` の無いものを、TypeScript 版は `https://x/` と読んで受け取り、Laravel Go 版は host が無いとして断ります（Rust 版は `https://` で始まるかだけを見るので、これらも `HTTPS://x` も断ります）。
+- VAPID の `aud` は、scheme と host を小文字にし、既定のポート（443）を外して作ります。host が Unicode のとき、TypeScript 版は punycode に直し、Laravel Go 版は直しません。push のサービスの host は ASCII です。
+
+ブラウザーの `PushSubscription.endpoint` は WHATWG URL で書き直された形なので、本物の購読では答えは変わりません。試験の場面は今までどおりで、`allowDifferences` で外すものもありません。確かめは Go のテスト（`go/internal/push/send_test.go`）でします。

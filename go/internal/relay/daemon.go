@@ -341,7 +341,6 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 	}
 	h.broadcast(map[string]any{"type": "notification", "notification": made})
 	if h.src.Notify == nil {
-		// TODO(Gasho.Hub#13): Web Push (push.rs) is wired through Sources.Notify.
 		return nil
 	}
 	// The badge counts this session too when the notification is what makes it wait.
