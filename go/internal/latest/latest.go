@@ -1,0 +1,276 @@
+// Package latest is the latest published versions of gasho-daemon and of the Gasho server: latest.ts of the
+// TypeScript gasho-hub (4rtofl/Gasho 3cbef57), which asked npm, and src/latest.rs of the Rust one, which reads them
+// from gasho.4rtofl.org (Gasho.Hub#4): <base>/latest.json is the latest release's manifest.json,
+// {"version": "1.2.3", "platforms": {...}}, and is 404 while there are pre-releases only. Browsers show them beside
+// what each working server and the Gasho server run, and offer the updates.
+//
+// The relay puts Check.Latest in snapshot.latest (absent with GASHO_LATEST_CHECK=off: Enabled) and passes each new
+// state on to browsers (Subscribe). A browser's latest.check is Check.Check(ctx, true), which the relay is to call.
+package latest
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"go.laravel.com/httpclient"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+)
+
+const (
+	// DaemonReleasesEnv is where gasho-daemon's releases are (the same name and default as gasho-daemon's
+	// install.rs).
+	DaemonReleasesEnv     = "GASHO_DAEMON_RELEASES"
+	DefaultDaemonReleases = "https://gasho.4rtofl.org/daemon"
+	// HubReleasesEnv is where the Gasho server's releases are.
+	HubReleasesEnv     = "GASHO_HUB_RELEASES"
+	DefaultHubReleases = "https://gasho.4rtofl.org/hub"
+	// CheckEnv set to "off" turns the look-ups off.
+	CheckEnv = "GASHO_LATEST_CHECK"
+)
+
+// Interval is how often the versions are looked up (timers.rs's latest timer).
+const Interval = 30 * time.Minute
+
+const (
+	// minRecheckMs: a browser's "check now" does not look them up again sooner than this after the last time.
+	minRecheckMs  int64 = 15_000
+	lookupTimeout       = 60 * time.Second
+	// jsonLimit: a latest.json is a few hundred bytes; past this it is not one.
+	jsonLimit = 1024 * 1024
+)
+
+// Enabled says whether the versions are looked up: not with GASHO_LATEST_CHECK=off.
+func Enabled() bool { return os.Getenv(CheckEnv) != "off" }
+
+// Which is which program's version.
+type Which int
+
+const (
+	Daemon Which = iota
+	Hub
+)
+
+// Lookup looks a version up: the version, "" while none is published (404), or why it could not be read.
+type Lookup func(ctx context.Context, which Which) (string, error)
+
+// IsVersion is x.y.z, each part 1 to 9 digits (latest.ts's VERSION_RE).
+func IsVersion(v string) bool {
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, p := range parts {
+		if len(p) < 1 || len(p) > 9 {
+			return false
+		}
+		for i := 0; i < len(p); i++ {
+			if p[i] < '0' || p[i] > '9' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// ParseLatest is the version a latest.json says. It fails when it is not JSON or says no version.
+func ParseLatest(text []byte) (string, error) {
+	var v any
+	if err := json.Unmarshal(text, &v); err != nil {
+		return "", fmt.Errorf("latest.json が JSON ではありません：%v", err)
+	}
+	if m, ok := v.(map[string]any); ok {
+		if s, ok := m["version"].(string); ok && IsVersion(s) {
+			return s, nil
+		}
+	}
+	return "", errors.New("latest.json に版がありません。")
+}
+
+// FetchLatest reads <base>/latest.json with Laravel Go's HTTP client, from the application of ctx.
+func FetchLatest(ctx context.Context, base string) (string, error) {
+	url := strings.TrimRight(base, "/") + "/latest.json"
+	res, err := httpclient.UserAgent("gasho-hub/"+version.Version).
+		AcceptJSON().
+		TotalTimeout(lookupTimeout).
+		Get(ctx, url)
+	if err != nil {
+		return "", fmt.Errorf("%s を読めませんでした：%v", url, err)
+	}
+	switch res.Status {
+	case 200:
+	case 404:
+		return "", nil
+	default:
+		return "", fmt.Errorf("%s を読めませんでした：HTTP %d", url, res.Status)
+	}
+	if len(res.Body) > jsonLimit {
+		return "", fmt.Errorf("%s を読めませんでした：大きすぎます", url)
+	}
+	v, err := ParseLatest(res.Body)
+	if err != nil {
+		return "", fmt.Errorf("%s: %v", url, err)
+	}
+	return v, nil
+}
+
+func base(env, def string) string {
+	if b := os.Getenv(env); b != "" {
+		return b
+	}
+	return def
+}
+
+// ReleasesLookup is the look-ups of gasho.4rtofl.org (or what GASHO_DAEMON_RELEASES and GASHO_HUB_RELEASES say),
+// read as it is made.
+func ReleasesLookup() Lookup {
+	daemon := base(DaemonReleasesEnv, DefaultDaemonReleases)
+	hub := base(HubReleasesEnv, DefaultHubReleases)
+	return func(ctx context.Context, which Which) (string, error) {
+		if which == Daemon {
+			return FetchLatest(ctx, daemon)
+		}
+		return FetchLatest(ctx, hub)
+	}
+}
+
+// State is the latest versions as browsers get them (LatestVersions in @gasho/protocol).
+type State struct {
+	Checking  bool   `json:"checking,omitempty"`
+	CheckedAt int64  `json:"checkedAt,omitempty"`
+	Daemon    string `json:"daemon,omitempty"`
+	Error     string `json:"error,omitempty"`
+	Hub       string `json:"hub,omitempty"`
+	HubError  string `json:"hubError,omitempty"`
+}
+
+// Check is the latest versions, kept and looked up again.
+type Check struct {
+	lookup   Lookup
+	mu       sync.Mutex
+	state    State
+	watchers map[chan json.RawMessage]struct{}
+}
+
+// New keeps the versions lookup finds.
+func New(lookup Lookup) *Check {
+	return &Check{lookup: lookup, watchers: map[chan json.RawMessage]struct{}{}}
+}
+
+// State is what is known now.
+func (c *Check) State() State {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state
+}
+
+// Latest is what is known now, in JSON: snapshot.latest.
+func (c *Check) Latest() json.RawMessage {
+	b, _ := json.Marshal(c.State())
+	return b
+}
+
+// Subscribe gives a channel that gets each new state (Latest), and the function that stops it. A receiver that falls
+// behind gets the newest state in place of the one it had not read.
+func (c *Check) Subscribe() (<-chan json.RawMessage, func()) {
+	ch := make(chan json.RawMessage, 16)
+	c.mu.Lock()
+	c.watchers[ch] = struct{}{}
+	c.mu.Unlock()
+	return ch, func() {
+		c.mu.Lock()
+		delete(c.watchers, ch)
+		c.mu.Unlock()
+	}
+}
+
+// emit tells the watchers of the state; c.mu is held.
+func (c *Check) emit() {
+	b, _ := json.Marshal(c.state)
+	for ch := range c.watchers {
+		select {
+		case ch <- b:
+			continue
+		default:
+		}
+		// Full: the oldest makes way.
+		select {
+		case <-ch:
+		default:
+		}
+		select {
+		case ch <- b:
+		default:
+		}
+	}
+}
+
+// Start looks the versions up now, in its own goroutine; the timer looks them up again every Interval.
+func (c *Check) Start(ctx context.Context) {
+	go c.Check(ctx, false)
+}
+
+// Check looks the versions up, unless a look-up is under way (or, when a browser asked, one was just done: what is
+// known is said again).
+func (c *Check) Check(ctx context.Context, asked bool) {
+	c.mu.Lock()
+	if c.state.Checking {
+		c.mu.Unlock()
+		return
+	}
+	if asked && c.state.CheckedAt != 0 && auth.NowMs()-c.state.CheckedAt < minRecheckMs {
+		c.emit()
+		c.mu.Unlock()
+		return
+	}
+	c.state.Checking = true
+	c.emit()
+	c.mu.Unlock()
+
+	// Each on its own: the Gasho server's is not there until its first release (404).
+	type found struct {
+		version string
+		err     error
+	}
+	daemonCh := make(chan found, 1)
+	go func() {
+		v, err := c.lookup(ctx, Daemon)
+		daemonCh <- found{v, err}
+	}()
+	hv, herr := c.lookup(ctx, Hub)
+	d := <-daemonCh
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	before := c.state
+	next := State{CheckedAt: auth.NowMs()}
+	switch {
+	case d.err != nil:
+		next.Daemon = before.Daemon
+		next.Error = "最新の版を調べられませんでした：" + d.err.Error()
+	case d.version == "":
+		next.Daemon = before.Daemon
+		next.Error = "gasho-daemon の版は、まだ公開されていません。"
+	default:
+		next.Daemon = d.version
+	}
+	switch {
+	case herr != nil:
+		next.Hub = before.Hub
+		next.HubError = "Gasho サーバーの最新の版を調べられませんでした：" + herr.Error()
+	case hv == "":
+		next.Hub = before.Hub
+		next.HubError = "Gasho サーバーの版は、まだ公開されていません。"
+	default:
+		next.Hub = hv
+	}
+	c.state = next
+	c.emit()
+}
