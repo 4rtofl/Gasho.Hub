@@ -107,7 +107,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		h.send(req.client, obj("type", "git.graph", "machine", id, "sessionId", get(msg, "sessionId"), "repo", req.repo,
 			"graph", get(msg, "graph"), "error", get(msg, "error")))
 	case "media":
-		// TODO(Gasho.Hub#13): a part of a file for /media/ (media_answer_of in src/relay/hub.rs).
+		h.onMedia(id, msg)
 	case "dir", "file":
 		rid, _ := str(get(msg, "requestId"))
 		req := h.pending[rid]
@@ -393,6 +393,6 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	const gone = "working server との接続が切れました。"
 	h.failPending(func(r *pendingRequest) bool { return jsEq(r.machine, id) }, gone)
 	h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
-	// TODO(Gasho.Hub#13): the reads of media under way on it fail (fail_media).
+	h.failMedia(id, gone)
 	return h.onPluginDaemonClose(id)
 }

@@ -31,6 +31,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
+	"github.com/4rtofl/Gasho.Hub/go/internal/media"
 	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
@@ -91,7 +92,7 @@ func Start(ctx context.Context, cfg config.Config) error {
 	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
 	server := &http.Server{
-		Handler:           Allow(allow, Handler(application, relay, &files.Files{WebDist: cfg.WebDist})),
+		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, cfg.WebDist))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -124,6 +125,12 @@ func Start(ctx context.Context, cfg config.Config) error {
 	case <-ctx.Done():
 	}
 	return stop(application, server, stopRelay, relay, running)
+}
+
+// screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/, read through the relay),
+// and the files of the screen.
+func screen(appCtx context.Context, hub *relay.Hub, webDist string) http.Handler {
+	return &media.Media{Ctx: appCtx, Read: hub.Media, Next: &files.Files{WebDist: webDist}}
 }
 
 // Timers are the timers of gasho-hub (src/timers.rs): old events, notifications and pairing codes forgotten every

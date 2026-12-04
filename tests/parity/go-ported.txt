@@ -69,6 +69,13 @@ hub.test.ts:1626
 hub.test.ts:1639
 hub.test.ts:1661
 hub.test.ts:1686
+media.test.ts:68
+media.test.ts:75
+media.test.ts:103
+media.test.ts:129
+media.test.ts:147
+media.test.ts:163
+media.test.ts:175
 push.test.ts:220
 push.test.ts:271
 server.test.ts:71
