@@ -3,7 +3,8 @@
 // update asks of a version before it switches to it; `pair`, `devices` and `revoke` register devices and take them
 // off; `plugin` adds, lists and removes the installed plugins. The commands that work on hub.db run in Laravel Go's
 // console (App.Call), on an application made on that database; Laravel Go's own commands (serve, migrate, ...) are
-// not gasho-hub's, and are not offered. install and service are not moved from the Rust gasho-hub yet (Gasho.Hub#13).
+// not gasho-hub's, and are not offered. `install` and `service` put a release in its folder and keep it running
+// (package installer).
 package main
 
 import (
@@ -19,11 +20,18 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/install"
+	"github.com/4rtofl/Gasho.Hub/go/internal/installer"
+	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/serve"
+	"github.com/4rtofl/Gasho.Hub/go/internal/service"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
 const usage = `usage:
+  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user
+                             service on Linux, a launchd agent on macOS), taking over from the version installed;
+                             install.sh runs it
   gasho-hub start            start the Gasho server
   gasho-hub pair             issue a registration code (valid for 10 minutes, single use)
   gasho-hub devices          list registered browsers and working servers
@@ -32,6 +40,9 @@ const usage = `usage:
   gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)
   gasho-hub plugin list                  list the installed plugins
   gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it
+  gasho-hub service install  write the file that keeps the installed version running again, and restart it
+  gasho-hub service print    print the file that keeps the Gasho server running
+  gasho-hub service use <version>   switch to another version, on trial as an update is
   gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok
   gasho-hub version          print the version
 The running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of
@@ -53,6 +64,15 @@ func run(args []string) int {
 	switch command {
 	case "start":
 		return start()
+	case "install":
+		code, err := installer.Install(args[1:], install.LayoutOf())
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return code
+	case "service":
+		return serviceCommand(args[1:])
 	case "version":
 		fmt.Println(version.Version)
 		return 0
@@ -79,8 +99,50 @@ func run(args []string) int {
 	}
 }
 
-// start serves until SIGINT or SIGTERM; a second one ends the process at once.
+// serviceCommand is `service install|print|use`.
+func serviceCommand(args []string) int {
+	l := install.LayoutOf()
+	how := install.ThisInstall(l)
+	var err error
+	sub := ""
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	switch sub {
+	case "install":
+		err = installer.ServiceInstall(how, l)
+	case "print":
+		var text string
+		if text, err = installer.ServicePrint(how, l); err == nil {
+			fmt.Print(text)
+		}
+	case "use":
+		err = installer.ServiceUse(args[1:], l)
+	default:
+		err = errors.New(usage)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// start serves until SIGINT or SIGTERM; a second one ends the process at once. As the service, a version on trial
+// first counts its start, or goes back to the version before (package selfupdate).
 func start() int {
+	l := install.LayoutOf()
+	how := install.ThisInstall(l)
+	asService := service.RunAsService()
+	if how.Managed && asService && selfupdate.StartOnTrial(l, version.Version, hublog.Log, selfupdate.NowMs()) != "" {
+		return selfupdate.UpdateExitCode
+	}
+	setup := selfupdate.Setup{Install: how, Layout: l, Service: asService}
+	if how.Managed {
+		if file, ok := service.File(install.HomeDir()); ok {
+			setup.ServiceFile = file
+		}
+	}
 	cfg, err := config.FromEnv()
 	if err != nil {
 		hublog.Log(err.Error())
@@ -89,7 +151,7 @@ func start() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, stop)
-	if err := serve.Start(ctx, cfg); err != nil {
+	if err := serve.Start(ctx, cfg, setup); err != nil {
 		hublog.Log(err.Error())
 		return 1
 	}

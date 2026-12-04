@@ -11,10 +11,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,10 +32,13 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
 	"github.com/4rtofl/Gasho.Hub/go/internal/media"
 	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
+	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
+	"github.com/4rtofl/Gasho.Hub/go/internal/service"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/timers"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
@@ -46,8 +51,136 @@ var ErrPortInUse = errors.New("port in use")
 
 // Start serves until ctx ends, then stops taking connections and starting timers, and waits for the requests, the
 // WebSocket connections and the timers' runs in progress within one deadline (Laravel Go's server shutdown timeout:
-// 20 s, as no setting of the shell reaches it).
-func Start(ctx context.Context, cfg config.Config) error {
+// 20 s, as no setting of the shell reaches it). A version on trial (started by an update) is confirmed once it has
+// been up for a while with its checks passed; when it fails to start, why is kept for the version before (package
+// selfupdate).
+func Start(ctx context.Context, cfg config.Config, setup selfupdate.Setup) error {
+	w := &wiring{}
+	u := newUpdater(cfg, setup, w)
+	u.Load()
+	err := serve(ctx, cfg, u, w)
+	switch {
+	// Another Gasho server on the port (the one being replaced, still running) is not a failure of this version: the
+	// service tries again.
+	case err == nil, errors.Is(err, ErrPortInUse):
+		u.StoppedOnTrial()
+	default:
+		u.RecordFailure(err.Error())
+	}
+	return err
+}
+
+// wiring is what the updater reaches once serve has made it: the database to copy, and the relay.
+type wiring struct {
+	mu     sync.Mutex
+	appCtx context.Context
+	hub    *relay.Hub
+}
+
+func (w *wiring) get() (context.Context, *relay.Hub) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.appCtx, w.hub
+}
+
+func (w *wiring) set(appCtx context.Context, hub *relay.Hub) {
+	w.mu.Lock()
+	w.appCtx, w.hub = appCtx, hub
+	w.mu.Unlock()
+}
+
+// newUpdater is the update of this Gasho server: how it was installed, and the database it copies.
+func newUpdater(cfg config.Config, setup selfupdate.Setup, w *wiring) *selfupdate.Updater {
+	return selfupdate.New(selfupdate.Options{
+		Setup:    setup,
+		Version:  version.Version,
+		Node:     service.Node(),
+		Releases: install.ReleasesBase(),
+		DBFile:   cfg.DBFile,
+		CopyDB: func(_ context.Context, to string) error {
+			appCtx, _ := w.get()
+			if appCtx == nil {
+				return errors.New("the database is not open yet")
+			}
+			return app.CopyDB(appCtx, to)
+		},
+		InFlight: func() int {
+			if _, hub := w.get(); hub != nil {
+				return hub.InFlight()
+			}
+			return 0
+		},
+		Hold: func(why string) {
+			if _, hub := w.get(); hub != nil {
+				hub.Hold(why)
+			}
+		},
+		Changed: func() {
+			if _, hub := w.get(); hub != nil {
+				hub.ServerChanged()
+			}
+		},
+		Exit:  os.Exit,
+		Drain: selfupdate.Drain,
+		Poll:  selfupdate.DrainPoll,
+	})
+}
+
+// failOnStart: for the checks of the trial (scripts/check-install.sh, check-update.sh), the version named in
+// GASHO_HUB_FAIL_ON_START fails as it starts, so that it goes back to the one before.
+func failOnStart() error {
+	if os.Getenv("GASHO_HUB_FAIL_ON_START") == version.Version {
+		return fmt.Errorf("GASHO_HUB_FAIL_ON_START=%s: stopped as told", version.Version)
+	}
+	return nil
+}
+
+// selfCheck is how a version on trial checks itself before it is confirmed: it answers (any answer counts: a narrow
+// GASHO_ALLOW_NETS answers 403 to the loopback), and its screen is there.
+func selfCheck(cfg config.Config) error {
+	host := cfg.Host
+	switch host {
+	case "0.0.0.0", "":
+		host = "127.0.0.1"
+	case "::":
+		host = "::1"
+	}
+	asked := func() error {
+		c, err := net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(cfg.Port)), 10*time.Second)
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+		if _, err := c.Write([]byte("GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n")); err != nil {
+			return err
+		}
+		head := make([]byte, 12)
+		if _, err := io.ReadFull(c, head); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(string(head), "HTTP/") {
+			return errors.New("not an HTTP answer")
+		}
+		return nil
+	}
+	if err := asked(); err != nil {
+		if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
+			return errors.New("/api/health に答えませんでした：時間切れ")
+		}
+		return fmt.Errorf("/api/health に答えませんでした：%v", err)
+	}
+	index := filepath.Join(cfg.WebDist, "index.html")
+	if st, err := os.Stat(index); err != nil || !st.Mode().IsRegular() {
+		return fmt.Errorf("画面（%s）がありません。", index)
+	}
+	return nil
+}
+
+func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wiring) error {
+	if err := failOnStart(); err != nil {
+		return err
+	}
 	allowNets := netallow.ParseNets(cfg.AllowNets)
 	allow, err := netallow.New(allowNets)
 	if err != nil {
@@ -76,7 +209,7 @@ func Start(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	f, err := newFeatures(appCtx, cfg.PluginsDir, cfg.PluginCacheDir, cfg.WebDist)
+	f, err := newFeatures(appCtx, cfg.PluginsDir, cfg.PluginCacheDir, cfg.WebDist, u)
 	if err != nil {
 		return err
 	}
@@ -88,6 +221,7 @@ func Start(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
+	w.set(appCtx, hub)
 	f.start(relayCtx, appCtx, hub)
 	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
@@ -115,6 +249,22 @@ func Start(ctx context.Context, cfg config.Config) error {
 	hublog.Logf("allowed networks: %s", strings.Join(allowNets, ", "))
 	if devices == 0 {
 		hublog.Log(`no devices are registered yet; run "gasho-hub pair" to get a code`)
+	}
+	if u.OnTrial() {
+		// Confirmed once up for a while with its checks passed; else it ends, and its next start goes back.
+		trialMs := selfupdate.TrialMsFromEnv()
+		hublog.Logf("on trial: confirmed in %d s if all is well", trialMs/1000)
+		trial := time.AfterFunc(time.Duration(trialMs)*time.Millisecond, func() {
+			if err := selfCheck(cfg); err != nil {
+				hublog.Logf("stopped: %v", err)
+				u.RecordFailure(err.Error())
+				os.Exit(1)
+			}
+			u.Confirm()
+		})
+		defer trial.Stop()
+	} else {
+		u.Prune()
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()

@@ -9,17 +9,18 @@ Rust 版の gasho-hub は、TypeScript 版と同じ振る舞いをめざしま�
 
 - TypeScript 版は、npm の `@4rtofl/gasho-hub` を `npx`・`npm install -g`・`service install` で入れます。clone から動かしているときは「git pull して画面をビルドし直し（npm run web:build）……」、npx などで動かしているときは `npx @4rtofl/gasho-hub service install` を `command` に入れて答えます。
 - Rust 版は、`install.sh`（`gasho-hub install`）で `versions/<版>/` に入れたものだけを更新できます。clone から動かしているときは「git pull して cargo build し直し……」、常駐させずに動かしているときは `curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh` を `command` に入れて答えます。npx・`npm install -g` の形はありません。
+- Laravel Go 版（`go/`、Gasho.Hub#13）は、Rust 版と同じ入れ方・同じ答えです。clone から動かしているときの理由の文だけが「git pull して go build し直し……」です。
 
 試験の Gasho サーバーは、どちらも clone（Rust 版は `target/release/gasho-hub`）から動かすので、`canUpdate: false` で、理由の文だけが違います。
 
-`install.sh` で入れた形での更新（`canUpdate: true`・`installed`・`previous`・`progress`・`failed`・`rolledBack` と、`hub.update`）、試しの起動と戻し、TS 版からの切り替えは、この試験ではなく、`src/self_update/tests.rs` と CI の `scripts/check-install.sh`・`scripts/check-update.sh` で確かめます。`update.json`・`trial.json`・`rollback.json`・`last-error.json` の形は TypeScript 版と同じです。
+`install.sh` で入れた形での更新（`canUpdate: true`・`installed`・`previous`・`progress`・`failed`・`rolledBack` と、`hub.update`）、試しの起動と戻し、TS 版からの切り替えは、この試験ではなく、`src/self_update/tests.rs`（Laravel Go 版は `go/internal/selfupdate` の試験）と CI の `scripts/check-install.sh`・`scripts/check-update.sh` で確かめます。Laravel Go 版をこの 2 つで確かめるときは、`GASHO_HUB_IMPL=go` を付けて `scripts/native.ts`（と `scripts/pack.ts`・`scripts/next-release.ts`）でビルドします。`update.json`・`trial.json`・`rollback.json`・`last-error.json` の形は TypeScript 版と同じです。
 
 ## コマンドラインの使い方の表示（`usage:`）
 
 コマンドを間違えたときに出す使い方の文です。試験は、使い方を出したことだけを比べます（`lib/scenario.ts` の `cli` が `<usage>` に置き換えます）。
 
 - TypeScript 版は、どう起動したか（clone の `node apps/hub/src/cli.ts`、npx、`gasho-hub`）でコマンドの名前を変えます。
-- Rust 版は、いつも `gasho-hub` と書きます。`install`（install.sh が流す）があり、`service install` は入っている版の常駐の設定を書き直すだけです（TypeScript 版の `service install` は、npm からその版を入れるところからします）。
+- Rust 版と Laravel Go 版は、いつも `gasho-hub` と書きます。`install`（install.sh が流す）があり、`service install` は入っている版の常駐の設定を書き直すだけです（TypeScript 版の `service install` は、npm からその版を入れるところからします）。
 
 `service install`・`service print`・`service use <版>`・hub.env の場所は、両方が書きます。終了コードと、標準出力に出すものは、同じです。
 

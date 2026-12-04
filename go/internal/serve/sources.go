@@ -15,6 +15,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/push"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
+	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 )
 
 // webBuildSettle: the build of the screen writes several files in a row; its build.json is read again this long after
@@ -22,8 +23,8 @@ import (
 const webBuildSettle = 300 * time.Millisecond
 
 // features are what the relay shows of the other parts of gasho-hub (relay::start of the Rust gasho-hub): the plugin
-// catalog, the installed plugins, the latest versions, Web Push and the screen it serves. Not moved yet (Gasho.Hub#13):
-// the catalog's API, latest.check and updating.
+// catalog, the installed plugins, the latest versions, Web Push, the screen it serves and the update of the Gasho
+// server.
 type features struct {
 	catalog  *catalog.Source
 	registry *plugins.Registry
@@ -31,10 +32,11 @@ type features struct {
 	push     *push.Push
 	webDist  string
 	appCtx   context.Context
+	updater  *selfupdate.Updater
 }
 
 // newFeatures makes them; ctx is the application's (hub.db, and Laravel Go's HTTP client for latest).
-func newFeatures(ctx context.Context, pluginsDir, pluginCacheDir, webDist string) (*features, error) {
+func newFeatures(ctx context.Context, pluginsDir, pluginCacheDir, webDist string, u *selfupdate.Updater) (*features, error) {
 	p, err := push.New(ctx, push.SubjectFromEnv())
 	if err != nil {
 		return nil, err
@@ -45,6 +47,7 @@ func newFeatures(ctx context.Context, pluginsDir, pluginCacheDir, webDist string
 		push:     p,
 		webDist:  webDist,
 		appCtx:   ctx,
+		updater:  u,
 	}
 	if latest.Enabled() {
 		f.latest = latest.New(latest.ReleasesLookup())
@@ -58,7 +61,13 @@ func (f *features) sources() relay.Sources {
 		Catalog:       func() any { return f.catalog.Get() },
 		Plugins:       f.registry,
 		PluginManager: &plugins.Manager{Registry: f.registry, Catalog: f.catalog},
-		Server:        func() map[string]any { return relay.ServerInfo(webBuildOf(f.webDist)) },
+		Server: func() map[string]any {
+			info := relay.ServerInfo(webBuildOf(f.webDist))
+			if f.updater != nil {
+				info["update"] = f.updater.Info()
+			}
+			return info
+		},
 		PushInfo: func(ctx context.Context, device string) (any, error) {
 			return f.push.Info(ctx, device)
 		},
@@ -83,8 +92,13 @@ func (f *features) sources() relay.Sources {
 		}
 		f.catalog.Read(f.appCtx, age)
 	}
+	if f.updater != nil {
+		src.Update = f.updater.Start
+	}
 	if f.latest != nil {
 		src.Latest = func() (any, bool) { return f.latest.Latest(), true }
+		// latest.check: looked up again now; the browsers hear of it as it changes (start).
+		src.LatestCheck = func() { f.latest.Check(f.appCtx, true) }
 	}
 	return src
 }

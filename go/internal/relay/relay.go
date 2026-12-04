@@ -77,9 +77,9 @@ var (
 	filesSince          = [2]int64{0, 11}
 )
 
-// repoUpdateReason is why a Gasho server run from a clone of its repository cannot be updated from Gasho
-// (self_update::repo_info of the Rust gasho-hub).
-const repoUpdateReason = "リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"
+// RepoUpdateReason is why a Gasho server run from a clone of its repository cannot be updated from Gasho
+// (self_update::repo_info of the Rust gasho-hub; package selfupdate says it too).
+const RepoUpdateReason = "リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"
 
 // Sources are what the relay hands on from other features. Each may be nil: a default stands in for it (no plugins,
 // an empty catalog, no latest versions, a Gasho server that cannot update itself, no Web Push).
@@ -463,13 +463,13 @@ func (h *Hub) serverSource() map[string]any {
 }
 
 // ServerInfo is the Gasho server itself for browsers (ServerSource.info of the Rust gasho-hub): its version, its
-// plugin API, the build of the screen it serves (web, left out when unknown) and its update. Updating from Gasho is
-// not moved yet (Gasho.Hub#13): it says it cannot be updated, as one run from a clone.
+// plugin API, the build of the screen it serves (web, left out when unknown) and its update: as one run from a clone
+// here; the Gasho server puts its updater's (package selfupdate) in its place (Sources.Server).
 func ServerInfo(web string) map[string]any {
 	info := map[string]any{
 		"version":   version.Version,
 		"pluginApi": PluginAPI,
-		"update":    map[string]any{"canUpdate": false, "reason": repoUpdateReason},
+		"update":    map[string]any{"canUpdate": false, "reason": RepoUpdateReason},
 	}
 	if web != "" {
 		info["web"] = web
