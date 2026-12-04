@@ -1,0 +1,369 @@
+package plugins
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"go.laravel.com/db"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/app"
+)
+
+func write(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for rel, data := range files {
+		file := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func hello() map[string]string {
+	return map[string]string{
+		"gasho-plugin.json": manifest,
+		"web.js":            "export default {}",
+		"web.css":           "body {}",
+		"daemon.js":         "module.exports = {}",
+	}
+}
+
+func TestTheRegistryReadsThePluginsAndKeepsTheirVersions(t *testing.T) {
+	root := t.TempDir()
+	dir, cache := filepath.Join(root, "plugins"), filepath.Join(root, "cache")
+	write(t, filepath.Join(dir, "hello"), hello())
+	write(t, filepath.Join(dir, "broken"), map[string]string{"gasho-plugin.json": "{"})
+	write(t, filepath.Join(dir, ".hello-new-1234"), hello())
+	dev := filepath.Join(root, "dev", "theme")
+	write(t, dev, map[string]string{"gasho-plugin.json": `{"id":"theme","name":"T","version":"0.1.0","api":"1.6","theme":{"background":"#000"}}`})
+	if err := os.Symlink(dev, filepath.Join(dir, "theme")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "nowhere"), filepath.Join(dir, "gone")); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegistry(dir, cache)
+	r.Quiet = true
+	changes, stop := r.Subscribe()
+	defer stop()
+	r.Scan()
+	<-changes
+	entries := r.Entries()
+	var ids []string
+	for _, e := range entries {
+		ids = append(ids, e.ID)
+	}
+	if strings.Join(ids, ",") != "broken,gone,hello,theme" {
+		t.Fatalf("%v", ids)
+	}
+	if e := entries[0]; e.Error != "gasho-plugin.json を JSON として読めません。" || e.Revision != nil || e.Dev {
+		t.Errorf("broken %+v", e)
+	}
+	if e := entries[1]; e.Error != "リンク先のフォルダーがありません。" || !e.Dev {
+		t.Errorf("gone %+v", e)
+	}
+	h := entries[2]
+	if h.Error != "" || h.Dev || h.Revision == nil || len(h.Revision.Hash) != 16 {
+		t.Fatalf("hello %+v", h)
+	}
+	if !entries[3].Dev || entries[3].Revision == nil {
+		t.Errorf("theme %+v", entries[3])
+	}
+	if file, ok := r.FilePath("hello", h.Revision.Hash, "web.js"); !ok || file != filepath.Join(cache, "hello", h.Revision.Hash, "web.js") {
+		t.Errorf("%s %v", file, ok)
+	}
+	if _, ok := r.FilePath("hello", h.Revision.Hash, "../x"); ok {
+		t.Error("outside")
+	}
+	if code, ok := r.DaemonCode("hello", h.Revision.Hash); !ok || code != "module.exports = {}" {
+		t.Errorf("%q", code)
+	}
+	gen := r.Generation()
+
+	// Nothing changed: no change is said.
+	r.Scan()
+	if r.Generation() != gen || len(changes) != 0 {
+		t.Error("changed")
+	}
+
+	// Newer files that fail the checks: the version in use stays, with the error.
+	write(t, filepath.Join(dir, "hello"), map[string]string{"gasho-plugin.json": strings.Replace(manifest, `"1.0.0"`, `"1"`, 1)})
+	r.Scan()
+	e, _ := r.Get("hello")
+	if e.Revision == nil || e.Revision.Hash != h.Revision.Hash || !strings.HasPrefix(e.Error, "新しい版に問題があります：version") {
+		t.Errorf("%+v", e)
+	}
+
+	// A new version, and the plugin removed: its copies go too.
+	write(t, filepath.Join(dir, "hello"), map[string]string{"gasho-plugin.json": strings.Replace(manifest, `"1.0.0"`, `"1.0.1"`, 1)})
+	r.Scan()
+	e, _ = r.Get("hello")
+	if e.Error != "" || e.Revision.Hash == h.Revision.Hash {
+		t.Errorf("%+v", e)
+	}
+	if v, _ := e.Revision.Manifest.Get("version"); v != "1.0.1" {
+		t.Errorf("%v", v)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "hello")); err != nil {
+		t.Fatal(err)
+	}
+	r.Scan()
+	if _, ok := r.Get("hello"); ok {
+		t.Error("still there")
+	}
+	if _, err := os.Stat(filepath.Join(cache, "hello")); err == nil {
+		t.Error("copies left")
+	}
+}
+
+func TestOnlyTheNewestVersionsAreKept(t *testing.T) {
+	cache := t.TempDir()
+	var last string
+	for i := range 7 {
+		hash := strings.Repeat(string(rune('0'+i)), 16)
+		if _, err := keep(cache, "hello", hash, []File{{"x.js", []byte{byte(i)}}}); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(time.Duration(i-10) * time.Minute)
+		_ = os.Chtimes(filepath.Join(cache, "hello", hash), old, old)
+		last = hash
+	}
+	list, _ := os.ReadDir(filepath.Join(cache, "hello"))
+	if len(list) != keepVersions {
+		t.Errorf("%d kept", len(list))
+	}
+	if _, err := os.Stat(filepath.Join(cache, "hello", last, "x.js")); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestTheRegistrySeesAChange(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.Start(ctx)
+	changes, stop := r.Subscribe()
+	defer stop()
+	write(t, filepath.Join(dir, "hello"), hello())
+	select {
+	case <-changes:
+	case <-time.After(10 * time.Second):
+		t.Fatal("not seen")
+	}
+	if _, ok := r.Get("hello"); !ok {
+		t.Error("not read")
+	}
+}
+
+// A plugin being developed is a link to its folder: a change deep in that folder, in a folder made after the start,
+// is seen, and so is the link pointed at another folder (what the Rust gasho-hub's notify watches).
+func TestTheRegistrySeesChangesUnderALinkedFolderAndOfTheLink(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	work := filepath.Join(root, "work", "hello")
+	write(t, work, hello())
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(work, filepath.Join(dir, "hello")); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.Start(ctx)
+	hash := func() string {
+		e, ok := r.Get("hello")
+		if !ok || e.Revision == nil {
+			t.Fatalf("not read: %+v", e)
+		}
+		return e.Revision.Hash
+	}
+	changes, stop := r.Subscribe()
+	defer stop()
+	// seen waits until a change makes done true (a change may come in steps: the link taken away, then made again).
+	seen := func(what string, done func(Entry) bool) {
+		t.Helper()
+		limit := time.After(10 * time.Second)
+		for {
+			if e, ok := r.Get("hello"); ok && done(e) {
+				return
+			}
+			select {
+			case <-changes:
+			case <-limit:
+				e, _ := r.Get("hello")
+				t.Fatalf("%s: not seen (%+v)", what, e)
+			}
+		}
+	}
+	other := func(hash string) func(Entry) bool {
+		return func(e Entry) bool { return e.Revision != nil && e.Revision.Hash != hash }
+	}
+	first := hash()
+	// As a build does, gasho-plugin.json is written last (until then the build is not done: Building).
+	build := func(rel, data string) {
+		write(t, work, map[string]string{rel: data})
+		time.Sleep(10 * time.Millisecond)
+		write(t, work, map[string]string{"gasho-plugin.json": manifest})
+	}
+	build("assets/deep/x.js", "1")
+	seen("a file in a new folder", other(first))
+	second := hash()
+	// Only the file deep down changes (older than gasho-plugin.json, so not a build under way): seen only if that
+	// folder, made after the start, is watched.
+	deep := filepath.Join(work, "assets", "deep", "x.js")
+	write(t, work, map[string]string{"assets/deep/x.js": "22"})
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(deep, past, past); err != nil {
+		t.Fatal(err)
+	}
+	seen("a file changed in that folder", other(second))
+	third := hash()
+	elsewhere := filepath.Join(root, "other", "hello")
+	write(t, elsewhere, hello())
+	write(t, elsewhere, map[string]string{"web.css": "body { color: red }"})
+	// gasho-plugin.json last, as a build writes it: a file newer than it (by more than 1 ms, as on a slow machine)
+	// would be a build under way, and the version before would stay.
+	write(t, elsewhere, map[string]string{"gasho-plugin.json": manifest})
+	link := filepath.Join(dir, "hello")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, link); err != nil {
+		t.Fatal(err)
+	}
+	seen("the link pointed elsewhere", other(third))
+	if e, _ := r.Get("hello"); e.Revision == nil || !strings.HasPrefix(e.Revision.Dir, root) {
+		t.Fatalf("after the link changed: %+v", e)
+	}
+}
+
+func hubDB(t *testing.T) context.Context {
+	t.Helper()
+	a, err := app.New(filepath.Join(t.TempDir(), "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { a.Close() })
+	if _, err := app.Migrate(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	return a.Context(context.Background())
+}
+
+func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T) {
+	ctx := hubDB(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	write(t, filepath.Join(dir, "hello"), hello())
+	write(t, filepath.Join(dir, "broken"), map[string]string{"x": "y"})
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	r.Scan()
+	for _, q := range []string{
+		`INSERT INTO plugins (id, enabled, machines) VALUES ('hello', 0, '"all"')`,
+		`INSERT INTO plugin_settings (plugin, key, value) VALUES ('hello', 'interval', '5000'), ('hello', 'compact', 'true')`,
+		`INSERT INTO plugin_shared (plugin, key, value) VALUES ('hello', 'board', '{"b":1,"a":[2]}'), ('hello', 'bad', '{')`,
+	} {
+		if _, err := db.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, ok := ParseStatus(json.RawMessage(`{"type":"plugin.status","api":"1.21","plugins":[{"id":"hello","state":"failed","error":"boom"},{"id":"x","state":"weird"}]}`))
+	if !ok || len(status.Plugins) != 1 {
+		t.Fatalf("%+v", status)
+	}
+	daemon := func(e Entry, enabled bool) map[string]DaemonState {
+		return map[string]DaemonState{
+			"m1": DaemonStateOf(e, enabled, true, &status),
+			"m2": DaemonStateOf(e, enabled, false, nil),
+			"m3": DaemonStateOf(e, true, true, &status),
+			"m4": DaemonStateOf(e, true, true, &DaemonStatus{API: "1.1"}),
+		}
+	}
+	got, err := Infos(ctx, r.Entries(), daemon)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := func() string { e, _ := r.Get("hello"); return e.Revision.Hash }()
+	want := `[{"id":"broken","manifest":{"id":"broken","name":"broken","version":"","api":""},"dev":false,"enabled":true,"values":{},"shared":{},"error":"gasho-plugin.json がありません。"},` +
+		`{"id":"hello","manifest":` + compact(t, manifest) + `,"dev":false,"enabled":false,"values":{"interval":60},"shared":{"board":{"b":1,"a":[2]}},"hash":"` + hash + `",` +
+		`"web":{"js":"/plugins/hello/` + hash + `/web.js","css":"/plugins/hello/` + hash + `/web.css"},` +
+		`"daemon":{"m1":{"state":"off"},"m2":{"state":"offline"},"m3":{"state":"failed","error":"boom"},"m4":{"state":"old"}}}]`
+	if string(got) != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	// With no working server, a daemon part's state is an empty object.
+	got, _ = Infos(ctx, r.Entries(), nil)
+	if !strings.Contains(string(got), `"daemon":{}`) {
+		t.Errorf("%s", got)
+	}
+	var none Retained
+	if string(none.Events()) != "[]" {
+		t.Errorf("%s", none.Events())
+	}
+	none.Put("p", "m", "a", json.RawMessage(`{"topic":"x"}`), "h1")
+	none.Put("p", "m", "b", json.RawMessage(`{"topic":"y"}`), "h2")
+	none.Put("p", "m", "c", json.RawMessage(`{"topic":"c"}`), "h1")
+	none.Put("p", "m", "a", json.RawMessage(`{"topic":"z"}`), "h1")
+	none.Delete(func(_, hash string) bool { return hash == "h2" })
+	// The newest of a topic is kept last.
+	if string(none.Events()) != `[{"topic":"c"},{"topic":"z"}]` {
+		t.Errorf("%s", none.Events())
+	}
+}
+
+// compact is manifest as CheckManifest gives it: the same keys in the same order, written without spaces.
+func compact(t *testing.T, s string) string {
+	t.Helper()
+	m, err := CheckManifest(value(t, s), "", files("gasho-plugin.json", "web.js", "web.css", "daemon.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text(t, m)
+}
+
+// The plugin of tests/parity/scenarios/plugins.ts has the version its recordings show.
+func TestTheVersionOfAPluginIsTheHashOfItsFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "hello")
+	write(t, dir, map[string]string{
+		"web.js":            "export default {}",
+		"web.css":           ".x{}",
+		"daemon.js":         "export default { methods: {} }",
+		"gasho-plugin.json": compactJSON(t, manifest),
+	})
+	read, err := ReadPluginFolder(dir, "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.Hash != "2dc772c712d89c11" {
+		t.Errorf("%s", read.Hash)
+	}
+}
+
+// compactJSON is s as JSON.stringify writes it.
+func compactJSON(t *testing.T, s string) string {
+	t.Helper()
+	v, err := Decode([]byte(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

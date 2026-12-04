@@ -17,12 +17,14 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const MODE = process.env.PARITY_MODE === "record" ? "record" : "check";
 
 /**
- * The scenarios whose features the Rust gasho-hub has (ported.txt). Against it, only those are checked until every
- * feature is moved (Gasho.Hub#4, step 4); PARITY_ALL=1 checks all of them anyway.
+ * The scenarios whose features the gasho-hub under test has: the Rust one's in ported.txt (Gasho.Hub#4, step 4), the
+ * Go one's in go-ported.txt (Gasho.Hub#13, step 4). Against either, only those are checked until every feature is
+ * moved; PARITY_ALL=1 checks all of them anyway.
  */
+const PORTED_FILE = IMPL === "rust" ? "ported.txt" : IMPL === "go" ? "go-ported.txt" : undefined;
 function ported(): Set<string> | undefined {
-  if (IMPL !== "rust" || process.env.PARITY_ALL === "1") return undefined;
-  const text = fs.readFileSync(path.join(ROOT, "ported.txt"), "utf8");
+  if (!PORTED_FILE || process.env.PARITY_ALL === "1") return undefined;
+  const text = fs.readFileSync(path.join(ROOT, PORTED_FILE), "utf8");
   return new Set(text.split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean));
 }
 const PORTED = ported();
@@ -312,6 +314,38 @@ function allowDifferences(v: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(o)) out[k] = allowDifferences(x);
   if ("pluginApi" in o && "version" in o && "update" in o) out.update = "<the Gasho server's own update: differences.md>";
+  if (IMPL === "go" && unreadableByGo(o)) {
+    out.res = { ...(out.res as Record<string, unknown>), body: GO_UNREADABLE };
+  }
+  return out;
+}
+
+const GO_UNREADABLE = "<a request line Go's net/http cannot read: differences.md>";
+
+/**
+ * Whether an HTTP exchange's request line has a URL that Go's url.ParseRequestURI cannot read (a "%" in its path not
+ * followed by two hex digits): the Go gasho-hub's net/http answers it 400 before any handler, whatever the recording
+ * has. Decided by the request alone, whatever the path.
+ */
+function unreadableByGo(o: Record<string, unknown>): boolean {
+  const req = o.req as { path?: unknown } | undefined;
+  return typeof req?.path === "string" && "res" in o && /%(?![0-9A-Fa-f]{2})/.test(req.path.split("?")[0] ?? "");
+}
+
+/**
+ * The recording as the Go gasho-hub is to answer it (PARITY_IMPL=go only): to a request whose request line Go cannot
+ * read (unreadableByGo), whatever was recorded (a 400 "bad request" or a 404 "not found", as the path goes), it answers
+ * 400 with a line of text. What the Go gasho-hub answered is compared as it is: its status and its headers
+ * must be these (its body is let go by allowDifferences). differences.md.
+ */
+function asGoAnswers(v: unknown): unknown {
+  if (IMPL !== "go") return v;
+  if (Array.isArray(v)) return v.map(asGoAnswers);
+  if (!v || typeof v !== "object") return v;
+  const o = v as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(o)) out[k] = asGoAnswers(x);
+  if (unreadableByGo(o)) out.res = { status: 400, headers: { "content-type": "text/plain; charset=utf-8" }, body: GO_UNREADABLE };
   return out;
 }
 
@@ -360,7 +394,7 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
 export function scenario(source: string, title: string, fn: (s: Scene) => Promise<void>, opts: { timeout?: number } = {}): void {
   const [file = "", line = ""] = source.split(":");
   const out = path.join(ROOT, "recordings", file.replace(/\.test\.ts$/, ""), `${line}.json`);
-  const skip = PORTED && !PORTED.has(source) ? "not ported to the Rust gasho-hub yet (tests/parity/ported.txt)" : false;
+  const skip = PORTED && !PORTED.has(source) ? `not ported to the ${IMPL === "go" ? "Go" : "Rust"} gasho-hub yet (tests/parity/${PORTED_FILE})` : false;
   test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000, skip }, async () => {
     if (MODE === "record") {
       assert.equal(IMPL, "ts", "recordings are made with the TypeScript gasho-hub");
@@ -374,7 +408,7 @@ export function scenario(source: string, title: string, fn: (s: Scene) => Promis
     }
     const got = await runOnce(fn);
     const want = (JSON.parse(fs.readFileSync(out, "utf8")) as { parties: unknown }).parties;
-    const d = firstDifference(byDirection(allowDifferences(want)), byDirection(allowDifferences(got)));
+    const d = firstDifference(byDirection(allowDifferences(asGoAnswers(want))), byDirection(allowDifferences(got)));
     if (d) {
       const actual = path.join(ROOT, ".out", IMPL, path.relative(path.join(ROOT, "recordings"), out));
       fs.mkdirSync(path.dirname(actual), { recursive: true });

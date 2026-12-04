@@ -1,7 +1,7 @@
 // Measures a Gasho server under the same load, so that the gasho-hub that replaces the TypeScript one can be compared
 // with it before it is tried for real (Gasho.Hub#13, "合格の線"): by default the TypeScript gasho-hub of
-// tests/parity/ts-hub/COMMIT; with PARITY_IMPL=rust and PARITY_HUB_BIN, another program (the Rust gasho-hub, and the
-// Go one). It is started as the parity tests start it (tests/parity/lib/hub.ts): a temporary folder, a free port of the
+// tests/parity/ts-hub/COMMIT; with PARITY_IMPL=rust or go and PARITY_HUB_BIN, another program (the Rust gasho-hub, or
+// the Laravel Go one). It is started as the parity tests start it (tests/parity/lib/hub.ts): a temporary folder, a free port of the
 // loopback, the same environment.
 //
 //   node tests/perf/run.ts [--runs 5] [--out <file>]

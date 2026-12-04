@@ -1,0 +1,224 @@
+// Package serve starts gasho-hub (`start`), as src/serve.rs of the Rust gasho-hub does: it binds the port, opens
+// hub.db (and migrates it), makes the Laravel Go application, and serves with a plain net/http server, in front of
+// the application, the relay (a request to open a WebSocket), the API (/api/..., the application) and the files of the
+// screen (any other path). The timers run beside it, outside Laravel Go (package timers).
+//
+// The application is an http.Handler (*laravel.App); App.Serve would make the server itself with the application as
+// its only handler, and run Laravel Go's own Ticks, so gasho-hub makes its own http.Server instead.
+package serve
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/db"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/app"
+	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/catalog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/config"
+	"github.com/4rtofl/Gasho.Hub/go/internal/files"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
+	"github.com/4rtofl/Gasho.Hub/go/internal/media"
+	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
+	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
+	"github.com/4rtofl/Gasho.Hub/go/internal/store"
+	"github.com/4rtofl/Gasho.Hub/go/internal/timers"
+	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
+)
+
+// ErrPortInUse is the error of a port another program listens on (another Gasho server, the one being replaced and
+// still running). It is not a failure of a version on trial: the service tries again.
+var ErrPortInUse = errors.New("port in use")
+
+// Start serves until ctx ends, then stops taking connections and starting timers, and waits for the requests, the
+// WebSocket connections and the timers' runs in progress within one deadline (Laravel Go's server shutdown timeout:
+// 20 s, as no setting of the shell reaches it).
+func Start(ctx context.Context, cfg config.Config) error {
+	allowNets := netallow.ParseNets(cfg.AllowNets)
+	allow, err := netallow.New(allowNets)
+	if err != nil {
+		return err
+	}
+	// Before the database: another Gasho server on the port is not a failure of this version.
+	listener, err := Bind(cfg.Host, cfg.Port)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	application, err := app.New(cfg.DBFile)
+	if err != nil {
+		return err
+	}
+	defer application.Close()
+	if _, err := app.Migrate(ctx, application); err != nil {
+		return err
+	}
+	appCtx := application.Context(context.Background())
+	// Old rows are forgotten as the server starts, and every hour after (Timers).
+	if err := store.Prune(appCtx, auth.NowMs()); err != nil {
+		return err
+	}
+	devices, err := db.SelectOne[int64](appCtx, "SELECT count(*) FROM devices")
+	if err != nil {
+		return err
+	}
+	f, err := newFeatures(appCtx, cfg.PluginsDir, cfg.PluginCacheDir, cfg.WebDist)
+	if err != nil {
+		return err
+	}
+
+	// The WebSocket connections end when the server stops (a hijacked connection is not one that Shutdown waits for).
+	relayCtx, stopRelay := context.WithCancel(context.Background())
+	defer stopRelay()
+	hub, err := relay.New(appCtx, f.sources())
+	if err != nil {
+		return err
+	}
+	f.start(relayCtx, appCtx, hub)
+	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
+	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
+	server := &http.Server{
+		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, cfg.WebDist)))),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	// The timers' runs reach the database through the application's context, not through a request's.
+	running := timers.Start(appCtx, logger, append(Timers(),
+		// Read once as the relay started (f.start); again every interval from now.
+		timers.Timer{Name: "catalog", Every: catalog.ReadEvery, Run: func(ctx context.Context) error {
+			f.catalog.Read(ctx, 0)
+			return nil
+		}},
+		timers.Timer{Name: "latest", Every: latest.Interval, Run: func(ctx context.Context) error {
+			if f.latest != nil {
+				f.latest.Check(ctx, false)
+			}
+			return nil
+		}},
+	)...)
+
+	hublog.Logf("gasho-hub %s listening on %s (db: %s)", version.Version, listener.Addr(), cfg.DBFile)
+	hublog.Logf("allowed networks: %s", strings.Join(allowNets, ", "))
+	if devices == 0 {
+		hublog.Log(`no devices are registered yet; run "gasho-hub pair" to get a code`)
+	}
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(listener) }()
+	select {
+	case err := <-served:
+		_ = running.Stop(context.Background())
+		return err
+	case <-ctx.Done():
+	}
+	return stop(application, server, stopRelay, relay, running)
+}
+
+// screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/, read through the relay),
+// and the rest (next).
+func screen(appCtx context.Context, hub *relay.Hub, next *files.Files) http.Handler {
+	return &media.Media{Ctx: appCtx, Read: hub.Media, Next: next}
+}
+
+// files serves the files of the screen, and the installed plugins' files to registered browsers.
+func (f *features) files(appCtx context.Context, webDist string) *files.Files {
+	return &files.Files{
+		WebDist:    webDist,
+		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(appCtx, r) },
+		PluginFile: f.registry.FilePath,
+	}
+}
+
+// Timers are the timers of gasho-hub (src/timers.rs): old events, notifications and pairing codes forgotten every
+// hour. The plugin catalog read every 6 hours and the latest versions looked up every 30 minutes are Start's, with
+// what they read.
+// The relay's own (its heartbeat, revocations made from the command line, the time-outs of requests) are its own.
+func Timers() []timers.Timer {
+	return []timers.Timer{
+		{Name: "prune", Every: time.Hour, Run: func(ctx context.Context) error { return store.Prune(ctx, auth.NowMs()) }},
+	}
+}
+
+func stop(application *laravel.App, server *http.Server, stopRelay func(), relay *ws.Relay, running *timers.Running) error {
+	timeout := application.Config().Server.ShutdownTimeout
+	hublog.Logf("stopping (waiting up to %s)", timeout)
+	deadline, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	var requests, connections, runs error
+	var wait sync.WaitGroup
+	wait.Go(func() {
+		if requests = server.Shutdown(deadline); requests != nil {
+			_ = server.Close()
+		}
+	})
+	wait.Go(func() {
+		stopRelay()
+		connections = relay.Wait(deadline)
+	})
+	wait.Go(func() { runs = running.Stop(deadline) })
+	wait.Wait()
+	if requests != nil || connections != nil || runs != nil {
+		hublog.Logf("stopped with work still in progress (requests: %v, connections: %v, timers: %v)", requests, connections, runs)
+	} else {
+		hublog.Log("stopped")
+	}
+	return nil
+}
+
+// registeredBrowser says whether a request comes from a registered browser (its cookie gasho_device), as hub.db
+// (ctx) knows it.
+func registeredBrowser(ctx context.Context, r *http.Request) (bool, error) {
+	id, token, ok := auth.ParseDeviceCookie(r.Header.Get("Cookie"))
+	if !ok {
+		return false, nil
+	}
+	d, err := store.VerifyDevice(ctx, id, token, store.Browser)
+	return d != nil, err
+}
+
+// Bind listens on host:port. A port in use is said as such (ErrPortInUse).
+func Bind(host string, port int) (net.Listener, error) {
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	listener, err := net.Listen("tcp", address)
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return nil, portInUse(fmt.Sprintf("port %d on %s is in use (another Gasho server?); trying again later", port, host))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", address, err)
+	}
+	return listener, nil
+}
+
+// portInUse is ErrPortInUse, said with the port and the host.
+type portInUse string
+
+func (e portInUse) Error() string        { return string(e) }
+func (e portInUse) Is(target error) bool { return target == ErrPortInUse }
+
+// Handler says which part answers a request: the relay for a request to open a WebSocket, the application for /api/,
+// and the files of the screen for any other path.
+func Handler(api, relay, screen http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Header.Values("Upgrade") != nil:
+			relay.ServeHTTP(w, r)
+		case strings.HasPrefix(r.URL.EscapedPath(), "/api/"):
+			api.ServeHTTP(w, r)
+		default:
+			screen.ServeHTTP(w, r)
+		}
+	})
+}

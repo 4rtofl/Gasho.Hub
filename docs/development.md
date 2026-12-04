@@ -21,6 +21,39 @@ git checkout src/lib.rs
 PARITY_IMPL=rust PARITY_HUB_BIN=$PWD/target/parity-build/release/gasho-hub npm run parity:check
 ```
 
+### Laravel Go 版（`go/`、#13）
+
+gasho-hub を Laravel Go で作り直しているところです（#13）。Go 版のコードは `go/` の下にあり（`go/go.mod`、`go.laravel.com` は `v0.2.0` に固定し、`go.sum` もコミットする）、Rust 版とは別にビルドと試験をします。Go は `go/go.mod` の版（1.27）を使います。CI（`ci.yml` の `go` の job）も同じことをします。
+
+```sh
+cd go
+gofmt -l .                     # 何も出なければよい
+go vet ./...
+go test ./...                  # internal/hubdb は Node 24 で tests/hub-db/seed.ts を動かす
+go build -o bin/gasho-hub ./cmd/gasho-hub
+```
+
+リリースと同じ形（cgo を使わない静的なバイナリ）は、`GOOS`・`GOARCH` を変えてビルドします。`go/bin/` は .gitignore に入れてあります。
+
+```sh
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin/linux-x64/gasho-hub ./cmd/gasho-hub
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o bin/darwin-arm64/gasho-hub ./cmd/gasho-hub
+```
+
+`hub.db` の版を守るテスト（`go/internal/hubdb`）は、Rust 版の `tests/hub_db.rs` と同じく、`HUB_DB_DIR` に DB を置いて TypeScript 版の側に開かせます。
+
+```sh
+(cd go && HUB_DB_DIR=/tmp/hub-db-go go test -count=1 ./internal/hubdb/)
+HUB_DB_DIR=/tmp/hub-db-go npm run hub-db:test
+```
+
+突き合わせの試験は `PARITY_IMPL=go` で Go 版を選びます。Go 版で通る場面の一覧は `tests/parity/go-ported.txt` で（Rust 版の `ported.txt` とは別）、載った場面だけを流します（`PARITY_ALL=1` で全部）。版は Rust 版と同じく `1.0.0-dev` にしてビルドします（Go 版は `-ldflags -X` で渡すので、ソースは変えない）。
+
+```sh
+(cd go && go build -ldflags '-X github.com/4rtofl/Gasho.Hub/go/internal/version.Version=1.0.0-dev' -o bin/parity/gasho-hub ./cmd/gasho-hub)
+PARITY_IMPL=go PARITY_HUB_BIN=$PWD/go/bin/parity/gasho-hub npm run parity:check
+```
+
 性能の測定（#13 の「合格の線」：TypeScript 版より悪くない）は `tests/perf/` にあります。突き合わせの試験と同じく、Gasho サーバーを一時フォルダーと空いているポートで起動し、`PARITY_IMPL`・`PARITY_HUB_BIN` で差し替えます。1 回ごとに新しく起動して次を測り、5 回の中央値を `tests/perf/.out/` に書きます（Linux だけ。メモリーは `/proc` から読む）。
 
 - `startMs`：`start` から `/api/health` が答えるまで
@@ -33,7 +66,9 @@ PARITY_IMPL=rust PARITY_HUB_BIN=$PWD/target/parity-build/release/gasho-hub npm r
 ```sh
 npm run perf:run -- --out /tmp/ts.json
 PARITY_IMPL=rust PARITY_HUB_BIN=$PWD/target/release/gasho-hub npm run perf:run -- --out /tmp/rust.json
-npm run perf:compare -- /tmp/ts.json /tmp/rust.json
+(cd go && go build -trimpath -ldflags='-s -w' -o bin/release/gasho-hub ./cmd/gasho-hub)
+PARITY_IMPL=go PARITY_HUB_BIN=$PWD/go/bin/release/gasho-hub npm run perf:run -- --out /tmp/go.json
+npm run perf:compare -- /tmp/ts.json /tmp/go.json
 ```
 
 `perf:compare` は、どの中央値も 1 つ目より 10 % を超えて悪くなければ 0 で、超えたもの、または別のマシンで測ったものがあれば 1 で終わります。中継の遅延（`rttP50Ms`・`rttP99Ms`・`bigP50Ms`）は、0.5 ms を超えて悪いときだけ数えます。小さなメッセージの往復は 0.2 ms ほどで、同じ TypeScript 版を 5 回ずつ測っても中央値が 17〜39 % ずれるためです。合格の線は、同じマシンで、ほかの重い処理を止めて測った結果で見ます。CI（perf.yml）は、手で起動したときと測定を変えるプルリクエストで、TypeScript 版と Rust 版を同じ runner で測って比べますが、runner は揺れが大きいので、結果は表に出すだけで落としません。

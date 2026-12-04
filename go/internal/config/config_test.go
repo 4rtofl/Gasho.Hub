@@ -1,0 +1,89 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestEnvFilesReadAsNodeReadsThem(t *testing.T) {
+	got := ParseEnv("A=1 # c\nexport B=\"x\\ny\" \nC='q#'\n D = sp \n#E=1\nF=`t`\nG\nH=\"one\ntwo\"\nI=2\n")
+	want := [][2]string{{"A", "1"}, {"B", "x\ny"}, {"C", "q#"}, {"D", "sp"}, {"F", "t"}, {"H", "one\ntwo"}, {"I", "2"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// apps/hub/test/service.test.ts:162 (4rtofl/Gasho 3cbef57): hub.env is read into the environment, a value set in the
+// shell wins, and only a file that is there but unreadable is reported. The environment is a map here.
+func TestHubEnvIsReadAValueSetInTheShellWinsAndOnlyAFileThereButUnreadableIsReported(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "hub.env")
+	if err := os.WriteFile(file, []byte("GASHO_TEST_FROM_FILE=file\nGASHO_TEST_SET=file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{"GASHO_TEST_SET": "shell"}
+	var said []string
+	load := func(file string) {
+		ReadEnvFile(file, func(k, v string) {
+			if _, ok := env[k]; !ok {
+				env[k] = v
+			}
+		}, func(s string) { said = append(said, s) })
+	}
+	load(file)
+	if env["GASHO_TEST_FROM_FILE"] != "file" || env["GASHO_TEST_SET"] != "shell" {
+		t.Fatalf("env: %v", env)
+	}
+	load(filepath.Join(dir, "none.env"))
+	load(dir)
+	if len(said) != 1 || !strings.HasPrefix(said[0], "could not read "+dir+": ") {
+		t.Fatalf("said: %q", said)
+	}
+
+	of := func(pairs map[string]string) string { return EnvFile(func(k string) string { return pairs[k] }) }
+	for _, c := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{"GASHO_HUB_ENV": "off"}, ""},
+		{map[string]string{"XDG_CONFIG_HOME": "/cfg"}, "/cfg/gasho/hub.env"},
+		{map[string]string{"HOME": "/home/x"}, "/home/x/.config/gasho/hub.env"},
+		{map[string]string{"GASHO_HUB_ENV": "/etc/gasho.env"}, "/etc/gasho.env"},
+	} {
+		if got := of(c.env); got != c.want {
+			t.Errorf("%v: got %q, want %q", c.env, got, c.want)
+		}
+	}
+}
+
+func TestSettingsTakeTheTypeScriptDefaults(t *testing.T) {
+	for _, name := range []string{"GASHO_HUB_PORT", "GASHO_HUB_HOST", "GASHO_DB", "GASHO_WEB_DIST", "GASHO_PLUGINS_DIR", "GASHO_PLUGIN_CACHE", "XDG_CACHE_HOME"} {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	t.Setenv("HOME", "/home/x")
+	c, err := FromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Host != "0.0.0.0" || c.Port != 7740 || c.DBFile != "/home/x/.local/share/gasho/hub.db" ||
+		c.PluginsDir != "/home/x/.local/share/gasho/plugins" || c.PluginCacheDir != "/home/x/.cache/gasho/hub-plugins" ||
+		filepath.Base(c.WebDist) != "web" {
+		t.Fatalf("%+v", c)
+	}
+
+	t.Setenv("GASHO_HUB_PORT", "77x")
+	if _, err := FromEnv(); err == nil || err.Error() != "GASHO_HUB_PORT is not a port: 77x" {
+		t.Fatalf("a port that is not one: %v", err)
+	}
+	t.Setenv("GASHO_HUB_PORT", "7741")
+	t.Setenv("GASHO_HUB_HOST", "127.0.0.1")
+	t.Setenv("GASHO_DB", "/tmp/x.db")
+	t.Setenv("GASHO_WEB_DIST", "/tmp/web")
+	if c, _ := FromEnv(); c.Port != 7741 || c.Host != "127.0.0.1" || c.DBFile != "/tmp/x.db" || c.WebDist != "/tmp/web" {
+		t.Fatalf("%+v", c)
+	}
+}

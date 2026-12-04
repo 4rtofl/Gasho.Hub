@@ -1,0 +1,396 @@
+package relay
+
+import (
+	"encoding/json"
+	"slices"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/store"
+)
+
+// ---- gasho-daemons ----
+
+func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.RawMessage) error {
+	if !h.daemonConns[c] {
+		return nil
+	}
+	t := strOr(msg["type"])
+	if t == "hello" {
+		return h.hello(c, msg)
+	}
+	id := c.machine
+	if id == "" {
+		h.close(c, CloseInvalidCredentials, "hello first")
+		return nil
+	}
+	m := h.machines[id]
+	if m == nil {
+		return nil
+	}
+	m["lastSeen"] = now()
+	switch t {
+	case "sessions":
+		if !isSessionList(msg["sessions"]) {
+			return nil
+		}
+		m["sessions"] = msg["sessions"]
+		if err := store.SaveMachine(h.ctx, m); err != nil {
+			return err
+		}
+		h.broadcastMachine(id)
+	case "memory":
+		if memory := get(msg, "memory"); isMemory(memory) {
+			h.memory[id] = memory
+			h.broadcast(map[string]any{"type": "machine.memory", "machine": id, "memory": memory})
+		} else {
+			h.forgetMemory(id)
+		}
+	case "usage":
+		before, known := h.usage[id]
+		h.usageAnswered[id] = now()
+		if usage := get(msg, "usage"); isPlanUsage(usage) {
+			h.setUsage(id, map[string]any{"usage": usage})
+			return nil
+		}
+		message := "使用量の上限を読めませんでした。"
+		if e, ok := str(get(msg, "error")); ok {
+			message = jsSlice(e, 300)
+		}
+		usage := undefined
+		if known {
+			if u := get(before, "usage"); truthy(u) {
+				usage = u
+			}
+		}
+		h.setUsage(id, obj("usage", usage, "error", message))
+	case "token.days":
+		days := tokenDaysOf(get(msg, "days"))
+		h.tellTokenDays[id] = true
+		kept := make([]store.TokenDay, len(days))
+		told := make([]any, len(days))
+		for i, d := range days {
+			kept[i] = store.TokenDay{Day: d.Day, Tokens: d.Tokens}
+			told[i] = []any{d.Day, d.Tokens}
+		}
+		if err := store.SaveTokenDays(h.ctx, id, kept, now()); err != nil {
+			return err
+		}
+		h.broadcast(map[string]any{"type": "token.days.update", "machine": id, "days": told})
+	case "transcript.append":
+		h.broadcast(obj("type", "transcript.append", "machine", id, "sessionId", get(msg, "sessionId"), "entries", get(msg, "entries")))
+	case "capabilities":
+		h.capabilities(m, msg)
+		h.broadcastMachine(id)
+	case "repos":
+		if repos, ok := array(get(msg, "repos")); ok {
+			m["repos"] = repos
+		} else {
+			m["repos"] = []any{}
+		}
+		h.broadcastMachine(id)
+	case "command.result":
+		rid, ok := str(get(msg, "requestId"))
+		cmd := h.commands[rid]
+		if !ok || cmd == nil {
+			return nil
+		}
+		delete(h.commands, rid)
+		h.send(cmd.client, obj("type", "command.result", "requestId", cmd.clientRequestID, "machine", id, "result", get(msg, "result")))
+	case "transcript.page":
+		h.transcriptPage(id, raw)
+	case "git.graph":
+		rid, _ := str(get(msg, "requestId"))
+		req := h.pending[rid]
+		if req == nil || req.kind != graphRequest {
+			return nil
+		}
+		delete(h.pending, rid)
+		h.send(req.client, obj("type", "git.graph", "machine", id, "sessionId", get(msg, "sessionId"), "repo", req.repo,
+			"graph", get(msg, "graph"), "error", get(msg, "error")))
+	case "media":
+		h.onMedia(id, msg)
+	case "dir", "file":
+		rid, _ := str(get(msg, "requestId"))
+		req := h.pending[rid]
+		want := dirRequest
+		if t == "file" {
+			want = fileRequest
+		}
+		if req == nil || !defined(req.path) || req.kind != want {
+			return nil
+		}
+		delete(h.pending, rid)
+		h.send(req.client, obj("type", t, "machine", id, "sessionId", req.sessionID, "path", req.path, t, get(msg, t), "error", get(msg, "error")))
+	case "plugin.status":
+		// It says this whenever its plugins change; the browsers hear of the plugin API only when it changed.
+		api := undefined
+		if a, ok := str(get(msg, "api")); ok {
+			api = jsSlice(a, 20)
+		}
+		if !jsEq(api, get(m, "pluginApi")) {
+			set(m, "pluginApi", api)
+			h.broadcastMachine(id)
+		}
+		return h.onPluginDaemonMessage(id, c, msg)
+	case "plugin.code.get", "plugin.response", "plugin.event":
+		return h.onPluginDaemonMessage(id, c, msg)
+	case "worktree.name":
+		rid, ok := str(get(msg, "requestId"))
+		if !ok || jsLen(rid) > 100 {
+			return nil
+		}
+		result, err := h.nameWorktree(id, get(msg, "path"), get(msg, "name"))
+		if err != nil {
+			return err
+		}
+		h.send(c, map[string]any{"type": "worktree.name.result", "requestId": rid, "result": result})
+	case "hook":
+		return h.onHook(id, msg)
+	}
+	return nil
+}
+
+func (h *Hub) hello(c *conn, msg map[string]any) error {
+	var device *store.Device
+	id, ok1 := str(msg["machineId"])
+	token, ok2 := str(msg["token"])
+	if ok1 && ok2 {
+		var err error
+		if device, err = store.VerifyDevice(h.ctx, id, token, store.Machine); err != nil {
+			return err
+		}
+	}
+	if device == nil {
+		h.close(c, CloseInvalidCredentials, "invalid credentials")
+		return nil
+	}
+	if previous := h.daemons[device.ID]; previous != nil && previous != c && h.daemonConns[previous] {
+		h.close(previous, CloseReplaced, "replaced by a new connection")
+	}
+	c.machine = device.ID
+	h.daemons[device.ID] = c
+	m := h.machines[device.ID]
+	if m == nil {
+		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}}
+		h.machines[device.ID] = m
+		h.order = append(h.order, device.ID)
+	}
+	m["name"] = device.Name
+	m["connected"] = true
+	m["lastSeen"] = now()
+	set(m, "daemonVersion", stringOrUndefined(msg["daemonVersion"]))
+	// Said again by its capabilities and plugin.status; an update that ended with the restart is over.
+	delete(m, "update")
+	delete(m, "pluginApi")
+	if err := store.SaveMachine(h.ctx, m); err != nil {
+		return err
+	}
+	if err := store.TouchDevice(h.ctx, device.ID, now()); err != nil {
+		return err
+	}
+	h.send(c, map[string]any{"type": "welcome"})
+	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
+	effort, err := h.defaultEffort()
+	if err != nil {
+		return err
+	}
+	model, err := h.defaultModel()
+	if err != nil {
+		return err
+	}
+	if effort != "" || model != "" {
+		h.send(c, launchDefaults(effort, model))
+	}
+	h.broadcastMachine(device.ID)
+	// What the connection it replaces told: this gasho-daemon may be one that does not tell it.
+	h.forgetMemory(device.ID)
+	return h.onPluginDaemonReady(c)
+}
+
+func stringOrUndefined(v any) any {
+	if s, ok := str(v); ok {
+		return s
+	}
+	return undefined
+}
+
+// capabilities keeps what a working server's gasho-daemon says it can do.
+func (h *Hub) capabilities(m, msg map[string]any) {
+	set(m, "canLaunch", get(msg, "canLaunch"))
+	set(m, "folders", get(msg, "folders"))
+	folderRepos := undefined
+	if _, ok := array(get(msg, "folderRepos")); ok {
+		folderRepos = get(msg, "folderRepos")
+	}
+	set(m, "folderRepos", folderRepos)
+	models := undefined
+	if list, ok := array(get(msg, "models")); ok {
+		kept := []any{}
+		for _, o := range list {
+			name, ok := str(get(o, "name"))
+			if isModel(get(o, "id")) && ok && jsLen(name) >= 1 && jsLen(name) <= 60 {
+				kept = append(kept, map[string]any{"id": get(o, "id"), "name": name})
+			}
+		}
+		models = kept
+	}
+	set(m, "models", models)
+	sub := undefined
+	if s, ok := str(get(msg, "claudeSubscriptionType")); ok && isSubscriptionType(s) {
+		sub = s
+	}
+	set(m, "claudeSubscriptionType", sub)
+	modelsAt := undefined
+	if _, ok := finite(get(msg, "modelsAt")); ok {
+		modelsAt = get(msg, "modelsAt")
+	}
+	set(m, "modelsAt", modelsAt)
+	set(m, "features", featuresOf(get(msg, "features")))
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage"} {
+		v := undefined
+		if isTrue(get(msg, key)) {
+			v = true
+		}
+		set(m, key, v)
+	}
+	set(m, "agents", agentsOf(get(msg, "agents")))
+	set(m, "update", updateInfoFor(strOr(m["daemonVersion"]), get(msg, "update")))
+}
+
+// isSubscriptionType is ^[a-z][a-z0-9_-]{0,31}$.
+func isSubscriptionType(s string) bool {
+	if len(s) < 1 || len(s) > 32 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if c := s[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// transcriptPage relays a page of a transcript to the browser that asked for it, without decoding its entries.
+func (h *Hub) transcriptPage(id string, raw map[string]json.RawMessage) {
+	var rid string
+	if json.Unmarshal(raw["requestId"], &rid) != nil {
+		return
+	}
+	req := h.pending[rid]
+	if req == nil || req.kind != transcriptRequest {
+		return
+	}
+	delete(h.pending, rid)
+	pairs := make([]any, 0, 2*len(raw)+4)
+	pairs = append(pairs, "type", "transcript.page")
+	// The page's own machine, if it says one, stands (as {type, machine, ...rest} in the TypeScript gasho-hub).
+	if _, ok := raw["machine"]; !ok {
+		pairs = append(pairs, "machine", id)
+	}
+	keys := make([]string, 0, len(raw))
+	for k := range raw {
+		if k != "type" && k != "requestId" {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		pairs = append(pairs, k, raw[k])
+	}
+	h.sendBytes(req.client, object(pairs...))
+}
+
+func (h *Hub) onHook(id string, msg map[string]any) error {
+	ev := get(msg, "event")
+	if !isHookEvent(ev) {
+		return nil
+	}
+	event := boundedHook(ev.(map[string]any))
+	event["machine"] = id
+	if err := store.AddEvent(h.ctx, event); err != nil {
+		return err
+	}
+	h.broadcast(map[string]any{"type": "event", "event": event})
+	sessionID := strOr(event["sessionId"])
+	session := undefined
+	if list, ok := array(get(h.machines[id], "sessions")); ok {
+		for _, s := range list {
+			if sid, ok := str(get(s, "sessionId")); ok && sid == sessionID {
+				session = s
+				break
+			}
+		}
+	}
+	// Gasho shows only the sessions it started; one known to be started elsewhere gets no notification.
+	if defined(session) && !truthy(get(session, "managed")) {
+		return nil
+	}
+	made := notificationFor(id, event, session, newID())
+	lastUnread := false
+	if last := h.gate.lastOf(id, sessionID); last != "" {
+		var err error
+		if lastUnread, err = store.NotificationUnread(h.ctx, last); err != nil {
+			return err
+		}
+	}
+	if !h.gate.pass(id, event, made, func(string) bool { return lastUnread }) || made == nil {
+		return nil
+	}
+	if err := store.AddNotification(h.ctx, made); err != nil {
+		return err
+	}
+	h.broadcast(map[string]any{"type": "notification", "notification": made})
+	if h.src.Notify == nil {
+		return nil
+	}
+	// The badge counts this session too when the notification is what makes it wait.
+	badge := h.waitingCount()
+	if made["kind"] == "permission" && strOr(get(session, "status")) != "waiting" {
+		badge++
+	}
+	label := sessionLabel(session, sessionID)
+	var onScreen []string
+	for _, c := range h.clients {
+		if h.onScreen(c.device) {
+			onScreen = append(onScreen, c.device)
+		}
+	}
+	notify := h.src.Notify
+	go notify(made, label, badge, onScreen)
+	return nil
+}
+
+func (h *Hub) onDaemonClose(c *conn) error {
+	if !h.daemonConns[c] {
+		return nil
+	}
+	delete(h.daemonConns, c)
+	id := c.machine
+	if id == "" || h.daemons[id] != c {
+		return nil
+	}
+	delete(h.daemons, id)
+	if m := h.machines[id]; m != nil {
+		m["connected"] = false
+		m["lastSeen"] = now()
+		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
+		delete(m, "pluginApi")
+		if err := store.SaveMachine(h.ctx, m); err != nil {
+			return err
+		}
+		h.broadcastMachine(id)
+	}
+	h.forgetMemory(id)
+	// A read under way will not be answered; what was read stays, shown as of its time.
+	if _, reading := h.usageReads[id]; reading {
+		known := map[string]any{}
+		if u, ok := h.usage[id].(map[string]any); ok {
+			known = clone(u)
+		}
+		h.setUsage(id, known)
+	}
+	const gone = "working server との接続が切れました。"
+	h.failPending(func(r *pendingRequest) bool { return jsEq(r.machine, id) }, gone)
+	h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
+	h.failMedia(id, gone)
+	return h.onPluginDaemonClose(id)
+}
