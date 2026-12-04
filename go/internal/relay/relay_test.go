@@ -144,10 +144,10 @@ func TestPairingRegistersAMachineWithItsTokenAndABrowserWithACookie(t *testing.T
 	}
 	// Sloppy input of the code is taken: lower case, spaced.
 	code := strings.ToLower(strings.Replace(h.code(), "-", " ", 1))
-	// Not Secure behind a proxy yet (pair in package app).
+	// Secure behind an HTTPS proxy.
 	status, headers, b := h.post("/api/pair", map[string]any{"code": code, "kind": "browser", "name": "iPhone"}, map[string]string{"X-Forwarded-Proto": "https"})
 	cookie := headers.Get("Set-Cookie")
-	if status != 201 || b["token"] != nil || !regexp.MustCompile(`^gasho_device=[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000$`).MatchString(cookie) {
+	if status != 201 || b["token"] != nil || !regexp.MustCompile(`^gasho_device=[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000; Secure$`).MatchString(cookie) {
 		t.Fatalf("browser: %d %v %q", status, b, cookie)
 	}
 	used := h.code()

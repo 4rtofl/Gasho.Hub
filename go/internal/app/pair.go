@@ -33,9 +33,9 @@ var pairLimiter = auth.NewRateLimiter(10, 10*60_000)
 // pair is POST /api/pair (server.ts of the TypeScript gasho-hub, web.rs of the Rust one): a browser or a working server
 // registers with a pairing code. A working server gets its token in the answer; a browser gets it as its cookie.
 //
-// The cookie is not marked Secure behind a proxy (X-Forwarded-Proto: https) yet, as the other gasho-hubs mark it:
-// Laravel Go's kernel takes X-Forwarded-* away from any peer not among its trusted proxies (web/proxy.go), and how to
-// meet that is left until the rest is moved (Gasho.Hub#13).
+// The cookie is Secure when the request came over HTTPS, as Laravel Go's kernel reads it of a proxy
+// (X-Forwarded-Proto; every proxy is trusted: Options). The limit on wrong codes is by the socket's address, whatever
+// X-Forwarded-For says.
 func pair(r *web.Request) *web.Response {
 	if r.Method != http.MethodPost {
 		return notFound(r)
@@ -89,7 +89,7 @@ func pair(r *web.Request) *web.Response {
 	return JSON(http.StatusCreated, struct {
 		DeviceID string `json:"deviceId"`
 		Name     string `json:"name"`
-	}{device.ID, device.Name}).WithHeader("Set-Cookie", auth.Cookie(device.ID, token, false))
+	}{device.ID, device.Name}).WithHeader("Set-Cookie", auth.Cookie(device.ID, token, r.IsSecure()))
 }
 
 func internalError(err error) *web.Response {
@@ -115,7 +115,8 @@ func checkSameOrigin(r *web.Request) *web.Response {
 	return nil
 }
 
-// peer is the address the request came from.
+// peer is the address the request came from: the socket's, not X-Forwarded-For's (web.Request.IP), which anyone
+// may write when every proxy is trusted.
 func peer(r *web.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
