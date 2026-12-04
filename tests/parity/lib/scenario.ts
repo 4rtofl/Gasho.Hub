@@ -332,6 +332,28 @@ function unreadableTarget(o: Record<string, unknown>): boolean {
 }
 
 /**
+ * The recording as the Go gasho-hub is to answer it (PARITY_IMPL=go only): a request whose request line has a path that
+ * Go's url.ParseRequestURI cannot read (a "%" not followed by two hex digits) is answered 400 by its net/http before
+ * any handler, also where the recording has another answer (404 "not found" of /media/). Which exchanges is decided by
+ * the request alone; what the Go gasho-hub answered is compared as it is, so it must still be that 400 (its body is let
+ * go by allowDifferences). differences.md.
+ */
+function asGoAnswers(v: unknown): unknown {
+  if (IMPL !== "go") return v;
+  if (Array.isArray(v)) return v.map(asGoAnswers);
+  if (!v || typeof v !== "object") return v;
+  const o = v as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(o)) out[k] = asGoAnswers(x);
+  const req = o.req as { path?: unknown } | undefined;
+  const res = o.res as { status?: unknown } | undefined;
+  if (typeof req?.path === "string" && /%(?![0-9A-Fa-f]{2})/.test(req.path.split("?")[0] ?? "") && res && res.status !== 400) {
+    out.res = { status: 400, headers: { "content-type": "text/plain; charset=utf-8" }, body: "400 Bad Request" };
+  }
+  return out;
+}
+
+/**
  * A peer's messages as two lists, what it received (`in`, with how it closed) and what it sent (`out`), each in its
  * order. Whether a message the scenario did not wait for came before or after the scenario's next message is timing in
  * the test's own process, not something the Gasho server decides: two Gasho servers that send the same messages in the
@@ -390,7 +412,7 @@ export function scenario(source: string, title: string, fn: (s: Scene) => Promis
     }
     const got = await runOnce(fn);
     const want = (JSON.parse(fs.readFileSync(out, "utf8")) as { parties: unknown }).parties;
-    const d = firstDifference(byDirection(allowDifferences(want)), byDirection(allowDifferences(got)));
+    const d = firstDifference(byDirection(allowDifferences(asGoAnswers(want))), byDirection(allowDifferences(got)));
     if (d) {
       const actual = path.join(ROOT, ".out", IMPL, path.relative(path.join(ROOT, "recordings"), out));
       fs.mkdirSync(path.dirname(actual), { recursive: true });

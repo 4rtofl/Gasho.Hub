@@ -51,4 +51,6 @@ Laravel Go 版（`go/`、Gasho.Hub#13）は、Laravel Go の kernel に X-Forwar
 
 状態の 400 と Content-Type（`text/plain; charset=utf-8`）は同じです。試験（`lib/scenario.ts` の `allowDifferences`）は、`PARITY_IMPL=go` のときだけ、この要求への 400 の本文を外して比べます。状態と Content-Type は比べ続けます。TypeScript 版と Rust 版の check では、今までどおり `bad request` と比べます。
 
+記録が 400 でない所でも同じです。`/media/<machine>/%E0%A4%A` のように、TypeScript 版と Rust 版がハンドラーで 404（`not found`、`Cache-Control: no-store`）と答える要求にも、Laravel Go 版は net/http が 400 で答えます。試験（`lib/scenario.ts` の `asGoAnswers`）は、`PARITY_IMPL=go` のときだけ、要求の行のパス（`?` より前）が Go の `url.ParseRequestURI` で読めない要求について、記録の答えを net/http の 400 に置き換えて比べます。外すかどうかは要求の側だけで決め、Laravel Go 版の答えはそのまま比べるので、400 と Content-Type であることは確かめ続けます（本文は上と同じく外します）。
+
 URL として読めても、デコードすると UTF-8 にならないもの（`/%E0%A4` など）は、gasho-hub のハンドラーが TypeScript 版と同じく `bad request` と答えます。
