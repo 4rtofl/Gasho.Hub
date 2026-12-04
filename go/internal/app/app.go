@@ -1,0 +1,157 @@
+// Package app is the Laravel Go application of gasho-hub: its database, its migrations, its HTTP API (/api/...) and
+// its commands. The WebSocket relay (package ws), the files of the screen (package files) and the timers (package
+// timers) are not part of it: they are plain net/http and Go, put in front of it or beside it (package serve).
+package app
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/console"
+	"go.laravel.com/db"
+	"go.laravel.com/db/sqlite"
+	"go.laravel.com/middleware"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/hubdb"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/migrations"
+	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+)
+
+// New makes the application on the database dbFile (hub.db). Its folder is made if it is not there.
+func New(dbFile string) (*laravel.App, error) {
+	options, err := Options(dbFile)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(options.Env.String("APP_BASE_PATH", ""), 0o755); err != nil {
+		return nil, err
+	}
+	return laravel.New(options)
+}
+
+// Options configures the application on the database dbFile. What it reads is set here rather than left to a .env,
+// so that no stray file changes which database it opens: laravel.New would otherwise read the .env of the first
+// folder upward from the working directory that has a go.mod (config.Root), which for an installed gasho-hub is
+// wherever it was started.
+func Options(dbFile string) (laravel.Options, error) {
+	file, err := filepath.Abs(dbFile)
+	if err != nil {
+		return laravel.Options{}, err
+	}
+	if strings.ContainsAny(file, "?#") {
+		// The SQLite driver takes what follows "?" in its URL for parameters.
+		return laravel.Options{}, fmt.Errorf("%s: the name of the database may not have ? or #", file)
+	}
+	// Only these: Laravel Go would read any setting of the shell it knows (LOG_LEVEL, APP_DEBUG, DB_*, ...), and a
+	// value it cannot take stops every command, though gasho-hub has its own settings (GASHO_*) and documents none of
+	// Laravel's.
+	vars := map[string]string{
+		"APP_ENV":      "production",
+		"DATABASE_URL": "sqlite:" + file,
+		// The application's own folder (its public/ and storage/) is the database's, not the working directory's.
+		"APP_BASE_PATH": filepath.Dir(file),
+	}
+	return laravel.Options{
+		Env:        config.NewEnv(vars),
+		Drivers:    []db.Driver{sqlite.Driver},
+		Migrations: migrations.All,
+		Commands:   []laravel.Command{&CheckDB{}, &Pair{}},
+		Routes:     laravel.Routes{API: api},
+		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
+			// The TypeScript gasho-hub serves any host name (a LAN address, a tailnet name) and limits who may
+			// connect by their address instead (netallow.ts); TrustHosts would answer 400 to any host but APP_URL's.
+			// The others change what the TypeScript gasho-hub answers: SecurityHeaders adds headers, HandleCORS
+			// answers other origins, PreventRequestsDuringMaintenance answers 503 in maintenance, SpoofMethods takes a
+			// method from a form field, TrimStrings and ConvertEmptyStrings change the input.
+			// The kernel takes the X-Forwarded-* headers away from any proxy not trusted; the TypeScript gasho-hub
+			// reads X-Forwarded-Proto from anyone, to mark the device cookie Secure behind an HTTPS proxy (Tailscale
+			// serve and the like), as the Laravel Rust gasho-hub trusts every proxy for. Who sent a request for the
+			// limits stays the socket's address (RemoteAddr, which the kernel leaves): tests/parity/differences.md.
+			m.Proxies = []string{"*"}
+			m.Remove(
+				middleware.SecurityHeaders{},
+				middleware.TrustHosts{},
+				middleware.HandleCORS{},
+				middleware.PreventRequestsDuringMaintenance{},
+				middleware.SpoofMethods{},
+				middleware.TrimStrings{},
+				middleware.ConvertEmptyStrings{},
+			)
+		},
+	}, nil
+}
+
+// Migrate opens the application's database for this gasho-hub (hubdb.Migrate) and returns how many migrations ran.
+func Migrate(ctx context.Context, a *laravel.App) (int, error) {
+	return hubdb.Migrate(a.Context(ctx), migrations.All)
+}
+
+// ---- the API ----
+
+// api is the routes of the API (/api/...). Each answers its own method only; any other is "not found", as the
+// TypeScript gasho-hub answers.
+func api(route *routing.Router, _ *config.Config) {
+	route.Any("/health", health)
+	route.Any("/pair", pair)
+	route.Fallback(notFound)
+}
+
+// Error is an error of the API, answered as {"error": message}.
+func Error(status int, message string) *web.Response {
+	return JSON(status, map[string]string{"error": message})
+}
+
+// JSON is an answer of the API, as the TypeScript gasho-hub writes one.
+func JSON(status int, body any) *web.Response {
+	return web.JSON(body).
+		WithStatus(status).
+		WithHeader("Content-Type", "application/json; charset=utf-8").
+		WithHeader("Cache-Control", "no-store")
+}
+
+func logError(format string, args ...any) { hublog.Logf(format, args...) }
+
+func notFound(*web.Request) *web.Response { return Error(http.StatusNotFound, "not found") }
+
+// health answers with the version too: an update checks that the new version answers.
+func health(r *web.Request) *web.Response {
+	if r.Method != http.MethodGet {
+		return notFound(r)
+	}
+	// A struct, for the order of the TypeScript gasho-hub's keys (Laravel Go writes a map's keys in no set order).
+	return JSON(http.StatusOK, struct {
+		OK      bool   `json:"ok"`
+		Version string `json:"version"`
+	}{true, version.Version})
+}
+
+// ---- the commands ----
+
+// CheckDB is `check-db <file>`: an update checks that this version opens (and migrates) a copy of the database. The
+// application is made on that file (main), so the command opens the application's database.
+type CheckDB struct{}
+
+func (*CheckDB) Name() string { return "check-db" }
+func (*CheckDB) Description() string {
+	return "Open (and migrate) a hub.db as this version would, and say ok"
+}
+func (*CheckDB) Arguments() []laravel.Argument {
+	return []laravel.Argument{{Name: "FILE", Description: "The hub.db to check", Required: true}}
+}
+
+func (*CheckDB) Run(ctx context.Context, c *console.Console) error {
+	if _, err := hubdb.Migrate(ctx, migrations.All); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(c.Stdout(), "ok")
+	return err
+}

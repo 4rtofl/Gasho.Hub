@@ -31,3 +31,12 @@ gasho-daemon と Gasho サーバーの最新版の調べ方です。
 - Rust 版は、`gasho.4rtofl.org` の `/daemon/latest.json`・`/hub/latest.json` を読みます（Gasho.Hub#4）。読む先は `GASHO_DAEMON_RELEASES`・`GASHO_HUB_RELEASES` で変えられます。
 - 試験（`scenarios/update.ts` の `update.test.ts:136`）は、両方を同じ偽物に尋ねさせます。読めなかった理由の文は、それぞれの言葉で書かれるので、`<look-up failed>` に置き換えて比べます。
 - Rust 版は、gasho-daemon の `latest.json` が 404 のとき「gasho-daemon の版は、まだ公開されていません。」と添えます。TypeScript 版には、この場合がありません。
+
+## proxy の後ろの X-Forwarded-*（Laravel Go 版）
+
+Laravel Go 版（`go/`、Gasho.Hub#13）は、Laravel Go の kernel に X-Forwarded-* を読ませます（全部の proxy を信頼する。`go/internal/app/app.go` の `m.Proxies = []string{"*"}`、Laravel Rust 版の `trust_proxies(["*"])` と同じ）。そのため、TypeScript 版と次の 2 つが違います。
+
+- `X-Forwarded-Host` があると、kernel が要求の Host をそれに替えます。`/api` の same-origin の確かめ（`Origin` と Host を比べる）は、替えたあとの Host と比べます。TypeScript 版は、いつも要求の `Host` と比べます。proxy が公開の名前を `X-Forwarded-Host` で渡すときは、こちらのほうが合います。直接つないだ人が付けても、自分の `Origin` と合わせられるだけで、ほかのサイトからの要求は通りません。`/ws/client` の `Origin` の確かめは Laravel Go の外にあり、TypeScript 版と同じく要求の `Host` と比べます。
+- `X-Forwarded-Proto` の大文字小文字を見ません（`HTTPS` でも端末の cookie に `Secure` を付けます）。TypeScript 版は `https` のときだけ付けます。
+
+登録のコードを間違えた回数は、TypeScript 版と同じく、つないできたソケットの相手のアドレスで数えます（`X-Forwarded-For` は見ません）。試験の場面は `X-Forwarded-*` を送らないので、場面の答えは変わりません。`allowDifferences` で外すものもありません。確かめは Go のテスト（`go/internal/app/pair_test.go`）でします。

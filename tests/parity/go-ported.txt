@@ -1,0 +1,11 @@
+# 機能を Laravel Go 版に移し終えた場面の一覧です（Gasho.Hub#13）。Rust 版の一覧は ported.txt です。
+# PARITY_IMPL=go の check では、ここに載った場面だけを流し、ほかは skip にします。
+# TypeScript 版（PARITY_IMPL=ts）と、PARITY_ALL=1 を付けたときは、全部を流します。
+# 1 行に 1 つ、場面の ID（「元のファイル:行」。例：hub.test.ts:53）を書きます。# から行の終わりまでは無視します。
+cli.test.ts:127
+cli.test.ts:205
+server.test.ts:190
+auth.test.ts:14
+auth.test.ts:69
+hub.test.ts:53
+server.test.ts:137
