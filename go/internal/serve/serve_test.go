@@ -159,7 +159,8 @@ func TestTheFilesOfTheScreen(t *testing.T) {
 	if a := ask(t, "GET", s.URL+"/%2e%2e/%2e%2e/etc/passwd", nil); a.status != 403 || a.body != "" {
 		t.Errorf("a path out of the screen: %+v", a)
 	}
-	if a := ask(t, "GET", s.URL+"/plugins/x/0123456789abcdef/web.js", nil); a.status != 404 {
+	// A plugin's files are for registered browsers only.
+	if a := ask(t, "GET", s.URL+"/plugins/x/0123456789abcdef/web.js", nil); a.status != 401 || a.body != "this browser is not registered" {
 		t.Errorf("a plugin's file: %+v", a)
 	}
 	if os.Getuid() != 0 {

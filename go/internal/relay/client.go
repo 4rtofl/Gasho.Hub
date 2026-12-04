@@ -368,7 +368,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			go h.src.CatalogRead(isTrue(get(msg, "refresh")))
 		}
 	case "plugin.request", "plugin.enable", "plugin.setting", "plugin.shared", "plugin.install", "plugin.update", "plugin.remove":
-		// TODO(Gasho.Hub#13): the plugin messages of browsers (on_plugin_client_message in hub_plugins.rs).
+		return h.onPluginClientMessage(c, msg)
 	default:
 		if !slices.Contains(commandTypes, t) {
 			return nil

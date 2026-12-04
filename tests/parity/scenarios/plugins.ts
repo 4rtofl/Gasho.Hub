@@ -302,7 +302,9 @@ scenario("plugins.test.ts:380", "events of a daemon part go to every browser, an
   let n = 0;
   const later = async () => {
     const p = await s.client(hub, await s.browser(hub, `later-${++n}`), { ignore: ["machine"] });
+    // Closed before the next event is sent: what is sent at once on two connections may be taken in either order.
     p.close();
+    await p.closed;
   };
   event({ topic: "progress", data: 40 });
   await c.next("plugin.event");
@@ -328,6 +330,11 @@ scenario("plugins.test.ts:380", "events of a daemon part go to every browser, an
   await result(c, "e1");
   await later();
   event({ retain: true });
+  // Taken before the plugin is enabled again. Sent at once on two connections, the order they are read in is not
+  // set (nor is it for a real working server and browser); what the Gasho server answers on the daemon's own
+  // connection comes after it has taken the event.
+  d.send({ type: "plugin.code.get", plugin: "hello", hash: hashOf(path.join(pluginsDir(hub), "hello")) });
+  await d.next("plugin.code");
   c.send({ type: "plugin.enable", requestId: "e2", plugin: "hello", enabled: true });
   await result(c, "e2");
 
@@ -335,8 +342,10 @@ scenario("plugins.test.ts:380", "events of a daemon part go to every browser, an
   event({ retain: true });
   await c.next("plugin.event");
   await later();
+  const before = hashOf(path.join(pluginsDir(hub), "hello"));
   fs.writeFileSync(path.join(pluginsDir(hub), "hello", "daemon.js"), "export default { methods: { v2: () => 2 } }");
-  await d.next("plugins");
+  // The new version's: the plugins sent as the plugin was enabled are still waiting to be read.
+  await d.next((m) => m.type === "plugins" && (m.plugins as Info[])[0]?.hash !== before);
   await later();
   await s.settle();
 });

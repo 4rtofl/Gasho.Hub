@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"go.laravel.com/db"
@@ -318,25 +319,43 @@ type retained struct {
 }
 
 // Retained is the kept events of daemon parts (retain), by "<plugin>\x00<machine>\x00<topic>", in the order they
-// were first kept, with the version of the plugin that sent each. Nothing keeps any yet: plugin.event of
-// gasho-daemons comes with the plugins' calls and events.
+// were kept, with the version of the plugin that sent each. The relay keeps them (Put when a daemon part asks, Delete
+// when its plugin is removed, disabled or replaced).
 type Retained struct {
 	keys   []string
 	events map[string]retained
 }
 
-// Put keeps event at key (at its place when key is there already), sent by the version hash of its plugin.
-func (r *Retained) Put(key string, event json.RawMessage, hash string) {
+// Put keeps event, the newest of topic of the plugin on the working server machine, sent by the version hash of the
+// plugin: last, in place of the one kept before. Of the plugin on that working server, the oldest beyond MaxRetained
+// are dropped.
+func (r *Retained) Put(plugin, machine, topic string, event json.RawMessage, hash string) {
 	if r.events == nil {
 		r.events = map[string]retained{}
 	}
-	if _, ok := r.events[key]; !ok {
-		r.keys = append(r.keys, key)
-	}
+	key := plugin + "\x00" + machine + "\x00" + topic
+	r.keys = slices.DeleteFunc(r.keys, func(k string) bool { return k == key })
+	r.keys = append(r.keys, key)
 	r.events[key] = retained{event, hash}
+	prefix := plugin + "\x00" + machine + "\x00"
+	own := 0
+	for _, k := range r.keys {
+		if strings.HasPrefix(k, prefix) {
+			own++
+		}
+	}
+	drop := own - MaxRetained
+	r.Delete(func(k, _ string) bool {
+		if drop > 0 && strings.HasPrefix(k, prefix) {
+			drop--
+			return true
+		}
+		return false
+	})
 }
 
-// Delete forgets the kept events for which drop says so (given each key and the version that sent it).
+// Delete forgets the kept events for which drop says so (given each key and the version that sent it), in their
+// order.
 func (r *Retained) Delete(drop func(key, hash string) bool) {
 	keys := r.keys[:0]
 	for _, k := range r.keys {

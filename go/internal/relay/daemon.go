@@ -130,10 +130,9 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			set(m, "pluginApi", api)
 			h.broadcastMachine(id)
 		}
-		// TODO(Gasho.Hub#13): the plugins' states on the working server are kept (PluginHub::on_status).
-		return h.pluginsToClients()
+		return h.onPluginDaemonMessage(id, c, msg)
 	case "plugin.code.get", "plugin.response", "plugin.event":
-		// TODO(Gasho.Hub#13): the plugin messages of gasho-daemons (on_plugin_daemon_message in hub_plugins.rs).
+		return h.onPluginDaemonMessage(id, c, msg)
 	case "worktree.name":
 		rid, ok := str(get(msg, "requestId"))
 		if !ok || jsLen(rid) > 100 {

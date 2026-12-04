@@ -193,13 +193,24 @@ func TestTheRegistrySeesChangesUnderALinkedFolderAndOfTheLink(t *testing.T) {
 	}
 	changes, stop := r.Subscribe()
 	defer stop()
-	seen := func(what string) {
+	// seen waits until a change makes done true (a change may come in steps: the link taken away, then made again).
+	seen := func(what string, done func(Entry) bool) {
 		t.Helper()
-		select {
-		case <-changes:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("%s: not seen", what)
+		limit := time.After(10 * time.Second)
+		for {
+			if e, ok := r.Get("hello"); ok && done(e) {
+				return
+			}
+			select {
+			case <-changes:
+			case <-limit:
+				e, _ := r.Get("hello")
+				t.Fatalf("%s: not seen (%+v)", what, e)
+			}
 		}
+	}
+	other := func(hash string) func(Entry) bool {
+		return func(e Entry) bool { return e.Revision != nil && e.Revision.Hash != hash }
 	}
 	first := hash()
 	// As a build does, gasho-plugin.json is written last (until then the build is not done: Building).
@@ -209,11 +220,8 @@ func TestTheRegistrySeesChangesUnderALinkedFolderAndOfTheLink(t *testing.T) {
 		write(t, work, map[string]string{"gasho-plugin.json": manifest})
 	}
 	build("assets/deep/x.js", "1")
-	seen("a file in a new folder")
+	seen("a file in a new folder", other(first))
 	second := hash()
-	if second == first {
-		t.Fatal("the same version")
-	}
 	// Only the file deep down changes (older than gasho-plugin.json, so not a build under way): seen only if that
 	// folder, made after the start, is watched.
 	deep := filepath.Join(work, "assets", "deep", "x.js")
@@ -222,21 +230,22 @@ func TestTheRegistrySeesChangesUnderALinkedFolderAndOfTheLink(t *testing.T) {
 	if err := os.Chtimes(deep, past, past); err != nil {
 		t.Fatal(err)
 	}
-	seen("a file changed in that folder")
-	if hash() == second {
-		t.Fatal("the same version after the change")
-	}
-	other := filepath.Join(root, "other", "hello")
-	write(t, other, hello())
-	write(t, other, map[string]string{"web.css": "body { color: red }"})
+	seen("a file changed in that folder", other(second))
+	third := hash()
+	elsewhere := filepath.Join(root, "other", "hello")
+	write(t, elsewhere, hello())
+	write(t, elsewhere, map[string]string{"web.css": "body { color: red }"})
+	// gasho-plugin.json last, as a build writes it: a file newer than it (by more than 1 ms, as on a slow machine)
+	// would be a build under way, and the version before would stay.
+	write(t, elsewhere, map[string]string{"gasho-plugin.json": manifest})
 	link := filepath.Join(dir, "hello")
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(other, link); err != nil {
+	if err := os.Symlink(elsewhere, link); err != nil {
 		t.Fatal(err)
 	}
-	seen("the link pointed elsewhere")
+	seen("the link pointed elsewhere", other(third))
 	if e, _ := r.Get("hello"); e.Revision == nil || !strings.HasPrefix(e.Revision.Dir, root) {
 		t.Fatalf("after the link changed: %+v", e)
 	}
@@ -306,11 +315,13 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 	if string(none.Events()) != "[]" {
 		t.Errorf("%s", none.Events())
 	}
-	none.Put("a", json.RawMessage(`{"topic":"x"}`), "h1")
-	none.Put("b", json.RawMessage(`{"topic":"y"}`), "h2")
-	none.Put("a", json.RawMessage(`{"topic":"z"}`), "h1")
+	none.Put("p", "m", "a", json.RawMessage(`{"topic":"x"}`), "h1")
+	none.Put("p", "m", "b", json.RawMessage(`{"topic":"y"}`), "h2")
+	none.Put("p", "m", "c", json.RawMessage(`{"topic":"c"}`), "h1")
+	none.Put("p", "m", "a", json.RawMessage(`{"topic":"z"}`), "h1")
 	none.Delete(func(_, hash string) bool { return hash == "h2" })
-	if string(none.Events()) != `[{"topic":"z"}]` {
+	// The newest of a topic is kept last.
+	if string(none.Events()) != `[{"topic":"c"},{"topic":"z"}]` {
 		t.Errorf("%s", none.Events())
 	}
 }

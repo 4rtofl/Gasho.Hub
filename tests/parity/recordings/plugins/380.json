@@ -1111,16 +1111,7 @@
               "summary": "Hello [on] (by <uuid-2>)"
             }
           ],
-          "pluginEvents": [
-            {
-              "data": {
-                "n": 1
-              },
-              "machine": "<uuid-1>",
-              "plugin": "hello",
-              "topic": "state"
-            }
-          ],
+          "pluginEvents": [],
           "plugins": [
             {
               "daemon": {
@@ -1130,7 +1121,7 @@
               },
               "dev": false,
               "enabled": true,
-              "hash": "2dc772c712d89c11",
+              "hash": "10e065b1e3f87e12",
               "id": "hello",
               "manifest": {
                 "api": "1.2",
@@ -1174,8 +1165,8 @@
                 "interval": 60
               },
               "web": {
-                "css": "/plugins/hello/2dc772c712d89c11/web.css",
-                "js": "/plugins/hello/2dc772c712d89c11/web.js"
+                "css": "/plugins/hello/10e065b1e3f87e12/web.css",
+                "js": "/plugins/hello/10e065b1e3f87e12/web.js"
               }
             }
           ],
@@ -1338,6 +1329,21 @@
           "retain": true,
           "topic": "state",
           "type": "plugin.event"
+        }
+      },
+      {
+        "out": {
+          "hash": "2dc772c712d89c11",
+          "plugin": "hello",
+          "type": "plugin.code.get"
+        }
+      },
+      {
+        "in": {
+          "code": "export default { methods: {} }",
+          "hash": "2dc772c712d89c11",
+          "plugin": "hello",
+          "type": "plugin.code"
         }
       },
       {

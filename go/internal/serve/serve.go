@@ -92,7 +92,7 @@ func Start(ctx context.Context, cfg config.Config) error {
 	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
 	server := &http.Server{
-		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, cfg.WebDist))),
+		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, cfg.WebDist)))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -128,9 +128,18 @@ func Start(ctx context.Context, cfg config.Config) error {
 }
 
 // screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/, read through the relay),
-// and the files of the screen.
-func screen(appCtx context.Context, hub *relay.Hub, webDist string) http.Handler {
-	return &media.Media{Ctx: appCtx, Read: hub.Media, Next: &files.Files{WebDist: webDist}}
+// and the rest (next).
+func screen(appCtx context.Context, hub *relay.Hub, next *files.Files) http.Handler {
+	return &media.Media{Ctx: appCtx, Read: hub.Media, Next: next}
+}
+
+// files serves the files of the screen, and the installed plugins' files to registered browsers.
+func (f *features) files(appCtx context.Context, webDist string) *files.Files {
+	return &files.Files{
+		WebDist:    webDist,
+		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(appCtx, r) },
+		PluginFile: f.registry.FilePath,
+	}
 }
 
 // Timers are the timers of gasho-hub (src/timers.rs): old events, notifications and pairing codes forgotten every
@@ -167,6 +176,17 @@ func stop(application *laravel.App, server *http.Server, stopRelay func(), relay
 		hublog.Log("stopped")
 	}
 	return nil
+}
+
+// registeredBrowser says whether a request comes from a registered browser (its cookie gasho_device), as hub.db
+// (ctx) knows it.
+func registeredBrowser(ctx context.Context, r *http.Request) (bool, error) {
+	id, token, ok := auth.ParseDeviceCookie(r.Header.Get("Cookie"))
+	if !ok {
+		return false, nil
+	}
+	d, err := store.VerifyDevice(ctx, id, token, store.Browser)
+	return d != nil, err
 }
 
 // Bind listens on host:port. A port in use is said as such (ErrPortInUse).
