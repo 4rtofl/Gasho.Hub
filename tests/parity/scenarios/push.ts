@@ -168,6 +168,9 @@ scenario("push.test.ts:192", "a subscription the push service no longer knows (4
   for (const e of [w.svc.endpoint("gone"), w.svc.endpoint("missing"), w.svc.endpoint("busy"), w.svc.endpoint("ok"), `https://localhost:${closed}/x`]) {
     c.send({ type: "push.subscribe", subscription: w.subscription(e), kinds: ["done"] });
     await c.next("push");
+    // Kept in the order of created_at (ms), then of the endpoint, whose port differs each run: one ms apart, the
+    // order is the order of subscribing.
+    await new Promise((r) => setTimeout(r, 5));
   }
   const d = await w.daemon();
   stop(d);
