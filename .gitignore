@@ -1,6 +1,7 @@
 node_modules/
 tests/parity/.cache/
 tests/parity/.out/
+tests/perf/.out/
 spikes/*/target/
 /target/
 /native/

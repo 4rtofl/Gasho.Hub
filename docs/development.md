@@ -21,6 +21,23 @@ git checkout src/lib.rs
 PARITY_IMPL=rust PARITY_HUB_BIN=$PWD/target/parity-build/release/gasho-hub npm run parity:check
 ```
 
+性能の測定（#13 の「合格の線」：TypeScript 版より悪くない）は `tests/perf/` にあります。突き合わせの試験と同じく、Gasho サーバーを一時フォルダーと空いているポートで起動し、`PARITY_IMPL`・`PARITY_HUB_BIN` で差し替えます。1 回ごとに新しく起動して次を測り、5 回の中央値を `tests/perf/.out/` に書きます（Linux だけ。メモリーは `/proc` から読む）。
+
+- `startMs`：`start` から `/api/health` が答えるまで
+- `idleRssKb`：作業サーバーとブラウザーがつながり、落ち着いたときのメモリー
+- `rttP50Ms`・`rttP99Ms`：ブラウザーの `transcript.get` が作業サーバーに届き、`transcript.page` が戻るまで（3000 回、中央値と 99 パーセンタイル）
+- `eventsPerSec`：作業サーバーの `hook` 2000 件を 10 のブラウザーへ配る量（1 秒あたり）
+- `bigP50Ms`：15 MB の `transcript.page` の往復（30 回の中央値）
+- `peakRssKb`：その回のいちばん大きいメモリー
+
+```sh
+npm run perf:run -- --out /tmp/ts.json
+PARITY_IMPL=rust PARITY_HUB_BIN=$PWD/target/release/gasho-hub npm run perf:run -- --out /tmp/rust.json
+npm run perf:compare -- /tmp/ts.json /tmp/rust.json
+```
+
+`perf:compare` は、どの中央値も 1 つ目より 10 % を超えて悪くなければ 0 で、超えたもの、または別のマシンで測ったものがあれば 1 で終わります。中継の遅延（`rttP50Ms`・`rttP99Ms`・`bigP50Ms`）は、0.5 ms を超えて悪いときだけ数えます。小さなメッセージの往復は 0.2 ms ほどで、同じ TypeScript 版を 5 回ずつ測っても中央値が 17〜39 % ずれるためです。合格の線は、同じマシンで、ほかの重い処理を止めて測った結果で見ます。CI（perf.yml）は、手で起動したときと測定を変えるプルリクエストで、TypeScript 版と Rust 版を同じ runner で測って比べますが、runner は揺れが大きいので、結果は表に出すだけで落としません。
+
 `gasho-hub start` を手元で試すときは、動いている Gasho サーバーのデータベースを使わないように、`HOME`・`XDG_DATA_HOME`・`XDG_CONFIG_HOME`・`GASHO_HUB_PORT` を一時フォルダーと別のポートに向けます。
 
 ## 版

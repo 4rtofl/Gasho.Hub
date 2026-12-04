@@ -1,0 +1,61 @@
+# The measurement of tests/perf (Gasho.Hub#13, "合格の線"): the TypeScript gasho-hub and the Rust one, measured one
+# after the other on the same runner, and compared. A runner's numbers vary more than a machine of one's own, so here
+# the comparison is shown (the job's summary and the perf-out artifact), not required: the line of 10 % is checked on
+# one's own machine before step 6. It runs by hand (workflow_dispatch), and when a pull request changes the measurement.
+name: Perf
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/perf/**
+      - tests/parity/lib/hub.ts
+      - .github/workflows/perf.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf:
+    name: perf
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/perf/*.test.ts
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: perf-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: perf-cargo-${{ runner.os }}-
+      - run: cargo build --release --locked
+      - run: node tests/perf/run.ts --out tests/perf/.out/ts.json
+      - run: node tests/perf/run.ts --out tests/perf/.out/rust.json
+        env:
+          PARITY_IMPL: rust
+          PARITY_HUB_BIN: ${{ github.workspace }}/target/release/gasho-hub
+      - name: compare
+        run: |
+          set +e
+          node tests/perf/compare.ts tests/perf/.out/ts.json tests/perf/.out/rust.json > tests/perf/.out/compare.md
+          echo "compare.ts ended with $?"
+          cat tests/perf/.out/compare.md
+          cat tests/perf/.out/compare.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-out
+          path: tests/perf/.out/
+          if-no-files-found: ignore
