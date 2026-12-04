@@ -27,6 +27,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/timers"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
@@ -58,7 +59,11 @@ func Start(ctx context.Context, cfg config.Config) error {
 	// The WebSocket connections end when the server stops (a hijacked connection is not one that Shutdown waits for).
 	relayCtx, stopRelay := context.WithCancel(context.Background())
 	defer stopRelay()
-	relay := &ws.Relay{Context: relayCtx}
+	hub, err := relay.New(application.Context(context.Background()))
+	if err != nil {
+		return err
+	}
+	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
 	server := &http.Server{
 		Handler:           Handler(application, relay, &files.Files{WebDist: cfg.WebDist}),
 		ReadHeaderTimeout: 10 * time.Second,

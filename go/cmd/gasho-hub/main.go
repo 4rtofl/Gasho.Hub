@@ -1,9 +1,9 @@
 // The command line of gasho-hub on Laravel Go (Gasho.Hub#13), as src/main.rs of the Rust gasho-hub (and cli.ts of
 // the TypeScript one, 4rtofl/Gasho 3cbef57) has it: `start` (the default) serves; `version` and `check-db` are what an
-// update asks of a version before it switches to it. The commands that work on hub.db run in Laravel Go's console
-// (App.Call), on an application made on that database; Laravel Go's own commands (serve, migrate, ...) are not
-// gasho-hub's, and are not offered. pair, devices, revoke, plugin, install and service are moved from the Rust
-// gasho-hub in the next steps of Gasho.Hub#13.
+// update asks of a version before it switches to it; `pair` issues a registration code. The commands that work on
+// hub.db run in Laravel Go's console (App.Call), on an application made on that database; Laravel Go's own commands
+// (serve, migrate, ...) are not gasho-hub's, and are not offered. devices, revoke, plugin, install and service are not
+// moved from the Rust gasho-hub yet (Gasho.Hub#13).
 package main
 
 import (
@@ -25,6 +25,7 @@ import (
 
 const usage = `usage:
   gasho-hub start            start the Gasho server
+  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)
   gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok
   gasho-hub version          print the version
 Settings such as GASHO_HUB_PORT go in hub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).`
@@ -47,6 +48,8 @@ func run(args []string) int {
 	case "version":
 		fmt.Println(version.Version)
 		return 0
+	case "pair":
+		return call(config.DBFile(), "pair")
 	case "check-db":
 		// An update checks that this version opens (and migrates) a copy of the database.
 		if len(args) < 2 {

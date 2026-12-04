@@ -1,0 +1,205 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf16"
+
+	"go.laravel.com/console"
+	"go.laravel.com/web"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hubdb"
+	"github.com/4rtofl/Gasho.Hub/go/internal/migrations"
+	"github.com/4rtofl/Gasho.Hub/go/internal/store"
+	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
+)
+
+const (
+	maxName = 60
+	maxBody = 64 * 1024
+)
+
+// pairLimiter slows down guessing pairing codes: 10 wrong ones in 10 minutes from one address.
+var pairLimiter = auth.NewRateLimiter(10, 10*60_000)
+
+// pair is POST /api/pair (server.ts of the TypeScript gasho-hub, web.rs of the Rust one): a browser or a working server
+// registers with a pairing code. A working server gets its token in the answer; a browser gets it as its cookie.
+//
+// The cookie is not marked Secure behind a proxy (X-Forwarded-Proto: https) yet, as the other gasho-hubs mark it:
+// Laravel Go's kernel takes X-Forwarded-* away from any peer not among its trusted proxies (web/proxy.go), and how to
+// meet that is left until the rest is moved (Gasho.Hub#13).
+func pair(r *web.Request) *web.Response {
+	if r.Method != http.MethodPost {
+		return notFound(r)
+	}
+	if res := checkSameOrigin(r); res != nil {
+		return res
+	}
+	ip := peer(r)
+	if pairLimiter.Blocked(ip, auth.NowMs()) {
+		return Error(http.StatusTooManyRequests, "too many attempts; wait a few minutes")
+	}
+	body, res := readJSON(r)
+	if res != nil {
+		return res
+	}
+	fields, res := object(body)
+	if res != nil {
+		return res
+	}
+	kindName, _ := jsonString(fields["kind"])
+	kind, ok := store.ParseKind(kindName)
+	if !ok {
+		return Error(http.StatusBadRequest, "kind must be browser or machine")
+	}
+	name, res := cleanName(fields["name"])
+	if res != nil {
+		return res
+	}
+	consumed := false
+	if code, ok := jsonString(fields["code"]); ok {
+		var err error
+		if consumed, err = store.ConsumePairingCode(r.Context(), code, auth.NowMs()); err != nil {
+			return internalError(err)
+		}
+	}
+	if !consumed {
+		pairLimiter.Fail(ip, auth.NowMs())
+		return Error(http.StatusBadRequest, "the code is wrong, used or expired")
+	}
+	device, token, err := store.CreateDevice(r.Context(), kind, name, auth.NowMs())
+	if err != nil {
+		return internalError(err)
+	}
+	if kind == store.Machine {
+		return JSON(http.StatusCreated, struct {
+			DeviceID string `json:"deviceId"`
+			Name     string `json:"name"`
+			Token    string `json:"token"`
+		}{device.ID, device.Name, token})
+	}
+	return JSON(http.StatusCreated, struct {
+		DeviceID string `json:"deviceId"`
+		Name     string `json:"name"`
+	}{device.ID, device.Name}).WithHeader("Set-Cookie", auth.Cookie(device.ID, token, false))
+}
+
+func internalError(err error) *web.Response {
+	logError("api error %v", err)
+	return Error(http.StatusInternalServerError, "internal error")
+}
+
+// checkSameOrigin blocks requests from other sites: a change must be JSON (which forms cannot send), from the same
+// origin.
+func checkSameOrigin(r *web.Request) *web.Response {
+	if origin := r.Header.Get("Origin"); origin != "" {
+		host, ok := ws.URLHost(origin)
+		if !ok {
+			return Error(http.StatusForbidden, "bad origin")
+		}
+		if host != r.Host {
+			return Error(http.StatusForbidden, "cross-origin request")
+		}
+	}
+	if r.Method != http.MethodGet && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		return Error(http.StatusUnsupportedMediaType, "send application/json")
+	}
+	return nil
+}
+
+// peer is the address the request came from.
+func peer(r *web.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return "unknown"
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return v4.String()
+		}
+		return ip.String()
+	}
+	return host
+}
+
+// readJSON reads the body as JSON: {} when empty.
+func readJSON(r *web.Request) (json.RawMessage, *web.Response) {
+	data, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	if err != nil || len(data) > maxBody {
+		return nil, Error(http.StatusRequestEntityTooLarge, "request too large")
+	}
+	if len(data) == 0 {
+		return json.RawMessage("{}"), nil
+	}
+	if !json.Valid(data) {
+		return nil, Error(http.StatusBadRequest, "invalid JSON")
+	}
+	return data, nil
+}
+
+// object is the properties of a body as JavaScript reads them: null has none to read (a TypeError, answered with
+// 500); anything else but an object has none.
+func object(body json.RawMessage) (map[string]json.RawMessage, *web.Response) {
+	if strings.TrimSpace(string(body)) == "null" {
+		return nil, Error(http.StatusInternalServerError, "internal error")
+	}
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(body, &fields)
+	return fields, nil
+}
+
+func jsonString(v json.RawMessage) (string, bool) {
+	if len(v) == 0 || v[0] != '"' {
+		return "", false
+	}
+	var s string
+	return s, json.Unmarshal(v, &s) == nil
+}
+
+// cleanName is a device's name: trimmed, its runs of white space made one space, 1 to 60 characters (as JavaScript
+// counts them).
+func cleanName(v json.RawMessage) (string, *web.Response) {
+	s, _ := jsonString(v)
+	name := strings.Join(strings.FieldsFunc(s, unicode.IsSpace), " ")
+	if n := len(utf16.Encode([]rune(name))); n == 0 || n > maxName {
+		return "", Error(http.StatusBadRequest, fmt.Sprintf("name must be 1-%d characters", maxName))
+	}
+	return name, nil
+}
+
+// Pair is `pair`: it issues a registration code (valid for 10 minutes, single use).
+type Pair struct{}
+
+func (*Pair) Name() string { return "pair" }
+func (*Pair) Description() string {
+	return "Issue a registration code (valid for 10 minutes, single use)"
+}
+
+func (*Pair) Run(ctx context.Context, c *console.Console) error {
+	if _, err := hubdb.Migrate(ctx, migrations.All); err != nil {
+		return err
+	}
+	p, err := store.CreatePairingCode(ctx, "cli", auth.NowMs())
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(c.Stdout(), `registration code: %s
+valid until %s (single use)
+- browser: open the Gasho server and enter the code
+- working server: npx @4rtofl/gasho-daemon register --server http://<this server>:7740 --code <code>
+`, p.Code, LocalTime(p.ExpiresAt))
+	return err
+}
+
+// LocalTime is a time as Date.prototype.toLocaleString() writes it in en-US: "12/3/2026, 3:04:05 PM".
+func LocalTime(ms int64) string {
+	return time.UnixMilli(ms).Local().Format("1/2/2006, 3:04:05 PM")
+}

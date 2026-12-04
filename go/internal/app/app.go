@@ -21,6 +21,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/hubdb"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/migrations"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
@@ -65,7 +66,7 @@ func Options(dbFile string) (laravel.Options, error) {
 		Env:        config.NewEnv(vars),
 		Drivers:    []db.Driver{sqlite.Driver},
 		Migrations: migrations.All,
-		Commands:   []laravel.Command{&CheckDB{}},
+		Commands:   []laravel.Command{&CheckDB{}, &Pair{}},
 		Routes:     laravel.Routes{API: api},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// The TypeScript gasho-hub serves any host name (a LAN address, a tailnet name) and limits who may
@@ -107,6 +108,7 @@ func environ() map[string]string {
 // TypeScript gasho-hub answers.
 func api(route *routing.Router, _ *config.Config) {
 	route.Any("/health", health)
+	route.Any("/pair", pair)
 	route.Fallback(notFound)
 }
 
@@ -122,6 +124,8 @@ func JSON(status int, body any) *web.Response {
 		WithHeader("Content-Type", "application/json; charset=utf-8").
 		WithHeader("Cache-Control", "no-store")
 }
+
+func logError(format string, args ...any) { hublog.Logf(format, args...) }
 
 func notFound(*web.Request) *web.Response { return Error(http.StatusNotFound, "not found") }
 
