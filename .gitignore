@@ -5,3 +5,4 @@ spikes/*/target/
 /target/
 /native/
 /dist/
+/go/bin/

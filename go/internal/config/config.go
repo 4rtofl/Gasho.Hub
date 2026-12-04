@@ -1,0 +1,210 @@
+// Package config is gasho-hub's settings: the environment variables of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57,
+// apps/hub/src/config.ts), with the same defaults, as the Rust gasho-hub reads them (src/config.rs). It does not
+// depend on Laravel Go.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"unicode"
+)
+
+// Config is what `start` serves with.
+type Config struct {
+	Host string
+	Port int
+	// AllowNets is GASHO_ALLOW_NETS as it is written (who may connect is checked in a later step of Gasho.Hub#13).
+	AllowNets string
+	// DBFile is hub.db (GASHO_DB).
+	DBFile string
+	// WebDist is the built screen (GASHO_WEB_DIST).
+	WebDist string
+	// PluginsDir holds the installed plugins, one folder (or link) each (GASHO_PLUGINS_DIR).
+	PluginsDir string
+	// PluginCacheDir holds the checked versions of the plugins, served from there (GASHO_PLUGIN_CACHE).
+	PluginCacheDir string
+}
+
+// FromEnv reads the settings from the environment. It fails when GASHO_HUB_PORT is not a port.
+func FromEnv() (Config, error) {
+	port := 7740
+	if p, ok := os.LookupEnv("GASHO_HUB_PORT"); ok {
+		n, err := strconv.ParseUint(p, 10, 16)
+		if err != nil {
+			return Config{}, fmt.Errorf("GASHO_HUB_PORT is not a port: %s", p)
+		}
+		port = int(n)
+	}
+	host, ok := os.LookupEnv("GASHO_HUB_HOST")
+	if !ok {
+		// Listens on the LAN by default; which source addresses are served is GASHO_ALLOW_NETS's to say.
+		host = "0.0.0.0"
+	}
+	return Config{
+		Host:           host,
+		Port:           port,
+		AllowNets:      os.Getenv("GASHO_ALLOW_NETS"),
+		DBFile:         DBFile(),
+		WebDist:        WebDist(),
+		PluginsDir:     PluginsDir(),
+		PluginCacheDir: PluginCacheDir(),
+	}, nil
+}
+
+func home() string { return os.Getenv("HOME") }
+
+// dataDir is ~/.local/share/gasho, where the TypeScript gasho-hub keeps its database.
+func dataDir() string { return filepath.Join(home(), ".local", "share", "gasho") }
+
+// DBFile is GASHO_DB, or ~/.local/share/gasho/hub.db.
+func DBFile() string {
+	if f, ok := os.LookupEnv("GASHO_DB"); ok {
+		return f
+	}
+	return filepath.Join(dataDir(), "hub.db")
+}
+
+// PluginsDir is GASHO_PLUGINS_DIR, or ~/.local/share/gasho/plugins.
+func PluginsDir() string {
+	if d, ok := os.LookupEnv("GASHO_PLUGINS_DIR"); ok {
+		return d
+	}
+	return filepath.Join(dataDir(), "plugins")
+}
+
+// PluginCacheDir is GASHO_PLUGIN_CACHE, or $XDG_CACHE_HOME/gasho/hub-plugins (~/.cache/gasho/hub-plugins).
+func PluginCacheDir() string {
+	if d, ok := os.LookupEnv("GASHO_PLUGIN_CACHE"); ok {
+		return d
+	}
+	cache := os.Getenv("XDG_CACHE_HOME")
+	if cache == "" {
+		cache = filepath.Join(home(), ".cache")
+	}
+	return filepath.Join(cache, "gasho", "hub-plugins")
+}
+
+// Web is the folder of the screen in a release, beside the program (versions/<version>/web beside
+// versions/<version>/gasho-hub, as the tarball of a release has them).
+const Web = "web"
+
+// WebDist is GASHO_WEB_DIST, or the screen beside the program.
+func WebDist() string {
+	if d, ok := os.LookupEnv("GASHO_WEB_DIST"); ok {
+		return d
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return Web
+	}
+	return filepath.Join(filepath.Dir(program), Web)
+}
+
+// EnvFile is hub.env, the Gasho server's own settings (GASHO_HUB_PORT and the like): GASHO_HUB_ENV, or
+// $XDG_CONFIG_HOME/gasho/hub.env (~/.config/gasho/hub.env); "" for GASHO_HUB_ENV=off.
+func EnvFile(getenv func(string) string) string {
+	switch v := getenv("GASHO_HUB_ENV"); v {
+	case "off":
+		return ""
+	case "":
+	default:
+		return v
+	}
+	config := getenv("XDG_CONFIG_HOME")
+	if config == "" {
+		config = filepath.Join(getenv("HOME"), ".config")
+	}
+	return filepath.Join(config, "gasho", "hub.env")
+}
+
+// LoadEnvFile reads hub.env into the environment; a value set already (in the shell) wins. One that is there but
+// cannot be read is said on standard error. Called first, before anything reads the environment.
+func LoadEnvFile() {
+	file := EnvFile(os.Getenv)
+	if file == "" {
+		return
+	}
+	ReadEnvFile(file, func(name, value string) {
+		if _, set := os.LookupEnv(name); !set {
+			_ = os.Setenv(name, value)
+		}
+	}, func(said string) { fmt.Fprintln(os.Stderr, said) })
+}
+
+// ReadEnvFile reads the env file `file`, giving each name and value to set; what cannot be read is given to say, but
+// for a file that is not there.
+func ReadEnvFile(file string, set func(name, value string), say func(string)) {
+	data, err := os.ReadFile(file)
+	switch {
+	case err == nil:
+	// Node.js's loadEnvFile says ENOENT for a file it may not read, too, and the TypeScript gasho-hub says nothing
+	// of either.
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
+		return
+	case errors.Is(err, syscall.EISDIR):
+		say(fmt.Sprintf("could not read %[1]s: Contents of '%[1]s' should be a valid string.", file))
+		return
+	default:
+		say(fmt.Sprintf("could not read %s: %v", file, err))
+		return
+	}
+	for _, kv := range ParseEnv(strings.ToValidUTF8(string(data), "�")) {
+		set(kv[0], kv[1])
+	}
+}
+
+// ParseEnv reads the names and values of an env file, as Node.js's process.loadEnvFile reads one: NAME=value per
+// line, `export` before it, # comments, and values in single, double or back quotes; a double-quoted value may span
+// lines and take \n.
+func ParseEnv(text string) [][2]string {
+	var out [][2]string
+	rest := text
+	for rest != "" {
+		line, after, _ := strings.Cut(rest, "\n")
+		rest = after
+		line = strings.TrimSpace(line)
+		line = strings.TrimPrefix(line, "export ")
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		value = strings.TrimLeftFunc(value, unicode.IsSpace)
+		if value != "" && strings.ContainsRune("\"'`", rune(value[0])) {
+			q := value[:1]
+			body := value[1:]
+			unquote := func(v string) string {
+				if q == `"` {
+					return strings.ReplaceAll(v, `\n`, "\n")
+				}
+				return v
+			}
+			if end := strings.Index(body, q); end >= 0 {
+				out = append(out, [2]string{key, unquote(body[:end])})
+				continue
+			}
+			// Its end is on a later line.
+			joined := body + "\n" + rest
+			if end := strings.Index(joined, q); end >= 0 {
+				out = append(out, [2]string{key, unquote(joined[:end])})
+				_, rest, _ = strings.Cut(joined[end+1:], "\n")
+				continue
+			}
+		}
+		value, _, _ = strings.Cut(value, "#")
+		out = append(out, [2]string{key, strings.TrimSpace(value)})
+	}
+	return out
+}

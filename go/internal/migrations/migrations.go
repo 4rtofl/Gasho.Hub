@@ -1,0 +1,59 @@
+// Package migrations holds the migrations of hub.db, as Laravel Go's Migrator runs them (in name order, each recorded
+// in the migrations table in the same transaction).
+//
+// The first is the tables of schema 7 of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57, apps/hub/src/store.ts), made
+// only where they are not there yet, so that an existing hub.db is opened as it is (Gasho.Hub#4, plan A). user_version
+// is raised to 7 and never lowered: below 2, the TypeScript gasho-hub would drop the machines, the events and the
+// notifications. It is the same migration, with the same name, as the Rust gasho-hub's
+// (database/migrations/0001_01_01_000000_gasho_schema_7.rs).
+package migrations
+
+import (
+	"context"
+
+	"go.laravel.com/db"
+)
+
+// All lists the migrations, as Laravel Go's Migrations option and db.Migrator take them.
+var All = []db.Migration{
+	{Name: "0001_01_01_000000_gasho_schema_7", Run: schema7},
+}
+
+const schema7SQL = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS devices (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, token_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL, last_seen_at INTEGER, revoked_at INTEGER);
+CREATE TABLE IF NOT EXISTS pairing_codes (
+  code_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_at INTEGER, created_by TEXT);
+CREATE TABLE IF NOT EXISTS machines (id TEXT PRIMARY KEY, last_seen INTEGER NOT NULL, daemon_version TEXT, sessions TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_at ON events(at);
+CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS notifications_at ON notifications(at);
+CREATE TABLE IF NOT EXISTS plugins (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, machines TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS plugin_settings (plugin TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (plugin, key));
+CREATE TABLE IF NOT EXISTS plugin_shared (plugin TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY (plugin, key));
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint TEXT PRIMARY KEY, device_id TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, kinds TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS push_subscriptions_device ON push_subscriptions(device_id);
+CREATE TABLE IF NOT EXISTS token_days (machine TEXT NOT NULL, day TEXT NOT NULL, tokens INTEGER NOT NULL, PRIMARY KEY (machine, day));
+CREATE TABLE IF NOT EXISTS worktree_names (machine TEXT NOT NULL, path TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (machine, path));
+`
+
+// schema7 runs in the transaction that also records it in migrations (Laravel Go's db/migrate.go), so its ctx reaches
+// that transaction through db.Unprepared and db.SelectOne. PRAGMA user_version is part of the transaction on SQLite,
+// so it rolls back with the rest if anything fails.
+func schema7(ctx context.Context) error {
+	if _, err := db.Unprepared(ctx, schema7SQL); err != nil {
+		return err
+	}
+	version, err := db.SelectOne[int64](ctx, "PRAGMA user_version")
+	if err != nil {
+		return err
+	}
+	if version < 7 {
+		_, err = db.Unprepared(ctx, "PRAGMA user_version = 7")
+	}
+	return err
+}

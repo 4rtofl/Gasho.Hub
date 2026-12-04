@@ -1,0 +1,144 @@
+// Package ws is the WebSocket relay of gasho-hub (/ws/daemon for the working servers, /ws/client for the browsers),
+// put in front of the Laravel Go application as plain net/http: Laravel Go offers WebSockets only as Reverb (the
+// Pusher protocol), and its own WebSocket code is internal. This package does not depend on Laravel Go. The library
+// is github.com/coder/websocket.
+//
+// In this step of Gasho.Hub#13 it takes the connections and holds them until they close; what the relay says on them
+// (hello, sessions, hooks, ...) is moved from the Rust gasho-hub (src/relay/) in the next.
+package ws
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"sync"
+
+	"github.com/coder/websocket"
+)
+
+// MaxMessage is the largest message, as the TypeScript gasho-hub's ws (maxPayload) and the Rust gasho-hub take: 16 MB.
+const MaxMessage = 16 * 1024 * 1024
+
+// Kind says which side a connection is.
+type Kind int
+
+const (
+	// Daemon is a working server's gasho-daemon (/ws/daemon).
+	Daemon Kind = iota
+	// Client is a browser (/ws/client).
+	Client
+)
+
+// Serve runs one connection until it closes. ctx ends when the server stops.
+type Serve func(ctx context.Context, conn *websocket.Conn, kind Kind, r *http.Request)
+
+// Relay answers the requests to open a WebSocket.
+type Relay struct {
+	// Serve runs each connection; Hold when nil.
+	Serve Serve
+	// Context, when it ends, ends every connection (the server stops); none when nil.
+	Context context.Context
+
+	connections sync.WaitGroup
+}
+
+// Wait waits until every connection has ended, or ctx ends (and says why).
+func (relay *Relay) Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		relay.connections.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return context.Cause(ctx)
+	}
+}
+
+// ServeHTTP takes /ws/daemon and /ws/client; any other path is refused with 403, as the Rust gasho-hub refuses it.
+func (relay *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var kind Kind
+	switch r.URL.Path {
+	case "/ws/daemon":
+		kind = Daemon
+	case "/ws/client":
+		// Cross-site WebSocket hijacking guard; the SameSite=Strict cookie is the main protection.
+		if origin := r.Header.Get("Origin"); origin != "" {
+			if host, ok := URLHost(origin); !ok || host != r.Host {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+		}
+		kind = Client
+	default:
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	// The TypeScript gasho-hub does not check Origin on /ws/daemon (it limits who may connect by their address,
+	// netallow.ts), and coder/websocket refuses another origin by default: skipped here to keep the same behavior.
+	relay.connections.Add(1)
+	defer relay.connections.Done()
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(MaxMessage)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	if relay.Context != nil {
+		defer context.AfterFunc(relay.Context, cancel)()
+	}
+	serve := relay.Serve
+	if serve == nil {
+		serve = Hold
+	}
+	serve(ctx, conn, kind, r)
+}
+
+// Hold reads (and drops) what the peer sends until the connection closes.
+func Hold(ctx context.Context, conn *websocket.Conn, _ Kind, _ *http.Request) {
+	for {
+		if _, _, err := conn.Read(ctx); err != nil {
+			return
+		}
+	}
+}
+
+// URLHost is the host (and port, unless it is the scheme's own) of an origin, as `new URL(origin).host` gives it.
+func URLHost(origin string) (string, bool) {
+	scheme, rest, ok := strings.Cut(origin, "://")
+	if !ok || scheme == "" {
+		return "", false
+	}
+	scheme = strings.ToLower(scheme)
+	for _, c := range scheme {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("+-.", c)) {
+			return "", false
+		}
+	}
+	authority := rest
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		authority = rest[:i]
+	}
+	if i := strings.LastIndexByte(authority, '@'); i >= 0 {
+		authority = authority[i+1:]
+	}
+	authority = strings.ToLower(authority)
+	if authority == "" {
+		return "", false
+	}
+	var port string
+	switch scheme {
+	case "http", "ws":
+		port = ":80"
+	case "https", "wss":
+		port = ":443"
+	}
+	if port != "" && strings.HasSuffix(authority, port) && !strings.HasSuffix(authority, "]") {
+		authority = strings.TrimSuffix(authority, port)
+	}
+	return authority, true
+}
