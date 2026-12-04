@@ -4,9 +4,9 @@
 //
 // Everything that happens (a message read, a connection opened or closed, a timer, a device revoked) is taken by one
 // goroutine, one at a time, in the order it happened, as the TypeScript gasho-hub's single thread took it. What one
-// event sends goes out once it is taken, in the order it was made: each message is handed to its connection's writer,
-// and the next waits until it is written (or for WRITE_WAIT), so that messages reach the peers in that order across
-// connections too.
+// event sends goes out once it is taken, in the order it was made: every message is handed to its connection's writer
+// at once (each writer sends its own in order), and the next event waits until they are written (or for WRITE_WAIT
+// each), as the TypeScript gasho-hub wrote what one event sent in one turn.
 //
 // What other features fill in (the plugin catalog, the plugins, the latest versions, the Gasho server's own info and
 // update, Web Push) comes through Sources; what it does for plugins is in plugins.go. Not here yet (Gasho.Hub#13):
@@ -357,18 +357,22 @@ func (h *Hub) broadcastMachine(id string) {
 	}
 }
 
-// flush writes what one event sent, in the order it was made, each once the one before is written (or took too long).
-// Everything one event sends goes out together, as the TypeScript gasho-hub sent it in one turn: a peer that closes on
-// the first message still gets the rest.
+// flush hands what one event sent to the connections' writers, all at once and in the order it was made, then waits
+// until each is written (or took too long). Everything one event sends goes out together, as the TypeScript gasho-hub
+// wrote it to the sockets in one turn: a peer that closes on the first message still gets the rest (a message handed
+// out only once the one before was written would be refused by a peer that closed meanwhile).
 func (h *Hub) flush() {
 	all := h.outbox
 	h.outbox = nil
+	waits := make([]chan struct{}, 0, len(all))
 	for _, x := range all {
 		written := make(chan struct{})
 		x.o.written = written
-		if !x.c.push(x.o) {
-			continue
+		if x.c.push(x.o) {
+			waits = append(waits, written)
 		}
+	}
+	for _, written := range waits {
 		t := time.NewTimer(writeWait)
 		select {
 		case <-written:
