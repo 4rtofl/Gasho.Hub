@@ -7,6 +7,12 @@ auth.test.ts:20
 auth.test.ts:69
 catalog.test.ts:242
 catalog.test.ts:278
+catalog.test.ts:295
+catalog.test.ts:352
+catalog.test.ts:374
+catalog.test.ts:394
+cli.test.ts:48
+cli.test.ts:87
 cli.test.ts:107
 cli.test.ts:127
 cli.test.ts:190
@@ -69,6 +75,14 @@ hub.test.ts:1626
 hub.test.ts:1639
 hub.test.ts:1661
 hub.test.ts:1686
+plugins.test.ts:184
+plugins.test.ts:204
+plugins.test.ts:238
+plugins.test.ts:286
+plugins.test.ts:309
+plugins.test.ts:328
+plugins.test.ts:343
+plugins.test.ts:380
 push.test.ts:220
 push.test.ts:271
 server.test.ts:71
