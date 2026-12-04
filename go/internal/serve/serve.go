@@ -38,8 +38,8 @@ import (
 var ErrPortInUse = errors.New("port in use")
 
 // Start serves until ctx ends, then stops taking connections and starting timers, and waits for the requests, the
-// WebSocket connections and the timers' runs in progress within one deadline (Laravel Go's SERVER_SHUTDOWN_TIMEOUT,
-// 20 s by default).
+// WebSocket connections and the timers' runs in progress within one deadline (Laravel Go's server shutdown timeout:
+// 20 s, as no setting of the shell reaches it).
 func Start(ctx context.Context, cfg config.Config) error {
 	// Before the database: another Gasho server on the port is not a failure of this version.
 	listener, err := Bind(cfg.Host, cfg.Port)

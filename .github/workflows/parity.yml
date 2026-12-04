@@ -3,11 +3,16 @@
 # only: they run when a pull request or a push changes the Rust gasho-hub's code, not for a change to the tests alone,
 # and not until there is a Rust gasho-hub (Cargo.toml). Until every feature is moved (Gasho.Hub#4, step 4), only the
 # scenarios listed in tests/parity/ported.txt are checked; the others are skipped. Recording again with the TypeScript gasho-hub is done by hand (npm run parity:record).
+#
+# The job parity-go does the same for the Laravel Go gasho-hub (go/, Gasho.Hub#13) with the scenarios listed in
+# tests/parity/go-ported.txt. Both jobs run on a change to either gasho-hub until the Rust one is removed.
 name: Parity
 
 on:
   pull_request:
     paths:
+      - go/**
+      - tests/parity/go-ported.txt
       - Cargo.toml
       - Cargo.lock
       - build.rs
@@ -17,6 +22,8 @@ on:
   push:
     branches: [main]
     paths:
+      - go/**
+      - tests/parity/go-ported.txt
       - Cargo.toml
       - Cargo.lock
       - build.rs
@@ -77,5 +84,34 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: parity-out
+          path: tests/parity/.out/
+          if-no-files-found: ignore
+
+  parity-go:
+    name: parity (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PARITY_IMPL: go
+      PARITY_HUB_BIN: ${{ github.workspace }}/go/bin/parity/gasho-hub
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      # 1.0.0-dev, as for the Rust gasho-hub above (the recordings' <hub-version>).
+      - working-directory: go
+        run: go build -trimpath -ldflags '-X github.com/4rtofl/Gasho.Hub/go/internal/version.Version=1.0.0-dev' -o bin/parity/gasho-hub ./cmd/gasho-hub
+      - run: npm run parity:check
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-go-out
           path: tests/parity/.out/
           if-no-files-found: ignore

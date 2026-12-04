@@ -8,13 +8,17 @@ import (
 	"go.laravel.com/db"
 )
 
-// The database is the one given, whatever the shell says of Laravel Go's database settings, and the application's
-// folder is the database's, not the working directory's.
+// The database is the one given, whatever the shell says of Laravel Go's settings, and the application's folder is
+// the database's, not the working directory's. Laravel Go's other settings in the shell, even ones it cannot take, stop
+// nothing: gasho-hub hands it none of them.
 func TestTheDatabaseIsTheOneGiven(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DATABASE_URL", "sqlite:"+filepath.Join(dir, "other.db"))
 	t.Setenv("DB_CONNECTION", "other")
 	t.Setenv("DB_WRITE_URL", "sqlite:"+filepath.Join(dir, "other-write.db"))
+	t.Setenv("LOG_LEVEL", "nonsense")
+	t.Setenv("APP_DEBUG", "yes-please")
+	t.Setenv("APP_BASE_PATH", filepath.Join(dir, "elsewhere"))
 	file := filepath.Join(dir, "sub", "hub.db")
 	a, err := New(file)
 	if err != nil {
