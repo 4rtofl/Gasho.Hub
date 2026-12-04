@@ -3,16 +3,13 @@
 // reads what the other wrote. The schema itself is the migrations'. Each function works on the database of ctx (the
 // application's, through Laravel Go's db package).
 //
-// Only what the relay and registering devices need so far (Gasho.Hub#13, to measure it): devices, pairing codes,
-// machines, events, and the notifications a snapshot shows.
+// Devices, pairing codes and meta are here; what the relay keeps (machines, events, notifications, token days,
+// worktree names) is in relay.go. Web Push subscriptions and plugins are not here yet.
 package store
 
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"math"
-	"strconv"
 
 	"github.com/google/uuid"
 	"go.laravel.com/db"
@@ -136,129 +133,78 @@ func GetMeta(ctx context.Context, key string) (string, bool, error) {
 	return values[0], true, nil
 }
 
-// MachineState is a working server as the relay knows it and browsers see it (MachineState of the protocol).
-type MachineState struct {
-	ID            string          `json:"id"`
-	Name          string          `json:"name"`
-	Connected     bool            `json:"connected"`
-	LastSeen      int64           `json:"lastSeen"`
-	DaemonVersion *string         `json:"daemonVersion,omitempty"`
-	Sessions      json.RawMessage `json:"sessions"`
-	WorktreeNames json.RawMessage `json:"worktreeNames,omitempty"`
-}
-
-// SaveMachine keeps a working server as last seen (its sessions as JSON).
-func SaveMachine(ctx context.Context, m *MachineState) error {
-	sessions := m.Sessions
-	if len(sessions) == 0 {
-		sessions = json.RawMessage("[]")
-	}
-	_, err := db.Exec(ctx, `INSERT INTO machines (id, last_seen, daemon_version, sessions) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen,
-		  daemon_version = excluded.daemon_version, sessions = excluded.sessions`,
-		m.ID, m.LastSeen, m.DaemonVersion, string(sessions))
+// SetMeta keeps a value of meta.
+func SetMeta(ctx context.Context, key, value string) error {
+	_, err := db.Exec(ctx, "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value)
 	return err
 }
 
-// LoadMachines is the registered working servers as last seen, all disconnected, by name.
-func LoadMachines(ctx context.Context) ([]*MachineState, error) {
-	rows, err := db.Select[struct {
-		ID            string         `db:"id"`
-		Name          string         `db:"name"`
-		LastSeen      sql.NullInt64  `db:"last_seen"`
-		DaemonVersion sql.NullString `db:"daemon_version"`
-		Sessions      sql.NullString `db:"sessions"`
-	}](ctx, `SELECT d.id, d.name, m.last_seen, m.daemon_version, m.sessions
-		FROM devices d LEFT JOIN machines m ON m.id = d.id
-		WHERE d.kind = 'machine' AND d.revoked_at IS NULL ORDER BY d.name`)
-	if err != nil {
-		return nil, err
-	}
-	var out []*MachineState
-	for _, r := range rows {
-		m := &MachineState{ID: r.ID, Name: r.Name, LastSeen: r.LastSeen.Int64, Sessions: json.RawMessage("[]")}
-		if r.DaemonVersion.Valid {
-			v := r.DaemonVersion.String
-			m.DaemonVersion = &v
-		}
-		if r.Sessions.Valid {
-			m.Sessions = parseJSON(r.Sessions.String)
-		}
-		if m.WorktreeNames, err = worktreeNames(ctx, r.ID); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, nil
-}
-
-// worktreeNames is the names given to a working server's worktrees, by folder; nil when none is named.
-func worktreeNames(ctx context.Context, machine string) (json.RawMessage, error) {
-	rows, err := db.Select[struct {
-		Path string `db:"path"`
-		Name string `db:"name"`
-	}](ctx, "SELECT path, name FROM worktree_names WHERE machine = ? ORDER BY path", machine)
+// GetDevice is a device, revoked or not; nil when there is none.
+func GetDevice(ctx context.Context, id string) (*Device, error) {
+	rows, err := db.Select[deviceRow](ctx, "SELECT id, kind, name, token_hash, created_at, last_seen_at, revoked_at FROM devices WHERE id = ?", id)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
-	names := make(map[string]string, len(rows))
-	for _, r := range rows {
-		names[r.Path] = r.Name
-	}
-	return json.Marshal(names)
+	d := rows[0].device()
+	return &d, nil
 }
 
-// AddEvent keeps a hook event; at is its time, a number as JavaScript keeps it.
-func AddEvent(ctx context.Context, at float64, data []byte) error {
-	var bound any = at
-	// A whole number as an integer, else as a float.
-	if at == math.Trunc(at) && math.Abs(at) < 9e15 {
-		bound = int64(at)
-	}
-	_, err := db.Exec(ctx, "INSERT INTO events (at, data) VALUES (?, ?)", bound, string(data))
-	return err
-}
-
-// RecentEvents is the latest events, oldest first.
-func RecentEvents(ctx context.Context, limit int) ([]json.RawMessage, error) {
-	rows, err := db.Select[string](ctx, "SELECT data FROM events ORDER BY at DESC, id DESC LIMIT ?", limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]json.RawMessage, len(rows))
-	for i, r := range rows {
-		out[len(rows)-1-i] = parseJSON(r)
-	}
-	return out, nil
-}
-
-// RecentNotifications is the latest notifications, newest first, each with whether it was read.
-func RecentNotifications(ctx context.Context, limit int) ([]json.RawMessage, error) {
-	rows, err := db.Select[struct {
-		Data string `db:"data"`
-		Read int64  `db:"read"`
-	}](ctx, "SELECT data, read FROM notifications ORDER BY at DESC LIMIT ?", limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]json.RawMessage, 0, len(rows))
-	for _, r := range rows {
-		var n map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(r.Data), &n); err != nil || n == nil {
-			out = append(out, parseJSON(r.Data))
-			continue
+// RevokedSince is, of ids, those revoked (or gone) since.
+func RevokedSince(ctx context.Context, ids []string) ([]string, error) {
+	var out []string
+	for _, id := range ids {
+		rows, err := db.Select[sql.NullInt64](ctx, "SELECT revoked_at FROM devices WHERE id = ?", id)
+		if err != nil {
+			return nil, err
 		}
-		n["read"] = json.RawMessage(strconv.FormatBool(r.Read == 1))
-		b, _ := json.Marshal(n)
-		out = append(out, b)
+		if len(rows) == 0 || rows[0].Valid {
+			out = append(out, id)
+		}
 	}
 	return out, nil
 }
 
-// parseJSON is the text as JSON, or null when it is not.
-func parseJSON(text string) json.RawMessage {
-	if !json.Valid([]byte(text)) {
-		return json.RawMessage("null")
+// RevokeDevice revokes a device and forgets what was kept for it; false when there is no such device not revoked yet.
+func RevokeDevice(ctx context.Context, id string, now int64) (bool, error) {
+	res, err := db.Exec(ctx, "UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", now, id)
+	if err != nil {
+		return false, err
 	}
-	return json.RawMessage(text)
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	for _, q := range []string{
+		"DELETE FROM machines WHERE id = ?",
+		"DELETE FROM token_days WHERE machine = ?",
+		"DELETE FROM worktree_names WHERE machine = ?",
+		"DELETE FROM push_subscriptions WHERE device_id = ?",
+	} {
+		if _, err := db.Exec(ctx, q, id); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// RenameDevice renames a device not revoked; false when there is none.
+func RenameDevice(ctx context.Context, id, name string) (bool, error) {
+	res, err := db.Exec(ctx, "UPDATE devices SET name = ? WHERE id = ? AND revoked_at IS NULL", name, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// ListDevices is the devices not revoked, oldest first.
+func ListDevices(ctx context.Context) ([]Device, error) {
+	rows, err := db.Select[deviceRow](ctx, "SELECT id, kind, name, token_hash, created_at, last_seen_at, revoked_at FROM devices WHERE revoked_at IS NULL ORDER BY created_at")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Device, len(rows))
+	for i, r := range rows {
+		out[i] = r.device()
+	}
+	return out, nil
 }

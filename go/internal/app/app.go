@@ -64,7 +64,7 @@ func Options(dbFile string) (laravel.Options, error) {
 		Env:        config.NewEnv(vars),
 		Drivers:    []db.Driver{sqlite.Driver},
 		Migrations: migrations.All,
-		Commands:   []laravel.Command{&CheckDB{}, &Pair{}},
+		Commands:   []laravel.Command{&CheckDB{}, &Pair{}, &Devices{}, &Revoke{}},
 		Routes:     laravel.Routes{API: api},
 		Middleware: func(m *laravel.Middleware, cfg *config.Config) {
 			// The TypeScript gasho-hub serves any host name (a LAN address, a tailnet name) and limits who may
@@ -102,6 +102,11 @@ func Migrate(ctx context.Context, a *laravel.App) (int, error) {
 func api(route *routing.Router, _ *config.Config) {
 	route.Any("/health", health)
 	route.Any("/pair", pair)
+	route.Any("/me", me)
+	route.Any("/logout", logout)
+	route.Any("/devices", devices)
+	route.Any("/pairing-codes", pairingCodes)
+	route.Any("/devices/{id}", device)
 	route.Fallback(notFound)
 }
 

@@ -1,0 +1,691 @@
+package plugins
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+)
+
+const (
+	// MaxFiles is a plugin's files, at most.
+	MaxFiles = 500
+	// MaxBytes is a plugin's files together, at most.
+	MaxBytes int64 = 20 * 1024 * 1024
+	// keepVersions is the versions kept per plugin in the cache.
+	keepVersions = 5
+	// settle: a build writes several files in a row: the folders are read again this long after the last change.
+	settle = 300 * time.Millisecond
+)
+
+// Revision is a version of a plugin that passed the checks.
+type Revision struct {
+	// Hash is the first 16 hex digits of the SHA-256 of its files.
+	Hash     string
+	Manifest *Object
+	// Dir is its copy in the cache.
+	Dir string
+}
+
+// Entry is a plugin folder, as the registry last read it.
+type Entry struct {
+	ID string
+	// Dev: a link to a folder being developed.
+	Dev bool
+	// Revision is the version in use: nil when no version of it passed the checks.
+	Revision *Revision
+	// Error is why the folder (or its newest files) cannot be used.
+	Error string
+}
+
+func (e Entry) same(o Entry) bool {
+	if e.ID != o.ID || e.Dev != o.Dev || e.Error != o.Error || (e.Revision == nil) != (o.Revision == nil) {
+		return false
+	}
+	// A manifest is made from the files (whose hash it is) and the folder's name (the id).
+	return e.Revision == nil || e.Revision.Hash == o.Revision.Hash && e.Revision.Dir == o.Revision.Dir
+}
+
+// nodeError is an error of the file system as Node.js says it ("ENOENT: no such file or directory, scandir '...'").
+func nodeError(err error, syscallName, path string) string {
+	var errno syscall.Errno
+	if !errors.As(err, &errno) {
+		return err.Error()
+	}
+	var code, text string
+	switch errno {
+	case syscall.EPERM:
+		code, text = "EPERM", "operation not permitted"
+	case syscall.ENOENT:
+		code, text = "ENOENT", "no such file or directory"
+	case syscall.EIO:
+		code, text = "EIO", "i/o error"
+	case syscall.EACCES:
+		code, text = "EACCES", "permission denied"
+	case syscall.ENOTDIR:
+		code, text = "ENOTDIR", "not a directory"
+	case syscall.EISDIR:
+		code, text = "EISDIR", "illegal operation on a directory"
+	case syscall.EMFILE:
+		code, text = "EMFILE", "too many open files"
+	case syscall.ELOOP:
+		code, text = "ELOOP", "too many symbolic links encountered"
+	default:
+		return err.Error()
+	}
+	return fmt.Sprintf("%s: %s, %s '%s'", code, text, syscallName, path)
+}
+
+type fileOf struct {
+	rel  string
+	size int64
+}
+
+// filesOf is the files of a folder, relative to it, sorted; links inside it are left out.
+func filesOf(root string) ([]fileOf, error) {
+	var out []fileOf
+	var total int64
+	var walk func(dir, prefix string) error
+	walk = func(dir, prefix string) error {
+		list, err := os.ReadDir(dir)
+		if err != nil && len(list) == 0 {
+			return errors.New(nodeError(err, "scandir", dir))
+		}
+		for _, d := range list {
+			rel := d.Name()
+			if prefix != "" {
+				rel = prefix + "/" + rel
+			}
+			path := filepath.Join(dir, d.Name())
+			switch {
+			case d.IsDir():
+				if err := walk(path, rel); err != nil {
+					return err
+				}
+			case d.Type().IsRegular():
+				st, err := os.Stat(path)
+				if err != nil {
+					return errors.New(nodeError(err, "stat", path))
+				}
+				total += st.Size()
+				out = append(out, fileOf{rel, st.Size()})
+				if len(out) > MaxFiles {
+					return fmt.Errorf("ファイルが多すぎます（%d個まで）。", MaxFiles)
+				}
+				if total > MaxBytes {
+					return fmt.Errorf("ファイルが大きすぎます（合わせて %dMB まで）。", MaxBytes/1024/1024)
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(root, ""); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, func(a, b fileOf) int { return strings.Compare(a.rel, b.rel) })
+	return out, nil
+}
+
+func mtimeMs(st fs.FileInfo) float64 { return float64(st.ModTime().UnixNano()) / 1e6 }
+
+// Building says whether a plugin folder being developed is in the middle of a build: the SDK's build takes its
+// gasho-plugin.json away first and writes it again last, so while it is missing or older than another file, the
+// build is not done.
+func Building(folder string) bool {
+	st, err := os.Stat(filepath.Join(folder, "gasho-plugin.json"))
+	if err != nil {
+		return true
+	}
+	manifest := mtimeMs(st)
+	var walk func(dir string) bool
+	walk = func(dir string) bool {
+		list, _ := os.ReadDir(dir)
+		for _, d := range list {
+			if d.IsDir() {
+				if walk(filepath.Join(dir, d.Name())) {
+					return true
+				}
+			} else if d.Type().IsRegular() {
+				if info, err := d.Info(); err == nil && mtimeMs(info) > manifest+1 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return walk(folder)
+}
+
+// File is a file of a plugin, read.
+type File struct {
+	Rel  string
+	Data []byte
+}
+
+// Read is what a plugin folder holds when it passed the checks.
+type Read struct {
+	Manifest *Object
+	Hash     string
+	Files    []File
+}
+
+// ReadPluginFolder reads and checks a plugin folder: its manifest, and its files with their hash. name is the name
+// of its folder, which must be its id ("" to not check it).
+func ReadPluginFolder(folder, name string) (Read, error) {
+	list, err := filesOf(folder)
+	if err != nil {
+		return Read{}, err
+	}
+	// A file listed may be gone when it is read (the folder is replaced meanwhile); the change is read again.
+	files := make([]File, 0, len(list))
+	rels := map[string]bool{}
+	var manifest []byte
+	hasManifest := false
+	for _, f := range list {
+		path := filepath.Join(folder, f.rel)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return Read{}, errors.New(nodeError(err, "open", path))
+		}
+		files = append(files, File{f.rel, data})
+		rels[f.rel] = true
+		if f.rel == "gasho-plugin.json" {
+			manifest, hasManifest = data, true
+		}
+	}
+	if !hasManifest {
+		return Read{}, errors.New("gasho-plugin.json がありません。")
+	}
+	raw, err := Decode(manifest)
+	if err != nil {
+		return Read{}, errors.New("gasho-plugin.json を JSON として読めません。")
+	}
+	m, err := CheckManifest(raw, name, rels)
+	if err != nil {
+		return Read{}, err
+	}
+	h := sha256.New()
+	for _, f := range files {
+		h.Write([]byte(f.Rel))
+		h.Write([]byte{0})
+		h.Write([]byte(strconv.Itoa(len(f.Data))))
+		h.Write([]byte{0})
+		h.Write(f.Data)
+	}
+	return Read{Manifest: m, Hash: hex.EncodeToString(h.Sum(nil))[:16], Files: files}, nil
+}
+
+func isHash(s string) bool {
+	if len(s) != 16 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// Registry is the plugins installed (the plugins folder, GASHO_PLUGINS_DIR) and their checked versions (the cache,
+// GASHO_PLUGIN_CACHE). Subscribe hears whenever one is added, removed, gets a new version, or gets or loses an error.
+//
+// Adding, updating and removing plugins (swap_plugin_folder and remove_plugin_folder of the Rust gasho-hub) come with
+// the write side; Scan takes in what they change.
+type Registry struct {
+	Dir      string
+	CacheDir string
+	// Quiet: nothing is logged (for the command line).
+	Quiet bool
+
+	mu         sync.Mutex
+	plugins    map[string]Entry
+	generation uint64
+	watchers   map[chan struct{}]struct{}
+	// watched is the folders to look at for changes: the plugins folder, and the folders the links point at.
+	watched []string
+	// fsw is told of changes by the system (fsnotify); nil when it could not be made. It watches single folders: dirs
+	// is every folder it watches, with whether it was added for a folder watched with what is under it.
+	fsw  *fsnotify.Watcher
+	dirs map[string]bool
+
+	scanning sync.Mutex
+	again    chan time.Duration
+}
+
+// NewRegistry is the registry of the plugins folder dir, with its cache in cacheDir. Nothing is read until Scan or
+// Start.
+func NewRegistry(dir, cacheDir string) *Registry {
+	return &Registry{
+		Dir: dir, CacheDir: cacheDir,
+		plugins:  map[string]Entry{},
+		watchers: map[chan struct{}]struct{}{},
+		again:    make(chan time.Duration, 1),
+	}
+}
+
+// Generation is how many times what it read changed.
+func (r *Registry) Generation() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.generation
+}
+
+// Entries is the plugins, by id.
+func (r *Registry) Entries() []Entry {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]Entry, 0, len(r.plugins))
+	for _, e := range r.plugins {
+		out = append(out, e)
+	}
+	slices.SortFunc(out, func(a, b Entry) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+// Get is a plugin, by id.
+func (r *Registry) Get(id string) (Entry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.plugins[id]
+	return e, ok
+}
+
+// Subscribe gives a channel that gets a value whenever the plugins change (changes close together are one), and
+// the function that stops it.
+func (r *Registry) Subscribe() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	r.mu.Lock()
+	r.watchers[ch] = struct{}{}
+	r.mu.Unlock()
+	return ch, func() {
+		r.mu.Lock()
+		delete(r.watchers, ch)
+		r.mu.Unlock()
+	}
+}
+
+// Scan reads every plugin folder again (once at a time; a call meanwhile waits for it and reads again).
+func (r *Registry) Scan() {
+	r.scanning.Lock()
+	defer r.scanning.Unlock()
+	r.mu.Lock()
+	before := r.plugins
+	r.mu.Unlock()
+	next, folders, again := scanOnce(r.Dir, r.CacheDir, before)
+	if again {
+		r.later(2 * time.Second)
+	}
+	r.mu.Lock()
+	r.watched = append([]string{r.Dir}, folders...)
+	// A plugin that is gone (removed) leaves no copies behind.
+	for id := range r.plugins {
+		if _, ok := next[id]; !ok && IsID(id) {
+			_ = os.RemoveAll(filepath.Join(r.CacheDir, id))
+		}
+	}
+	changed := len(next) != len(r.plugins)
+	for id, e := range next {
+		if b, ok := r.plugins[id]; !ok || !b.same(e) {
+			changed = true
+		}
+	}
+	r.plugins = next
+	if changed {
+		r.generation++
+		for ch := range r.watchers {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		}
+	}
+	r.mu.Unlock()
+	if changed && !r.Quiet {
+		for _, e := range r.Entries() {
+			switch {
+			case e.Error != "":
+				hublog.Logf("plugin %s: %s", e.ID, e.Error)
+			case e.Revision != nil:
+				version, _ := e.Revision.Manifest.Get("version")
+				dev := ""
+				if e.Dev {
+					dev = " [dev]"
+				}
+				hublog.Logf("plugin %s %v (%s)%s", e.ID, version, e.Revision.Hash, dev)
+			}
+		}
+	}
+}
+
+func (r *Registry) later(wait time.Duration) {
+	select {
+	case r.again <- wait:
+	default:
+	}
+}
+
+// Start reads the folders now, and again whenever they change, until ctx is done.
+func (r *Registry) Start(ctx context.Context) {
+	_ = os.MkdirAll(r.Dir, 0o755)
+	fsw, err := fsnotify.NewWatcher()
+	if err != nil {
+		hublog.Logf("cannot watch %s: %v", r.Dir, err)
+	}
+	r.fsw = fsw
+	r.dirs = map[string]bool{}
+	r.Scan()
+	r.rewatch()
+	go r.watch(ctx)
+}
+
+// rewatch watches the plugins folder (what is in it, not under it) and the folders the links point at, with their
+// parents (a build may make the folder anew), with everything under them, as the Rust gasho-hub's notify does
+// (RecursiveMode). A folder no longer among them is not watched any more.
+func (r *Registry) rewatch() {
+	if r.fsw == nil {
+		return
+	}
+	r.mu.Lock()
+	roots := slices.Clone(r.watched)
+	r.mu.Unlock()
+	want := map[string]bool{}
+	for i, root := range roots {
+		if i == 0 {
+			want[root] = false
+			continue
+		}
+		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && d.IsDir() {
+				want[path] = true
+			}
+			return nil
+		})
+	}
+	for dir := range r.dirs {
+		if _, ok := want[dir]; !ok {
+			_ = r.fsw.Remove(dir)
+			delete(r.dirs, dir)
+		}
+	}
+	for dir, recursive := range want {
+		if _, ok := r.dirs[dir]; ok {
+			r.dirs[dir] = r.dirs[dir] || recursive
+			continue
+		}
+		if err := r.fsw.Add(dir); err != nil {
+			if !r.Quiet {
+				hublog.Logf("cannot watch %s: %v", dir, err)
+			}
+			continue
+		}
+		r.dirs[dir] = recursive
+	}
+}
+
+// added watches a folder made under one watched with what is under it, and what was made in it meanwhile.
+func (r *Registry) added(path string) {
+	parent, ok := r.dirs[filepath.Dir(path)]
+	if !ok || !parent {
+		return
+	}
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		if _, ok := r.dirs[p]; !ok && r.fsw.Add(p) == nil {
+			r.dirs[p] = true
+		}
+		return nil
+	})
+}
+
+// watch reads the folders again once their changes stop for a while (settle), or when a scan asked for it.
+func (r *Registry) watch(ctx context.Context) {
+	var events <-chan fsnotify.Event
+	var errs <-chan error
+	if r.fsw != nil {
+		defer r.fsw.Close()
+		events, errs = r.fsw.Events, r.fsw.Errors
+	}
+	var timer *time.Timer
+	var fire <-chan time.Time
+	wait := func(d time.Duration) {
+		if timer == nil {
+			timer = time.NewTimer(d)
+		} else {
+			timer.Reset(d)
+		}
+		fire = timer.C
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			if e.Has(fsnotify.Create) {
+				if st, err := os.Stat(e.Name); err == nil && st.IsDir() {
+					r.added(e.Name)
+				}
+			}
+			wait(settle)
+		case err, ok := <-errs:
+			if !ok {
+				errs = nil
+				continue
+			}
+			if !r.Quiet {
+				hublog.Logf("watching plugins: %v", err)
+			}
+			wait(settle)
+		case d := <-r.again:
+			wait(d)
+		case <-fire:
+			fire = nil
+			r.Scan()
+			r.rewatch()
+		}
+	}
+}
+
+// FilePath is a file of a version of a plugin, to serve: false when there is no such file.
+func (r *Registry) FilePath(id, hash, rel string) (string, bool) {
+	if !IsID(id) || !isHash(hash) {
+		return "", false
+	}
+	safe, ok := SafeRelative(rel)
+	if !ok {
+		return "", false
+	}
+	file := filepath.Join(r.CacheDir, id, hash, filepath.FromSlash(safe))
+	st, err := os.Stat(file)
+	if err != nil || !st.Mode().IsRegular() {
+		return "", false
+	}
+	return file, true
+}
+
+// DaemonCode is the daemon part of a version of a plugin (still in the cache), for gasho-daemon.
+func (r *Registry) DaemonCode(id, hash string) (string, bool) {
+	var manifest any
+	if e, ok := r.Get(id); ok && e.Revision != nil && e.Revision.Hash == hash {
+		manifest = e.Revision.Manifest
+	} else {
+		file, ok := r.FilePath(id, hash, "gasho-plugin.json")
+		if !ok {
+			return "", false
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return "", false
+		}
+		if manifest, err = Decode(data); err != nil {
+			return "", false
+		}
+	}
+	daemon, _ := get(manifest, "daemon")
+	js, _ := get(daemon, "js")
+	rel, ok := asString(js)
+	if !ok {
+		return "", false
+	}
+	file, ok := r.FilePath(id, hash, rel)
+	if !ok {
+		return "", false
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "", false
+	}
+	return string(data), true
+}
+
+// scanOnce reads the folders: the plugins, the folders to watch, and whether a build is to be waited for.
+func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, []string, bool) {
+	var names []string
+	list, _ := os.ReadDir(dir)
+	for _, d := range list {
+		if !strings.HasPrefix(d.Name(), ".") {
+			names = append(names, d.Name())
+		}
+	}
+	slices.Sort(names)
+	next := map[string]Entry{}
+	var folders []string
+	again := false
+	for _, name := range names {
+		folder := filepath.Join(dir, name)
+		lst, err := os.Lstat(folder)
+		dev := err == nil && lst.Mode()&fs.ModeSymlink != 0
+		real, err := filepath.EvalSymlinks(folder)
+		if err == nil {
+			real, err = filepath.Abs(real)
+		}
+		if err != nil {
+			// A broken link: shown, so that it can be removed.
+			next[name] = Entry{ID: name, Dev: true, Error: "リンク先のフォルダーがありません。"}
+			continue
+		}
+		if st, err := os.Stat(real); err != nil || !st.IsDir() {
+			continue
+		}
+		if dev {
+			folders = append(folders, real, filepath.Dir(real))
+		} else {
+			folders = append(folders, folder)
+		}
+		prior, hadPrior := before[name]
+		// A plugin being developed, in the middle of a build: the version in use stays, and the end of the build is
+		// awaited.
+		if dev && hadPrior && Building(real) {
+			next[name] = prior
+			again = true
+			continue
+		}
+		read, err := ReadPluginFolder(real, name)
+		if err != nil {
+			// The version in use stays, with the error of the newer files.
+			if hadPrior && prior.Revision != nil {
+				next[name] = Entry{ID: name, Dev: dev, Revision: prior.Revision, Error: "新しい版に問題があります：" + err.Error()}
+			} else {
+				next[name] = Entry{ID: name, Dev: dev, Error: err.Error()}
+			}
+			continue
+		}
+		if !IsID(name) {
+			continue
+		}
+		kept, err := keep(cacheDir, name, read.Hash, read.Files)
+		if err != nil {
+			var revision *Revision
+			if hadPrior {
+				revision = prior.Revision
+			}
+			next[name] = Entry{ID: name, Dev: dev, Revision: revision, Error: "プラグインを用意できません：" + err.Error()}
+			continue
+		}
+		next[name] = Entry{ID: name, Dev: dev, Revision: &Revision{Hash: read.Hash, Manifest: read.Manifest, Dir: kept}}
+	}
+	return next, folders, again
+}
+
+// keep copies a version into the cache (once), and drops the oldest ones beyond keepVersions.
+func keep(cacheDir, id, hash string, files []File) (string, error) {
+	base := filepath.Join(cacheDir, id)
+	dir := filepath.Join(base, hash)
+	if _, err := os.Stat(dir); err != nil {
+		tmp := filepath.Join(base, fmt.Sprintf(".%s-%d-%d", hash, os.Getpid(), auth.NowMs()))
+		written := func() error {
+			for _, f := range files {
+				file := filepath.Join(tmp, filepath.FromSlash(f.Rel))
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(file, f.Data, 0o644); err != nil {
+					return err
+				}
+			}
+			if len(files) == 0 {
+				if err := os.MkdirAll(tmp, 0o755); err != nil {
+					return err
+				}
+			}
+			return os.Rename(tmp, dir)
+		}()
+		if written != nil {
+			_ = os.RemoveAll(tmp)
+			if _, err := os.Stat(dir); err != nil {
+				return "", written
+			}
+		}
+	}
+	now := time.Now()
+	_ = os.Chtimes(dir, now, now)
+	list, err := os.ReadDir(base)
+	if err != nil {
+		return "", err
+	}
+	type version struct {
+		name string
+		at   float64
+	}
+	var versions []version
+	for _, d := range list {
+		if !isHash(d.Name()) {
+			continue
+		}
+		at := 0.0
+		if st, err := os.Stat(filepath.Join(base, d.Name())); err == nil {
+			at = mtimeMs(st)
+		}
+		versions = append(versions, version{d.Name(), at})
+	}
+	slices.SortStableFunc(versions, func(a, b version) int { return cmp.Compare(b.at, a.at) })
+	for i, v := range versions {
+		if i >= keepVersions && v.name != hash {
+			_ = os.RemoveAll(filepath.Join(base, v.name))
+		}
+	}
+	return dir, nil
+}

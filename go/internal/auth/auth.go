@@ -180,3 +180,8 @@ func DecodeURIComponent(s string) (string, bool) {
 	}
 	return string(out), true
 }
+
+// ClearCookie is the Set-Cookie that takes the browser's cookie away.
+func ClearCookie() string {
+	return DeviceCookie + "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"
+}

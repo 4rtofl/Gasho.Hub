@@ -40,3 +40,15 @@ Laravel Go 版（`go/`、Gasho.Hub#13）は、Laravel Go の kernel に X-Forwar
 - `X-Forwarded-Proto` の大文字小文字を見ません（`HTTPS` でも端末の cookie に `Secure` を付けます）。TypeScript 版は `https` のときだけ付けます。
 
 登録のコードを間違えた回数は、TypeScript 版と同じく、つないできたソケットの相手のアドレスで数えます（`X-Forwarded-For` は見ません）。試験の場面は `X-Forwarded-*` を送らないので、場面の答えは変わりません。`allowDifferences` で外すものもありません。確かめは Go のテスト（`go/internal/app/pair_test.go`）でします。
+
+## 読めない URL への 400 の本文（Laravel Go 版）
+
+要求の行の URL が読めない要求（`GET /%E0%A4%A` のように、`%` のあとに 16 進の 2 桁が無いもの）への答えです。
+
+- Laravel Go 版は、Go の net/http が、gasho-hub のハンドラーより前に答えます。答えを差し替える口はありません。
+- その本文は `400 Bad Request` です。TypeScript 版と Rust 版は `bad request` です。
+- 答えには `Connection: close` が付き、その接続は閉じられます。
+
+状態の 400 と Content-Type（`text/plain; charset=utf-8`）は同じです。試験（`lib/scenario.ts` の `allowDifferences`）は、`PARITY_IMPL=go` のときだけ、この要求への 400 の本文を外して比べます。状態と Content-Type は比べ続けます。TypeScript 版と Rust 版の check では、今までどおり `bad request` と比べます。
+
+URL として読めても、デコードすると UTF-8 にならないもの（`/%E0%A4` など）は、gasho-hub のハンドラーが TypeScript 版と同じく `bad request` と答えます。

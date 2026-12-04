@@ -1,0 +1,1172 @@
+package relay
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/store"
+	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+)
+
+// ---- browsers ----
+
+func (h *Hub) onClientConnect(c *conn) error {
+	if err := store.TouchDevice(h.ctx, c.device, now()); err != nil {
+		return err
+	}
+	notifications, err := store.RecentNotifications(h.ctx, 100)
+	if err != nil {
+		return err
+	}
+	events, err := store.RecentEvents(h.ctx, 200)
+	if err != nil {
+		return err
+	}
+	operations, err := store.RecentOperations(h.ctx, now())
+	if err != nil {
+		return err
+	}
+	plugins, err := h.pluginInfos()
+	if err != nil {
+		return err
+	}
+	server, err := h.serverInfo()
+	if err != nil {
+		return err
+	}
+	push, err := h.pushInfo(c.device)
+	if err != nil {
+		return err
+	}
+	h.send(c, obj(
+		"type", "snapshot",
+		"machines", h.machineList(),
+		"notifications", notifications,
+		"events", events,
+		"operations", operations,
+		"plugins", plugins,
+		"pluginEvents", h.pluginEvents(),
+		"catalog", h.catalog(),
+		"latest", h.latest(),
+		"server", server,
+		"push", push,
+		"heartbeat", true,
+		"memory", h.memory,
+		"usage", h.usage,
+	))
+	h.clients = append(h.clients, c)
+	return nil
+}
+
+// waitingCount is how many sessions (of those Gasho shows) wait for a confirmation: the app icon's badge.
+func (h *Hub) waitingCount() int {
+	n := 0
+	for _, id := range h.order {
+		m := h.machines[id]
+		if !isTrue(m["connected"]) {
+			continue
+		}
+		list, _ := array(m["sessions"])
+		for _, s := range list {
+			if truthy(get(s, "managed")) && strOr(get(s, "status")) == "waiting" {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// onScreen is whether a page of this browser is on screen now: it is sent no Web Push meanwhile.
+func (h *Hub) onScreen(device string) bool {
+	t := now()
+	for c, p := range h.presence {
+		if p.visible && t-p.at < presenceTTL && c.device == device && h.isClient(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Hub) serverInfo() (map[string]any, error) {
+	info := h.serverSource()
+	agent, _, err := store.GetMeta(h.ctx, defaultAgentKey)
+	if err != nil {
+		return nil, err
+	}
+	if agent != "codex" {
+		agent = "claude"
+	}
+	info["defaultAgent"] = agent
+	effort, err := h.defaultEffort()
+	if err != nil {
+		return nil, err
+	}
+	if effort != "" {
+		info["defaultEffort"] = effort
+	}
+	model, err := h.defaultModel()
+	if err != nil {
+		return nil, err
+	}
+	if model != "" {
+		info["defaultModel"] = model
+	}
+	return info, nil
+}
+
+// defaultModel is the model every launch of Claude Code starts with; "" for Claude Code's own ("default" is not kept).
+func (h *Hub) defaultModel() (string, error) {
+	m, _, err := store.GetMeta(h.ctx, defaultModelKey)
+	if err != nil || m == "default" || !slices.Contains(models, m) {
+		return "", err
+	}
+	return m, nil
+}
+
+// defaultEffort is the effort level every launch of Claude Code starts with; "" for none.
+func (h *Hub) defaultEffort() (string, error) {
+	e, _, err := store.GetMeta(h.ctx, defaultEffortKey)
+	if err != nil || !isEffort(e) {
+		return "", err
+	}
+	return e, nil
+}
+
+func launchDefaults(effort, model string) map[string]any {
+	m := map[string]any{"type": "launch.defaults"}
+	if effort != "" {
+		m["effort"] = effort
+	}
+	if model != "" {
+		m["model"] = model
+	}
+	return m
+}
+
+func (h *Hub) sendLaunchDefaults() error {
+	effort, err := h.defaultEffort()
+	if err != nil {
+		return err
+	}
+	model, err := h.defaultModel()
+	if err != nil {
+		return err
+	}
+	msg := launchDefaults(effort, model)
+	for _, d := range h.daemonList() {
+		h.send(d, msg)
+	}
+	return nil
+}
+
+func (h *Hub) broadcastServer() error {
+	info, err := h.serverInfo()
+	if err != nil {
+		return err
+	}
+	h.broadcast(map[string]any{"type": "server", "server": info})
+	return nil
+}
+
+func (h *Hub) serverResult(c *conn, requestID any, result any) {
+	h.send(c, map[string]any{"type": "server.result", "requestId": requestID, "result": result})
+}
+
+func failed(e string) map[string]any { return map[string]any{"ok": false, "error": e} }
+
+func succeeded() map[string]any { return map[string]any{"ok": true} }
+
+// commandTypes are the commands relayed to working servers.
+var commandTypes = []string{
+	"session.launch", "session.input", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
+	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
+	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "file.write",
+	"worktree.remove", "daemon.update",
+}
+
+func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
+	if !h.isClient(c) {
+		return nil
+	}
+	if p := h.presence[c]; p != nil {
+		p.at = now()
+	}
+	t := strOr(msg["type"])
+	requestID := func() (any, bool) {
+		if r, ok := str(msg["requestId"]); ok && r != "" && jsLen(r) <= 100 {
+			return r, true
+		}
+		return nil, false
+	}
+	switch t {
+	case "ping":
+		h.send(c, map[string]any{"type": "pong"})
+	case "presence":
+		h.presence[c] = &presence{visible: isTrue(msg["visible"]), at: now()}
+	case "push.subscribe", "push.unsubscribe":
+		var err error
+		if t == "push.subscribe" && h.src.PushSubscribe != nil {
+			err = h.src.PushSubscribe(h.ctx, c.device, orNull(get(msg, "subscription")), orNull(get(msg, "kinds")))
+		} else if t == "push.unsubscribe" && h.src.PushUnsubscribe != nil {
+			err = h.src.PushUnsubscribe(h.ctx, c.device, orNull(get(msg, "endpoint")))
+		}
+		if err != nil {
+			return err
+		}
+		// Every page of this browser shows its subscriptions; an invalid one is answered too, unchanged.
+		push, err := h.pushInfo(c.device)
+		if err != nil {
+			return err
+		}
+		out := encode(map[string]any{"type": "push", "push": push})
+		for _, x := range h.clients {
+			if x.device == c.device {
+				h.sendBytes(x, out)
+			}
+		}
+	case "transcript.get":
+		h.transcriptGet(c, msg)
+	case "git.graph.get":
+		h.gitGraphGet(c, msg)
+	case "dir.get", "file.get":
+		h.fileGet(c, t, msg)
+	case "notification.read":
+		list, ok := array(get(msg, "ids"))
+		if !ok {
+			return nil
+		}
+		ids := make([]string, 0, len(list))
+		for _, id := range list {
+			s, ok := str(id)
+			if !ok {
+				return nil
+			}
+			ids = append(ids, s)
+		}
+		if err := store.MarkRead(h.ctx, ids); err != nil {
+			return err
+		}
+		h.broadcast(map[string]any{"type": "notification.read", "ids": ids})
+	case "latest.check":
+		if h.src.LatestCheck != nil {
+			go h.src.LatestCheck()
+		}
+	case "usage.get":
+		machine, ok1 := str(get(msg, "machine"))
+		maxAge, ok2 := number(get(msg, "maxAgeMs"))
+		if ok1 && ok2 {
+			h.readUsage(machine, maxAge)
+		}
+	case "token.days.get":
+		days, err := store.TokenDays(h.ctx, now())
+		if err != nil {
+			return err
+		}
+		reported := len(h.tellTokenDays) > 0 || len(days) > 0
+		h.send(c, map[string]any{"type": "token.days", "days": days, "reported": reported})
+	case "hub.update":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		to := strOr(get(msg, "version"))
+		result := h.update(to)
+		if isTrue(result["ok"]) {
+			// The operations log: which version the Gasho server went to, and who asked.
+			event := map[string]any{
+				"machine": "", "sessionId": "", "event": "Gasho:hub.update", "at": now(),
+				"summary": fmt.Sprintf("Gasho サーバー %s → %s (by %s)", version.Version, to, c.device),
+			}
+			if err := store.AddEvent(h.ctx, event); err != nil {
+				return err
+			}
+			h.broadcast(map[string]any{"type": "event", "event": event})
+		}
+		h.serverResult(c, rid, result)
+	case "defaultAgent.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		agent, isString := str(get(msg, "agent"))
+		if !isString || !slices.Contains(agentKinds, agent) {
+			h.serverResult(c, rid, failed("エージェントの指定が正しくありません。"))
+			return nil
+		}
+		if err := store.SetMeta(h.ctx, defaultAgentKey, agent); err != nil {
+			return err
+		}
+		if err := h.broadcastServer(); err != nil {
+			return err
+		}
+		h.serverResult(c, rid, succeeded())
+	case "defaultEffort.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		effort := get(msg, "effort")
+		if defined(effort) && !isEffort(effort) {
+			h.serverResult(c, rid, failed("Effort の指定が正しくありません。"))
+			return nil
+		}
+		if err := store.SetMeta(h.ctx, defaultEffortKey, strOr(effort)); err != nil {
+			return err
+		}
+		if err := h.broadcastServer(); err != nil {
+			return err
+		}
+		if err := h.sendLaunchDefaults(); err != nil {
+			return err
+		}
+		h.serverResult(c, rid, succeeded())
+	case "defaultModel.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		model := get(msg, "model")
+		if defined(model) && !isModel(model) {
+			h.serverResult(c, rid, failed("モデルの指定が正しくありません。"))
+			return nil
+		}
+		kept := strOr(model)
+		if kept == "default" {
+			kept = ""
+		}
+		if err := store.SetMeta(h.ctx, defaultModelKey, kept); err != nil {
+			return err
+		}
+		if err := h.broadcastServer(); err != nil {
+			return err
+		}
+		if err := h.sendLaunchDefaults(); err != nil {
+			return err
+		}
+		h.serverResult(c, rid, succeeded())
+	case "worktree.name":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		machine, isString := str(get(msg, "machine"))
+		if _, known := h.machines[machine]; !isString || !known {
+			h.serverResult(c, rid, failed("working server が見つかりません。"))
+			return nil
+		}
+		result, err := h.nameWorktree(machine, get(msg, "path"), get(msg, "name"))
+		if err != nil {
+			return err
+		}
+		h.serverResult(c, rid, result)
+	case "plugin.catalog.get":
+		// Every browser hears of the catalog read again (plugin.catalog).
+		if h.src.CatalogRead != nil {
+			go h.src.CatalogRead(isTrue(get(msg, "refresh")))
+		}
+	case "plugin.request", "plugin.enable", "plugin.setting", "plugin.shared", "plugin.install", "plugin.update", "plugin.remove":
+		// TODO(Gasho.Hub#13): the plugin messages of browsers (on_plugin_client_message in hub_plugins.rs).
+	default:
+		if !slices.Contains(commandTypes, t) {
+			return nil
+		}
+		cmd := clone(msg)
+		clientRequestID, machine := orNull(get(cmd, "requestId")), orNull(get(cmd, "machine"))
+		delete(cmd, "requestId")
+		delete(cmd, "machine")
+		return h.relayCommand(c, clientRequestID, machine, cmd)
+	}
+	return nil
+}
+
+func (h *Hub) transcriptGet(c *conn, msg map[string]any) {
+	machine, sessionID := get(msg, "machine"), get(msg, "sessionId")
+	reply := func(e string) {
+		h.send(c, obj("type", "transcript.page", "machine", machine, "sessionId", sessionID,
+			"entries", []any{}, "start", 0, "total", 0, "error", e))
+	}
+	before := get(msg, "before")
+	beforeOK := true
+	if defined(before) {
+		b, ok := safeInteger(before)
+		beforeOK = ok && b >= 0
+	}
+	limit, ok := safeInteger(get(msg, "limit"))
+	if !ok || !beforeOK {
+		reply("読む範囲の指定が正しくありません。")
+		return
+	}
+	daemon := h.daemons[strOr(machine)]
+	if _, isString := str(machine); !isString || daemon == nil {
+		reply("working server がオフラインです。")
+		return
+	}
+	rid := h.request(&pendingRequest{kind: transcriptRequest, client: c, machine: orNull(machine), sessionID: orNull(sessionID), repo: undefined, path: undefined})
+	h.send(daemon, obj("type", "transcript.get", "requestId", rid, "sessionId", sessionID, "before", before,
+		"limit", min(max(limit, 1), 500)))
+}
+
+func (h *Hub) gitGraphGet(c *conn, msg map[string]any) {
+	machine, sessionID, repo := get(msg, "machine"), get(msg, "sessionId"), get(msg, "repo")
+	reply := func(e string) {
+		h.send(c, obj("type", "git.graph", "machine", machine, "sessionId", sessionID, "repo", repo, "error", e))
+	}
+	if defined(repo) {
+		if r, ok := str(repo); !ok || r == "" || jsLen(r) > 500 {
+			reply("リポジトリの指定が正しくありません。")
+			return
+		}
+	}
+	daemon := h.daemons[strOr(machine)]
+	if _, isString := str(machine); !isString || daemon == nil {
+		reply("この working server はオフラインです。")
+		return
+	}
+	rid := h.request(&pendingRequest{kind: graphRequest, client: c, machine: orNull(machine), sessionID: orNull(sessionID), repo: repo, path: undefined})
+	h.send(daemon, obj("type", "git.graph.get", "requestId", rid, "sessionId", sessionID, "repo", repo))
+}
+
+func (h *Hub) fileGet(c *conn, t string, msg map[string]any) {
+	kind := strings.TrimSuffix(t, ".get")
+	// Not answered at all when the path is not a string: there is nothing to answer for.
+	path := get(msg, "path")
+	if _, ok := str(path); !ok {
+		return
+	}
+	machine, sessionID := get(msg, "machine"), get(msg, "sessionId")
+	fail := func(e string) {
+		h.send(c, obj("type", kind, "machine", machine, "sessionId", sessionID, "path", path, "error", e))
+	}
+	if wrong := filePathError(path, kind == "file"); wrong != "" {
+		fail(wrong)
+		return
+	}
+	daemon := h.daemons[strOr(machine)]
+	if _, isString := str(machine); !isString || daemon == nil {
+		fail("この working server はオフラインです。")
+		return
+	}
+	if !versionAtLeast(strOr(get(h.machines[strOr(machine)], "daemonVersion")), filesSince[0], filesSince[1]) {
+		fail(filesTooOld)
+		return
+	}
+	k := dirRequest
+	if kind == "file" {
+		k = fileRequest
+	}
+	rid := h.request(&pendingRequest{kind: k, client: c, machine: orNull(machine), sessionID: orNull(sessionID), repo: undefined, path: path})
+	h.send(daemon, obj("type", t, "requestId", rid, "sessionId", sessionID, "path", path))
+}
+
+// request keeps a request to a working server until it is answered, or for requestTimeout: its id.
+func (h *Hub) request(r *pendingRequest) string {
+	rid := newID()
+	r.seq = h.nextSeq()
+	h.pending[rid] = r
+	h.after(requestTimeout, func() {
+		if h.pending[rid] == r {
+			delete(h.pending, rid)
+			h.failRequest(r, noAnswer)
+		}
+	})
+	return rid
+}
+
+const noAnswer = "working server から応答がありません。"
+
+// commandTimeout is how long a command waits for its working server's result.
+func commandTimeout(t string) time.Duration {
+	switch t {
+	case "session.launch", "session.resume":
+		return launchTimeout
+	case "session.input":
+		return inputTimeout
+	case "session.interrupt", "session.stopTask":
+		return stopTimeout
+	case "session.rename":
+		return renameTimeout
+	case "session.fork":
+		return forkTimeout
+	case "session.remove", "session.end":
+		return removeTimeout
+	case "repo.clone":
+		return cloneTimeout
+	case "worktree.remove":
+		return worktreeRemoveTimeout
+	}
+	return requestTimeout
+}
+
+// relayCommand checks a browser's command and relays it to its working server, which answers with command.result.
+func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string]any) error {
+	reply := func(result any) {
+		h.send(c, obj("type", "command.result", "requestId", nullUndefined(clientRequestID), "machine", nullUndefined(machine), "result", result))
+	}
+	t := strOr(cmd["type"])
+	// A listing changes nothing: it goes on while an update waits.
+	listing := t == "session.history" || t == "session.skills"
+	if h.holding != "" && !listing {
+		reply(failed(h.holding))
+		return nil
+	}
+	machineID, hasMachine := str(machine)
+	invalid := validateCommand(cmd)
+	if invalid == "" {
+		invalid = h.unsupported(machineID, hasMachine, cmd)
+	}
+	if invalid != "" {
+		reply(failed(invalid))
+		return nil
+	}
+	// Every launch of Claude Code from Gasho starts with the default effort level and model.
+	if t == "session.launch" && strOr(cmd["agent"]) != "codex" {
+		effort, err := h.defaultEffort()
+		if err != nil {
+			return err
+		}
+		model, err := h.defaultModel()
+		if err != nil {
+			return err
+		}
+		if _, has := cmd["effort"]; !has && effort != "" {
+			cmd["effort"] = effort
+		}
+		pro := hasMachine && strOr(get(h.machines[machineID], "claudeSubscriptionType")) == "pro"
+		if _, has := cmd["model"]; !has && model != "" && (model != "fable" || !pro) {
+			cmd["model"] = model
+		}
+	}
+	daemon := h.daemons[machineID]
+	if !hasMachine || daemon == nil {
+		reply(failed("この working server はオフラインです。"))
+		return nil
+	}
+	// Audit trail of what browsers asked working servers to do (a listing changes nothing).
+	if !listing {
+		sessionID := get(cmd, "sessionId")
+		if !defined(sessionID) {
+			sessionID = ""
+		}
+		event := map[string]any{
+			"machine": machineID, "sessionId": sessionID, "event": "Gasho:" + t, "at": now(),
+			"summary": h.summaryOf(machineID, cmd) + " (by " + c.device + ")",
+		}
+		if err := store.AddEvent(h.ctx, event); err != nil {
+			return err
+		}
+		h.broadcast(map[string]any{"type": "event", "event": event})
+	}
+	rid := newID()
+	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine}
+	h.commands[rid] = pc
+	h.after(commandTimeout(t), func() {
+		if h.commands[rid] == pc {
+			delete(h.commands, rid)
+			h.send(pc.client, obj("type", "command.result", "requestId", nullUndefined(pc.clientRequestID),
+				"machine", nullUndefined(pc.machine), "result", failed(noAnswer)))
+		}
+	})
+	out := clone(cmd)
+	out["requestId"] = rid
+	h.send(daemon, out)
+	return nil
+}
+
+// nullUndefined is undefined for null: what the browser did not send is left out of the answer.
+func nullUndefined(v any) any {
+	if v == nil {
+		return undefined
+	}
+	return v
+}
+
+func (h *Hub) session(machine string, sessionID any) any {
+	if !defined(sessionID) {
+		return undefined
+	}
+	list, _ := array(get(h.machines[machine], "sessions"))
+	for _, s := range list {
+		if jsEq(get(s, "sessionId"), sessionID) {
+			return s
+		}
+	}
+	return undefined
+}
+
+func (h *Hub) sessions(machine string) []any {
+	list, _ := array(get(h.machines[machine], "sessions"))
+	return list
+}
+
+// permissionRequest is one of a session's permission requests, as its working server last sent them.
+func (h *Hub) permissionRequest(machine string, sessionID, id any) any {
+	if !defined(id) {
+		return undefined
+	}
+	list, _ := array(get(h.session(machine, sessionID), "permissionRequests"))
+	for _, r := range list {
+		if jsEq(get(r, "id"), id) {
+			return r
+		}
+	}
+	return undefined
+}
+
+// summaryOf is the audit log's words for a command.
+func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
+	v := func(k string) any { return get(cmd, k) }
+	s := func(k string) string { return strOr(v(k)) }
+	join := func(parts ...string) string {
+		kept := parts[:0]
+		for _, p := range parts {
+			if p != "" {
+				kept = append(kept, p)
+			}
+		}
+		return strings.Join(kept, " ")
+	}
+	tagged := func(k, format string) string {
+		if x, ok := str(v(k)); ok && x != "" {
+			return fmt.Sprintf(format, x)
+		}
+		return ""
+	}
+	pick := func(x any, k string) string {
+		if y := get(x, k); truthy(y) {
+			return jsString(y)
+		}
+		return ""
+	}
+	switch s("type") {
+	case "file.write":
+		kb := (len(s("content")) + 1023) / 1024
+		created := ""
+		if truthy(v("create")) {
+			created = " [new]"
+		}
+		return fmt.Sprintf("%s%s [%dKB]", jsSlice(s("path"), 300), created, kb)
+	case "session.input":
+		parts := []string{jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]")}
+		if u := v("ultracode"); defined(u) {
+			onOff := "off"
+			if truthy(u) {
+				onOff = "on"
+			}
+			parts = append(parts, "[ultracode: "+onOff+"]")
+		}
+		files, _ := array(v("files"))
+		for _, f := range files {
+			name := jsSlice(strOr(get(f, "name")), 100)
+			kb := (base64Bytes(strOr(get(f, "data"))) + 1023) / 1024
+			parts = append(parts, fmt.Sprintf("[file: %s, %dKB]", name, kb))
+		}
+		parts = append(parts, tagged("via", "[via: %s]"))
+		return join(parts...)
+	case "session.launch":
+		trust, codex, model := "", "", ""
+		if truthy(v("trust")) {
+			trust = "[trust]"
+		}
+		if s("agent") == "codex" {
+			codex = "[codex]"
+		}
+		if s("model") != "default" {
+			model = tagged("model", "[model: %s]")
+		}
+		return join(s("cwd"), trust, codex, model, tagged("effort", "[effort: %s]"))
+	case "folder.create":
+		return posixJoin(s("parent"), s("name"))
+	case "repo.clone":
+		to := s("parent")
+		if truthy(v("name")) {
+			to = posixJoin(s("parent"), s("name"))
+		}
+		return s("repo") + " → " + to
+	case "repo.register", "repo.unregister":
+		return jsSlice(s("path"), 300)
+	case "session.rename":
+		return jsTrim(s("name"))
+	case "session.fork":
+		return jsTrim(s("name"))
+	case "session.remove":
+		session := h.session(machine, v("sessionId"))
+		name := ""
+		if defined(session) {
+			n := get(session, "name")
+			if n == nil || !defined(n) {
+				n = get(session, "title")
+			}
+			if defined(n) {
+				name = jsString(n)
+			}
+		}
+		return join(name, tagged("via", "[via: %s]"))
+	case "permission.answer":
+		return answerSummary(cmd, h.permissionRequest(machine, v("sessionId"), v("permissionId")))
+	case "session.resume", "session.wake":
+		return s("sessionId")
+	case "session.end":
+		sessions := h.sessions(machine)
+		ids, _ := array(v("sessionIds"))
+		names := make([]string, 0, len(ids))
+		for _, id := range ids {
+			var found any = undefined
+			for _, x := range sessions {
+				if jsEq(get(x, "sessionId"), id) {
+					found = x
+					break
+				}
+			}
+			name := pick(found, "title")
+			if name == "" {
+				name = pick(found, "name")
+			}
+			if name == "" {
+				name = jsString(id)
+			}
+			names = append(names, name)
+		}
+		return jsSlice(strings.Join(names, ", "), 300)
+	case "session.stopTask":
+		taskID := v("taskId")
+		if !defined(taskID) {
+			return "[all]"
+		}
+		background, _ := array(get(h.session(machine, v("sessionId")), "background"))
+		for _, task := range background {
+			if jsEq(get(task, "id"), taskID) {
+				kind := ""
+				if k := get(task, "kind"); defined(k) {
+					kind = jsString(k)
+				}
+				return fmt.Sprintf("%s [%s]", jsSlice(strOr(get(task, "title")), 300), kind)
+			}
+		}
+		return jsString(taskID)
+	case "worktree.remove":
+		path := s("path")
+		var inside []string
+		for _, x := range h.sessions(machine) {
+			cwd, ok := str(get(x, "cwd"))
+			if !ok || cwd != path && !strings.HasPrefix(cwd, path+"/") {
+				continue
+			}
+			name := pick(x, "name")
+			if name == "" {
+				name = pick(x, "title")
+			}
+			if name == "" {
+				name = jsSlice(strOr(get(x, "sessionId")), 8)
+			}
+			inside = append(inside, name)
+		}
+		branch, force, sessions := "", "", ""
+		if b, ok := str(v("branch")); ok && b != "" {
+			branch = "[branch: " + jsSlice(b, 100) + "]"
+		}
+		if truthy(v("force")) {
+			force = "[force]"
+		}
+		if len(inside) > 0 {
+			sessions = "[sessions: " + jsSlice(strings.Join(inside, ", "), 300) + "]"
+		}
+		return join(jsSlice(path, 300), branch, force, sessions, tagged("via", "[via: %s]"))
+	case "daemon.update":
+		from := "?"
+		if d, ok := str(get(h.machines[machine], "daemonVersion")); ok {
+			from = d
+		}
+		return from + " → " + s("version")
+	}
+	return ""
+}
+
+// unsupported is the error to show for a command that asks for more than the working server's gasho-daemon can do,
+// or "".
+func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) string {
+	m, known := h.machines[machine]
+	known = known && hasMachine
+	mf := func(k string) any {
+		if !known {
+			return undefined
+		}
+		return get(m, k)
+	}
+	daemonVersion := strOr(mf("daemonVersion"))
+	t := strOr(cmd["type"])
+	old := func(what string) string { return "この working server の gasho-daemon は古いため、" + what }
+	switch t {
+	case "daemon.update":
+		update := mf("update")
+		if truthy(get(update, "canUpdate")) {
+			return ""
+		}
+		if reason, ok := str(get(update, "reason")); ok {
+			return reason
+		}
+		return updateTooOld
+	case "session.launch":
+		if strOr(cmd["agent"]) == "codex" && known {
+			codex := get(mf("agents"), "codex")
+			if !truthy(codex) {
+				codex = undefined
+			}
+			if !truthy(get(codex, "canLaunch")) {
+				if defined(codex) {
+					return "この working server の gasho-daemon は古いため、Codex のセッションを起動できません。gasho-daemon を更新してください。"
+				}
+				return "この working server では Codex を使えません。Codex を入れて、gasho-daemon を更新してください。"
+			}
+		}
+	case "file.write":
+		if !known || versionAtLeast(daemonVersion, filesSince[0], filesSince[1]) {
+			return ""
+		}
+		return filesTooOld
+	case "repo.register", "repo.unregister":
+		if !truthy(mf("connected")) || truthy(mf("repos")) {
+			return ""
+		}
+		return old("リポジトリを登録できません。gasho-daemon を更新してください。")
+	case "worktree.remove":
+		if !known || truthy(mf("canRemoveWorktree")) {
+			return ""
+		}
+		return old("worktree を削除できません。gasho-daemon を更新してください。")
+	case "session.end":
+		if !known || truthy(mf("canEnd")) {
+			return ""
+		}
+		return old("Gasho の外で開いている会話を終了できません。gasho-daemon を更新してください。")
+	case "session.skills":
+		if !known || truthy(mf("canListSkills")) {
+			return ""
+		}
+		return old("スキルの候補を出せません。gasho-daemon を更新してください。")
+	case "session.history", "session.resume":
+		if !known || truthy(mf("canResume")) {
+			return ""
+		}
+		return old("過去の会話を一覧にも開き直しもできません。gasho-daemon を更新してください。")
+	case "permission.answer":
+		if strOr(cmd["decision"]) == "deny" {
+			break
+		}
+		r := undefined
+		if hasMachine {
+			r = h.permissionRequest(machine, get(cmd, "sessionId"), get(cmd, "permissionId"))
+		}
+		tool := strOr(get(r, "toolName"))
+		if tool == "AskUserQuestion" {
+			if !truthy(get(r, "questions")) {
+				return old("Gasho からは質問に答えられません。端末か公式アプリで答えてください。")
+			}
+			if answers, ok := array(get(cmd, "answers")); !ok || len(answers) == 0 {
+				return "質問には、選んだ答えを添えて答えてください。画面を読み込み直すと、答えを選べます。"
+			}
+		}
+		if tool == "ExitPlanMode" && !defined(get(r, "plan")) {
+			return old("Gasho からは計画を承認できません。端末か公式アプリで答えてください。")
+		}
+		return ""
+	case "session.rename", "session.fork", "session.remove":
+		if !known || versionAtLeast(daemonVersion, sessionActionsSince[0], sessionActionsSince[1]) {
+			return ""
+		}
+		return old("セッションの名前の変更、フォーク、削除を扱えません。gasho-daemon を更新してください。")
+	}
+	trust := t == "session.launch" && truthy(get(cmd, "trust"))
+	if t == "folder.create" || t == "repo.clone" || trust {
+		if !known || versionAtLeast(daemonVersion, folderActionsSince[0], folderActionsSince[1]) {
+			return ""
+		}
+		if t == "session.launch" {
+			return old("Gasho からフォルダーを信頼できません。gasho-daemon を更新してください。")
+		}
+		return old("フォルダーの作成と clone を扱えません。gasho-daemon を更新してください。")
+	}
+	if t != "session.input" {
+		return ""
+	}
+	var have []string
+	if list, ok := array(mf("features")); ok {
+		for _, f := range list {
+			if s, ok := str(f); ok {
+				have = append(have, s)
+			}
+		}
+	} else {
+		have = legacyFeatures(daemonVersion)
+	}
+	files, _ := array(get(cmd, "files"))
+	var missing []string
+	for _, x := range []struct {
+		asked   bool
+		feature string
+		name    string
+	}{
+		{defined(get(cmd, "model")), "model", "モデル"},
+		{defined(get(cmd, "effort")), "effort", "Effort"},
+		{defined(get(cmd, "ultracode")), "ultracode", "Ultracode"},
+		{len(files) > 0, "files", "ファイルの添付"},
+	} {
+		if x.asked && !slices.Contains(have, x.feature) {
+			missing = append(missing, x.name)
+		}
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	return old("次のものを扱えません：" + strings.Join(missing, "、") + "。gasho-daemon を更新してください。")
+}
+
+func (h *Hub) onClientClose(c *conn) {
+	h.removeClient(c)
+	delete(h.presence, c)
+	for id, x := range h.commands {
+		if x.client == c {
+			delete(h.commands, id)
+		}
+	}
+	for id, r := range h.pending {
+		if r.client == c {
+			delete(h.pending, id)
+		}
+	}
+	h.onPluginClientClose(c)
+}
+
+// ---- devices ----
+
+// checkRevocations closes connections of devices revoked elsewhere (the command line), and takes their machines off
+// the browsers.
+func (h *Hub) checkRevocations() error {
+	ids := slices.Clone(h.order)
+	for _, c := range h.clients {
+		if !slices.Contains(ids, c.device) {
+			ids = append(ids, c.device)
+		}
+	}
+	revoked, err := store.RevokedSince(h.ctx, ids)
+	if err != nil || len(revoked) == 0 {
+		return err
+	}
+	return h.disconnectRevoked(revoked)
+}
+
+func (h *Hub) disconnectRevoked(ids []string) error {
+	for _, id := range ids {
+		if d := h.daemons[id]; d != nil {
+			delete(h.daemons, id)
+			if h.daemonConns[d] {
+				h.close(d, CloseInvalidCredentials, "registration revoked")
+			}
+		}
+		for _, c := range slices.Clone(h.clients) {
+			if c.device != id {
+				continue
+			}
+			h.removeClient(c)
+			h.close(c, CloseUnauthorized, "registration revoked")
+			delete(h.presence, c)
+			h.onPluginClientClose(c)
+		}
+		delete(h.memory, id)
+		delete(h.usageReads, id)
+		delete(h.usage, id)
+		delete(h.usageAnswered, id)
+		delete(h.tellTokenDays, id)
+		if h.removeMachine(id) {
+			const gone = "working server の登録が外されました。"
+			h.failPending(func(r *pendingRequest) bool { return jsEq(r.machine, id) }, gone)
+			h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
+			// TODO(Gasho.Hub#13): the reads of media under way on it fail (fail_media).
+			h.broadcast(map[string]any{"type": "machine.removed", "id": id})
+			if err := h.onPluginDaemonClose(id); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// ---- helpers ----
+
+// nameWorktree names a worktree of a machine, or takes its name away, for every browser.
+func (h *Hub) nameWorktree(machine string, dir, name any) (map[string]any, error) {
+	if wrong := folderError(dir); wrong != "" {
+		return failed(wrong), nil
+	}
+	given, wrong := worktreeNameOf(name)
+	if wrong != "" {
+		return failed(wrong), nil
+	}
+	if err := store.SetWorktreeName(h.ctx, machine, strOr(dir), given); err != nil {
+		return nil, err
+	}
+	names, err := store.WorktreeNames(h.ctx, machine)
+	if err != nil {
+		return nil, err
+	}
+	if m := h.machines[machine]; m != nil {
+		if names == nil {
+			delete(m, "worktreeNames")
+		} else {
+			m["worktreeNames"] = names
+		}
+	}
+	h.broadcastMachine(machine)
+	return succeeded(), nil
+}
+
+// readUsage asks a working server to read its plan usage again, unless what is known is younger than maxAgeMs or a
+// read is under way.
+func (h *Hub) readUsage(id string, maxAgeMs float64) {
+	daemon := h.daemons[id]
+	if daemon == nil {
+		return
+	}
+	if _, reading := h.usageReads[id]; reading || !truthy(get(h.machines[id], "canReadUsage")) {
+		return
+	}
+	known, has := h.usage[id]
+	maxAge := maxAgeMs
+	if has && truthy(get(known, "error")) {
+		maxAge = math.Min(maxAgeMs, 60_000)
+	}
+	if answered, ok := h.usageAnswered[id]; ok && float64(now()-answered) < math.Max(maxAge, 0) {
+		return
+	}
+	h.timers++
+	generation := h.timers
+	h.after(UsageWait, func() { h.usageTimedOut(id, generation) })
+	h.usageReads[id] = generation
+	reading := map[string]any{}
+	if k, ok := known.(map[string]any); ok {
+		reading = clone(k)
+	}
+	reading["reading"] = true
+	h.usage[id] = reading
+	h.broadcast(map[string]any{"type": "machine.usage", "machine": id, "usage": reading})
+	h.send(daemon, map[string]any{"type": "usage.get"})
+}
+
+func (h *Hub) usageTimedOut(id string, generation uint64) {
+	if g, ok := h.usageReads[id]; !ok || g != generation {
+		return
+	}
+	delete(h.usageReads, id)
+	h.usageAnswered[id] = now()
+	known := undefined
+	if u := get(h.usage[id], "usage"); truthy(u) {
+		known = u
+	}
+	h.setUsage(id, obj("usage", known, "error", "使用量の上限を、時間内に読めませんでした。"))
+}
+
+// setUsage tells every browser what is known of a working server's plan usage; a read under way is over.
+func (h *Hub) setUsage(id string, usage map[string]any) {
+	delete(h.usageReads, id)
+	delete(usage, "reading")
+	h.usage[id] = usage
+	h.broadcast(map[string]any{"type": "machine.usage", "machine": id, "usage": usage})
+}
+
+// forgetMemory stops telling a working server's memory, to the browsers too, when it was known.
+func (h *Hub) forgetMemory(id string) {
+	if _, ok := h.memory[id]; ok {
+		delete(h.memory, id)
+		h.broadcast(map[string]any{"type": "machine.memory", "machine": id})
+	}
+}
+
+func (h *Hub) failRequest(r *pendingRequest, e string) {
+	var msg map[string]any
+	switch {
+	case r.kind == graphRequest:
+		msg = obj("type", "git.graph", "machine", r.machine, "sessionId", r.sessionID, "repo", r.repo, "error", e)
+	case (r.kind == dirRequest || r.kind == fileRequest) && defined(r.path):
+		kind := "dir"
+		if r.kind == fileRequest {
+			kind = "file"
+		}
+		msg = obj("type", kind, "machine", r.machine, "sessionId", r.sessionID, "path", r.path, "error", e)
+	default:
+		msg = obj("type", "transcript.page", "machine", r.machine, "sessionId", r.sessionID,
+			"entries", []any{}, "start", 0, "total", 0, "error", e)
+	}
+	h.send(r.client, msg)
+}
+
+func (h *Hub) failPending(match func(*pendingRequest) bool, e string) {
+	var ids []string
+	for id, r := range h.pending {
+		if match(r) {
+			ids = append(ids, id)
+		}
+	}
+	// In the order they were made, as the TypeScript gasho-hub's Map keeps them.
+	slices.SortFunc(ids, func(a, b string) int { return int(h.pending[a].seq) - int(h.pending[b].seq) })
+	for _, id := range ids {
+		r := h.pending[id]
+		delete(h.pending, id)
+		h.failRequest(r, e)
+	}
+}
+
+func (h *Hub) failCommands(match func(*pendingCommand) bool, e string) {
+	var ids []string
+	for id, c := range h.commands {
+		if match(c) {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b string) int { return int(h.commands[a].seq) - int(h.commands[b].seq) })
+	for _, id := range ids {
+		c := h.commands[id]
+		delete(h.commands, id)
+		h.send(c.client, map[string]any{"type": "command.result", "requestId": c.clientRequestID, "machine": c.machine, "result": failed(e)})
+	}
+}
+
+// posixJoin is path.posix.join(a, b) of Node.js.
+func posixJoin(a, b string) string {
+	joined := b
+	switch {
+	case a == "":
+	case b == "":
+		joined = a
+	default:
+		joined = a + "/" + b
+	}
+	absolute := strings.HasPrefix(joined, "/")
+	var parts []string
+	for _, p := range strings.Split(joined, "/") {
+		switch p {
+		case "", ".":
+		case "..":
+			if len(parts) > 0 && parts[len(parts)-1] != ".." {
+				parts = parts[:len(parts)-1]
+			} else if !absolute {
+				parts = append(parts, "..")
+			}
+		default:
+			parts = append(parts, p)
+		}
+	}
+	body := strings.Join(parts, "/")
+	trailing := ""
+	if strings.HasSuffix(joined, "/") && body != "" {
+		trailing = "/"
+	}
+	switch {
+	case absolute:
+		return "/" + body + trailing
+	case body == "":
+		return "."
+	}
+	return body + trailing
+}
