@@ -244,8 +244,6 @@ jobs:
     if: needs.changes.outputs.darwin == 'true'
     runs-on: macos-15
     timeout-minutes: 90
-    env:
-      GASHO_NATIVE_REQUIRED: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -280,8 +278,12 @@ jobs:
           path: dist/web
       - name: package
         run: node scripts/pack.ts
+        env:
+          GASHO_NATIVE_REQUIRED: "1"
       - name: tarball
         run: node scripts/check-release.ts
+        env:
+          GASHO_NATIVE_REQUIRED: "1"
       - name: install.sh
         run: sh scripts/check-install.sh dist/release
       - name: a machine without gasho-hub again
