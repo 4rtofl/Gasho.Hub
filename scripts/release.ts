@@ -23,7 +23,9 @@
 // The steps after plan read the plan from $PLAN. In GitHub Actions, plan and commit write their results to
 // $GITHUB_OUTPUT. The program for each machine is built before pack (scripts/native.ts), and the screen
 // (scripts/web.ts, from the commit in web/COMMIT), from the commit the plan chose (ref), with the version apply wrote.
-// With HUB_PRERELEASE=true (the Actions variable), the release is a pre-release.
+// With HUB_PRERELEASE=true (the Actions variable), the release is a pre-release. What a pull request's description says
+// under its heading "## リリースの文" (up to the next heading of that level) goes into the release that has it, under
+// the list of pull requests: what those who update need to know (a port to open, a version to go through first).
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -95,6 +97,25 @@ export interface Pull {
   number: number;
   title: string;
   labels: string[];
+  /** The pull request's description (null when it has none). */
+  body?: string | null;
+}
+
+/** The heading of a pull request's description whose section goes into the release. */
+export const NOTES_HEADING = "リリースの文";
+
+/** The section of a pull request's description under "## リリースの文", trimmed; "" when it has none. */
+export function notesSection(body: string | null | undefined): string {
+  const lines = (body ?? "").replace(/\r\n/g, "\n").split("\n");
+  const start = lines.findIndex((l) => l.trim() === `## ${NOTES_HEADING}`);
+  if (start < 0) return "";
+  const rest = lines.slice(start + 1);
+  let fenced = false;
+  const end = rest.findIndex((l) => {
+    if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
+    return !fenced && /^#{1,2}\s/.test(l);
+  });
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
 }
 
 /** What a release says: how the version went up, and the pull requests merged since the tag before it. */
@@ -104,7 +125,9 @@ export function releaseNotes(version: string, from: string | undefined, pulls: P
   const minor = parseVersion(version)[1] !== parseVersion(from)[1];
   const why = minor ? `機能の追加${features.length ? `。${FEATURE_LABEL}: ${features.join(", ")}` : ""}` : "修正";
   const list = pulls.length ? pulls.map((p) => `- #${p.number} ${p.title}`).join("\n") : "なし（main に直接入った変更）";
-  return `gasho-hub ${from} → ${version}（${why}）\n\n## マージした PR\n\n${list}\n`;
+  const notes = pulls.map((p) => ({ p, text: notesSection(p.body) })).filter((n) => n.text !== "");
+  const told = notes.map((n) => (notes.length > 1 ? `### #${n.p.number} ${n.p.title}\n\n${n.text}` : n.text)).join("\n\n");
+  return `gasho-hub ${from} → ${version}（${why}）\n\n## マージした PR\n\n${list}\n${told ? `\n## お知らせ\n\n${told}\n` : ""}`;
 }
 
 function makePlan(): Plan {
@@ -159,7 +182,7 @@ function pullRequests(range: string): Pull[] {
   const shas = git("log", "--format=%H", range, "--", ...SOURCES).split("\n").filter(Boolean);
   const pulls = new Map<number, Pull>();
   for (const sha of shas) {
-    const args = ["api", `repos/{owner}/{repo}/commits/${sha}/pulls`, "--jq", "[.[] | select(.merged_at != null) | {number, title, labels: [.labels[].name]}]"];
+    const args = ["api", `repos/{owner}/{repo}/commits/${sha}/pulls`, "--jq", "[.[] | select(.merged_at != null) | {number, title, labels: [.labels[].name], body}]"];
     const gh = spawnSync("gh", args, { cwd: ROOT, encoding: "utf8" });
     if (gh.status !== 0) {
       if (/No commit found/.test(gh.stderr)) {
