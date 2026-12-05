@@ -128,7 +128,7 @@ gasho-web は自分の常駐（ログインやマシンの起動で始まる）�
 
 1. 画面を配る版から来て、`web-release/` にも、入った gasho-web（`~/.local/share/gasho/web/current`）にも gasho-web が無ければ、ポートを取らずに止まり、前の版に戻る（理由に 1.1.0 からの上げ方を書く）
 2. 自分のポート（7742）を取ったあと、`web-release/` の gasho-web を `gasho-web install` で入れる（gasho-web の `~/.local/share/gasho/web/` と常駐の設定を置き、7740 で起動する）。gasho-web が答えなければ、常駐を有効にし直して `gasho-web service install` で始める
-3. gasho-web が 7740 で答え、`/.well-known/gasho-hub` が自分のポートを言うのを確かめてから、`web-release/` を消す。gasho-web の常駐が始まらない、答えない、ほかのポートを言うときは、理由を残して gasho-web を止め、自分も止まる。次の起動で前の版に戻り、前の版がまた 7740 で画面を配る
+3. gasho-web が 7740 で答え、`/.well-known/gasho-hub` が教える URL がこの Gasho サーバーに届くのを確かめてから、`web-release/` を消す。届くかどうかは、ポートの番号ではなく、その URL の `/api/health` へ実際につないで確かめる（Tailscale Serve などの中継を挟み、web.env の `GASHO_HUB_URL` が `https://<名前>.ts.net:8443` のように別のポートを指していてもよい。4rtofl/Gasho.Hub#36）。gasho-hub は起動ごとに乱数のしるしをメモリーに持ち、それをヘッダー `X-Gasho-Hub-Self` に付けて尋ねる。しるしが合えば `/api/health` は `"self": true` を足して答える。この答えだけは `GASHO_ALLOW_NETS` の確かめの前に返すので、中継の接続元が許されていなくても確かめは通る（しるしは答えに出さないので、外から分かるのは、当てたしるしが合ったかどうかだけ）。起動の直後は 30 秒ほど尋ね直し、転送（3xx）は追わない。gasho-web が loopback に 403 で答えるときは確かめない。gasho-web の常駐が始まらない、答えない、教える URL につながらない、その先が別の Gasho サーバーのときは、理由を残して gasho-web を止め、自分も止まる。次の起動で前の版に戻り、前の版がまた 7740 で画面を配る
 
 その版の試しの期間に、画面を配る版へ移ってうまく起動せずに戻ってきたときは、一度だけ gasho-web の常駐を有効にし直して始めます（止めたあとなので）。
 

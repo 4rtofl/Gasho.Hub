@@ -190,7 +190,8 @@ jobs:
   # leaves the screen to gasho-web (scripts/next-release.ts builds both): they and gasho-web's release are served as
   # gasho.4rtofl.org/hub/ and /web/ serve them (scripts/serve-releases.ts). 1.1.0 is installed with its install.sh,
   # and a browser asks the service's gasho-hub to update (hub.update): a release that does not match, or no gasho-web,
-  # changes nothing; a gasho-web that is wrong on the trial goes back to 1.1.0 with its screen; the update moves the
+  # changes nothing; a gasho-web that is wrong on the trial goes back to 1.1.0 with its screen; the update, gasho-web
+  # telling of a relay before the Gasho server on another port (scripts/fake-relay.ts, as Tailscale Serve is), moves the
   # Gasho server to 7742 and gasho-web serves the screen on 7740; going back stops gasho-web. macOS: the darwin-arm64
   # job.
   update:
