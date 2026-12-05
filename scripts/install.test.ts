@@ -1,7 +1,8 @@
 // install.sh and how a release fills it in (pack.ts): node --test scripts/
 //
 // install.sh runs here against a release made up in a temporary folder (GASHO_HUB_RELEASES=file://…), whose
-// gasho-hub only prints what it was given: nothing is installed. uname is faked through PATH for other machines.
+// gasho-hub only prints what it was given, and gasho-web's install.sh (GASHO_WEB_RELEASES=file://…), which only says it
+// ran: nothing is installed. uname is faked through PATH for other machines.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -37,28 +38,32 @@ interface Made {
   releases: string;
   script: string;
   log: string;
+  /** What gasho-web's install.sh wrote when it ran. */
+  webLog: string;
 }
 
 /** A release of `version` for this machine in <dir>/releases/<version>/, and its install.sh. */
-function makeRelease(version: string, o: { exit?: number; badSha?: boolean } = {}): Made {
+function makeRelease(version: string, o: { exit?: number; badSha?: boolean; webExit?: number } = {}): Made {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-install-test-"));
   made.push(dir);
   const log = path.join(dir, "ran.log");
   const unpacked = path.join(dir, "unpacked");
-  fs.mkdirSync(path.join(unpacked, "web"), { recursive: true });
-  fs.writeFileSync(path.join(unpacked, "web", "index.html"), "<!doctype html>");
+  fs.mkdirSync(unpacked, { recursive: true });
   // Says how it was run.
   fs.writeFileSync(path.join(unpacked, "gasho-hub"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${log}"\nexit ${o.exit ?? 0}\n`, { mode: 0o755 });
   const releases = path.join(dir, "releases");
   fs.mkdirSync(path.join(releases, version), { recursive: true });
   const file = `gasho-hub-${here}.tar.gz`;
   const tarball = path.join(releases, version, file);
-  const tar = spawnSync("tar", ["-czf", tarball, "-C", unpacked, "gasho-hub", "web"]);
+  const tar = spawnSync("tar", ["-czf", tarball, "-C", unpacked, "gasho-hub"]);
   assert.equal(tar.status, 0, String(tar.stderr));
   const sha = o.badSha ? "0".repeat(64) : crypto.createHash("sha256").update(fs.readFileSync(tarball)).digest("hex");
   const script = path.join(dir, "install.sh");
-  fs.writeFileSync(script, installScript(template, { version, platforms: { [here]: { file, sha256: sha, size: 0 } } }));
-  return { dir, releases, script, log };
+  fs.writeFileSync(script, installScript(template, { version, gashoWeb: true, platforms: { [here]: { file, sha256: sha, size: 0 } } }));
+  const webLog = path.join(dir, "web.log");
+  fs.mkdirSync(path.join(dir, "web"));
+  fs.writeFileSync(path.join(dir, "web", "install.sh"), `printf '%s\n' "$GASHO_WEB_RELEASES" > "${webLog}"\nexit ${o.webExit ?? 0}\n`);
+  return { dir, releases, script, log, webLog };
 }
 
 function runScript(m: Made, args: string[], env: Record<string, string> = {}) {
@@ -68,7 +73,7 @@ function runScript(m: Made, args: string[], env: Record<string, string> = {}) {
   return spawnSync("sh", ["-s", "--", ...args], {
     input: fs.readFileSync(m.script),
     encoding: "utf8",
-    env: { ...process.env, GASHO_HUB_RELEASES: `file://${m.releases}`, TMPDIR: tmp, ...env },
+    env: { ...process.env, GASHO_HUB_RELEASES: `file://${m.releases}`, GASHO_WEB_RELEASES: `file://${m.dir}/web`, TMPDIR: tmp, ...env },
   });
 }
 
@@ -81,16 +86,34 @@ test("install.sh downloads the release of this machine, checks it, and runs its 
   assert.match(r.stdout, new RegExp(`downloading gasho-hub 1.0.0 for ${here} from file://.*/1.0.0/gasho-hub-${here}.tar.gz`));
   assert.match(r.stdout, /checked its SHA-256/);
   assert.deepEqual(fs.readFileSync(m.log, "utf8").split("\n"), ["install", "--flag", "a b", ""]);
+  // Then gasho-web's install.sh, from the same place it downloads from.
+  assert.equal(fs.readFileSync(m.webLog, "utf8"), `file://${m.dir}/web\n`);
+  assert.match(r.stdout, /installing gasho-web \(the screen\) with file:\/\/.*\/web\/install.sh/);
   // The temporary folder is gone.
   assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
 });
 
-test("install.sh ends as gasho-hub install ends, and cleans up", { skip: !supported }, () => {
+test("install.sh ends as gasho-hub install ends, and cleans up; gasho-web is not installed then", { skip: !supported }, () => {
   const m = makeRelease("1.0.0", { exit: 2 });
   const r = runScript(m, []);
   assert.equal(r.status, 2);
   assert.deepEqual(fs.readFileSync(m.log, "utf8").split("\n"), ["install", ""]);
+  assert.equal(fs.existsSync(m.webLog), false);
   assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
+});
+
+test("gasho-hub stays installed when gasho-web is not, and install.sh says how to install it", { skip: !supported }, () => {
+  const failing = makeRelease("1.0.0", { webExit: 1 });
+  // Not released yet: gasho-web's install.sh is not there.
+  const missing = makeRelease("1.0.0");
+  fs.rmSync(path.join(missing.dir, "web", "install.sh"));
+  for (const m of [failing, missing]) {
+    const r = runScript(m, []);
+    assert.equal(r.status, 1);
+    assert.deepEqual(fs.readFileSync(m.log, "utf8").split("\n"), ["install", ""]);
+    assert.match(r.stderr, /gasho-hub 1\.0\.0 は入りましたが、画面はまだ入っていません。curl -fsSL file:\/\/.*\/web\/install\.sh \| sh で入れてください。/);
+    assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
+  }
 });
 
 test("a tarball whose SHA-256 does not match is not unpacked nor run", { skip: !supported }, () => {
@@ -122,6 +145,7 @@ test("GASHO_HUB_VERSION runs the install.sh of that version in its place, with t
   assert.match(r.stdout, /downloading install.sh of gasho-hub 1.1.0 from file:\/\/.*\/1.1.0\/install.sh/);
   assert.match(r.stdout, new RegExp(`downloading gasho-hub 1.1.0 for ${here} from file://.*/1.1.0/gasho-hub-${here}.tar.gz`));
   assert.deepEqual(fs.readFileSync(old.log, "utf8").split("\n"), ["install", "--flag", ""]);
+  assert.equal(fs.readFileSync(m.webLog, "utf8"), `file://${m.dir}/web\n`);
   assert.equal(fs.existsSync(m.log), false);
   assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
 

@@ -188,7 +188,6 @@ func HubPortSaid(ctx context.Context, port int) (int, error) {
 // says where the Gasho server is. log takes what it says.
 func Ensure(ctx context.Context, l install.Layout, webPort, hubPort int, log func(string)) error {
 	prepared, hasPrepared := Find(l)
-	answering := false
 	if hasPrepared {
 		log(fmt.Sprintf("installing gasho-web %s from %s", prepared.Version, prepared.Dir))
 		if err := runLogged(ctx, []string{prepared.Program(), "install"}, prepared.Dir, InstallTimeout, log); err != nil {
@@ -197,13 +196,12 @@ func Ensure(ctx context.Context, l install.Layout, webPort, hubPort int, log fun
 				return fmt.Errorf("gasho-web %s を入れられませんでした：%v", prepared.Version, err)
 			}
 			log(fmt.Sprintf("gasho-web %s did not take over, the version before runs: %v", prepared.Version, err))
-			answering = true
-		} else {
-			// Its service is started by install, on a port that is free now.
-			answering = Answers(ctx, webPort, AnswerTimeout)
 		}
 	}
-	if !answering && !Answers(ctx, webPort, 0) {
+	// Not answering (yet): its service, stopped and disabled as this Gasho server went back to a version that served the
+	// screen, is not started again by an install of the version installed already. `service install` starts it, or
+	// restarts it when it runs already.
+	if !Answers(ctx, webPort, 0) {
 		program, ok := Installed()
 		if !ok {
 			return fmt.Errorf("gasho-web が入っていません（%s）。%s で入れてください。", filepath.Join(WebRoot(), "current"), InstallCommand())

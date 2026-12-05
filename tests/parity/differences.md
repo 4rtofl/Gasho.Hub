@@ -80,3 +80,13 @@ gasho-web が別のポートで配る画面を受け入れるため（Gasho.Hub#
 - 許していないオリジンのページからの、Cookie つきの `/api/`・`/plugins/`・`/media/` の要求は 403 で断ります（`/api/` は `{"error":"cross-origin request"}`、`Origin` が読めなければ `{"error":"bad origin"}`）。TypeScript 版は、変更（`checkSameOrigin`）のほかは答えます（ブラウザーが、CORS のヘッダーの無い答えをページに読ませないだけ）。
 
 試験の場面は、ほかのオリジンからは、Cookie つきの変更（`POST /api/pairing-codes`、Origin `http://evil.example`）だけを送ります。その答えは TypeScript 版と同じ 403 の `cross-origin request` なので、外すものはありません。
+
+## 画面は gasho-web が配る
+
+1.2.0 から、画面は gasho-web が配り（Gasho.Hub#29、Gasho.Epic#4）、Laravel Go 版は画面を同梱しません。TypeScript 版とは次のところが違います。
+
+- 画面のファイル（`GASHO_WEB_DIST`）を配りません。`/api/`・`/ws/`・`/plugins/`・`/media/`・`/.well-known/` のほかのパスには、gasho-web（開いたホスト名の `GASHO_WEB_PORT`、既定 7740）へのリンクの小さな HTML を返します。転送はしません。拡張子のあるパス（前の画面が求めるファイル）は 404 の `not found` です。
+- 画面のビルド（`build.json`）を見ないので、ServerInfo に `web` が無く、ビルドし直しても `server` を送りません。
+- 既定のポートは 7742 です（TypeScript 版は 7740）。試験はどちらにも `GASHO_HUB_PORT` を渡すので、答えは変わりません。
+
+画面を配ることを確かめる場面（`server.test.ts:190`、`cli.ts:100`）は、Laravel Go 版では比べずに飛ばします（`scenario` の `notInGo`）。記録はそのまま残します。Laravel Go 版の答えは Go のテスト（`go/internal/serve/serve_test.go`、`go/internal/files/moved_test.go`）で確かめます。

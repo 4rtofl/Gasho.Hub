@@ -2,8 +2,8 @@
 // tests compare against (tests/parity/ts-hub/COMMIT), as its apps/hub/scripts/pack.ts did, and puts it where its own
 // `service install` finds it already installed: <GASHO_HUB_HOME>/versions/<version>/node_modules/@4rtofl/gasho-hub,
 // with ws beside it. Then its `service install` sets it up as a machine running the TypeScript gasho-hub has it: the
-// checks of the move from it (scripts/check-install.sh, scripts/check-update.sh) start from there. Its screen is the one
-// in dist/web (scripts/web.ts). It prints the version.
+// checks of the move from it (scripts/check-install.sh, scripts/check-update.sh) start from there. Its screen is a stand-in
+// (stubScreen): the screen is gasho-web's now (Gasho.Hub#29). It prints the version.
 //
 //   node scripts/ts-hub-package.ts             fetches from GitHub (GASHO_REPO overrides it, such as a local clone)
 //   node scripts/ts-hub-package.ts --no-service    lays it out only
@@ -15,7 +15,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ROOT } from "./native.ts";
-import { WEB_DIR } from "./pack.ts";
 
 const COMMIT = fs.readFileSync(path.join(ROOT, "tests", "parity", "ts-hub", "COMMIT"), "utf8").trim();
 const SRC = path.join(ROOT, "target", "ts-hub-package", COMMIT);
@@ -50,6 +49,13 @@ function build(repo: string): { pkg: string; version: string } {
   return { pkg, version };
 }
 
+/** A stand-in for the screen of a version that serves one: index.html and build.json, in web. */
+export function stubScreen(web: string, build: string): void {
+  fs.mkdirSync(web, { recursive: true });
+  fs.writeFileSync(path.join(web, "index.html"), "<!doctype html><title>Gasho</title>\n");
+  fs.writeFileSync(path.join(web, "build.json"), `${JSON.stringify({ build })}\n`);
+}
+
 function main(): void {
   const { pkg, version } = build(process.env.GASHO_REPO || "https://github.com/4rtofl/Gasho.git");
   const root = process.env.GASHO_HUB_HOME || path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "gasho", "hub");
@@ -58,7 +64,7 @@ function main(): void {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(into), { recursive: true });
   fs.cpSync(pkg, into, { recursive: true });
-  fs.cpSync(WEB_DIR, path.join(into, "web"), { recursive: true });
+  stubScreen(path.join(into, "web"), `hub-${version}`);
   fs.cpSync(path.join(SRC, "node_modules", "ws"), path.join(dir, "node_modules", "ws"), { recursive: true });
   fs.writeFileSync(path.join(dir, "package.json"), `${JSON.stringify({ private: true, description: `gasho-hub ${version}` }, null, 2)}\n`);
   if (!process.argv.includes("--no-service")) {

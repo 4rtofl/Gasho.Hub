@@ -193,8 +193,8 @@ func (*Pair) Run(ctx context.Context, c *console.Console) error {
 	}
 	_, err = fmt.Fprintf(c.Stdout(), `registration code: %s
 valid until %s (single use)
-- browser: open the Gasho server and enter the code
-- working server: npx @4rtofl/gasho-daemon register --server http://<this server>:7740 --code <code>
+- browser: open the screen (gasho-web, http://<this server>:7740) and enter the code
+- working server: npx @4rtofl/gasho-daemon register --server http://<this server>:7742 --code <code>
 `, p.Code, LocalTime(p.ExpiresAt))
 	return err
 }

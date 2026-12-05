@@ -58,8 +58,9 @@ func started(t *testing.T) {
 	pid := filepath.Join(t.TempDir(), "pid")
 	t.Setenv("FAKE_GASHO_WEB_PID", pid)
 	t.Cleanup(func() {
-		if data, err := os.ReadFile(pid); err == nil {
-			if n, err := strconv.Atoi(string(data)); err == nil {
+		data, _ := os.ReadFile(pid)
+		for _, line := range strings.Fields(string(data)) {
+			if n, err := strconv.Atoi(line); err == nil {
 				_ = syscall.Kill(n, syscall.SIGTERM)
 			}
 		}

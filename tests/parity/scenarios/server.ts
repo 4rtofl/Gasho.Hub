@@ -6,6 +6,9 @@ import { scenario } from "../lib/scenario.ts";
 
 const json = { "content-type": "application/json" };
 
+/** gasho-web serves the screen (Gasho.Hub#29, Gasho.Epic#4): differences.md. */
+const SCREEN = "the screen is gasho-web's";
+
 scenario("server.test.ts:71", "a browser registers with a code, gets a cookie, and can then use the API", async (s) => {
   const hub = await s.hub();
   await s.http(hub, "GET", "/api/me");
@@ -102,7 +105,7 @@ scenario("server.test.ts:190", "only the hashed files under assets/ are cached f
     fs.chmodSync(path.join(dist, "locked.txt"), 0);
     await s.http(hub, "GET", "/locked.txt");
   }
-});
+}, { notInGo: SCREEN });
 
 scenario("server.test.ts:235", "settings left empty in hub.env take their defaults", async (s) => {
   const hub = await s.hub({ start: false });
@@ -145,4 +148,4 @@ scenario("cli.ts:100", "pages are told when the screen it serves is rebuilt (its
   fs.writeFileSync(path.join(web, "build.json"), JSON.stringify({ build: "b2" }));
   await c.next("server");
   await new Promise((r) => setTimeout(r, 1000));
-});
+}, { notInGo: SCREEN });

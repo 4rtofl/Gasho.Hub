@@ -21,8 +21,8 @@
 //   node scripts/release.ts notes <tag>   prints what the release of <tag> says (to look at it by hand)
 //
 // The steps after plan read the plan from $PLAN. In GitHub Actions, plan and commit write their results to
-// $GITHUB_OUTPUT. The program for each machine is built before pack (scripts/native.ts), and the screen
-// (scripts/web.ts, from the commit in web/COMMIT), from the commit the plan chose (ref), with the version apply wrote.
+// $GITHUB_OUTPUT. The program for each machine is built before pack (scripts/native.ts), from the commit the plan chose
+// (ref), with the version apply wrote. The screen is gasho-web's (4rtofl/Gasho.Web), released apart (Gasho.Hub#29).
 // With HUB_PRERELEASE=true (the Actions variable), the release is a pre-release. What a pull request's description says
 // under its heading "## リリースの文" (up to the next heading of that level) goes into the release that has it, under
 // the list of pull requests: what those who update need to know (a port to open, a version to go through first).
@@ -44,10 +44,8 @@ export const SOURCES = [
   "go/go.sum",
   "go/cmd",
   "go/internal",
-  "web/COMMIT",
   "scripts/pack.ts",
   "scripts/native.ts",
-  "scripts/web.ts",
   "scripts/install.sh",
 ];
 
