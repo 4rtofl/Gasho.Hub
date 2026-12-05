@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -64,28 +63,10 @@ func TestAPortHeldForIPv4AloneCountsAsInUse(t *testing.T) {
 	}
 }
 
-// server is the handler of `start` on a temporary hub.db and screen, with the relay's Serve given.
+// server is the handler of `start` on a temporary hub.db, with gasho-web on 7740 and the relay's Serve given.
 func server(t *testing.T, serve ws.Serve) (*httptest.Server, string) {
 	t.Helper()
 	dir := t.TempDir()
-	web := filepath.Join(dir, "web")
-	if err := os.MkdirAll(filepath.Join(web, "assets"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for name, body := range map[string]string{
-		"index.html":                 "<!doctype html>",
-		"assets/index-AbCd1234.js":   "console.log(1)",
-		"sw.js":                      "",
-		"manifest.webmanifest":       "{}",
-		"assets/clip.mp3":            "0123456789",
-		"assets/nested/deep/file.js": "x",
-	} {
-		file := filepath.Join(web, name)
-		_ = os.MkdirAll(filepath.Dir(file), 0o755)
-		if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 	a, err := app.New(filepath.Join(dir, "data", "hub.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -95,9 +76,9 @@ func server(t *testing.T, serve ws.Serve) (*httptest.Server, string) {
 		t.Fatal(err)
 	}
 	relay := &ws.Relay{Serve: serve}
-	s := httptest.NewServer(Handler(a, relay, &files.Files{WebDist: web}))
+	s := httptest.NewServer(Handler(a, relay, &files.Files{WebPort: 7740}))
 	t.Cleanup(s.Close)
-	return s, web
+	return s, dir
 }
 
 type answer struct {
@@ -151,72 +132,37 @@ func TestTheAPIAnswersHealthWithItsVersionAndNotFoundForTheRest(t *testing.T) {
 	}
 }
 
-// server.test.ts:190 (4rtofl/Gasho 3cbef57): only the hashed files under assets/ are cached for good; the browser asks
-// again for the others, and never keeps the Service Worker; a path the screen routes itself gets index.html.
-func TestTheFilesOfTheScreen(t *testing.T) {
-	s, web := server(t, nil)
-	for _, c := range []struct{ path, cache, typ, body string }{
-		{"/assets/index-AbCd1234.js", "public, max-age=31536000, immutable", "text/javascript; charset=utf-8", "console.log(1)"},
-		{"/manifest.webmanifest", "no-cache", "application/manifest+json", "{}"},
-		{"/sw.js", "no-store", "text/javascript; charset=utf-8", ""},
-		{"/sessions/x", "no-cache", "text/html; charset=utf-8", "<!doctype html>"},
-		{"/", "no-cache", "text/html; charset=utf-8", "<!doctype html>"},
-		{"/assets", "no-cache", "text/html; charset=utf-8", "<!doctype html>"},
-		{"/ws/client", "no-cache", "text/html; charset=utf-8", "<!doctype html>"},
-		{"/a%20b", "no-cache", "text/html; charset=utf-8", "<!doctype html>"},
+// gasho-web serves the screen (4rtofl/Gasho.Epic#4): a browser that opens the Gasho server is shown a link to it, on
+// the host name it opened the Gasho server with; it is not redirected. A file of the screen asked for by a page of
+// before is not found.
+func TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs(t *testing.T) {
+	s, _ := server(t, nil)
+	for _, c := range []struct{ path, host, link string }{
+		{"/", "", "http://127.0.0.1:7740/"},
+		{"/sessions/x", "gasho.example:7742", "http://gasho.example:7740/"},
+		{"/", "gasho.example", "http://gasho.example:7740/"},
+		{"/ws/client", "[::1]:7742", "http://[::1]:7740/"},
 	} {
-		a := ask(t, "GET", s.URL+c.path, nil)
-		if a.status != 200 || a.headers.Get("Cache-Control") != c.cache || a.headers.Get("Content-Type") != c.typ || a.body != c.body {
-			t.Errorf("%s: %+v", c.path, a)
-		}
-		// What the TypeScript gasho-hub answers to a request without Range stays as it was.
-		if a.headers.Get("Accept-Ranges") != "" || a.headers.Get("Last-Modified") != "" {
-			t.Errorf("%s: headers %v", c.path, a.headers)
+		a := ask(t, "GET", s.URL+c.path, map[string]string{"Host": c.host})
+		if a.status != 200 || a.headers.Get("Content-Type") != "text/html; charset=utf-8" || a.headers.Get("Cache-Control") != "no-store" ||
+			!strings.Contains(a.body, `<a href="`+c.link+`">`) || !strings.Contains(a.body, "gasho-web に移りました") {
+			t.Errorf("%s (%s): %+v", c.path, c.host, a)
 		}
 	}
-	if a := ask(t, "GET", s.URL+"/%E0%A4", nil); a.status != 400 || a.body != "bad request" {
-		t.Errorf("a path that is not decoded: %+v", a)
+	if a := ask(t, "HEAD", s.URL+"/", nil); a.status != 200 || a.body != "" {
+		t.Errorf("HEAD: %+v", a)
 	}
-	if a := ask(t, "GET", s.URL+"/%2e%2e/%2e%2e/etc/passwd", nil); a.status != 403 || a.body != "" {
-		t.Errorf("a path out of the screen: %+v", a)
+	for _, path := range []string{"/assets/index-AbCd1234.js", "/sw.js", "/manifest.webmanifest", "/index.html"} {
+		if a := ask(t, "GET", s.URL+path, nil); a.status != 404 || a.body != "not found" {
+			t.Errorf("%s: %+v", path, a)
+		}
+	}
+	if a := ask(t, "POST", s.URL+"/", nil); a.status != 405 {
+		t.Errorf("POST: %+v", a)
 	}
 	// A plugin's files are for registered browsers only.
 	if a := ask(t, "GET", s.URL+"/plugins/x/0123456789abcdef/web.js", nil); a.status != 401 || a.body != "this browser is not registered" {
 		t.Errorf("a plugin's file: %+v", a)
-	}
-	if os.Getuid() != 0 {
-		locked := filepath.Join(web, "locked.txt")
-		if err := os.WriteFile(locked, nil, 0); err != nil {
-			t.Fatal(err)
-		}
-		if a := ask(t, "GET", s.URL+"/locked.txt", nil); a.status != 500 || a.body != "internal error" || a.headers.Get("Content-Type") != "text/plain; charset=utf-8" {
-			t.Errorf("a file found but not opened: %+v", a)
-		}
-	}
-	if err := os.Remove(filepath.Join(web, "index.html")); err != nil {
-		t.Fatal(err)
-	}
-	if a := ask(t, "GET", s.URL+"/sessions/x", nil); a.status != 503 || a.body != "gasho-web is not built yet (npm run web:build)" {
-		t.Errorf("no screen: %+v", a)
-	}
-}
-
-func TestAFileIsSentInPartsForARange(t *testing.T) {
-	s, _ := server(t, nil)
-	a := ask(t, "GET", s.URL+"/assets/clip.mp3", map[string]string{"Range": "bytes=2-5"})
-	if a.status != 206 || a.body != "2345" || a.headers.Get("Content-Range") != "bytes 2-5/10" ||
-		a.headers.Get("Accept-Ranges") != "bytes" || a.headers.Get("Content-Type") != "audio/mpeg" ||
-		a.headers.Get("Cache-Control") != "public, max-age=31536000, immutable" {
-		t.Fatalf("%+v", a)
-	}
-	if a := ask(t, "GET", s.URL+"/assets/clip.mp3", map[string]string{"Range": "bytes=-3"}); a.status != 206 || a.body != "789" {
-		t.Fatalf("the last bytes: %+v", a)
-	}
-	if a := ask(t, "GET", s.URL+"/assets/clip.mp3", map[string]string{"Range": "bytes=20-"}); a.status != 416 || a.headers.Get("Content-Range") != "bytes */10" {
-		t.Fatalf("out of the file: %+v", a)
-	}
-	if a := ask(t, "HEAD", s.URL+"/assets/clip.mp3", nil); a.status != 200 || a.headers.Get("Content-Length") != "10" || a.body != "" {
-		t.Fatalf("HEAD: %+v", a)
 	}
 }
 

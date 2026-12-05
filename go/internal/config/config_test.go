@@ -60,7 +60,7 @@ func TestHubEnvIsReadAValueSetInTheShellWinsAndOnlyAFileThereButUnreadableIsRepo
 }
 
 func TestSettingsTakeTheTypeScriptDefaults(t *testing.T) {
-	for _, name := range []string{"GASHO_HUB_PORT", "GASHO_HUB_HOST", "GASHO_DB", "GASHO_WEB_DIST", "GASHO_PLUGINS_DIR", "GASHO_PLUGIN_CACHE", "XDG_CACHE_HOME"} {
+	for _, name := range []string{"GASHO_HUB_PORT", "GASHO_HUB_HOST", "GASHO_DB", "GASHO_PLUGINS_DIR", "GASHO_PLUGIN_CACHE", "XDG_CACHE_HOME"} {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
@@ -69,9 +69,8 @@ func TestSettingsTakeTheTypeScriptDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Host != "0.0.0.0" || c.Port != 7740 || c.DBFile != "/home/x/.local/share/gasho/hub.db" ||
-		c.PluginsDir != "/home/x/.local/share/gasho/plugins" || c.PluginCacheDir != "/home/x/.cache/gasho/hub-plugins" ||
-		filepath.Base(c.WebDist) != "web" {
+	if c.Host != "0.0.0.0" || c.Port != 7742 || c.DBFile != "/home/x/.local/share/gasho/hub.db" ||
+		c.PluginsDir != "/home/x/.local/share/gasho/plugins" || c.PluginCacheDir != "/home/x/.cache/gasho/hub-plugins" {
 		t.Fatalf("%+v", c)
 	}
 
@@ -82,8 +81,7 @@ func TestSettingsTakeTheTypeScriptDefaults(t *testing.T) {
 	t.Setenv("GASHO_HUB_PORT", "7741")
 	t.Setenv("GASHO_HUB_HOST", "127.0.0.1")
 	t.Setenv("GASHO_DB", "/tmp/x.db")
-	t.Setenv("GASHO_WEB_DIST", "/tmp/web")
-	if c, _ := FromEnv(); c.Port != 7741 || c.Host != "127.0.0.1" || c.DBFile != "/tmp/x.db" || c.WebDist != "/tmp/web" {
+	if c, _ := FromEnv(); c.Port != 7741 || c.Host != "127.0.0.1" || c.DBFile != "/tmp/x.db" {
 		t.Fatalf("%+v", c)
 	}
 }

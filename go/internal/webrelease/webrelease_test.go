@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -38,6 +40,20 @@ func TestMain(m *testing.M) {
 		fmt.Println(os.Getenv("FAKE_GASHO_WEB_VERSION"))
 		os.Exit(0)
 	}
+	// `install` and `service install` start it in the background, saying its process in FAKE_GASHO_WEB_PID.
+	if len(os.Args) > 1 && (os.Args[1] == "install" || os.Args[1] == "service") {
+		if mode == "noinstall" {
+			fmt.Fprintln(os.Stderr, "cannot install")
+			os.Exit(3)
+		}
+		c := exec.Command(os.Args[0], "start")
+		c.Env = append(os.Environ(), "GASHO_WEB_HOST=127.0.0.1")
+		if err := c.Start(); err != nil {
+			os.Exit(1)
+		}
+		_ = os.WriteFile(os.Getenv("FAKE_GASHO_WEB_PID"), []byte(strconv.Itoa(c.Process.Pid)), 0o644)
+		os.Exit(0)
+	}
 	switch mode {
 	case "exits":
 		fmt.Fprintln(os.Stderr, "GASHO_HUB_URL is not an http(s) URL of the Gasho server: x")
@@ -53,7 +69,12 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(os.Getenv("GASHO_WEB_HOST"), os.Getenv("GASHO_WEB_PORT")))
+	// As installed, it reads its port from its web.env: here, FAKE_GASHO_WEB_PORT.
+	port := os.Getenv("GASHO_WEB_PORT")
+	if port == "" {
+		port = os.Getenv("FAKE_GASHO_WEB_PORT")
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(os.Getenv("GASHO_WEB_HOST"), port))
 	if err != nil {
 		os.Exit(1)
 	}
@@ -64,6 +85,9 @@ func TestMain(m *testing.M) {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": os.Getenv("FAKE_GASHO_WEB_VERSION")})
+	})
+	mux.HandleFunc(WellKnownPath, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"hub": os.Getenv("FAKE_GASHO_HUB")})
 	})
 	go func() { _ = http.Serve(ln, mux) }()
 	stop := make(chan os.Signal, 1)

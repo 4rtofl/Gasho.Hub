@@ -47,7 +47,7 @@ func start(t *testing.T) *hubT {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := httptest.NewServer(serve.Handler(a, &ws.Relay{Serve: h.Serve}, &files.Files{WebDist: dir}))
+	s := httptest.NewServer(serve.Handler(a, &ws.Relay{Serve: h.Serve}, &files.Files{WebPort: 7740}))
 	t.Cleanup(s.Close)
 	return &hubT{t, s.URL, ctx, h}
 }

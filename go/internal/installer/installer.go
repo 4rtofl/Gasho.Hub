@@ -99,7 +99,7 @@ func PlaceRelease(l install.Layout, v, from string) (string, error) {
 		return dir, nil
 	}
 	if !selfupdate.WholeRelease(from) {
-		return "", fmt.Errorf("%s has no whole release of gasho-hub beside it (%s and %s/index.html): run gasho-hub install from what install.sh unpacked", from, install.Program, install.Web)
+		return "", fmt.Errorf("%s has no release of gasho-hub beside it (%s): run gasho-hub install from what install.sh unpacked", from, install.Program)
 	}
 	if err := os.MkdirAll(l.Versions, 0o755); err != nil {
 		return "", fmt.Errorf("%s: %v", l.Versions, errText(err))
@@ -109,7 +109,8 @@ func PlaceRelease(l install.Layout, v, from string) (string, error) {
 	if err := os.Mkdir(staged, 0o755); err != nil {
 		return "", fmt.Errorf("%s: %v", staged, errText(err))
 	}
-	for _, name := range []string{install.Program, install.Web} {
+	// The release is gasho-hub alone; gasho-web serves the screen (4rtofl/Gasho.Epic#4).
+	for _, name := range []string{install.Program} {
 		if err := copyTree(filepath.Join(from, name), filepath.Join(staged, name)); err != nil {
 			return "", fmt.Errorf("%s: %v", filepath.Join(from, name), errText(err))
 		}

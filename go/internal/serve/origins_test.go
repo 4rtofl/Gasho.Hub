@@ -30,9 +30,8 @@ const webPort = 17740
 func screenOnAnotherPort(t *testing.T) (s *httptest.Server, ctx context.Context) {
 	t.Helper()
 	dir := t.TempDir()
-	web := filepath.Join(dir, "web")
 	plugin := filepath.Join(dir, "plugin", "web.js")
-	for file, body := range map[string]string{filepath.Join(web, "index.html"): "<!doctype html>", plugin: "export default 1"} {
+	for file, body := range map[string]string{plugin: "export default 1"} {
 		_ = os.MkdirAll(filepath.Dir(file), 0o755)
 		if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -51,7 +50,7 @@ func screenOnAnotherPort(t *testing.T) (s *httptest.Server, ctx context.Context)
 	app.AllowOrigins(policy)
 	t.Cleanup(func() { app.AllowOrigins(origins.Policy{}) })
 	f := &files.Files{
-		WebDist:    web,
+		WebPort:    webPort,
 		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(ctx, r) },
 		PluginFile: func(id, _, rel string) (string, bool) { return plugin, id == "p" && rel == "web.js" },
 	}

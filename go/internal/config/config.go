@@ -17,6 +17,10 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
 )
 
+// DefaultPort is the Gasho server's port when GASHO_HUB_PORT is not set: 7742 since gasho-web serves the screen on
+// 7740, the port the Gasho server had before (4rtofl/Gasho.Epic#4; 7741 is gasho-daemon's for Claude Code's hooks).
+const DefaultPort = 7742
+
 // Config is what `start` serves with.
 type Config struct {
 	Host string
@@ -25,8 +29,6 @@ type Config struct {
 	AllowNets string
 	// DBFile is hub.db (GASHO_DB).
 	DBFile string
-	// WebDist is the built screen (GASHO_WEB_DIST).
-	WebDist string
 	// PluginsDir holds the installed plugins, one folder (or link) each (GASHO_PLUGINS_DIR).
 	PluginsDir string
 	// PluginCacheDir holds the checked versions of the plugins, served from there (GASHO_PLUGIN_CACHE).
@@ -39,7 +41,7 @@ type Config struct {
 // FromEnv reads the settings from the environment. It fails when GASHO_HUB_PORT or GASHO_WEB_PORT is not a port, or
 // GASHO_HUB_ALLOW_ORIGINS has what is not an origin.
 func FromEnv() (Config, error) {
-	port := 7740
+	port := DefaultPort
 	if p, ok := os.LookupEnv("GASHO_HUB_PORT"); ok {
 		n, err := strconv.ParseUint(p, 10, 16)
 		if err != nil {
@@ -70,7 +72,6 @@ func FromEnv() (Config, error) {
 		Port:           port,
 		AllowNets:      os.Getenv("GASHO_ALLOW_NETS"),
 		DBFile:         DBFile(),
-		WebDist:        WebDist(),
 		PluginsDir:     PluginsDir(),
 		PluginCacheDir: PluginCacheDir(),
 		Origins:        policy,
@@ -108,22 +109,6 @@ func PluginCacheDir() string {
 		cache = filepath.Join(home(), ".cache")
 	}
 	return filepath.Join(cache, "gasho", "hub-plugins")
-}
-
-// Web is the folder of the screen in a release, beside the program (versions/<version>/web beside
-// versions/<version>/gasho-hub, as the tarball of a release has them).
-const Web = "web"
-
-// WebDist is GASHO_WEB_DIST, or the screen beside the program.
-func WebDist() string {
-	if d, ok := os.LookupEnv("GASHO_WEB_DIST"); ok {
-		return d
-	}
-	program, err := os.Executable()
-	if err != nil {
-		return Web
-	}
-	return filepath.Join(filepath.Dir(program), Web)
 }
 
 // EnvFile is hub.env, the Gasho server's own settings (GASHO_HUB_PORT and the like): GASHO_HUB_ENV, or

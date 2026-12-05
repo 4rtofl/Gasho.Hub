@@ -19,7 +19,6 @@ func TestAPluginsFilesGoToRegisteredBrowsersOnly(t *testing.T) {
 	var asked []string
 	var failure error
 	f := &Files{
-		WebDist:    t.TempDir(),
 		Registered: func(r *http.Request) (bool, error) { return r.Header.Get("Cookie") == "ok", failure },
 		PluginFile: func(id, hash, rel string) (string, bool) {
 			asked = append(asked, id+"|"+hash+"|"+rel)
@@ -60,5 +59,39 @@ func TestAPluginsFilesGoToRegisteredBrowsersOnly(t *testing.T) {
 		if asked[i] != want[i] {
 			t.Errorf("%q", asked)
 		}
+	}
+}
+
+// A plugin's file is sent in parts for a Range (its media, say), as the screen's files were.
+func TestAPluginsFileIsSentInPartsForARange(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "clip.mp3")
+	if err := os.WriteFile(file, []byte("0123456789"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := &Files{
+		Registered: func(*http.Request) (bool, error) { return true, nil },
+		PluginFile: func(string, string, string) (string, bool) { return file, true },
+	}
+	ask := func(method, rng string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/plugins/p/0123456789abcdef/clip.mp3", nil)
+		if rng != "" {
+			r.Header.Set("Range", rng)
+		}
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		return w
+	}
+	if w := ask("GET", "bytes=2-5"); w.Code != 206 || w.Body.String() != "2345" || w.Header().Get("Content-Range") != "bytes 2-5/10" ||
+		w.Header().Get("Accept-Ranges") != "bytes" || w.Header().Get("Content-Type") != "audio/mpeg" {
+		t.Fatalf("%d %v %s", w.Code, w.Header(), w.Body)
+	}
+	if w := ask("GET", "bytes=-3"); w.Code != 206 || w.Body.String() != "789" {
+		t.Fatalf("the last bytes: %d %s", w.Code, w.Body)
+	}
+	if w := ask("GET", "bytes=20-"); w.Code != 416 || w.Header().Get("Content-Range") != "bytes */10" {
+		t.Fatalf("out of the file: %d %v", w.Code, w.Header())
+	}
+	if w := ask("HEAD", ""); w.Code != 200 || w.Header().Get("Content-Length") != "10" || w.Body.Len() != 0 {
+		t.Fatalf("HEAD: %d %v", w.Code, w.Header())
 	}
 }
