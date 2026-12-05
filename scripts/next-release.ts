@@ -17,7 +17,8 @@ import { ROOT } from "./native.ts";
 import { hubVersion, LIB_RS, VERSION_RE, WEB_DIR } from "./pack.ts";
 
 const VERSION_ARG_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
-const COPIED = ["Cargo.toml", "Cargo.lock", "build.rs", "src", "database", "scripts", "web"];
+// go: the Laravel Go gasho-hub, built instead with GASHO_HUB_IMPL=go (native.ts).
+const COPIED = ["Cargo.toml", "Cargo.lock", "build.rs", "src", "database", "scripts", "web", "go"];
 
 /** The version after `v`: z + 1. */
 export function nextVersion(v: string): string {
@@ -48,7 +49,7 @@ function main(): void {
   fs.rmSync(copy, { recursive: true, force: true });
   // What the build and pack.ts read: the crate and the scripts.
   for (const f of COPIED) {
-    fs.cpSync(path.join(ROOT, f), path.join(copy, f), { recursive: true, filter: (from) => !/[/\\](target|node_modules)$/.test(from) });
+    fs.cpSync(path.join(ROOT, f), path.join(copy, f), { recursive: true, filter: (from) => !/[/\\](target|node_modules)$/.test(from) && !/[/\\]go[/\\]bin$/.test(from) });
   }
   const rs = path.join(copy, LIB_RS);
   fs.writeFileSync(rs, withVersion(fs.readFileSync(rs, "utf8"), version));
