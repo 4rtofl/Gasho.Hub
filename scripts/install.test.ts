@@ -111,6 +111,36 @@ test("a release that is not there stops install.sh", { skip: !supported }, () =>
   assert.equal(fs.existsSync(m.log), false);
 });
 
+test("GASHO_HUB_VERSION runs the install.sh of that version in its place, with the arguments", { skip: !supported }, () => {
+  const m = makeRelease("1.2.0");
+  const old = makeRelease("1.1.0");
+  // The release 1.1.0 beside 1.2.0, with its own install.sh.
+  fs.cpSync(path.join(old.releases, "1.1.0"), path.join(m.releases, "1.1.0"), { recursive: true });
+  fs.copyFileSync(old.script, path.join(m.releases, "1.1.0", "install.sh"));
+  const r = runScript(m, ["--flag"], { GASHO_HUB_VERSION: "1.1.0" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /downloading install.sh of gasho-hub 1.1.0 from file:\/\/.*\/1.1.0\/install.sh/);
+  assert.match(r.stdout, new RegExp(`downloading gasho-hub 1.1.0 for ${here} from file://.*/1.1.0/gasho-hub-${here}.tar.gz`));
+  assert.deepEqual(fs.readFileSync(old.log, "utf8").split("\n"), ["install", "--flag", ""]);
+  assert.equal(fs.existsSync(m.log), false);
+  assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
+
+  // Its own version: as without it.
+  const same = runScript(m, [], { GASHO_HUB_VERSION: "1.2.0" });
+  assert.equal(same.status, 0, same.stderr);
+  assert.deepEqual(fs.readFileSync(m.log, "utf8").split("\n"), ["install", ""]);
+
+  // Not a version, or not released.
+  for (const v of ["1.1", "1.1.0.0", "latest", "1..0", "../x"]) {
+    const bad = runScript(m, [], { GASHO_HUB_VERSION: v });
+    assert.equal(bad.status, 1, v);
+    assert.match(bad.stderr, /GASHO_HUB_VERSION is not a version \(x\.y\.z\)/, v);
+  }
+  const missing = runScript(m, [], { GASHO_HUB_VERSION: "1.0.9" });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /could not download file:\/\/.*\/1.0.9\/install.sh: is gasho-hub 1.0.9 released\?/);
+});
+
 test("on another machine install.sh says which it runs on, and the template refuses to run", () => {
   const m = makeRelease("1.0.0");
   const bin = path.join(m.dir, "bin");
