@@ -323,13 +323,27 @@ function unreadableByGo(o: Record<string, unknown>): boolean {
 }
 
 /**
+ * How to put gasho-daemon in by hand, as the TypeScript gasho-hub says it (npm), for what the Laravel Go one says
+ * (install.sh, Gasho.Hub#39): the command a working server is told to run, and the reasons that name it. differences.md.
+ */
+const DAEMON_INSTALL_AS_GO = new Map<string, string>([
+  ["npx @4rtofl/gasho-daemon@latest service install", "curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh"],
+  ["この working server の gasho-daemon は古いため、Gasho からは更新できません。working server で npx @4rtofl/gasho-daemon@latest service install を実行してください。",
+    "この working server の gasho-daemon は古いため、Gasho からは更新できません。working server で curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh を実行してください。"],
+  ["この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。",
+    "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server でこのコマンドを一度実行してください。これからは Gasho から更新できます。"],
+]);
+
+/**
  * The recording as the Go gasho-hub is to answer it (PARITY_IMPL=go only): to a request whose request line Go cannot
  * read (unreadableByGo), whatever was recorded (a 400 "bad request" or a 404 "not found", as the path goes), it answers
  * 400 with a line of text. What the Go gasho-hub answered is compared as it is: its status and its headers
- * must be these (its body is let go by allowDifferences). differences.md.
+ * must be these (its body is let go by allowDifferences). And it tells how to put gasho-daemon in by install.sh, not npm
+ * (DAEMON_INSTALL_AS_GO). differences.md.
  */
 function asGoAnswers(v: unknown): unknown {
   if (IMPL !== "go") return v;
+  if (typeof v === "string") return DAEMON_INSTALL_AS_GO.get(v) ?? v;
   if (Array.isArray(v)) return v.map(asGoAnswers);
   if (!v || typeof v !== "object") return v;
   const o = v as Record<string, unknown>;

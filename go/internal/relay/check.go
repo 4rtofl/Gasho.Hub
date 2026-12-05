@@ -206,9 +206,9 @@ func agentsOf(u any) any {
 
 const (
 	trialMaxMs           = 3_600_000.0
-	daemonInstallCommand = "npx @4rtofl/gasho-daemon@latest service install"
-	updateTooOld         = "この working server の gasho-daemon は古いため、Gasho からは更新できません。working server で npx @4rtofl/gasho-daemon@latest service install を実行してください。"
-	updateRenamed        = "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server の npm の設定に @4rtofl:registry=https://npm.pkg.github.com を足してから、このコマンドを一度実行してください。これからは Gasho から更新できます。"
+	daemonInstallCommand = "curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh"
+	updateTooOld         = "この working server の gasho-daemon は古いため、Gasho からは更新できません。working server で curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh を実行してください。"
+	updateRenamed        = "この working server の gasho-daemon は、パッケージの名前が変わる前の版のため、Gasho からは更新できません。working server でこのコマンドを一度実行してください。これからは Gasho から更新できます。"
 )
 
 var lastBeforeRename = [3]int64{0, 21, 1}
