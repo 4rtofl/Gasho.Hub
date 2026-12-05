@@ -91,3 +91,13 @@ gasho-web が別のポートで配る画面を受け入れるため（Gasho.Hub#
 - `pair` が出す登録の仕方は、ブラウザーは gasho-web（`http://<this server>:7740`）を開くこと、作業サーバーは `--server http://<this server>:7742` で登録することを言います。試験（`scenarios/cli.ts` の `PAIR_AS_TS`）は、その 2 行を TypeScript 版の言い方に直してから比べます。
 
 画面を配ることを確かめる場面（`server.test.ts:190`、`cli.ts:100`）は、Laravel Go 版では比べずに飛ばします（`scenario` の `notInGo`）。記録はそのまま残します。Laravel Go 版の答えは Go のテスト（`go/internal/serve/serve_test.go`、`go/internal/files/moved_test.go`）で確かめます。
+
+## gasho-daemon の入れ方の案内
+
+全部の作業サーバーが Rust 版の gasho-daemon（1.x）に切り替わったので（Gasho.Daemon#9）、Laravel Go 版は、gasho-daemon を入れ直すように言うとき、npm ではなく install.sh を案内します（Gasho.Hub#39）。
+
+- Gasho から更新できない gasho-daemon に添える `command` は、TypeScript 版の `npx @4rtofl/gasho-daemon@latest service install` に替えて `curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh` です。古すぎて更新の答えの無い gasho-daemon への `daemon.update` の `error` も、このコマンドを言います。
+- パッケージの名前が変わる前の版（0.21.1 まで）への `reason` は、npm の設定（`@4rtofl:registry=https://npm.pkg.github.com`）を足すことを言いません。install.sh は npm を使わないからです。
+- `pair` が出す、作業サーバーの登録の仕方は、`npx @4rtofl/gasho-daemon register --server … --code <code>` に替えて `curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh -s -- --server http://<this server>:7742 --code <code>` です。
+
+試験は、Laravel Go 版を比べるときだけ、記録の TypeScript 版の 3 つの文を Laravel Go 版の文に置き換えてから比べます（`lib/scenario.ts` の `DAEMON_INSTALL_AS_GO`）。`pair` の行は、ほかの行と同じく `scenarios/cli.ts` の `PAIR_AS_TS` で TypeScript 版の言い方に直します。記録はそのまま残します。

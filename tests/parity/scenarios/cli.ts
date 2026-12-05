@@ -10,11 +10,12 @@ import { scenario } from "../lib/scenario.ts";
 
 /**
  * How pair says to register, as the TypeScript gasho-hub says it, for what the Laravel Go one says: the screen is
- * gasho-web's, on 7740, and the Gasho server is on 7742 (Gasho.Hub#29, differences.md).
+ * gasho-web's, on 7740, the Gasho server is on 7742 (Gasho.Hub#29), and gasho-daemon is put in by install.sh, not npm
+ * (Gasho.Hub#39, differences.md).
  */
 const PAIR_AS_TS: Record<string, string> = {
   "- browser: open the screen (gasho-web, http://<this server>:7740) and enter the code": "- browser: open the Gasho server and enter the code",
-  "- working server: npx @4rtofl/gasho-daemon register --server http://<this server>:7742 --code <code>":
+  "- working server: curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh -s -- --server http://<this server>:7742 --code <code>":
     "- working server: npx @4rtofl/gasho-daemon register --server http://<this server>:7740 --code <code>",
 };
 
