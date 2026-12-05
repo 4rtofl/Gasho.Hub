@@ -2,7 +2,7 @@
 
 ## ビルドと試験
 
-gasho-hub は Laravel Go で作っています（#13。Rust 版は 1.0.1 まで）。コードは `go/` の下にあり（`go/go.mod`、`go.laravel.com` は `v0.2.0` に固定し、`go.sum` もコミットする）、Go は `go/go.mod` の版（1.27）を使います。CI（`ci.yml` の `go` の job）も同じことをします。
+gasho-hub は Laravel Go で作っています（#13。公開した 1.0.0 だけは Laravel Rust で作った版）。コードは `go/` の下にあり（`go/go.mod`、`go.laravel.com` は `v0.2.0` に固定し、`go.sum` もコミットする）、Go は `go/go.mod` の版（1.27）を使います。CI（`ci.yml` の `go` の job）も同じことをします。
 
 ```sh
 cd go
@@ -85,7 +85,7 @@ node scripts/web.ts            # GASHO_WEB_REPO=<clone のパス> で、手元�
 
 CI（`.github/workflows/ci.yml`）は、リリースと同じ形で tarball を作り、runner の home に入れて確かめます。
 
-- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。入れたあと、常駐の Gasho サーバーが版を言い、画面を出す。`--from-ts` は、TS 版（`tests/parity/ts-hub/COMMIT` の 4rtofl/Gasho からビルドした 0.x を、TS 版自身の `service install` で常駐させたもの、`scripts/ts-hub-package.ts`）から切り替える。起動で失敗させた版は TS 版に戻り（1）、次は引き継ぐ（0）
+- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。入れたあと、常駐の Gasho サーバーが版を言い、画面を出す。`--from-ts` は、TS 版（`tests/parity/ts-hub/COMMIT` の 4rtofl/Gasho からビルドした 0.x を、TS 版自身の `service install` で常駐させたもの、`scripts/ts-hub-package.ts`）から切り替える。起動で失敗させた版は TS 版に戻り（1）、次は引き継ぐ（0）。引き継いだあと、画面の「前の版に戻す」と同じ `hub.update` で TS 版に戻せる
 - `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がブラウザーの代わりをする）。リリースと次の版（`scripts/next-release.ts`）を `scripts/serve-releases.ts` で `gasho.4rtofl.org/hub/` と同じ形に出し、合わないリリースでは何も変えず、次の版は試しの期間のあとに確定し、起動で失敗する版は自分で戻り、前の版へは取り直さずに戻る
 
 macOS の runner は少なく、アカウントのリポジトリ全体で取り合うので、macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流します。Go の vet と試験、scripts の試験、macOS 用のビルド、両方のマシンのリリース（Linux 用は `native (linux-x64)` の job から受け取る）の作成と確かめ、`check-install.sh`、`check-install.sh --from-ts`、`check-update.sh` の順です。3 つの確かめは、どれも gasho-hub の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消します（CI の macOS の runner でしか動かない）。gasho-hub 自身・リリースの scripts・`web/COMMIT`・`tests/parity/ts-hub/`・`package*.json`・`ci.yml` のどれにも触れないプルリクエストでは、この job を飛ばします（`changes` の job が決める。飛ばした job は、必須のチェックでは通ったものとみなされる）。main への push では、いつも流します。

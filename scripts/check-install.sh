@@ -14,6 +14,8 @@
 #   - the release: versions/<version>/ (gasho-hub and web/), `current`, ~/.local/bin/gasho-hub, the service's file
 #     (/bin/sh, which starts current's gasho-hub); the service's Gasho server says its version, and serves the screen
 #   - install.sh again: it is installed already (0)
+#   - with --from-ts: back to the TypeScript one, as the screen's 「前の版に戻す」 asks (hub.update): it runs again, its
+#     package not downloaded, and the browser registered under it is still registered
 #
 #   sh scripts/check-install.sh [--from-ts] [dist/release]
 #
@@ -164,3 +166,14 @@ GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" | tee "$work/again
 grep -q "installed already" "$work/again.log" || fail "install.sh again did not say it is installed already"
 answers "$version"
 echo "✓ gasho-hub $version${from_ts:+ (from the TypeScript one)}"
+
+if [ -n "$from_ts" ]; then
+  echo "--- back to $ts"
+  previous=$(node "$here/hub-client.ts" server "$url" "$cookie" | sed -n 's/.*"previous":"\([^"]*\)".*/\1/p')
+  [ "$previous" = "$ts" ] || fail "the Gasho server does not offer to go back to $ts (previous: $previous)"
+  node "$here/hub-client.ts" update "$url" "$cookie" "$ts" || fail "hub.update $ts was refused"
+  node "$here/hub-client.ts" wait "$url" "$cookie" "$ts" 120 >/dev/null || fail "the service did not become $ts"
+  [ "$(readlink "$root/current")" = "versions/$ts" ] || fail "current links to $(readlink "$root/current"), not versions/$ts"
+  [ -e "$root/versions/$version/gasho-hub" ] || fail "versions/$version is gone after going back to $ts"
+  echo "✓ back to the TypeScript gasho-hub $ts, with the browser still registered"
+fi

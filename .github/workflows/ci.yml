@@ -150,7 +150,7 @@ jobs:
   # ~/.local/bin/gasho-hub and the service's file, and the service runs it and serves the screen. "from-ts" starts from
   # the TypeScript gasho-hub (npm's 0.x, built from 4rtofl/Gasho at tests/parity/ts-hub/COMMIT and set up by its own
   # `service install`): the release told to fail as it starts goes back to it (install.sh ends with 1), and then the
-  # release takes over from it with its database (0). A runner has no user systemd: a stand-in for systemctl runs the
+  # release takes over from it with its database (0), and goes back to it as the screen's 「前の版に戻す」 asks. A runner has no user systemd: a stand-in for systemctl runs the
   # service (scripts/fake-systemd/). macOS (launchd): the darwin-arm64 job.
   install:
     name: install.sh (linux-x64${{ matrix.from-ts && ', from-ts' || '' }})

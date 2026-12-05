@@ -3,7 +3,7 @@
 //
 // The files the tests of gasho-hub leave (go/internal/hubdb; HUB_DB_DIR: each <name>.db with its manifest
 // <name>.db.json) are checked; besides, the same is checked on files made here the way Laravel Rust 0.1.5 touches a
-// database (as tried by hand on 2026-12-03; gasho-hub 1.0.0 and 1.0.1 were built on it): its `migrations` table,
+// database (as tried by hand on 2026-12-03; gasho-hub 1.0.0 was built on it): its `migrations` table,
 // tables and columns added, user_version raised, min_schema raised.
 import assert from "node:assert/strict";
 import fs from "node:fs";
