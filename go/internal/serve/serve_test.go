@@ -47,6 +47,23 @@ func TestAPortCountsAsInUseWhileSomethingListensOnIt(t *testing.T) {
 	l.Close()
 }
 
+// A program that has 0.0.0.0 for IPv4 alone (gasho-web, on 7740) has the port of gasho-hub on 0.0.0.0 too, though
+// macOS would let [::] open beside it (#31).
+func TestAPortHeldForIPv4AloneCountsAsInUse(t *testing.T) {
+	held, err := net.Listen("tcp4", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	port := held.Addr().(*net.TCPAddr).Port
+	if l, err := Bind("0.0.0.0", port); !errors.Is(err, ErrPortInUse) {
+		if l != nil {
+			l.Close()
+		}
+		t.Fatalf("the port held for IPv4 alone was not said as in use: %v", err)
+	}
+}
+
 // server is the handler of `start` on a temporary hub.db and screen, with the relay's Serve given.
 func server(t *testing.T, serve ws.Serve) (*httptest.Server, string) {
 	t.Helper()

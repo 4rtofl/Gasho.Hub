@@ -8,7 +8,6 @@ package service
 import (
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"os/user"
@@ -19,6 +18,7 @@ import (
 	"syscall"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
+	"github.com/4rtofl/Gasho.Hub/go/internal/port"
 )
 
 const (
@@ -509,12 +509,6 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// PortInUse says whether something listens on host:port already (another Gasho server), by trying to listen there.
-func PortInUse(host string, port int) bool {
-	l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-	if err != nil {
-		return errors.Is(err, syscall.EADDRINUSE)
-	}
-	l.Close()
-	return false
-}
+// PortInUse says whether another program has host:port already (another Gasho server, or gasho-web): it answers there,
+// or the port cannot be listened on (package port).
+func PortInUse(host string, p int) bool { return port.InUse(host, p) }
