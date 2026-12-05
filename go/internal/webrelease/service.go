@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hubself"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 )
 
@@ -145,47 +146,100 @@ func Answers(ctx context.Context, port int, wait time.Duration) bool {
 	}
 }
 
-// HubPortSaid is the port of the Gasho server gasho-web on port says it is (WellKnownPath, asked on the loopback);
-// 0 with no error when it does not tell the loopback (403).
-func HubPortSaid(ctx context.Context, port int) (int, error) {
+// HubSaid is the URL of the Gasho server gasho-web on port says it is (WellKnownPath, asked on the loopback); "" with
+// no error when it does not tell the loopback (403).
+func HubSaid(ctx context.Context, port int) (*url.URL, error) {
 	u := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(port)) + WellKnownPath
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 64*1024))
 	if res.StatusCode == http.StatusForbidden {
-		return 0, nil
+		return nil, nil
 	}
 	var said struct {
 		Hub string `json:"hub"`
 	}
 	if res.StatusCode != http.StatusOK || json.Unmarshal(body, &said) != nil {
-		return 0, fmt.Errorf("%s が HTTP %d で答えました", WellKnownPath, res.StatusCode)
+		return nil, fmt.Errorf("%s が HTTP %d で答えました", WellKnownPath, res.StatusCode)
 	}
 	hub, err := url.Parse(said.Hub)
-	if err != nil || hub.Host == "" {
-		return 0, fmt.Errorf("%s が Gasho サーバーの所を言いませんでした（%q）", WellKnownPath, said.Hub)
+	if err != nil || hub.Host == "" || (hub.Scheme != "http" && hub.Scheme != "https") {
+		return nil, fmt.Errorf("%s が Gasho サーバーの所を言いませんでした（%q）", WellKnownPath, said.Hub)
 	}
-	p := hub.Port()
-	if p == "" {
-		if hub.Scheme == "https" {
-			return 443, nil
+	return hub, nil
+}
+
+// SelfWait is how long this Gasho server keeps asking itself through the URL gasho-web tells of (IsThisHub): a relay
+// may answer 502 until this Gasho server serves (it has its port, and serves once its database is open).
+var SelfWait = 30 * time.Second
+
+// IsThisHub checks that hub, the URL gasho-web tells of, reaches this Gasho server, directly or through a relay
+// (Tailscale Serve and the like): asked there with this start's mark (package hubself), it answers "self": true.
+// Another Gasho server, or anything else, does not. Not followed: a redirect (a relay's sign-in, say).
+func IsThisHub(ctx context.Context, hub *url.URL) error {
+	health := hub.JoinPath(hubself.HealthPath)
+	client := &http.Client{
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	ask := func() (retry bool, err error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, health.String(), nil)
+		if err != nil {
+			return false, err
 		}
-		return 80, nil
+		req.Header.Set(hubself.Header, hubself.Mark())
+		res, err := client.Do(req)
+		if err != nil {
+			return true, err
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(res.Body, 64*1024))
+		if res.StatusCode >= 500 {
+			return true, fmt.Errorf("HTTP %d で答えました", res.StatusCode)
+		}
+		var said struct {
+			Self bool `json:"self"`
+		}
+		if res.StatusCode != http.StatusOK || json.Unmarshal(body, &said) != nil || !said.Self {
+			return false, errNotThisHub{res.StatusCode}
+		}
+		return false, nil
 	}
-	return strconv.Atoi(p)
+	until := time.Now().Add(SelfWait)
+	for {
+		retry, err := ask()
+		if err == nil {
+			return nil
+		}
+		if !retry || !time.Now().Before(until) || ctx.Err() != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// errNotThisHub: what answered at the URL is not this Gasho server.
+type errNotThisHub struct{ status int }
+
+func (e errNotThisHub) Error() string {
+	return fmt.Sprintf("HTTP %d で答えましたが、この Gasho サーバーではありません", e.status)
 }
 
 // Ensure has gasho-web serve the screen on webPort, telling of the Gasho server on hubPort: the gasho-web in
 // web-release/ is installed (its `install`, as install.sh runs it) and taken away from there; then, unless gasho-web
 // answers already, its service is enabled again and started (`service install`). It ends once gasho-web answers and
-// says where the Gasho server is. log takes what it says.
+// tells of a URL that reaches this Gasho server (IsThisHub; hubPort is said when it does not). log takes what it says.
 func Ensure(ctx context.Context, l install.Layout, webPort, hubPort int, log func(string)) error {
 	prepared, hasPrepared := Find(l)
 	if hasPrepared {
@@ -219,12 +273,19 @@ func Ensure(ctx context.Context, l install.Layout, webPort, hubPort int, log fun
 			return fmt.Errorf("gasho-web が %d 秒のうちに %d で答えませんでした。", int(AnswerTimeout.Seconds()), webPort)
 		}
 	}
-	said, err := HubPortSaid(ctx, webPort)
+	hub, err := HubSaid(ctx, webPort)
 	if err != nil {
 		return fmt.Errorf("gasho-web に Gasho サーバーの所を尋ねられませんでした：%v", err)
 	}
-	if said != 0 && said != hubPort {
-		return fmt.Errorf("gasho-web が教える Gasho サーバーのポート（%d）が、このポート（%d）と違います。gasho-web の web.env の GASHO_HUB_URL を直してください。", said, hubPort)
+	// Not the port compared: a relay between gasho-web's GASHO_HUB_URL and this port gives another (Gasho.Hub#36).
+	if hub != nil {
+		if err := IsThisHub(ctx, hub); err != nil {
+			if errors.As(err, new(errNotThisHub)) {
+				return fmt.Errorf("gasho-web が教える Gasho サーバー（%s）が、この Gasho サーバー（ポート %d）ではありません（%v）。gasho-web の web.env の GASHO_HUB_URL を直してください。", hub, hubPort, err)
+			}
+			return fmt.Errorf("gasho-web が教える Gasho サーバー（%s）につながりませんでした：%v。gasho-web の web.env の GASHO_HUB_URL と、その先の中継を確かめてください。", hub, err)
+		}
+		log(fmt.Sprintf("gasho-web tells of %s, which reaches this Gasho server", hub))
 	}
 	if hasPrepared {
 		if err := Remove(l); err != nil {
