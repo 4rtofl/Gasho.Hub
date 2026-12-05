@@ -10,6 +10,12 @@
 # its version and the SHA-256 of each tarball below (scripts/pack.ts). GASHO_HUB_RELEASES changes where it downloads
 # from (to try a release from elsewhere); the tarball is <GASHO_HUB_RELEASES>/<version>/<file>.
 #
+# GASHO_HUB_VERSION installs another version than this one: install.sh downloads that release's install.sh
+# (<GASHO_HUB_RELEASES>/<version>/install.sh), which has that version's SHA-256s, and runs it in its place. From 1.0.x or
+# the TypeScript gasho-hub, 1.1.0 comes first, as it is the version that gets gasho-web ready (docs/install.md):
+#
+#   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
+#
 # Beside what POSIX sh has, it uses curl, tar, uname, mktemp and sha256sum (shasum -a 256 on macOS) only.
 set -eu
 
@@ -17,6 +23,7 @@ VERSION="@VERSION@"
 SHA256_DARWIN_ARM64="@SHA256_DARWIN_ARM64@"
 SHA256_LINUX_X64="@SHA256_LINUX_X64@"
 RELEASES="${GASHO_HUB_RELEASES:-https://gasho.4rtofl.org/hub}"
+WANTED="${GASHO_HUB_VERSION:-}"
 
 say() {
   printf '%s\n' "$*"
@@ -52,7 +59,35 @@ sha256() {
   fi
 }
 
+# Runs the install.sh of the version GASHO_HUB_VERSION names, with the arguments given here.
+other_version() {
+  case "$WANTED" in
+    *[!0-9.]* | .* | *. | *..*) fail "GASHO_HUB_VERSION is not a version (x.y.z): $WANTED" ;;
+  esac
+  case "$WANTED" in
+    *.*.*.*) fail "GASHO_HUB_VERSION is not a version (x.y.z): $WANTED" ;;
+    *.*.*) ;;
+    *) fail "GASHO_HUB_VERSION is not a version (x.y.z): $WANTED" ;;
+  esac
+  for tool in curl mktemp; do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed"
+  done
+  url="${RELEASES%/}/$WANTED/install.sh"
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/gasho-hub.XXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  say "downloading install.sh of gasho-hub $WANTED from $url"
+  curl -fsSL -o "$tmp/install.sh" "$url" || fail "could not download $url: is gasho-hub $WANTED released?"
+  code=0
+  GASHO_HUB_VERSION="" sh "$tmp/install.sh" "$@" </dev/null || code=$?
+  exit "$code"
+}
+
 main() {
+  if [ -n "$WANTED" ] && [ "$WANTED" != "$VERSION" ]; then
+    other_version "$@"
+  fi
   case "$VERSION" in
     @*) fail "this is the template of install.sh; a release writes its version into it (scripts/pack.ts)" ;;
   esac

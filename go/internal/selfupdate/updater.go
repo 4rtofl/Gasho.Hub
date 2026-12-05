@@ -12,7 +12,9 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
+	"github.com/4rtofl/Gasho.Hub/go/internal/release"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
+	"github.com/4rtofl/Gasho.Hub/go/internal/webrelease"
 )
 
 // Setup is how this gasho-hub was installed and runs, for updates from Gasho.
@@ -49,6 +51,16 @@ type Options struct {
 	Now   func() int64
 	// Log writes a line of the log (hublog.Log by default).
 	Log func(string)
+	// WebReleases is where gasho-web's releases are (webrelease.ReleasesBase), for an update to a version that moves
+	// to gasho-web (web.go).
+	WebReleases string
+	// PortSetting is what decides where the Gasho server and gasho-web listen (PortSettingFromEnv by default).
+	PortSetting func() PortSetting
+	// NotFollowing is the connected gasho-daemons that would not follow the Gasho server to its new port (nil: none
+	// is asked about).
+	NotFollowing func(ctx context.Context) ([]relay.NotFollowing, error)
+	// PrepareWeb gets gasho-web ready in web-release/ (webrelease.Prepare by default).
+	PrepareWeb func(ctx context.Context, l install.Layout, base string) (webrelease.Prepared, error)
 }
 
 type state struct {
@@ -80,6 +92,15 @@ func New(o Options) *Updater {
 	}
 	if o.CopyDB == nil {
 		o.CopyDB = NoDB
+	}
+	if o.PortSetting == nil {
+		o.PortSetting = PortSettingFromEnv
+	}
+	if o.PrepareWeb == nil {
+		o.PrepareWeb = webrelease.Prepare
+	}
+	if o.WebReleases == "" {
+		o.WebReleases = webrelease.ReleasesBase()
 	}
 	return &Updater{o: o}
 }
@@ -263,13 +284,18 @@ func (u *Updater) hold(why string) {
 func (u *Updater) run(version string) {
 	held := false
 	unchecked := ""
-	err := u.tryUpdate(context.Background(), version, &held, &unchecked)
+	web := false
+	err := u.tryUpdate(context.Background(), version, &held, &unchecked, &web)
 	if err == nil {
 		return
 	}
 	u.o.Log(fmt.Sprintf("update to %s failed: %v", version, err))
 	if held {
 		u.hold("")
+	}
+	// gasho-web got ready for a version that is not switched to is not kept.
+	if web {
+		_ = webrelease.Remove(u.Layout())
 	}
 	// A version installed now that did not pass its checks is not kept, nor offered as installed.
 	if unchecked != "" {
@@ -290,9 +316,20 @@ func (u *Updater) run(version string) {
 	u.changed()
 }
 
-func (u *Updater) tryUpdate(ctx context.Context, version string, held *bool, unchecked *string) error {
+func (u *Updater) tryUpdate(ctx context.Context, version string, held *bool, unchecked *string, web *bool) error {
 	l, node := u.Layout(), u.o.Node
-	dir, isNew, err := InstallVersion(ctx, l, version, node, u.o.Releases)
+	manifest, err := u.manifestOf(ctx, version)
+	if err != nil {
+		return err
+	}
+	gashoWeb := manifest != nil && manifest.GashoWeb
+	setting := PortSetting{}
+	if gashoWeb {
+		if setting, err = u.readyToMove(ctx); err != nil {
+			return err
+		}
+	}
+	dir, isNew, err := InstallVersionOf(ctx, l, version, node, u.o.Releases, manifest)
 	if err != nil {
 		return err
 	}
@@ -306,8 +343,14 @@ func (u *Updater) tryUpdate(ctx context.Context, version string, held *bool, unc
 		}
 	}
 	u.step(version, "check")
-	if err := CheckVersion(ctx, dir, version, node, u.o.DBFile, l.Root, u.o.CopyDB); err != nil {
+	if err := CheckVersionOf(ctx, dir, version, node, u.o.DBFile, l.Root, u.o.CopyDB, !gashoWeb); err != nil {
 		return err
+	}
+	if gashoWeb {
+		*web = true
+		if _, err := u.o.PrepareWeb(ctx, l, u.o.WebReleases); err != nil {
+			return fmt.Errorf("画面を受け持つ gasho-web を用意できなかったので、更新をやめました（Gasho サーバーは %s のまま、画面もこれまでどおり動いています）：%v", u.o.Version, err)
+		}
 	}
 	*unchecked = ""
 	if err := EnsureLauncher(l, dir); err != nil {
@@ -319,6 +362,12 @@ func (u *Updater) tryUpdate(ctx context.Context, version string, held *bool, unc
 	*held = true
 	if err := u.drain(); err != nil {
 		return err
+	}
+	// A gasho-daemon may have connected meanwhile.
+	if gashoWeb && setting.Moves() {
+		if _, err := u.readyToMove(ctx); err != nil {
+			return err
+		}
 	}
 	// The database as it was before the new version touched it, to go back by hand if ever needed.
 	if _, err := os.Stat(u.o.DBFile); err == nil {
@@ -339,6 +388,23 @@ func (u *Updater) tryUpdate(ctx context.Context, version string, held *bool, unc
 	time.Sleep(exitDelay)
 	u.o.Exit(UpdateExitCode)
 	return nil
+}
+
+// manifestOf is the manifest of a newer 1.x version to update to, which says whether it moves to gasho-web; nil for
+// a version this one goes back to, or one InstallVersion refuses (it says why). One installed already is not looked
+// up: it moves to gasho-web when it has no screen beside it (every release before those had one).
+func (u *Updater) manifestOf(ctx context.Context, version string) (*release.Manifest, error) {
+	if major, _, _ := strings.Cut(version, "."); major != "1" || CompareVersions(version, u.o.Version) <= 0 {
+		return nil, nil
+	}
+	if dir := install.VersionDir(u.Layout(), version); install.Executable(install.BinaryIn(dir)) {
+		return &release.Manifest{Version: version, GashoWeb: !WholeRelease(dir)}, nil
+	}
+	m, err := release.FetchManifest(ctx, u.o.Releases, version)
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
 }
 
 func (u *Updater) checkServiceStartsBinary(version string) error {
