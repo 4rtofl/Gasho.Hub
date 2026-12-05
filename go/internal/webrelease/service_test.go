@@ -2,14 +2,22 @@ package webrelease
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hubself"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 )
 
@@ -67,6 +75,33 @@ func started(t *testing.T) {
 	})
 }
 
+// hub is a Gasho server: this one (it answers its mark as serve.Allow does) or another (it answers /api/health without
+// "self"). Its URL is given.
+func hub(t *testing.T, this bool) string {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != hubself.HealthPath {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "self": this && hubself.Asks(r)})
+	}))
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
+// relay is a relay before target on another port (as Tailscale Serve is), its URL given.
+func relay(t *testing.T, target string) string {
+	t.Helper()
+	to, err := url.Parse(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := httptest.NewServer(httputil.NewSingleHostReverseProxy(to))
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
 func TestStoppingGashoWebStopsAndDisablesItsServiceWhenThereIsOne(t *testing.T) {
 	asked := home(t)
 	if err := Stop(context.Background()); err != nil {
@@ -115,7 +150,7 @@ func TestTheGashoWebGotReadyIsInstalledAndTakenAwayFromWebRelease(t *testing.T) 
 	l := install.LayoutIn(t.TempDir())
 	port := port(t)
 	t.Setenv("FAKE_GASHO_WEB_PORT", strconv.Itoa(port))
-	t.Setenv("FAKE_GASHO_HUB", "http://127.0.0.1:7742")
+	t.Setenv("FAKE_GASHO_HUB", hub(t, true))
 	dir := filepath.Join(Dir(l), "1.0.0")
 	self, _ := os.ReadFile(os.Args[0])
 	if err := os.MkdirAll(filepath.Join(dir, "web"), 0o755); err != nil {
@@ -132,9 +167,102 @@ func TestTheGashoWebGotReadyIsInstalledAndTakenAwayFromWebRelease(t *testing.T) 
 	if _, err := os.Stat(Dir(l)); !os.IsNotExist(err) {
 		t.Fatalf("web-release/ is left: %v", err)
 	}
-	// Already answering: nothing more is done; a gasho-web that tells of another port is refused.
-	err := Ensure(context.Background(), l, port, 7750, func(string) {})
-	if err == nil || !strings.Contains(err.Error(), "gasho-web が教える Gasho サーバーのポート（7742）が、このポート（7750）と違います。") {
+}
+
+func TestGashoWebMayTellOfThisGashoServerThroughARelayOnAnotherPort(t *testing.T) {
+	home(t)
+	started(t)
+	fake(t, "ok", "1.0.0")
+	l := install.LayoutIn(t.TempDir())
+	port := port(t)
+	t.Setenv("FAKE_GASHO_WEB_PORT", strconv.Itoa(port))
+	current := filepath.Join(WebRoot(), "current")
+	self, _ := os.ReadFile(os.Args[0])
+	_ = os.MkdirAll(current, 0o755)
+	if err := os.WriteFile(filepath.Join(current, Program), self, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Through a relay (another port, with a path as GASHO_HUB_URL may have): this Gasho server, whatever its port.
+	t.Setenv("FAKE_GASHO_HUB", relay(t, hub(t, true))+"/")
+	var logged []string
+	if err := Ensure(context.Background(), l, port, 7742, func(s string) { logged = append(logged, s) }); err != nil {
+		t.Fatal(err, logged)
+	}
+	if !strings.Contains(strings.Join(logged, "\n"), "which reaches this Gasho server") {
+		t.Fatal(logged)
+	}
+}
+
+func TestGashoWebTellingOfAnotherGashoServerOrOfNoneIsRefused(t *testing.T) {
+	home(t)
+	started(t)
+	fake(t, "ok", "1.0.0")
+	was := SelfWait
+	SelfWait = time.Second
+	t.Cleanup(func() { SelfWait = was })
+	l := install.LayoutIn(t.TempDir())
+	port := port(t)
+	t.Setenv("FAKE_GASHO_WEB_PORT", strconv.Itoa(port))
+	current := filepath.Join(WebRoot(), "current")
+	self, _ := os.ReadFile(os.Args[0])
+	_ = os.MkdirAll(current, 0o755)
+	if err := os.WriteFile(filepath.Join(current, Program), self, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// gasho-web, started once, tells of one URL: what answers there changes.
+	var there atomic.Pointer[http.Handler]
+	told := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		(*there.Load()).ServeHTTP(w, r)
+	}))
+	t.Cleanup(told.Close)
+	t.Setenv("FAKE_GASHO_HUB", told.URL)
+	to := func(target string) http.Handler {
+		u, _ := url.Parse(target)
+		p := httputil.NewSingleHostReverseProxy(u)
+		p.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) { w.WriteHeader(http.StatusBadGateway) }
+		return p
+	}
+	store(&there, to(hub(t, false)))
+	err := Ensure(context.Background(), l, port, 7742, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "gasho-web が教える Gasho サーバー（"+told.URL+"）が、この Gasho サーバー（ポート 7742）ではありません") {
+		t.Fatal(err)
+	}
+	// Nothing answers there (a relay says 502).
+	closed, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store(&there, to("http://127.0.0.1:"+strconv.Itoa(closed)))
+	err = Ensure(context.Background(), l, port, 7742, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "gasho-web が教える Gasho サーバー（"+told.URL+"）につながりませんでした：HTTP 502") {
+		t.Fatal(err)
+	}
+	// A relay that sends elsewhere (a sign-in) is not followed.
+	store(&there, http.RedirectHandler(hub(t, true)+"/api/health", http.StatusFound))
+	err = Ensure(context.Background(), l, port, 7742, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "HTTP 302 で答えましたが、この Gasho サーバーではありません") {
+		t.Fatal(err)
+	}
+	// Then this Gasho server, through the relay.
+	store(&there, to(hub(t, true)))
+	if err := Ensure(context.Background(), l, port, 7742, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func store(p *atomic.Pointer[http.Handler], h http.Handler) { p.Store(&h) }
+
+func TestNothingAtTheURLToldIsSaid(t *testing.T) {
+	closed, err := freePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := SelfWait
+	SelfWait = time.Second
+	t.Cleanup(func() { SelfWait = was })
+	u, _ := url.Parse("http://127.0.0.1:" + strconv.Itoa(closed))
+	err = IsThisHub(context.Background(), u)
+	if err == nil || errors.As(err, new(errNotThisHub)) || !strings.Contains(err.Error(), "connection refused") {
 		t.Fatal(err)
 	}
 }
@@ -146,7 +274,7 @@ func TestAStoppedGashoWebIsStartedAgainByItsService(t *testing.T) {
 	l := install.LayoutIn(t.TempDir())
 	port := port(t)
 	t.Setenv("FAKE_GASHO_WEB_PORT", strconv.Itoa(port))
-	t.Setenv("FAKE_GASHO_HUB", "http://127.0.0.1:7742")
+	t.Setenv("FAKE_GASHO_HUB", hub(t, true))
 	// Nothing ready nor installed.
 	err := Ensure(context.Background(), l, port, 7742, func(string) {})
 	if err == nil || !strings.HasPrefix(err.Error(), "gasho-web が入っていません") {

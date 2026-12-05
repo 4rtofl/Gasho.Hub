@@ -9,12 +9,14 @@
 #   - to the second, with no gasho-web to be had: the update fails, says why, and nothing changes: the Gasho server
 #     stays on its port with its screen, and neither versions/ nor web-release/ keeps anything
 #   - to the second, with gasho-web telling of another Gasho server (GASHO_HUB_URL in web.env): the second installs
-#     and starts gasho-web, finds it wrong on its trial, stops it and goes back to the first, which serves the screen
-#     on its port again and says why (rolledBack)
-#   - to the second: switched, restarted on its port (7742) and confirmed after its trial, once gasho-web serves the
-#     screen (7740) and says where the Gasho server is; web-release/ is gone, the second shows the way to gasho-web
+#     and starts gasho-web, finds it wrong on its trial (asked there, it is not this Gasho server), stops it and goes
+#     back to the first, which serves the screen on its port again and says why (rolledBack)
+#   - to the second, with gasho-web telling of a relay before it on another port (scripts/fake-relay.ts, as Tailscale
+#     Serve is: Gasho.Hub#36): switched, restarted on its port (7742) and confirmed after its trial, once gasho-web
+#     serves the screen (7740) and tells of a URL that reaches it; web-release/ is gone, the second shows the way to
+#     gasho-web
 #   - back to the first, told to fail as it starts (GASHO_HUB_FAIL_ON_START): gasho-web is stopped for it; it goes back
-#     to the second by itself, which starts gasho-web again
+#     to the second by itself, which starts gasho-web again, now telling of the Gasho server's own port
 #   - back to the first (「前の版に戻す」): gasho-web is stopped, and the first serves the screen on its port, without
 #     downloading it
 #
@@ -70,9 +72,9 @@ fail() {
 [ ! -e "$data_dir/web" ] || fail "$data_dir/web is there already: run this on a machine without gasho-web"
 
 work=$(mktemp -d)
-server=
+server= relay= another=
 cleanup() {
-  [ -z "$server" ] || kill "$server" || true
+  for p in $server $relay $another; do kill "$p" || true; done
   if [ "$(uname -s)" != Darwin ]; then
     systemctl --user stop gasho-hub || true
     systemctl --user stop gasho-web || true
@@ -101,16 +103,35 @@ done
 web_base=${base%/hub}/web
 echo "releases at $base, gasho-web's at $web_base"
 
+# Starts scripts/fake-relay.ts with $2 into $work/$1.log; its URL is the first line there.
+start_relay() {
+  node "$here/fake-relay.ts" "$2" >"$work/$1.log" 2>&1 &
+  i=0
+  until head -n 1 "$work/$1.log" | grep -q '^http'; do
+    i=$((i + 1))
+    [ "$i" -lt 50 ] || fail "fake-relay.ts did not start: $(cat "$work/$1.log")"
+    sleep 0.1
+  done
+}
+# A relay before the second's port (as Tailscale Serve is), and another Gasho server.
+start_relay relay "$to_url"
+relay=$!
+relay_url=$(head -n 1 "$work/relay.log")
+start_relay another --another
+another=$!
+another_url=$(head -n 1 "$work/another.log")
+echo "a relay to $to_url at $relay_url, another Gasho server at $another_url"
+
 # The service reads hub.env: where the releases are, and a short trial (gasho-web's own too).
 mkdir -p "$config_dir"
 printf 'GASHO_HUB_RELEASES=%s\nGASHO_WEB_RELEASES=%s\nGASHO_HUB_PROBATION_MS=5000\n' "$base" "$web_base" >>"$config_dir/hub.env"
-# web.env: gasho-web's port and where it says the Gasho server is ($1: on that port; gasho-web's own default when
-# not given and the ports are not pinned).
+# web.env: gasho-web's port and where it says the Gasho server is ($1: that URL; the Gasho server's own port when not
+# given and the ports are pinned, else gasho-web's own default).
 web_env() {
   printf 'GASHO_WEB_PROBATION_MS=5000\n' >"$config_dir/web.env"
   [ -z "${GASHO_HUB_PORT:-}" ] || printf 'GASHO_WEB_PORT=%s\n' "$web_port" >>"$config_dir/web.env"
-  said=${1:-${GASHO_HUB_PORT:-}}
-  [ -z "$said" ] || printf 'GASHO_HUB_URL=http://127.0.0.1:%s\n' "$said" >>"$config_dir/web.env"
+  said=${1:-${GASHO_HUB_PORT:+$to_url}}
+  [ -z "$said" ] || printf 'GASHO_HUB_URL=%s\n' "$said" >>"$config_dir/web.env"
 }
 if [ -n "${GASHO_HUB_PORT:-}" ]; then
   printf 'GASHO_HUB_PORT=%s\n' "$GASHO_HUB_PORT" >>"$config_dir/hub.env"
@@ -171,7 +192,7 @@ echo "✓ the update to $to changed nothing without gasho-web"
 cp -R "$web_releases"/. "$work/web/"
 
 echo "--- $to, with gasho-web telling of another Gasho server: back to $from"
-web_env 1
+web_env "$another_url"
 client update "$from_url" "$cookie" "$to" >/dev/null || fail "hub.update $to was refused"
 i=0
 until [ -e "$root/rollback.json" ]; do
@@ -179,14 +200,14 @@ until [ -e "$root/rollback.json" ]; do
   [ "$i" -lt 240 ] || fail "$to did not go back to $from"
   sleep 1
 done
-grep -q "gasho-web が教える Gasho サーバーのポート（1）" "$root/rollback.json" || fail "rollback.json does not say why: $(cat "$root/rollback.json")"
+grep -q "gasho-web が教える Gasho サーバー（$another_url）が、この Gasho サーバー（ポート $to_port）ではありません" "$root/rollback.json" || fail "rollback.json does not say why: $(cat "$root/rollback.json")"
 first_serves_the_screen
 info "$from_url" | grep -q "\"rolledBack\":{[^}]*gasho-web" || fail "the Gasho server does not say it went back, and why: $(info "$from_url")"
 [ -x "$data_dir/web/current/gasho-web" ] || fail "gasho-web was not installed"
 echo "✓ $to went back to $from, which serves the screen again: $(cat "$root/rollback.json")"
-web_env
+web_env "$relay_url"
 
-echo "--- update to $to"
+echo "--- update to $to, gasho-web telling of a relay before it on another port"
 client update "$from_url" "$cookie" "$to" || fail "hub.update $to was refused"
 client wait "$to_url" "$cookie" "$to" 240 >/dev/null || fail "the service did not become $to on $to_port"
 [ "$(readlink "$root/current")" = "versions/$to" ] || fail "current links to $(readlink "$root/current"), not versions/$to"
@@ -203,11 +224,15 @@ grep -q "\"to\": \"$to\"" "$root/update.json" || fail "update.json does not say 
 [ ! -e "$root/web-release" ] || fail "web-release/ is left: $(ls -a "$root/web-release")"
 web_answers || fail "gasho-web does not answer on $web_port"
 hub=$(curl -fs "$web_url/.well-known/gasho-hub") || fail "gasho-web does not say where the Gasho server is"
-echo "$hub" | grep -q ":$to_port\"" || fail "gasho-web says the Gasho server is $hub, not on $to_port"
+echo "$hub" | grep -q "\"$relay_url\"" || fail "gasho-web says the Gasho server is $hub, not $relay_url"
+grep -q "gasho-web tells of $relay_url, which reaches this Gasho server" "$log" || fail "$to did not check that $relay_url reaches it"
+grep -q "GET /api/health" "$work/relay.log" || fail "$to did not ask through the relay: $(cat "$work/relay.log")"
 curl -fs "$to_url/" | grep -q "<a href=\"http://127.0.0.1:$web_port/\">" || fail "$to does not show the way to gasho-web: $(curl -s "$to_url/" | head -c 400)"
 events=$(client events "$to_url" "$cookie")
 echo "$events" | grep -q "Gasho:hub.update" || fail "the operations log has no Gasho:hub.update: $events"
-echo "✓ updated to $to on $to_port, gasho-web serves the screen on $web_port ($hub)"
+echo "✓ updated to $to on $to_port through a relay, gasho-web serves the screen on $web_port ($hub)"
+# gasho-web, started again below, tells of the Gasho server's own port (its default when the ports are not pinned).
+web_env
 
 echo "--- back to $from, told to fail as it starts"
 printf 'GASHO_HUB_FAIL_ON_START=%s\n' "$from" >>"$config_dir/hub.env"
@@ -229,7 +254,15 @@ until web_answers; do
   [ "$i" -lt 120 ] || fail "gasho-web was not started again"
   sleep 1
 done
-echo "✓ $from went back to $to, and gasho-web serves the screen again: $(cat "$root/rollback.json")"
+hub=$(curl -fs "$web_url/.well-known/gasho-hub") || fail "gasho-web does not say where the Gasho server is"
+echo "$hub" | grep -q ":$to_port\"" || fail "gasho-web says the Gasho server is $hub, not on $to_port"
+i=0
+until grep -q "gasho-web tells of http://[^ ]*:$to_port, which reaches this Gasho server" "$log"; do
+  i=$((i + 1))
+  [ "$i" -lt 60 ] || fail "$to did not check that gasho-web tells of it ($hub)"
+  sleep 1
+done
+echo "✓ $from went back to $to, and gasho-web serves the screen again ($hub): $(cat "$root/rollback.json")"
 sed -i.bak '/GASHO_HUB_FAIL_ON_START/d' "$config_dir/hub.env"
 
 echo "--- back to $from"
