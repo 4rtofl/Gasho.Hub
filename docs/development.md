@@ -111,6 +111,8 @@ CI（`.github/workflows/ci.yml`）は、リリースと同じ形で tarball を�
 - `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。入れたあと、常駐の Gasho サーバーが版を言い、画面を出す。`--from-ts` は、TS 版（`tests/parity/ts-hub/COMMIT` の 4rtofl/Gasho からビルドした 0.x を、TS 版自身の `service install` で常駐させたもの、`scripts/ts-hub-package.ts`）から切り替える。起動で失敗させた版は TS 版に戻り（1）、次は引き継ぐ（0）
 - `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がブラウザーの代わりをする）。リリースと次の版（`scripts/next-release.ts`）を `scripts/serve-releases.ts` で `gasho.4rtofl.org/hub/` と同じ形に出し、合わないリリースでは何も変えず、次の版は試しの期間のあとに確定し、起動で失敗する版は自分で戻り、前の版へは取り直さずに戻る
 
+macOS の runner は少なく、アカウントのリポジトリ全体で取り合うので、macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流します。Rust 版の試験と lint、scripts の試験、macOS 用のビルド、両方のマシンのリリース（Linux 用は `native (linux-x64)` の job から受け取る）の作成と確かめ、`check-install.sh`、`check-install.sh --from-ts`、`check-update.sh` の順です。3 つの確かめは、どれも gasho-hub の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消します（CI の macOS の runner でしか動かない）。gasho-hub 自身・リリースの scripts・`web/COMMIT`・`tests/parity/ts-hub/`・`package*.json`・`ci.yml` のどれにも触れないプルリクエストでは、この job を飛ばします（`changes` の job が決める。飛ばした job は、必須のチェックでは通ったものとみなされる）。main への push では、いつも流します。
+
 Linux の runner にはユーザーの systemd が無いので、`scripts/fake-systemd/systemctl`（ユニットを systemd と同じに読み、`INVOCATION_ID` を付けて動かし、失敗したら起動し直す）が代わりをします。macOS は launchd で動かします。
 
 起動で失敗させるのには、`GASHO_HUB_FAIL_ON_START=<版>`（hub.env に書く）を使います。その版は起動するときに失敗します。試しのためのもので、ふだんは使いません。

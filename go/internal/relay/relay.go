@@ -162,6 +162,8 @@ type Hub struct {
 	mu     sync.Mutex
 	events []func() error
 	wake   chan struct{}
+	// stopped is set by Stop: nothing is sent any more.
+	stopped atomic.Bool
 
 	// machines are the working servers known, in the order they became known (by name, from hub.db, first).
 	machines      map[string]map[string]any
@@ -226,6 +228,13 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 }
 
 // ---- what happens outside, to take in turn ----
+
+// Stop is called as the Gasho server stops, before its connections are cut: nothing is sent any more, as the
+// TypeScript gasho-hub exits at once on SIGTERM. Without it, a connection cut before another (a gasho-daemon's) could
+// still be told of to the other (the machine offline), which the TypeScript gasho-hub never sends.
+func (h *Hub) Stop() {
+	h.stopped.Store(true)
+}
 
 // DeviceRevoked closes the connections of a device revoked (/api/devices), and takes its machine off the browsers.
 func (h *Hub) DeviceRevoked(id string) {
@@ -368,6 +377,9 @@ func (h *Hub) broadcastMachine(id string) {
 func (h *Hub) flush() {
 	all := h.outbox
 	h.outbox = nil
+	if h.stopped.Load() {
+		return
+	}
 	waits := make([]chan struct{}, 0, len(all))
 	for _, x := range all {
 		written := make(chan struct{})
