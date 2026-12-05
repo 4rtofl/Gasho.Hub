@@ -36,6 +36,9 @@ type Relay struct {
 	Serve Serve
 	// Context, when it ends, ends every connection (the server stops); none when nil.
 	Context context.Context
+	// Permits says whether a page of origin may open /ws/client on host (the request's Host): package origins's
+	// Policy.Permits. When nil, only gasho-hub's own origin may.
+	Permits func(origin, host string) bool
 
 	mu sync.Mutex
 	// stopping is set by Wait: no connection is taken after it, so that none is added while Wait waits.
@@ -69,12 +72,11 @@ func (relay *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/ws/daemon":
 		kind = Daemon
 	case "/ws/client":
-		// Cross-site WebSocket hijacking guard; the SameSite=Strict cookie is the main protection.
-		if origin := r.Header.Get("Origin"); origin != "" {
-			if host, ok := URLHost(origin); !ok || host != r.Host {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
+		// Cross-site WebSocket hijacking guard; the SameSite=Strict cookie is the main protection. A browser always
+		// sends Origin; a request without one is not a browser's page.
+		if origin := r.Header.Get("Origin"); origin != "" && !relay.permits(origin, r.Host) {
+			w.WriteHeader(http.StatusForbidden)
+			return
 		}
 		kind = Client
 	default:
@@ -108,6 +110,14 @@ func (relay *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serve = Hold
 	}
 	serve(ctx, conn, kind, r)
+}
+
+func (relay *Relay) permits(origin, host string) bool {
+	if relay.Permits != nil {
+		return relay.Permits(origin, host)
+	}
+	h, ok := URLHost(origin)
+	return ok && h == host
 }
 
 // Hold reads (and drops) what the peer sends until the connection closes.

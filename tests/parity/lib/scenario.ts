@@ -302,6 +302,8 @@ function allowDifferences(v: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(o)) out[k] = allowDifferences(x);
   if ("pluginApi" in o && "version" in o && "update" in o) out.update = "<the Gasho server's own update: differences.md>";
+  // /api/health's protocol (Gasho.Hub#28): the TypeScript gasho-hub has none. differences.md.
+  if ("ok" in o && "version" in o && Object.keys(o).length <= 3) delete out.protocol;
   if (IMPL === "go" && unreadableByGo(o)) {
     out.res = { ...(out.res as Record<string, unknown>), body: GO_UNREADABLE };
   }

@@ -87,3 +87,29 @@ func TestSettingsTakeTheTypeScriptDefaults(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+// gasho-web's port (GASHO_WEB_PORT, 7740 when not set) and the origins added (GASHO_HUB_ALLOW_ORIGINS) are read into
+// the pages allowed; a value that cannot be read stops start.
+func TestTheScreensAllowedAreReadOfTheEnvironment(t *testing.T) {
+	t.Setenv("GASHO_HUB_PORT", "7742")
+	t.Setenv("GASHO_WEB_PORT", "")
+	os.Unsetenv("GASHO_WEB_PORT")
+	t.Setenv("GASHO_HUB_ALLOW_ORIGINS", "")
+	cfg, err := FromEnv()
+	if err != nil || cfg.Origins.WebPort != 7740 || cfg.Origins.Extra != nil {
+		t.Fatalf("%+v %v", cfg.Origins, err)
+	}
+	t.Setenv("GASHO_WEB_PORT", "8000")
+	t.Setenv("GASHO_HUB_ALLOW_ORIGINS", "https://gasho.example:8443")
+	if cfg, err := FromEnv(); err != nil || cfg.Origins.WebPort != 8000 || !reflect.DeepEqual(cfg.Origins.Extra, []string{"https://gasho.example:8443"}) {
+		t.Fatalf("%+v %v", cfg.Origins, err)
+	}
+	for name, value := range map[string]string{"GASHO_WEB_PORT": "x", "GASHO_HUB_ALLOW_ORIGINS": "gasho.example"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, value)
+			if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%v", err)
+			}
+		})
+	}
+}

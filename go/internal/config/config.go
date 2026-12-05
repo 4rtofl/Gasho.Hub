@@ -13,6 +13,8 @@ import (
 	"strings"
 	"syscall"
 	"unicode"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
 )
 
 // Config is what `start` serves with.
@@ -29,9 +31,13 @@ type Config struct {
 	PluginsDir string
 	// PluginCacheDir holds the checked versions of the plugins, served from there (GASHO_PLUGIN_CACHE).
 	PluginCacheDir string
+	// Origins is which pages may use gasho-hub from a browser: gasho-web's port (GASHO_WEB_PORT) and the origins
+	// added (GASHO_HUB_ALLOW_ORIGINS), beside gasho-hub's own.
+	Origins origins.Policy
 }
 
-// FromEnv reads the settings from the environment. It fails when GASHO_HUB_PORT is not a port.
+// FromEnv reads the settings from the environment. It fails when GASHO_HUB_PORT or GASHO_WEB_PORT is not a port, or
+// GASHO_HUB_ALLOW_ORIGINS has what is not an origin.
 func FromEnv() (Config, error) {
 	port := 7740
 	if p, ok := os.LookupEnv("GASHO_HUB_PORT"); ok {
@@ -41,6 +47,19 @@ func FromEnv() (Config, error) {
 		}
 		port = int(n)
 	}
+	policy := origins.Policy{WebPort: origins.DefaultWebPort}
+	if p, ok := os.LookupEnv("GASHO_WEB_PORT"); ok {
+		n, err := origins.ParsePort(p)
+		if err != nil {
+			return Config{}, err
+		}
+		policy.WebPort = n
+	}
+	extra, err := origins.Parse(os.Getenv("GASHO_HUB_ALLOW_ORIGINS"))
+	if err != nil {
+		return Config{}, err
+	}
+	policy.Extra = extra
 	host, ok := os.LookupEnv("GASHO_HUB_HOST")
 	if !ok {
 		// Listens on the LAN by default; which source addresses are served is GASHO_ALLOW_NETS's to say.
@@ -54,6 +73,7 @@ func FromEnv() (Config, error) {
 		WebDist:        WebDist(),
 		PluginsDir:     PluginsDir(),
 		PluginCacheDir: PluginCacheDir(),
+		Origins:        policy,
 	}, nil
 }
 

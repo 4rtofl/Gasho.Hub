@@ -31,6 +31,18 @@ tarball には、`gasho-hub` と `web/`（Gasho の画面。[4rtofl/Gasho.Web](h
 
 `GASHO_HUB_PORT` などの設定は、常駐の設定ではなく `~/.config/gasho/hub.env`（`GASHO_HUB_ENV` で変えられる。1 行に `名前=値`）に書きます。TS 版と同じファイルです。データベース（`~/.local/share/gasho/hub.db`）もそのまま使います。
 
+### 別のポートで配る画面（gasho-web）
+
+ブラウザーの画面は、gasho-hub 自身が配るもののほかに、gasho-web が別のポートで配るものも、gasho-hub の `/api/`・`/ws/client`・`/plugins/`・`/media/` を使えます（4rtofl/Gasho.Epic#4）。許すのは、次のオリジン（画面を開いた URL の `scheme://ホスト名:ポート`）のページです。
+
+- gasho-hub 自身のオリジン（今までどおり）
+- gasho-hub を開いたのと同じホスト名で、ポートが `GASHO_WEB_PORT`（既定 7740）のもの。http・https のどちらも
+- `GASHO_HUB_ALLOW_ORIGINS` に書いたもの。カンマで区切る（例：`GASHO_HUB_ALLOW_ORIGINS=https://gasho.example.ts.net:8443`）。HTTPS の proxy の後ろで、gasho-web を別の名前やポートで出すときに使う
+
+許したオリジンには、CORS のヘッダー（credentials つき）を付けて答えます。許していないオリジンのページからの、Cookie つきの要求は 403 で断り、`/ws/client` は Origin があれば同じく確かめます。`/ws/daemon` は Origin を見ません。どちらの設定も、読めない値なら起動しません。
+
+ログインの Cookie（`gasho_device`）は `SameSite=Strict` のままです。SameSite はホスト名で決まり、ポートを見ないので、同じホスト名の別のポートの画面からも送られます。
+
 Linux では、ログアウトしているあいだも動かすために、`loginctl enable-linger <ユーザー>` が要ります（要るときは install が出します）。
 
 ## 新しいマシン
