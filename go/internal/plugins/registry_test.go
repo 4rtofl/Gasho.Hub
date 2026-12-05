@@ -394,11 +394,11 @@ func TestALinkPointedElsewhereIsSeenWithNoWordFromTheSystem(t *testing.T) {
 	}
 	r := NewRegistry(dir, filepath.Join(root, "cache"))
 	r.Quiet = true
+	// No word from the system.
+	r.noFsnotify = true
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r.Start(ctx)
-	// No word from the system any more.
-	_ = r.fsw.Close()
 	e, ok := r.Get("hello")
 	if !ok || e.Revision == nil {
 		t.Fatalf("not read: %+v", e)

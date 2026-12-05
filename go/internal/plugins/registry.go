@@ -270,6 +270,8 @@ type Registry struct {
 	// is every folder it watches, with whether it was added for a folder watched with what is under it.
 	fsw  *fsnotify.Watcher
 	dirs map[string]bool
+	// noFsnotify: Start makes no fsw (for a test of what is seen without it).
+	noFsnotify bool
 
 	scanning sync.Mutex
 	again    chan time.Duration
@@ -390,15 +392,19 @@ func (r *Registry) later(wait time.Duration) {
 // Start reads the folders now, and again whenever they change, until ctx is done.
 func (r *Registry) Start(ctx context.Context) {
 	_ = os.MkdirAll(r.Dir, 0o755)
-	fsw, err := fsnotify.NewWatcher()
-	if err != nil {
-		hublog.Logf("cannot watch %s: %v", r.Dir, err)
+	if !r.noFsnotify {
+		fsw, err := fsnotify.NewWatcher()
+		if err != nil {
+			hublog.Logf("cannot watch %s: %v", r.Dir, err)
+		}
+		r.fsw = fsw
 	}
-	r.fsw = fsw
 	r.dirs = map[string]bool{}
+	// Before the first read: a link pointed elsewhere after it is a change.
+	links := r.links()
 	r.Scan()
 	r.rewatch()
-	go r.watch(ctx)
+	go r.watch(ctx, links)
 }
 
 // rewatch watches the plugins folder (what is in it, not under it) and the folders the links point at, with their
@@ -480,8 +486,8 @@ func (r *Registry) links() map[string]string {
 }
 
 // watch reads the folders again once their changes stop for a while (settle), when a scan asked for it, or when a
-// link in the plugins folder points elsewhere (linkPoll).
-func (r *Registry) watch(ctx context.Context) {
+// link in the plugins folder points elsewhere than in links (linkPoll).
+func (r *Registry) watch(ctx context.Context, links map[string]string) {
 	var events <-chan fsnotify.Event
 	var errs <-chan error
 	if r.fsw != nil {
@@ -490,7 +496,6 @@ func (r *Registry) watch(ctx context.Context) {
 	}
 	poll := time.NewTicker(linkPoll)
 	defer poll.Stop()
-	links := r.links()
 	var timer *time.Timer
 	var fire <-chan time.Time
 	wait := func(d time.Duration) {
