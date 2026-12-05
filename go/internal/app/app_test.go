@@ -12,7 +12,11 @@ import (
 // the database's, not the working directory's. Laravel Go's other settings in the shell, even ones it cannot take, stop
 // nothing: gasho-hub hands it none of them.
 func TestTheDatabaseIsTheOneGiven(t *testing.T) {
-	dir := t.TempDir()
+	// SQLite names the file by its real path: macOS's temporary folders are under a link (/var → /private/var).
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("DATABASE_URL", "sqlite:"+filepath.Join(dir, "other.db"))
 	t.Setenv("DB_CONNECTION", "other")
 	t.Setenv("DB_WRITE_URL", "sqlite:"+filepath.Join(dir, "other-write.db"))

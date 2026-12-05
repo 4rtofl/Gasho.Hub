@@ -167,10 +167,14 @@ func TestABadRepoIsSaidAndNotRead(t *testing.T) {
 	}
 }
 
-// What the parity scenarios see with GASHO_GH_BIN=/bin/false: a snapshot's catalog.
+// What the parity scenarios see with GASHO_GH_BIN=/bin/false: a snapshot's catalog. (macOS has false in /usr/bin.)
 func TestAGhThatFailsIsSaidAsTheCommandLine(t *testing.T) {
 	t.Setenv("TMPDIR", "/tmp")
-	s := New(DefaultPluginRepo, "/bin/false")
+	falseBin := "/bin/false"
+	if _, err := os.Stat(falseBin); err != nil {
+		falseBin = "/usr/bin/false"
+	}
+	s := New(DefaultPluginRepo, falseBin)
 	changes, stop := s.Subscribe()
 	defer stop()
 	s.Read(context.Background(), 0)
@@ -179,7 +183,7 @@ func TestAGhThatFailsIsSaidAsTheCommandLine(t *testing.T) {
 	if err := json.Unmarshal(s.Get(), &got); err != nil {
 		t.Fatal(err)
 	}
-	re := regexp.MustCompile(`^Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-[A-Za-z0-9]{6}/download$`)
+	re := regexp.MustCompile(`^Command failed: ` + regexp.QuoteMeta(falseBin) + ` release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-[A-Za-z0-9]{6}/download$`)
 	if !re.MatchString(got["error"].(string)) || got["repo"] != DefaultPluginRepo || len(got) != 3 {
 		t.Errorf("%v", got)
 	}
