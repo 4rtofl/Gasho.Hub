@@ -28,4 +28,4 @@ pub mod web;
 
 /// The version of this gasho-hub: x.y.z, x fixed at 1 (the TypeScript one is npm's 0.x). scripts/release.ts writes it
 /// when it releases (Gasho.Hub#4); `version` says it, and an update checks it.
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.0.1";
