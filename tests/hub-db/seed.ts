@@ -1,5 +1,5 @@
 // Makes a hub.db with data in every table, as the TypeScript gasho-hub writes it (its Store, copied in tests/ts-hub/),
-// and says what is in it: the manifest that open.ts checks after the Laravel Rust gasho-hub has opened (and migrated)
+// and says what is in it: the manifest that open.ts checks after gasho-hub has opened (and migrated)
 // the file. Times are of now, so that prune() keeps the rows.
 //
 //   node tests/hub-db/seed.ts <file>     writes <file> and <file>.json (the manifest)
@@ -21,7 +21,7 @@ export interface Manifest {
   meta: Record<string, string>;
 }
 
-/** An empty hub.db: what the Laravel Rust gasho-hub's migrations make of an empty file must still open. */
+/** An empty hub.db: what gasho-hub's migrations make of an empty file must still open. */
 export function emptyManifest(userVersion = 7): Manifest {
   return { expect: "opens", userVersion, devices: [], machines: [], events: 0, notifications: [], plugins: [], push: [], tokenDays: {}, meta: {} };
 }

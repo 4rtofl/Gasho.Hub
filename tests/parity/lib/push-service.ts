@@ -1,8 +1,8 @@
 // A fake push service for the Web Push scenarios: an HTTPS server on the loopback, with a certificate of a CA made for
 // the test run, which the Gasho server under test trusts through its environment (NODE_EXTRA_CA_CERTS for the
-// TypeScript one, SSL_CERT_FILE for the Rust one). What it is sent is checked and decrypted as a browser and a push
-// service would (RFC 8291 and 8292), and kept as what can be compared: the headers, the VAPID claims, the payload. The
-// ciphertext itself differs every time, and is not kept.
+// TypeScript one, SSL_CERT_FILE for the Laravel Go one). What it is sent is checked and decrypted as a browser and a
+// push service would (RFC 8291 and 8292), and kept as what can be compared: the headers, the VAPID claims, the payload.
+// The ciphertext itself differs every time, and is not kept.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";

@@ -169,7 +169,11 @@ func TestTheRegistrySeesAChange(t *testing.T) {
 // A plugin being developed is a link to its folder: a change deep in that folder, in a folder made after the start,
 // is seen, and so is the link pointed at another folder (what the Rust gasho-hub's notify watches).
 func TestTheRegistrySeesChangesUnderALinkedFolderAndOfTheLink(t *testing.T) {
-	root := t.TempDir()
+	// The real path: macOS's temporary folders are under a link (/var → /private/var).
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	dir := filepath.Join(root, "plugins")
 	work := filepath.Join(root, "work", "hello")
 	write(t, work, hello())
@@ -366,4 +370,55 @@ func compactJSON(t *testing.T, s string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// A link pointed elsewhere is seen even when the system says nothing of it, as fsnotify on macOS (kqueue) does not: the
+// links of the plugins folder are read every linkPoll.
+func TestALinkPointedElsewhereIsSeenWithNoWordFromTheSystem(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "plugins")
+	first, second := filepath.Join(root, "a", "hello"), filepath.Join(root, "b", "hello")
+	write(t, first, hello())
+	write(t, second, hello())
+	write(t, second, map[string]string{"web.css": "body { color: red }"})
+	write(t, second, map[string]string{"gasho-plugin.json": manifest})
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "hello")
+	if err := os.Symlink(first, link); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	// No word from the system.
+	r.noFsnotify = true
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.Start(ctx)
+	e, ok := r.Get("hello")
+	if !ok || e.Revision == nil {
+		t.Fatalf("not read: %+v", e)
+	}
+	before := e.Revision.Hash
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(second, link); err != nil {
+		t.Fatal(err)
+	}
+	limit := time.Now().Add(10 * time.Second)
+	for time.Now().Before(limit) {
+		if e, _ := r.Get("hello"); e.Revision != nil && e.Revision.Hash != before {
+			if !strings.HasPrefix(e.Revision.Dir, filepath.Join(root, "b")) && !strings.HasPrefix(e.Revision.Dir, filepath.Join(root, "cache")) {
+				t.Errorf("read from %s", e.Revision.Dir)
+			}
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("the link pointed elsewhere was not seen")
 }

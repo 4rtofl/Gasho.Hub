@@ -1,9 +1,9 @@
 // Builds the screen that a release of gasho-hub carries in web/ (Gasho.Hub#4): 4rtofl/Gasho.Web at the commit in
-// web/COMMIT is fetched into target/web/<commit>/, installed (npm ci) and built (npm run web:build) with its build named
-// hub-<version>, and its apps/web/dist is copied to dist/web/ (WEB_DIR), where pack.ts takes it. The fetched copy is
-// kept, so that building again only builds.
+// web/COMMIT is fetched into target/web/<commit>/, installed (npm ci) and built (npm run web:build) with its build
+// named hub-<version>, and its apps/web/dist is copied to dist/web/ (WEB_DIR), where pack.ts takes it. The fetched copy
+// is kept, so that building again only builds.
 //
-//   node scripts/web.ts [--version VERSION]      VERSION: the one in src/lib.rs by default
+//   node scripts/web.ts [--version VERSION]      VERSION: the source's (version.ts) by default
 //
 // GASHO_WEB_REPO changes where Gasho.Web is fetched from (a local clone's path, say).
 import { execFileSync } from "node:child_process";

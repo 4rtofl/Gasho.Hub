@@ -1,35 +1,26 @@
-// Builds a release of this source under another version, for the checks of the update (scripts/check-update.sh) and
-// for a trial Gasho: a copy of the source with VERSION changed (nothing here is changed or committed) is built for this
-// machine (native.ts) and packed (pack.ts) with the screen of dist/web (scripts/web.ts) into <out>/<version>/, the form
-// serve-releases.ts serves.
+// Builds a release of this source under another version, for the checks of the update (scripts/check-update.sh) and for
+// a trial Gasho: a copy of the source with its version changed (version.ts) (nothing here is changed or committed) is
+// built for this machine (native.ts) and packed (pack.ts) with the screen of dist/web (scripts/web.ts) into
+// <out>/<version>/, the form serve-releases.ts serves.
 //
 //   node scripts/next-release.ts [VERSION] [--out DIR] [--platform PLATFORM]
 //
 // VERSION is the source's version with z + 1 by default; DIR is dist/releases. With PLATFORM (one of RELEASE_TARGETS),
-// it is built as the release builds it (linux-x64: static, with musl) instead of for this machine as it is. The copy
-// is in target/next-release, and builds into target/next-release-build (CARGO_TARGET_DIR), not this checkout's
-// target/: the copy's package has the same name, and cargo, sharing one folder, would take one's build for the other's
-// (a build of this checkout after it would keep the copy's program, with the other version).
+// it is built for that machine instead of this one. The copy is in target/next-release.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "./native.ts";
-import { hubVersion, LIB_RS, VERSION_RE, WEB_DIR } from "./pack.ts";
+import { hubVersion, WEB_DIR } from "./pack.ts";
+import { writeVersion } from "./version.ts";
 
 const VERSION_ARG_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
-// go: the Laravel Go gasho-hub, built instead with GASHO_HUB_IMPL=go (native.ts).
-const COPIED = ["Cargo.toml", "Cargo.lock", "build.rs", "src", "database", "scripts", "web", "go"];
+const COPIED = ["go", "scripts", "web"];
 
 /** The version after `v`: z + 1. */
 export function nextVersion(v: string): string {
   const [x, y, z] = v.split(".").map(Number);
   return `${x}.${y}.${z + 1}`;
-}
-
-/** The source with VERSION set to `version`. */
-export function withVersion(text: string, version: string): string {
-  if (!VERSION_RE.test(text)) throw new Error(`VERSION not found in ${LIB_RS}`);
-  return text.replace(VERSION_RE, `pub const VERSION: &str = "${version}";`);
 }
 
 function main(): void {
@@ -47,14 +38,13 @@ function main(): void {
   }
   const copy = path.join(ROOT, "target", "next-release");
   fs.rmSync(copy, { recursive: true, force: true });
-  // What the build and pack.ts read: the crate and the scripts.
+  // What the build and pack.ts read: the Go source and the scripts.
   for (const f of COPIED) {
     fs.cpSync(path.join(ROOT, f), path.join(copy, f), { recursive: true, filter: (from) => !/[/\\](target|node_modules)$/.test(from) && !/[/\\]go[/\\]bin$/.test(from) });
   }
-  const rs = path.join(copy, LIB_RS);
-  fs.writeFileSync(rs, withVersion(fs.readFileSync(rs, "utf8"), version));
+  writeVersion(copy, version);
   // The screen of this checkout (dist/web, built by scripts/web.ts).
-  const env = { ...process.env, CARGO_TARGET_DIR: path.join(ROOT, "target", "next-release-build"), GASHO_WEB_DIR: WEB_DIR };
+  const env = { ...process.env, GASHO_WEB_DIR: WEB_DIR };
   execFileSync(process.execPath, ["scripts/native.ts", ...(platform ? [platform] : [])], { cwd: copy, stdio: "inherit", env });
   execFileSync(process.execPath, ["scripts/pack.ts"], { cwd: copy, stdio: "inherit", env });
   const to = path.join(out, version);

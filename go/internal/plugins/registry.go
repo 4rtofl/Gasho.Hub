@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +33,10 @@ const (
 	keepVersions = 5
 	// settle: a build writes several files in a row: the folders are read again this long after the last change.
 	settle = 300 * time.Millisecond
+	// linkPoll: how often the links in the plugins folder are read, for a link pointed elsewhere. On macOS, fsnotify
+	// (kqueue) watches what a link in a watched folder points at, not the link: a link taken away and made again with
+	// the same name says nothing. inotify (Linux) and the FSEvents of the Rust gasho-hub's notify say it.
+	linkPoll = 2 * time.Second
 )
 
 // Revision is a version of a plugin that passed the checks.
@@ -265,6 +270,8 @@ type Registry struct {
 	// is every folder it watches, with whether it was added for a folder watched with what is under it.
 	fsw  *fsnotify.Watcher
 	dirs map[string]bool
+	// noFsnotify: Start makes no fsw (for a test of what is seen without it).
+	noFsnotify bool
 
 	scanning sync.Mutex
 	again    chan time.Duration
@@ -385,15 +392,19 @@ func (r *Registry) later(wait time.Duration) {
 // Start reads the folders now, and again whenever they change, until ctx is done.
 func (r *Registry) Start(ctx context.Context) {
 	_ = os.MkdirAll(r.Dir, 0o755)
-	fsw, err := fsnotify.NewWatcher()
-	if err != nil {
-		hublog.Logf("cannot watch %s: %v", r.Dir, err)
+	if !r.noFsnotify {
+		fsw, err := fsnotify.NewWatcher()
+		if err != nil {
+			hublog.Logf("cannot watch %s: %v", r.Dir, err)
+		}
+		r.fsw = fsw
 	}
-	r.fsw = fsw
 	r.dirs = map[string]bool{}
+	// Before the first read: a link pointed elsewhere after it is a change.
+	links := r.links()
 	r.Scan()
 	r.rewatch()
-	go r.watch(ctx)
+	go r.watch(ctx, links)
 }
 
 // rewatch watches the plugins folder (what is in it, not under it) and the folders the links point at, with their
@@ -457,14 +468,34 @@ func (r *Registry) added(path string) {
 	})
 }
 
-// watch reads the folders again once their changes stop for a while (settle), or when a scan asked for it.
-func (r *Registry) watch(ctx context.Context) {
+// links is where each link in the plugins folder points.
+func (r *Registry) links() map[string]string {
+	entries, err := os.ReadDir(r.Dir)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		if e.Type()&fs.ModeSymlink != 0 {
+			if to, err := os.Readlink(filepath.Join(r.Dir, e.Name())); err == nil {
+				out[e.Name()] = to
+			}
+		}
+	}
+	return out
+}
+
+// watch reads the folders again once their changes stop for a while (settle), when a scan asked for it, or when a
+// link in the plugins folder points elsewhere than in links (linkPoll).
+func (r *Registry) watch(ctx context.Context, links map[string]string) {
 	var events <-chan fsnotify.Event
 	var errs <-chan error
 	if r.fsw != nil {
 		defer r.fsw.Close()
 		events, errs = r.fsw.Events, r.fsw.Errors
 	}
+	poll := time.NewTicker(linkPoll)
+	defer poll.Stop()
 	var timer *time.Timer
 	var fire <-chan time.Time
 	wait := func(d time.Duration) {
@@ -501,6 +532,11 @@ func (r *Registry) watch(ctx context.Context) {
 			wait(settle)
 		case d := <-r.again:
 			wait(d)
+		case <-poll.C:
+			if now := r.links(); !maps.Equal(now, links) {
+				links = now
+				wait(settle)
+			}
 		case <-fire:
 			fire = nil
 			r.Scan()

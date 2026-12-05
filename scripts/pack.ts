@@ -9,17 +9,15 @@
 //   install.sh                           scripts/install.sh with the version and the SHA-256 of each tarball written
 //                                        into it (installScript): it checks what it downloads with them.
 //
-// The version is VERSION in src/lib.rs, the one gasho-hub says to `version`. With GASHO_NATIVE_REQUIRED=1 (the
-// release and CI), the program missing for one of RELEASE_TARGETS fails the build. The screen is taken from dist/web
-// (GASHO_WEB_DIR changes it).
+// The version is the one in the source (version.ts), the one gasho-hub says to `version`. With GASHO_NATIVE_REQUIRED=1
+// (the release and CI), the program missing for one of RELEASE_TARGETS fails the build. The screen is taken from
+// dist/web (GASHO_WEB_DIR changes it).
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BINARY, NATIVE_DIR, RELEASE_TARGETS, ROOT, SOURCE_FILE, sourceHash } from "./native.ts";
-
-export const LIB_RS = "src/lib.rs";
-export const VERSION_RE = /^pub const VERSION: &str = "([^"]*)";$/m;
+import { hubVersion as versionIn } from "./version.ts";
 export const OUT = path.join(ROOT, "dist/release");
 export const WEB_DIR = path.resolve(ROOT, process.env.GASHO_WEB_DIR || "dist/web");
 export const MANIFEST = "manifest.json";
@@ -39,9 +37,7 @@ export function tarballName(platform: string): string {
 }
 
 export function hubVersion(root = ROOT): string {
-  const version = VERSION_RE.exec(fs.readFileSync(path.join(root, LIB_RS), "utf8"))?.[1];
-  if (!version) throw new Error(`VERSION not found in ${LIB_RS}`);
-  return version;
+  return versionIn(root);
 }
 
 export function sha256(file: string): string {

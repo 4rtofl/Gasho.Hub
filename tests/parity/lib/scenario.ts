@@ -16,18 +16,6 @@ import { canonical, firstDifference, Normalizer } from "./normalize.ts";
 const ROOT = path.resolve(import.meta.dirname, "..");
 const MODE = process.env.PARITY_MODE === "record" ? "record" : "check";
 
-/**
- * The scenarios whose features the gasho-hub under test has: the Rust one's in ported.txt (Gasho.Hub#4, step 4), the
- * Go one's in go-ported.txt (Gasho.Hub#13, step 4). Against either, only those are checked until every feature is
- * moved; PARITY_ALL=1 checks all of them anyway.
- */
-const PORTED_FILE = IMPL === "rust" ? "ported.txt" : IMPL === "go" ? "go-ported.txt" : undefined;
-function ported(): Set<string> | undefined {
-  if (!PORTED_FILE || process.env.PARITY_ALL === "1") return undefined;
-  const text = fs.readFileSync(path.join(ROOT, PORTED_FILE), "utf8");
-  return new Set(text.split("\n").map((l) => l.replace(/#.*/, "").trim()).filter(Boolean));
-}
-const PORTED = ported();
 const WAIT_MS = 5_000;
 
 type Entry = Record<string, unknown>;
@@ -304,7 +292,7 @@ function withLogs(scene: Scene, e: unknown): Error {
 }
 
 /**
- * What the Rust gasho-hub says differently on purpose (differences.md) is set aside before comparing, in both the
+ * What the Laravel Go gasho-hub says differently on purpose (differences.md) is set aside before comparing, in both the
  * recording and what was seen: the update of the Gasho server itself in its ServerInfo (the object with `pluginApi`).
  */
 function allowDifferences(v: unknown): unknown {
@@ -394,8 +382,7 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
 export function scenario(source: string, title: string, fn: (s: Scene) => Promise<void>, opts: { timeout?: number } = {}): void {
   const [file = "", line = ""] = source.split(":");
   const out = path.join(ROOT, "recordings", file.replace(/\.test\.ts$/, ""), `${line}.json`);
-  const skip = PORTED && !PORTED.has(source) ? `not ported to the ${IMPL === "go" ? "Go" : "Rust"} gasho-hub yet (tests/parity/${PORTED_FILE})` : false;
-  test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000, skip }, async () => {
+  test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000 }, async () => {
     if (MODE === "record") {
       assert.equal(IMPL, "ts", "recordings are made with the TypeScript gasho-hub");
       const a = await runOnce(fn);

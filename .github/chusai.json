@@ -1,10 +1,9 @@
 {
-  "install": ["cargo fetch", "npm ci"],
+  "install": ["go -C go mod download", "npm ci"],
   "verify": [
-    "cargo fmt --all --check",
-    "cargo clippy --all-targets --locked -- -D warnings",
-    "cargo test --locked",
+    "go -C go vet ./...",
+    "go -C go test ./...",
     "node --test scripts/*.test.ts scripts/*/*.test.ts"
   ],
-  "lockfile": "cargo update --workspace"
+  "lockfile": "go -C go mod tidy"
 }

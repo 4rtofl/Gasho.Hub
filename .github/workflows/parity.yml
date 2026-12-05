@@ -1,35 +1,17 @@
-# The parity tests (Gasho.Hub#4, "動作の一致の基準と試験"): every scenario is run against the Rust gasho-hub and compared
-# with its recording in tests/parity/recordings/ (made with the TypeScript gasho-hub). They are for the move to Rust
-# only: they run when a pull request or a push changes the Rust gasho-hub's code, not for a change to the tests alone,
-# and not until there is a Rust gasho-hub (Cargo.toml). Until every feature is moved (Gasho.Hub#4, step 4), only the
-# scenarios listed in tests/parity/ported.txt are checked; the others are skipped. Recording again with the TypeScript gasho-hub is done by hand (npm run parity:record).
-#
-# The job parity-go does the same for the Laravel Go gasho-hub (go/, Gasho.Hub#13) with the scenarios listed in
-# tests/parity/go-ported.txt. Both jobs run on a change to either gasho-hub until the Rust one is removed.
+# The parity tests (Gasho.Hub#4, "動作の一致の基準と試験"): every scenario is run against gasho-hub (the Laravel Go one,
+# go/, Gasho.Hub#13) and compared with its recording in tests/parity/recordings/ (made with the TypeScript gasho-hub).
+# They run when a pull request or a push changes gasho-hub's code, not for a change to the tests alone. Recording again
+# with the TypeScript gasho-hub is done by hand (npm run parity:record).
 name: Parity
 
 on:
   pull_request:
     paths:
       - go/**
-      - tests/parity/go-ported.txt
-      - Cargo.toml
-      - Cargo.lock
-      - build.rs
-      - src/**
-      - database/**
-      - migrations/**
   push:
     branches: [main]
     paths:
       - go/**
-      - tests/parity/go-ported.txt
-      - Cargo.toml
-      - Cargo.lock
-      - build.rs
-      - src/**
-      - database/**
-      - migrations/**
 
 permissions:
   contents: read
@@ -44,56 +26,6 @@ jobs:
     name: parity
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      PARITY_IMPL: rust
-      PARITY_HUB_BIN: ${{ github.workspace }}/target/release/gasho-hub
-    steps:
-      - uses: actions/checkout@v4
-      # Before the Rust gasho-hub is there, there is nothing to compare.
-      - id: rust
-        run: |
-          if [ -f Cargo.toml ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "No Cargo.toml yet: nothing to compare."; fi
-      - if: steps.rust.outputs.present
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - if: steps.rust.outputs.present
-        run: npm ci
-      - if: steps.rust.outputs.present
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: parity-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: parity-cargo-${{ runner.os }}-
-      # The recordings write the Gasho server's version as <hub-version> wherever it appears. 1.0.0 (the version in the
-      # source until the first release) is also the version of plugins in the scenarios, so the Gasho server under test
-      # says 1.0.0-dev, as no plugin does.
-      - if: steps.rust.outputs.present
-        run: |
-          sed -i 's/^pub const VERSION: &str = ".*";$/pub const VERSION: \&str = "1.0.0-dev";/' src/lib.rs && grep -q '"1.0.0-dev"' src/lib.rs
-      - if: steps.rust.outputs.present
-        run: cargo build --release --locked
-      - if: steps.rust.outputs.present
-        run: npm run parity:check
-      # What a failing scenario recorded, to compare with tests/parity/recordings/.
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: parity-out
-          path: tests/parity/.out/
-          if-no-files-found: ignore
-
-  parity-go:
-    name: parity (Go)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      PARITY_IMPL: go
-      PARITY_HUB_BIN: ${{ github.workspace }}/go/bin/parity/gasho-hub
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,13 +37,16 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      # 1.0.0-dev, as for the Rust gasho-hub above (the recordings' <hub-version>).
+      # The recordings write the Gasho server's version as <hub-version> wherever it appears. 1.0.0 is also the version
+      # of plugins in the scenarios, so the Gasho server under test says 1.0.0-dev, as no plugin does. It is built where
+      # the tests look for it (tests/parity/lib/hub.ts).
       - working-directory: go
         run: go build -trimpath -ldflags '-X github.com/4rtofl/Gasho.Hub/go/internal/version.Version=1.0.0-dev' -o bin/parity/gasho-hub ./cmd/gasho-hub
       - run: npm run parity:check
+      # What a failing scenario recorded, to compare with tests/parity/recordings/.
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: parity-go-out
+          name: parity-out
           path: tests/parity/.out/
           if-no-files-found: ignore

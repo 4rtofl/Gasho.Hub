@@ -2,7 +2,7 @@ node_modules/
 tests/parity/.cache/
 tests/parity/.out/
 tests/perf/.out/
-spikes/*/target/
+# What the scripts fetch and build for themselves (scripts/web.ts, ts-hub-package.ts, next-release.ts).
 /target/
 /native/
 /dist/

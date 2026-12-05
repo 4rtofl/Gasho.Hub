@@ -1,7 +1,7 @@
 // Measures a Gasho server under the same load, so that the gasho-hub that replaces the TypeScript one can be compared
-// with it before it is tried for real (Gasho.Hub#13, "合格の線"): by default the TypeScript gasho-hub of
-// tests/parity/ts-hub/COMMIT; with PARITY_IMPL=rust or go and PARITY_HUB_BIN, another program (the Rust gasho-hub, or
-// the Laravel Go one). It is started as the parity tests start it (tests/parity/lib/hub.ts): a temporary folder, a free port of the
+// with it before it is tried for real (Gasho.Hub#13, "合格の線"): by default the Laravel Go gasho-hub (PARITY_HUB_BIN,
+// go/bin/parity/gasho-hub by default); with PARITY_IMPL=ts, the TypeScript gasho-hub of tests/parity/ts-hub/COMMIT.
+// It is started as the parity tests start it (tests/parity/lib/hub.ts): a temporary folder, a free port of the
 // loopback, the same environment.
 //
 //   node tests/perf/run.ts [--runs 5] [--out <file>]
@@ -25,7 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { WebSocket } from "ws";
-import { Hub, IMPL } from "../parity/lib/hub.ts";
+import { HUB_BIN, Hub, IMPL } from "../parity/lib/hub.ts";
 import { Scene } from "../parity/lib/scenario.ts";
 
 export const MEASURES = ["startMs", "idleRssKb", "rttP50Ms", "rttP99Ms", "eventsPerSec", "bigP50Ms", "peakRssKb"] as const;
@@ -214,7 +214,7 @@ if (import.meta.main) {
   }
   const result: Result = {
     impl: IMPL,
-    bin: IMPL === "ts" ? undefined : process.env.PARITY_HUB_BIN,
+    bin: IMPL === "ts" ? undefined : HUB_BIN,
     at: new Date().toISOString(),
     machine: { cpu: os.cpus()[0]?.model ?? "", cpus: os.cpus().length, memoryMb: Math.round(os.totalmem() / 1024 / 1024), node: process.version },
     runs,

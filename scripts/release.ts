@@ -1,12 +1,13 @@
-// Publishes gasho-hub to the GitHub Releases of this repository from main, as Gasho.Daemon's scripts/release.ts does for
-// gasho-hub (Gasho.Hub#4): the workflow .github/workflows/release.yml runs it. gasho-hub is released when what goes
-// into it changed since its last tag (hub-v<version>); without any tag yet, it is released at the version in its
-// source (its first release, 1.0.0: a version with a release already, or older than the newest release, stops the plan).
+// Publishes gasho-hub to the GitHub Releases of this repository from main, as Gasho.Daemon's scripts/release.ts does
+// for gasho-hub (Gasho.Hub#4): the workflow .github/workflows/release.yml runs it. gasho-hub is released when what goes
+// into it changed since its last tag (hub-v<version>); without any tag yet, it is released at the version in its source
+// (its first release, 1.0.0: a version with a release already, or older than the newest release, stops the plan).
 //
 // Versions are x.y.z, x fixed at 1 (the TypeScript one is 0.y.z on npm). y goes up for a new feature and z for a fix; z
 // goes back to 0 when y goes up. A release is a feature when a pull request merged since the last tag has the label
-// "enhancement". Pull requests do not touch the version: the release writes it into the source (VERSION in src/lib.rs,
-// which gasho-hub says to `version` and an update checks), commits that to main and tags the commit.
+// "enhancement". Pull requests do not touch the version: the release writes it into the source (version.ts: the line
+// `var Version` of go/internal/version/version.go, which gasho-hub says to `version` and an update checks), commits
+// that to main and tags the commit.
 //
 // A release is made as a draft, given all its files, and then published: a version counts as released when its release
 // is published (not a draft). A tag pushed without a published release (a run that failed after the push) is published
@@ -19,15 +20,16 @@
 //   node scripts/release.ts publish       makes the release of $TAG with the files in dist/release and publishes it
 //   node scripts/release.ts notes <tag>   prints what the release of <tag> says (to look at it by hand)
 //
-// The steps after plan read the plan from $PLAN. In GitHub Actions, plan and commit write their results to $GITHUB_OUTPUT.
-// The program for each machine is built before pack (scripts/native.ts), and the screen (scripts/web.ts, from the commit
-// in web/COMMIT), from the commit the plan chose (ref), with the version apply wrote. With HUB_PRERELEASE=true (the
-// Actions variable), the release is a pre-release.
+// The steps after plan read the plan from $PLAN. In GitHub Actions, plan and commit write their results to
+// $GITHUB_OUTPUT. The program for each machine is built before pack (scripts/native.ts), and the screen
+// (scripts/web.ts, from the commit in web/COMMIT), from the commit the plan chose (ref), with the version apply wrote.
+// With HUB_PRERELEASE=true (the Actions variable), the release is a pre-release.
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hubVersion, LIB_RS, OUT, pack, readManifest, releaseFiles, VERSION_RE } from "./pack.ts";
+import { hubVersion, OUT, pack, readManifest, releaseFiles } from "./pack.ts";
+import { VERSION_FILE, writeVersion as writeVersionIn } from "./version.ts";
 import { ROOT } from "./native.ts";
 
 /** The label that makes a merged pull request a new feature (y goes up) instead of a fix (z goes up). */
@@ -36,11 +38,10 @@ export const TAG_PREFIX = "hub-v";
 export const MAJOR = 1;
 /** What goes into a release: a change under these paths releases it. */
 export const SOURCES = [
-  "src",
-  "database",
-  "build.rs",
-  "Cargo.toml",
-  "Cargo.lock",
+  "go/go.mod",
+  "go/go.sum",
+  "go/cmd",
+  "go/internal",
   "web/COMMIT",
   "scripts/pack.ts",
   "scripts/native.ts",
@@ -114,10 +115,10 @@ function makePlan(): Plan {
   if (!tag) {
     // Its first release: the version in its source, as it is (nothing to compare with).
     const version = hubVersion();
-    if (parseVersion(version)[0] !== MAJOR) fail(`${version} in ${LIB_RS} does not have the fixed x ${MAJOR}`);
-    if (published.includes(version)) fail(`${TAG_PREFIX}${version} has a release already (made by hand?): write a newer version in ${LIB_RS}`);
+    if (parseVersion(version)[0] !== MAJOR) fail(`${version} in ${VERSION_FILE} does not have the fixed x ${MAJOR}`);
+    if (published.includes(version)) fail(`${TAG_PREFIX}${version} has a release already (made by hand?): write a newer version in ${VERSION_FILE}`);
     const newest = [...published].sort(compareVersions).at(-1);
-    if (newest && compareVersions(version, newest) < 0) fail(`${version} is older than the release ${TAG_PREFIX}${newest}: write a newer version in ${LIB_RS}`);
+    if (newest && compareVersions(version, newest) < 0) fail(`${version} is older than the release ${TAG_PREFIX}${newest}: write a newer version in ${VERSION_FILE}`);
     console.log(`gasho-hub: no tag yet; first release ${version}`);
     return { base, ref: base, release: { from: "", version, tag: TAG_PREFIX + version, bump: "first", why: "最初の公開", pulls: [] } };
   }
@@ -191,10 +192,11 @@ function publishedVersions(): string[] {
 }
 
 function writeVersion(version: string): void {
-  const file = path.join(ROOT, LIB_RS);
-  const text = fs.readFileSync(file, "utf8");
-  if (!VERSION_RE.test(text)) fail(`VERSION not found in ${LIB_RS}`);
-  fs.writeFileSync(file, text.replace(VERSION_RE, `pub const VERSION: &str = "${version}";`));
+  try {
+    writeVersionIn(ROOT, version);
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
 }
 
 function build(version: string): void {
@@ -206,14 +208,14 @@ function commit(plan: Plan): string {
   const r = plan.release;
   if (!r) return "";
   if (git("rev-parse", "HEAD") !== plan.base) fail("HEAD is not the commit the plan was made on");
-  const others = git("diff", "--name-only", "HEAD").split("\n").filter((f) => f && f !== LIB_RS);
+  const others = git("diff", "--name-only", "HEAD").split("\n").filter((f) => f && f !== VERSION_FILE);
   if (others.length) fail(`files other than the version changed: ${others.join(", ")}`);
   const pulls = r.pulls.length ? `：${r.pulls.map((n) => `#${n}`).join(" ")}` : "";
   const line = r.bump === "first" ? `gasho-hub ${r.version}（${r.why}）` : `gasho-hub ${r.from} → ${r.version}（${r.why}）${pulls}`;
   // The version may be written already (by a pull request): then the tag goes on the commit the plan was made on.
-  if (git("diff", "--name-only", "HEAD", "--", LIB_RS)) {
+  if (git("diff", "--name-only", "HEAD", "--", VERSION_FILE)) {
     git("-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-      "commit", "-m", `gasho-hub ${r.version} を公開する`, "-m", line, "--", LIB_RS);
+      "commit", "-m", `gasho-hub ${r.version} を公開する`, "-m", line, "--", VERSION_FILE);
   } else {
     console.log(`::notice::the source already says ${r.version}; tagging ${plan.base.slice(0, 7)} without a commit`);
   }
@@ -241,8 +243,8 @@ function notesOf(tag: string): string {
 }
 
 /**
- * Makes the release of `tag` with the files pack.ts built in dist/release, from the tag's commit (the checkout: a tag of an
- * earlier run is published by a run of its own), as a draft, and publishes it once all its files are there.
+ * Makes the release of `tag` with the files pack.ts built in dist/release, from the tag's commit (the checkout: a tag
+ * of an earlier run is published by a run of its own), as a draft, and publishes it once all its files are there.
  */
 function publish(tag: string): void {
   const version = tag.slice(TAG_PREFIX.length);

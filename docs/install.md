@@ -1,6 +1,6 @@
 # gasho-hub の入れ方
 
-gasho-hub（Gasho サーバーの Rust 版、1.x）は、Gasho サーバーにするマシンで install.sh を流して入れます。TS 版（npm の `@4rtofl/gasho-hub`、0.x）からの切り替えも、同じ install.sh で行います。動くのは macOS（Apple シリコン）と Linux（x86_64）です。
+gasho-hub（Gasho サーバーの 1.x。Laravel Go で作っている）は、Gasho サーバーにするマシンで install.sh を流して入れます。TS 版（npm の `@4rtofl/gasho-hub`、0.x）からの切り替えも、同じ install.sh で行います。動くのは macOS（Apple シリコン）と Linux（x86_64）です。
 
 ```sh
 curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
@@ -49,13 +49,13 @@ TS 版（`service install` で常駐させた 0.x）のマシンで、install.sh
 
 1. 新しい版を `versions/<版>/` に置き、その版で `version` と、データベースの写しでの `check-db` を流して確かめる
 2. データベースを `hub.db.before-<版>` に写して残す
-3. `trial.json`（TS 版から Rust 版へ）を書いて `current` を Rust 版に切り替え、常駐の設定を書き直して、Gasho サーバーを起動し直す
+3. `trial.json`（TS 版から 1.x へ）を書いて `current` を新しい版に切り替え、常駐の設定を書き直して、Gasho サーバーを起動し直す
 4. 試しの期間（60 秒、`GASHO_HUB_PROBATION_MS`）が済むまで待って、結果を出す
 
 | 出すこと | 終わりの番号 |
 |---|---|
-| `gasho-hub <版> runs and is confirmed`：Rust 版で動いている | 0 |
-| `gasho-hub <版> did not start well, so it went back to <前の版>: <理由>`：Rust 版が試しの期間に止まったので、TS 版に戻した。画面にも、戻ったことと理由が出る | 1 |
+| `gasho-hub <版> runs and is confirmed`：新しい版で動いている | 0 |
+| `gasho-hub <版> did not start well, so it went back to <前の版>: <理由>`：新しい版が試しの期間に止まったので、TS 版に戻した。画面にも、戻ったことと理由が出る | 1 |
 | `gasho-hub <版> is not confirmed yet; …`：待つあいだに結果が出なかった。うまく起動しなければ、あとで自分で TS 版に戻る。ログを見る（Linux は `journalctl --user -u gasho-hub -n 100`、Mac は `~/Library/Logs/gasho-hub.log`） | 2 |
 
 - 登録したブラウザーとマシンは、そのまま使えます（同じ hub.db を使う）。開いている画面は、つなぎ直すと新しい版の画面を読み直します
