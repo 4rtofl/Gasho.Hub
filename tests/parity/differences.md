@@ -63,3 +63,11 @@ URL として読めても、デコードすると UTF-8 にならないもの（
 - VAPID の `aud` は、scheme と host を小文字にし、既定のポート（443）を外して作ります。host が Unicode のとき、TypeScript 版は punycode に直し、Laravel Go 版は直しません。push のサービスの host は ASCII です。
 
 ブラウザーの `PushSubscription.endpoint` は WHATWG URL で書き直された形なので、本物の購読では答えは変わりません。試験の場面は今までどおりで、`allowDifferences` で外すものもありません。確かめは Go のテスト（`go/internal/push/send_test.go`）でします。
+
+## 答えの `X-Request-Id`（Laravel Go 版）
+
+Laravel Go 版の `/api/` の答えには、`X-Request-Id` のヘッダーが付きます。Laravel Go の kernel が、どの答えにも付けるものです（`go.laravel.com` v0.2.0 の `web/kernel.go`）。要求に `X-Request-Id` があり、ログに書いても崩れない形（1〜128 文字の英数字と `-_.:`）なら、その値をそのまま返します。無ければ、16 バイトの乱数を 16 進にしたものです。TypeScript 版と Rust 版は付けません。
+
+外すには、`/api/` のすべての答えを包んでヘッダーを消す必要がありますが、付いていて困るものではないので、そのままにします。値は要求ごとに違い、gasho-hub の中のことは何も表しません。WebSocket の中継（`/ws/`）・画面のファイル・`/media/`・`/plugins/` は Laravel Go の外で答えるので、付きません。
+
+試験は、記録するヘッダーを決めていて（`lib/scenario.ts` の `http`）、`X-Request-Id` はその中に無いので、場面の答えは変わりません。`allowDifferences` で外すものもありません。

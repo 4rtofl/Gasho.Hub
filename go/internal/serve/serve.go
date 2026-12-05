@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -229,7 +228,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, cfg.WebDist)))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	logger := hublog.Slog()
 	// The timers' runs reach the database through the application's context, not through a request's.
 	running := timers.Start(appCtx, logger, append(Timers(),
 		// Read once as the relay started (f.start); again every interval from now.
