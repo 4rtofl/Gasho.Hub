@@ -201,9 +201,19 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	}
 	defer listener.Close()
 	// gasho-web serves the screen: started once this Gasho server has its port (the version before, which served it on
-	// gasho-web's port, has ended). On trial, this version is confirmed only once gasho-web answers.
+	// gasho-web's port, has ended), on trial or after a version that serves the screen went back to this one
+	// (StartsWeb). On trial, this version is confirmed only once gasho-web answers.
 	webReady := make(chan error, 1)
-	if u.ManagesWeb() {
+	switch {
+	case u.ManagesWeb() && !u.StartsWeb():
+		// gasho-web starts by itself, as a service: said only, when it does not answer.
+		webReady <- nil
+		go func() {
+			if !u.WebAnswers(context.Background()) {
+				hublog.Logf("gasho-web does not answer on its port; start it with: gasho-web service install")
+			}
+		}()
+	case u.ManagesWeb():
 		go func() {
 			// Not ended by a stop of this version: a stop on trial is not a failure.
 			err := u.EnsureWeb(context.Background())
@@ -215,7 +225,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 			}
 			webReady <- err
 		}()
-	} else {
+	default:
 		webReady <- nil
 	}
 	application, err := app.New(cfg.DBFile)

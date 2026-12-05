@@ -415,3 +415,30 @@ func TestGoingBackByItselfToAVersionThatServesTheScreenStopsGashoWeb(t *testing.
 	equal(t, StartOnTrial(s.layout, "1.2.0", func(string) {}, 3), "1.1.9")
 	equal(t, exists(asked), false)
 }
+
+// gasho-web is started by the Gasho server on trial, and once after a version that serves the screen went back to it;
+// otherwise it starts by itself as a service, and one its user stopped is left stopped.
+func TestGashoWebIsStartedOnTrialAndOnceAfterGoingBackOnly(t *testing.T) {
+	s, r := screenless(t)
+	r.u.Load()
+	equal(t, r.u.StartsWeb(), false)
+	// 1.1.0 failed as it started, and went back to 1.2.0 by itself.
+	must(t, WriteJSON(s.layout.RollbackFile, object{{"from", "1.1.0"}, {"to", "1.2.0"}, {"error", "x"}, {"at", int64(5)}}))
+	equal(t, r.u.StartsWeb(), true)
+	r.web.failing["ensure"] = errors.New("did not answer")
+	if err := r.u.EnsureWeb(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	// Once, whether it started or not.
+	equal(t, r.u.StartsWeb(), false)
+	// A later rollback is another.
+	must(t, WriteJSON(s.layout.RollbackFile, object{{"from", "1.1.0"}, {"to", "1.2.0"}, {"error", "x"}, {"at", int64(9)}}))
+	equal(t, r.u.StartsWeb(), true)
+	// Back from a version that serves no screen either: gasho-web was not stopped for it.
+	releaseIn(t, install.VersionDir(s.layout, "1.1.9"), "1.1.9", false, false)
+	must(t, WriteJSON(s.layout.RollbackFile, object{{"from", "1.1.9"}, {"to", "1.2.0"}, {"error", "x"}, {"at", int64(12)}}))
+	equal(t, r.u.StartsWeb(), false)
+	// On trial: always.
+	onTrial(t, s, r, "1.1.0")
+	equal(t, r.u.StartsWeb(), true)
+}

@@ -175,6 +175,8 @@ type WebControl interface {
 	// Stop stops gasho-web's service and keeps it from starting with the machine, for a version that serves the
 	// screen itself on its port.
 	Stop(ctx context.Context) error
+	// Answers says whether gasho-web answers on its port now.
+	Answers(ctx context.Context) bool
 }
 
 // webControl is WebControl on this machine: gasho-web on the port web.env gives it, telling of this Gasho server on
@@ -191,6 +193,41 @@ func (w webControl) Ensure(ctx context.Context) error {
 }
 
 func (w webControl) Stop(ctx context.Context) error { return webrelease.Stop(ctx) }
+
+func (w webControl) Answers(ctx context.Context) bool {
+	return webrelease.Answers(ctx, w.setting().webPort(), 0)
+}
+
+// WebStartedFile is the rollback (its at) after which this Gasho server started gasho-web again (StartsWeb), so that
+// it does so once.
+func WebStartedFile(l install.Layout) string { return filepath.Join(l.Root, "web-started.json") }
+
+// StartsWeb says whether this start of the Gasho server starts gasho-web's service: on trial, as it takes the screen
+// over; and once after a version that serves the screen itself went back to it by itself (rollback.json), as gasho-web
+// was stopped for that version. Otherwise gasho-web, enabled as a service, starts by itself with the login or the
+// machine: one stopped by its user is left stopped (4rtofl/Gasho.Hub#29).
+func (u *Updater) StartsWeb() bool {
+	if u.OnTrial() {
+		return true
+	}
+	back, ok := ReadRecord(u.Layout().RollbackFile)
+	if !ok || back.To != u.o.Version || !ServesScreen(install.VersionDir(u.Layout(), back.From)) {
+		return false
+	}
+	done, ok := readJSON(WebStartedFile(u.Layout()))
+	at, _ := done["rollbackAt"].(float64)
+	return !ok || int64(at) != back.At
+}
+
+// webStarted records that gasho-web was started again after the rollback on record.
+func (u *Updater) webStarted() {
+	if back, ok := ReadRecord(u.Layout().RollbackFile); ok {
+		_ = WriteJSON(WebStartedFile(u.Layout()), object{{"rollbackAt", back.At}})
+	}
+}
+
+// WebAnswers says whether gasho-web answers on its port (WebControl.Answers).
+func (u *Updater) WebAnswers(ctx context.Context) bool { return u.o.Web.Answers(ctx) }
 
 // NotReadyForWeb is why this version, on trial after one that served the screen itself, does not take over from it:
 // no gasho-web was got ready (web-release/) nor is installed. The version before (1.1.0 and after) gets it ready as it
@@ -218,6 +255,9 @@ func (u *Updater) ManagesWeb() bool { return u.managed() && u.o.Setup.Service }
 // stopped: the version before, which serves the screen itself, takes the port back as this one ends.
 func (u *Updater) EnsureWeb(ctx context.Context) error {
 	err := u.o.Web.Ensure(ctx)
+	if !u.OnTrial() {
+		u.webStarted()
+	}
 	if err == nil {
 		return nil
 	}

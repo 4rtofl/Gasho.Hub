@@ -102,6 +102,7 @@ func (w *fakeWeb) do(what string) error {
 
 func (w *fakeWeb) Ensure(context.Context) error { return w.do("ensure") }
 func (w *fakeWeb) Stop(context.Context) error   { return w.do("stop") }
+func (w *fakeWeb) Answers(context.Context) bool { return w.do("answers") == nil }
 
 func (w *fakeWeb) calls() []string {
 	w.mu.Lock()

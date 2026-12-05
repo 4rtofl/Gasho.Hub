@@ -65,7 +65,7 @@ gasho-hub pair
 
 ポート（既定 7742）を、ほかのプログラムが使っているときは、常駐の設定だけを書いて始めません。そのプログラムを止めてから、出てきたコマンド（`systemctl --user start gasho-hub` など）で始めます。
 
-常駐した gasho-hub は、起動するたびに gasho-web が 7740 で答えるかを見ます。答えなければ、gasho-web の常駐を始め直します（`gasho-web service install`）。gasho-web が入っていなければ、ログにそう出すだけです。
+gasho-web は自分の常駐（ログインやマシンの起動で始まる）で動きます。gasho-hub は、起動したときに gasho-web が 7740 で答えなければ、ログにそう出すだけで、起こしません（利用者が止めた gasho-web はそのまま）。gasho-hub が gasho-web の常駐を始めるのは、画面を gasho-web に分ける版への試しの期間と、画面を配る版がうまく起動せずに戻ってきたときだけです（[画面を gasho-web に分ける版への更新](#画面を-gasho-web-に分ける版への更新)）。
 
 ## 1.0.x・TS 版から
 
@@ -129,6 +129,8 @@ gasho-hub pair
 1. 画面を配る版から来て、`web-release/` にも、入った gasho-web（`~/.local/share/gasho/web/current`）にも gasho-web が無ければ、ポートを取らずに止まり、前の版に戻る（理由に 1.1.0 からの上げ方を書く）
 2. 自分のポート（7742）を取ったあと、`web-release/` の gasho-web を `gasho-web install` で入れる（gasho-web の `~/.local/share/gasho/web/` と常駐の設定を置き、7740 で起動する）。gasho-web が答えなければ、常駐を有効にし直して `gasho-web service install` で始める
 3. gasho-web が 7740 で答え、`/.well-known/gasho-hub` が自分のポートを言うのを確かめてから、`web-release/` を消す。gasho-web の常駐が始まらない、答えない、ほかのポートを言うときは、理由を残して gasho-web を止め、自分も止まる。次の起動で前の版に戻り、前の版がまた 7740 で画面を配る
+
+その版の試しの期間に、画面を配る版へ移ってうまく起動せずに戻ってきたときは、一度だけ gasho-web の常駐を有効にし直して始めます（止めたあとなので）。
 
 画面を配る版へ戻るとき（「前の版に戻す」、試しの期間に止まった版が戻るとき）は、先に gasho-web を止め、マシンの起動で始まらないようにします（Linux は `systemctl --user stop gasho-web` と `disable`、Mac は `launchctl bootout` と `disable`）。gasho-web の unit・plist とファイルは消しません。もう一度 1.2.0 からの版に上げると、2. で常駐を有効にし直して始めます。
 
