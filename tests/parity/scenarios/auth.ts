@@ -1,5 +1,5 @@
 // Scenarios from 4rtofl/Gasho's apps/hub/test/auth.test.ts (P in Gasho.Hub#4's list of scenes). The other three tests
-// of that file (the rate limiter, the allow list, the store's devices) are R: Rust unit tests.
+// of that file (the rate limiter, the allow list, the store's devices) are R: unit tests of gasho-hub (go/).
 import { scenario } from "../lib/scenario.ts";
 
 const CODE_RE = /^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/;

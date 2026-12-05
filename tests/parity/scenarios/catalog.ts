@@ -1,8 +1,8 @@
 // Scenarios from 4rtofl/Gasho's apps/hub/test/catalog.test.ts (P in Gasho.Hub#4's list of scenes): plugins added,
 // updated and removed from the catalog of GashoPlugins, by browsers. The releases come from a fake gh (GASHO_GH_BIN), a
 // script that serves files from a folder of the scenario as `gh release download` would. Left out: 61, 91, 111, 173 and
-// 183 (R: readTgz, compareVersions and parseCatalog are Rust unit tests). Of 242, what depends on the clock (a read
-// again a minute after a failure) is left to the Rust unit tests too.
+// 183 (R: readTgz, compareVersions and parseCatalog are unit tests of gasho-hub, go/). Of 242, what depends on the
+// clock (a read again a minute after a failure) is left to its unit tests too.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";

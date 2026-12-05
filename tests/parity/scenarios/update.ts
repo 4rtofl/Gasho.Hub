@@ -2,7 +2,8 @@
 // gasho-daemon from Gasho, as the Gasho server sees it: what each working server says about it, and the update command
 // relayed only to one that can take it. The tests of updateInfoOf, updateInfoFor and versionAfter, functions of the
 // TypeScript gasho-hub, are made into the capabilities that reach them. The latest versions (136) are asked of npm by
-// the TypeScript gasho-hub and read from latest.json by the Rust one (Gasho.Hub#4): both ask the same fake. Left out: 236, 246 and 255 (X: npm).
+// the TypeScript gasho-hub and read from latest.json by the Laravel Go one (Gasho.Hub#4): both ask the same fake. Left
+// out: 236, 246 and 255 (X: npm).
 import fs from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -106,8 +107,8 @@ scenario("update.test.ts:186", "a gasho-daemon from before the package was renam
 
 /**
  * Where the latest versions are found, for both Gasho servers: the TypeScript one asks npm (GASHO_NPM_BIN, a script
- * that asks this server), the Rust one reads latest.json (GASHO_DAEMON_RELEASES, GASHO_HUB_RELEASES). Each look-up
- * takes the next answer of its program: a version, "404" (none published yet) or "fail".
+ * that asks this server), the Laravel Go one reads latest.json (GASHO_DAEMON_RELEASES, GASHO_HUB_RELEASES). Each
+ * look-up takes the next answer of its program: a version, "404" (none published yet) or "fail".
  */
 async function releases(s: Scene, dir: string, answers: Record<"daemon" | "hub", string[]>) {
   const asked = { daemon: 0, hub: 0 };

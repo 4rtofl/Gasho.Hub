@@ -1,9 +1,10 @@
-// Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the TypeScript gasho-hub must still open a hub.db that the Laravel Rust
-// gasho-hub has used, so that going back to it keeps the registered devices, plugins and Web Push subscriptions.
+// Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the TypeScript gasho-hub must still open a hub.db that gasho-hub (1.x)
+// has used, so that going back to it keeps the registered devices, plugins and Web Push subscriptions.
 //
-// The files the Rust tests leave (HUB_DB_DIR: each <name>.db with its manifest <name>.db.json) are checked; until they
-// are there, the same is checked on files made here the way Laravel Rust 0.1.5 touches a database (as tried by hand on
-// 2026-12-03): its `migrations` table, tables and columns added, user_version raised, min_schema raised.
+// The files the tests of gasho-hub leave (go/internal/hubdb; HUB_DB_DIR: each <name>.db with its manifest
+// <name>.db.json) are checked; besides, the same is checked on files made here the way Laravel Rust 0.1.5 touches a
+// database (as tried by hand on 2026-12-03; gasho-hub 1.0.0 and 1.0.1 were built on it): its `migrations` table,
+// tables and columns added, user_version raised, min_schema raised.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -79,17 +80,17 @@ describe("a hub.db the Laravel Rust gasho-hub touched", () => {
   });
 });
 
-// The files the Laravel Rust gasho-hub's own tests left.
-const fromRust = process.env.HUB_DB_DIR;
-describe("the hub.db files the Laravel Rust gasho-hub's tests left (HUB_DB_DIR)", { skip: !fromRust && "HUB_DB_DIR is not set" }, () => {
-  const files = fromRust ? fs.readdirSync(fromRust).filter((f) => f.endsWith(".db") && fs.existsSync(path.join(fromRust, `${f}.json`))) : [];
-  test("there are some", () => assert.ok(files.length > 0, `no <name>.db with <name>.db.json in ${fromRust}`));
+// The files gasho-hub's own tests left (go/internal/hubdb).
+const fromHub = process.env.HUB_DB_DIR;
+describe("the hub.db files gasho-hub's tests left (HUB_DB_DIR)", { skip: !fromHub && "HUB_DB_DIR is not set" }, () => {
+  const files = fromHub ? fs.readdirSync(fromHub).filter((f) => f.endsWith(".db") && fs.existsSync(path.join(fromHub, `${f}.json`))) : [];
+  test("there are some", () => assert.ok(files.length > 0, `no <name>.db with <name>.db.json in ${fromHub}`));
   for (const f of files) {
     test(f, () => {
-      // Checked on a copy: the Rust tests may look at them again.
-      const copy = path.join(dir, `rust-${f}`);
+      // Checked on a copy: gasho-hub's tests may look at them again.
+      const copy = path.join(dir, `hub-${f}`);
       for (const ext of ["", "-wal", "-shm", ".json"]) {
-        const from = path.join(fromRust as string, f + ext);
+        const from = path.join(fromHub as string, f + ext);
         if (fs.existsSync(from)) fs.copyFileSync(from, copy + ext);
       }
       check(copy);

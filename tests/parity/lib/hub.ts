@@ -1,8 +1,8 @@
 // A Gasho server under test, in a temporary folder of its own (its database, plugins, caches, HOME), on a free port of
-// the loopback. Which one is chosen by PARITY_IMPL: "ts" (default) runs the TypeScript gasho-hub fetched by
-// ts-hub/prepare.ts; "rust" (the Laravel Rust gasho-hub, Gasho.Hub#4) and "go" (the Laravel Go one, Gasho.Hub#13) run
-// the program PARITY_HUB_BIN. All are driven only from outside: HTTP, WebSocket and their command line, with the same
-// environment.
+// the loopback. Which one is chosen by PARITY_IMPL: "go" (the default when checking) runs the Laravel Go gasho-hub,
+// the program PARITY_HUB_BIN (go/bin/parity/gasho-hub by default: docs/development.md builds it); "ts" (always when
+// recording) runs the TypeScript gasho-hub fetched by ts-hub/prepare.ts. Both are driven only from outside: HTTP,
+// WebSocket and their command line, with the same environment.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -10,14 +10,15 @@ import os from "node:os";
 import path from "node:path";
 import { prepare, TS_HUB_CLI } from "../ts-hub/prepare.ts";
 
-export type Impl = "ts" | "rust" | "go";
-export const IMPL: Impl = process.env.PARITY_IMPL === "rust" ? "rust" : process.env.PARITY_IMPL === "go" ? "go" : "ts";
+export type Impl = "ts" | "go";
+export const IMPL: Impl = process.env.PARITY_IMPL === "ts" || process.env.PARITY_MODE === "record" ? "ts" : "go";
+/** The Laravel Go gasho-hub to run, built with the version 1.0.0-dev (docs/development.md). */
+export const HUB_BIN = process.env.PARITY_HUB_BIN || path.resolve(import.meta.dirname, "../../../go/bin/parity/gasho-hub");
 
 function command(): string[] {
-  if (IMPL !== "ts") {
-    const bin = process.env.PARITY_HUB_BIN;
-    if (!bin) throw new Error(`PARITY_IMPL=${IMPL} needs PARITY_HUB_BIN, the ${IMPL === "go" ? "Laravel Go" : "Laravel Rust"} gasho-hub to run`);
-    return [bin];
+  if (IMPL === "go") {
+    if (!fs.existsSync(HUB_BIN)) throw new Error(`${HUB_BIN} is not there: build the Laravel Go gasho-hub (docs/development.md), or set PARITY_HUB_BIN`);
+    return [HUB_BIN];
   }
   prepare();
   return [process.execPath, "--disable-warning=ExperimentalWarning", TS_HUB_CLI];

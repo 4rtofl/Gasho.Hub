@@ -1,6 +1,6 @@
 // Scenarios from 4rtofl/Gasho's apps/hub/test/cli.test.ts (P in Gasho.Hub#4's list of scenes): the Gasho server's
 // command line, run against the folders of a Gasho server under test. Left out: 137 (X: `service print` from a clone of
-// the TypeScript gasho-hub; the Rust gasho-hub's service comes with step 5).
+// the TypeScript gasho-hub; gasho-hub's own service is checked by scripts/check-install.sh).
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";

@@ -1,5 +1,6 @@
-// Writes the tables and columns of a hub.db as JSON (tests/schema/<version>.json): what the Rust test 5 of Gasho.Hub#4
-// compares the next release's schema with. `migrations` (Laravel Rust's record) and SQLite's own tables are left out.
+// Writes the tables and columns of a hub.db as JSON (tests/schema/<version>.json): what test 5 of Gasho.Hub#4
+// (go/internal/hubdb) compares the next release's schema with. `migrations` (Laravel's record) and SQLite's own tables
+// are left out.
 //
 //   node tests/hub-db/schema.ts <hub.db> <schema>     prints the JSON (schema: the user_version it was made at)
 import { DatabaseSync } from "node:sqlite";
