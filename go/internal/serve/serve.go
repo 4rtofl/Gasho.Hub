@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	laravel "go.laravel.com"
@@ -36,6 +35,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/media"
 	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
+	"github.com/4rtofl/Gasho.Hub/go/internal/port"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
@@ -47,7 +47,7 @@ import (
 
 // ErrPortInUse is the error of a port another program listens on (another Gasho server, the one being replaced and
 // still running). It is not a failure of a version on trial: the service tries again.
-var ErrPortInUse = errors.New("port in use")
+var ErrPortInUse = port.ErrInUse
 
 // Start serves until ctx ends, then stops taking connections and starting timers, and waits for the requests, the
 // WebSocket connections and the timers' runs in progress within one deadline (Laravel Go's server shutdown timeout:
@@ -358,15 +358,16 @@ func registeredBrowser(ctx context.Context, r *http.Request) (bool, error) {
 	return d != nil, err
 }
 
-// Bind listens on host:port. A port in use is said as such (ErrPortInUse).
-func Bind(host string, port int) (net.Listener, error) {
-	address := net.JoinHostPort(host, strconv.Itoa(port))
-	listener, err := net.Listen("tcp", address)
-	if errors.Is(err, syscall.EADDRINUSE) {
-		return nil, portInUse(fmt.Sprintf("port %d on %s is in use (another Gasho server?); trying again later", port, host))
+// Bind listens on host:port, unless another program has it, said as such (ErrPortInUse): one answers there (on
+// macOS, listening alone would not tell one that has the port for IPv4 alone; package port), or it cannot be listened
+// on.
+func Bind(host string, p int) (net.Listener, error) {
+	listener, err := port.Listen(host, p)
+	if errors.Is(err, port.ErrInUse) {
+		return nil, portInUse(fmt.Sprintf("port %d on %s is in use (another Gasho server?); trying again later", p, host))
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", address, err)
+		return nil, fmt.Errorf("%s: %w", net.JoinHostPort(host, strconv.Itoa(p)), err)
 	}
 	return listener, nil
 }
