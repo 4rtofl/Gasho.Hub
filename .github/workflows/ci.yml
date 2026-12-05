@@ -15,11 +15,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Whether this pull request needs the darwin-arm64 job below: a change to gasho-hub itself (go/, and the Rust one
-  # until it is removed), to the scripts of the release and of its checks, to what a release packs (web/COMMIT) or
-  # installs from (tests/parity/ts-hub/COMMIT), or to this workflow. A push to main always needs it. macOS runners are
-  # few and shared by every repository of the account, so a pull request that changes only docs or tests does not
-  # wait for one.
+  # Whether this pull request needs the darwin-arm64 job below: a change to gasho-hub itself (go/), to the scripts of
+  # the release and of its checks, to what a release packs (web/COMMIT) or installs from (tests/parity/ts-hub/COMMIT),
+  # or to this workflow. A push to main always needs it. macOS runners are few and shared by every repository of the
+  # account, so a pull request that changes only docs or tests does not wait for one.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -41,7 +40,7 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE" HEAD)
           printf '%s\n' "$changed"
-          if printf '%s\n' "$changed" | grep -qE '^(go/|src/|database/|scripts/|build\.rs$|Cargo\.(toml|lock)$|web/COMMIT$|tests/parity/ts-hub/|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -qE '^(go/|scripts/|web/COMMIT$|tests/parity/ts-hub/|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then
             echo darwin=true >>"$GITHUB_OUTPUT"
           else
             echo darwin=false >>"$GITHUB_OUTPUT"
@@ -76,16 +75,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: actions/cache@v4
+      - uses: actions/setup-go@v5
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: native-linux-x64-${{ hashFiles('Cargo.lock') }}
-          restore-keys: native-linux-x64-
-      # The static build for Linux links with musl.
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
       - run: node scripts/native.ts linux-x64
       - uses: actions/upload-artifact@v4
         with:
@@ -203,15 +196,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - uses: actions/cache@v4
+      - uses: actions/setup-go@v5
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: native-linux-x64-${{ hashFiles('Cargo.lock') }}
-          restore-keys: native-linux-x64-
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
       - uses: actions/download-artifact@v4
         with:
           name: release
@@ -231,7 +219,7 @@ jobs:
       - run: sh scripts/check-update.sh dist/releases "$FROM" "$TO"
 
   # Everything of macOS (Apple silicon) in one job, one after the other on one runner, as macOS runners are few: the
-  # Rust tests and lints, the scripts' tests with macOS's sh, gasho-hub built for it (scripts/native.ts), the release of
+  # Go tests and vet, the scripts' tests with macOS's sh, gasho-hub built for it (scripts/native.ts), the release of
   # both machines packed as the release packs it (with Linux's gasho-hub from the native job) and checked
   # (scripts/check-release.ts), then install.sh, install.sh from the TypeScript gasho-hub, and the update from Gasho, as
   # the Linux jobs above check them, with launchd. Those three each want a machine without gasho-hub, so what one
@@ -251,19 +239,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - uses: actions/cache@v4
+      - uses: actions/setup-go@v5
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: darwin-arm64-${{ hashFiles('Cargo.lock') }}
-          restore-keys: darwin-arm64-
-      - name: clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
-      # tests/hub_db.rs runs Node 24.
-      - name: test
-        run: cargo test --locked
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: go vet
+        run: go vet ./...
+        working-directory: go
+      # go/internal/hubdb runs Node 24.
+      - name: go test
+        run: go test -count=1 -race ./...
+        working-directory: go
       - name: scripts
         run: node --test scripts/*.test.ts scripts/*/*.test.ts
       - name: native
@@ -308,8 +294,8 @@ jobs:
           launchctl print "gui/$(id -u)/local.gasho.hub" | head -n 30 || true
           tail -n 80 ~/Library/Logs/gasho-hub.log || true
 
-  # Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the Laravel Rust gasho-hub's migrations keep hub.db so that the
-  # TypeScript gasho-hub (its Store, copied in tests/ts-hub/) still opens it. The Rust tests (tests/hub_db.rs) leave
+  # Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the Laravel Go gasho-hub's migrations keep hub.db so that the
+  # TypeScript gasho-hub (its Store, copied in tests/ts-hub/) still opens it. The Go tests (go/internal/hubdb) leave
   # their databases in HUB_DB_DIR, and the TypeScript side opens them next, with the files it makes itself.
   hub-db:
     name: hub-db
@@ -322,22 +308,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: hub-db-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: hub-db-cargo-${{ runner.os }}-
-      - run: cargo test --locked --test hub_db
-        env:
-          HUB_DB_DIR: ${{ runner.temp }}/hub-db
-      - run: npm run hub-db:test
-        env:
-          HUB_DB_DIR: ${{ runner.temp }}/hub-db
-      # The same for the Laravel Go gasho-hub (Gasho.Hub#13): its tests (go/internal/hubdb) leave their databases in a
-      # folder of their own, and the TypeScript side opens them next.
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
@@ -345,37 +315,12 @@ jobs:
       - run: go test -count=1 ./internal/hubdb/
         working-directory: go
         env:
-          HUB_DB_DIR: ${{ runner.temp }}/hub-db-go
+          HUB_DB_DIR: ${{ runner.temp }}/hub-db
       - run: npm run hub-db:test
         env:
-          HUB_DB_DIR: ${{ runner.temp }}/hub-db-go
+          HUB_DB_DIR: ${{ runner.temp }}/hub-db
 
-  # The Rust gasho-hub's own tests (its unit tests, the HTTP API through Laravel Rust's test client, the scheduler's
-  # timers), formatting and lints. tests/hub_db.rs runs Node 24 to make a hub.db of the TypeScript gasho-hub.
-  rust:
-    name: rust
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: rust-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: rust-cargo-${{ runner.os }}-
-      - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
-
-  # The Laravel Go gasho-hub's own tests (go/, Gasho.Hub#13), formatting and vet, and its builds for each machine of a
+  # gasho-hub's own tests (go/: with the race detector), formatting and vet, and its builds for each machine of a
   # release (static, without cgo). go/internal/hubdb runs Node 24 to make a hub.db of the TypeScript gasho-hub.
   go:
     name: go
@@ -405,7 +350,7 @@ jobs:
             exit 1
           fi
       - run: go vet ./...
-      - run: go test -count=1 ./...
+      - run: go test -count=1 -race ./...
       - name: build (linux-x64, darwin-arm64)
         run: |
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin/linux-x64/gasho-hub ./cmd/gasho-hub

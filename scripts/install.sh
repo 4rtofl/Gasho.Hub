@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs gasho-hub (the Gasho server, the Rust one, 1.x), or switches a machine from the TypeScript gasho-hub (npm's
-# 0.x) to it:
+# Installs gasho-hub (the Gasho server, 1.x, built with Laravel Go), or switches a machine from the TypeScript
+# gasho-hub (npm's 0.x) to it:
 #
 #   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
 #

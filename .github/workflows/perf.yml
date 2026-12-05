@@ -39,9 +39,10 @@ jobs:
       - run: go build -trimpath -ldflags='-s -w' -o bin/release/gasho-hub ./cmd/gasho-hub
         working-directory: go
       - run: node tests/perf/run.ts --out tests/perf/.out/ts.json
+        env:
+          PARITY_IMPL: ts
       - run: node tests/perf/run.ts --out tests/perf/.out/go.json
         env:
-          PARITY_IMPL: go
           PARITY_HUB_BIN: ${{ github.workspace }}/go/bin/release/gasho-hub
       - name: compare
         run: |
