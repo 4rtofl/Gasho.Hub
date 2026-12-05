@@ -6,3 +6,9 @@ package version
 // (scripts/version.ts) and tags the commit. It is a variable so that a build can set it otherwise (-ldflags "-X
 // github.com/4rtofl/Gasho.Hub/go/internal/version.Version=1.0.0-dev", as the parity tests build it).
 var Version = "1.0.2"
+
+// Protocol is the number of what gasho-hub offers the screens (its API and the messages of /ws/client), answered by
+// /api/health: a screen (gasho-web) holds the range it can use and compares it as it opens (4rtofl/Gasho.Epic#4). It
+// goes up when a change breaks a screen built for the one before. How it is numbered and shared is for now, until
+// 4rtofl/Gasho.Hub#1 decides it again.
+const Protocol = 1

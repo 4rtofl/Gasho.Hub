@@ -35,6 +35,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
 	"github.com/4rtofl/Gasho.Hub/go/internal/media"
 	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
+	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
@@ -223,9 +224,10 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	w.set(appCtx, hub)
 	f.start(relayCtx, appCtx, hub)
 	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
-	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
+	app.AllowOrigins(cfg.Origins)
+	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx, Permits: cfg.Origins.Permits}
 	server := &http.Server{
-		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, cfg.WebDist)))),
+		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, cfg.WebDist), cfg.Origins))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger := hublog.Slog()
@@ -246,6 +248,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 
 	hublog.Logf("gasho-hub %s listening on %s (db: %s)", version.Version, listener.Addr(), cfg.DBFile)
 	hublog.Logf("allowed networks: %s", strings.Join(allowNets, ", "))
+	hublog.Logf("allowed screens: gasho-web on port %d%s", cfg.Origins.WebPort, strings.Join(append([]string{""}, cfg.Origins.Extra...), ", "))
 	if devices == 0 {
 		hublog.Log(`no devices are registered yet; run "gasho-hub pair" to get a code`)
 	}
@@ -281,8 +284,22 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 
 // screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/, read through the relay),
 // and the rest (next).
-func screen(appCtx context.Context, hub *relay.Hub, next *files.Files) http.Handler {
-	return &media.Media{Ctx: appCtx, Read: hub.Media, Next: next}
+func screen(appCtx context.Context, hub *relay.Hub, next *files.Files, allowed origins.Policy) http.Handler {
+	return Shared(&media.Media{Ctx: appCtx, Read: hub.Media, Next: next}, allowed)
+}
+
+// Shared gives the media (/media/) and the plugins' files (/plugins/) to the pages of the origins allowed too
+// (gasho-web's, on another port), with the CORS headers (origins.Policy.Files); the screen's own files are left as
+// they are.
+func Shared(screen http.Handler, allowed origins.Policy) http.Handler {
+	shared := allowed.Files(screen)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p := r.URL.EscapedPath(); strings.HasPrefix(p, "/media/") || strings.HasPrefix(p, "/plugins/") {
+			shared.ServeHTTP(w, r)
+			return
+		}
+		screen.ServeHTTP(w, r)
+	})
 }
 
 // files serves the files of the screen, and the installed plugins' files to registered browsers.

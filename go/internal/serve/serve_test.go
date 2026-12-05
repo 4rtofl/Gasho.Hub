@@ -98,6 +98,10 @@ func ask(t *testing.T, method, url string, headers map[string]string) answer {
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
+	// net/http sends req.Host, not a Host header.
+	if host := headers["Host"]; host != "" {
+		req.Host = host
+	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

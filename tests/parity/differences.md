@@ -70,3 +70,13 @@ Laravel Go 版の `/api/` の答えには、`X-Request-Id` のヘッダーが付
 外すには、`/api/` のすべての答えを包んでヘッダーを消す必要がありますが、付いていて困るものではないので、そのままにします。値は要求ごとに違い、gasho-hub の中のことは何も表しません。WebSocket の中継（`/ws/`）・画面のファイル・`/media/`・`/plugins/` は Laravel Go の外で答えるので、付きません。
 
 試験は、記録するヘッダーを決めていて（`lib/scenario.ts` の `http`）、`X-Request-Id` はその中に無いので、場面の答えは変わりません。`allowDifferences` で外すものもありません。
+
+## 別のオリジンの画面（CORS・Origin の確かめ）と `/api/health` の `protocol`
+
+gasho-web が別のポートで配る画面を受け入れるため（Gasho.Hub#28、Gasho.Epic#4）、Laravel Go 版は、TypeScript 版と次のところが違います。
+
+- `/api/health` は `protocol`（整数）も返します（`{"ok":true,"version":"…","protocol":1}`）。番号は `go/internal/version` の `Protocol` で、振り方は Gasho.Hub#1 で決め直すまでの仮の形です。TypeScript 版には無いので、試験（`lib/scenario.ts` の `allowDifferences`）は比べる前に `protocol` を外します。値は Go のテスト（`go/internal/serve/origins_test.go`）で確かめます。
+- 許したオリジン（gasho-hub と同じホスト名で `GASHO_WEB_PORT` のポートのもの、`GASHO_HUB_ALLOW_ORIGINS` に書いたもの）のページには、`/api/`・`/plugins/`・`/media/` で CORS のヘッダー（credentials つき）を付けて答え、`/ws/client` と、`/api` の変更の same-origin の確かめ（`checkSameOrigin`）も通します。TypeScript 版は、自分のオリジンだけを通します。
+- 許していないオリジンのページからの、Cookie つきの `/api/`・`/plugins/`・`/media/` の要求は 403 で断ります（`/api/` は `{"error":"cross-origin request"}`、`Origin` が読めなければ `{"error":"bad origin"}`）。TypeScript 版は、変更（`checkSameOrigin`）のほかは答えます（ブラウザーが、CORS のヘッダーの無い答えをページに読ませないだけ）。
+
+試験の場面は、ほかのオリジンからは、Cookie つきの変更（`POST /api/pairing-codes`、Origin `http://evil.example`）だけを送ります。その答えは TypeScript 版と同じ 403 の `cross-origin request` なので、外すものはありません。

@@ -98,14 +98,13 @@ func internalError(err error) *web.Response {
 }
 
 // checkSameOrigin blocks requests from other sites: a change must be JSON (which forms cannot send), from the same
-// origin.
+// origin or one allowed (gasho-web's: AllowOrigins).
 func checkSameOrigin(r *web.Request) *web.Response {
 	if origin := r.Header.Get("Origin"); origin != "" {
-		host, ok := ws.URLHost(origin)
-		if !ok {
+		if _, ok := ws.URLHost(origin); !ok {
 			return Error(http.StatusForbidden, "bad origin")
 		}
-		if host != r.Host {
+		if !allowed.Permits(origin, r.Host) {
 			return Error(http.StatusForbidden, "cross-origin request")
 		}
 	}
