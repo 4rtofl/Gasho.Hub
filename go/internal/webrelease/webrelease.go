@@ -315,7 +315,8 @@ func tryStart(ctx context.Context, program, dir, v string, port int) error {
 	}
 }
 
-// answers says whether url is gasho-web v's ConfigPath, or why not ("" while nothing listens yet).
+// answers says whether url is gasho-web v's ConfigPath (any version's when v is ""), or why not ("" while nothing
+// listens yet).
 func answers(ctx context.Context, client *http.Client, url, v string) (bool, string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -336,7 +337,7 @@ func answers(ctx context.Context, client *http.Client, url, v string) (bool, str
 	if res.StatusCode != http.StatusOK || json.Unmarshal(body, &config) != nil {
 		return false, fmt.Sprintf("HTTP %d", res.StatusCode)
 	}
-	if config.Version != v {
+	if v != "" && config.Version != v {
 		return false, fmt.Sprintf("版が %s でした", config.Version)
 	}
 	return true, ""

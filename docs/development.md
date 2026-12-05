@@ -62,9 +62,9 @@ gasho-hub の版は `go/internal/version/version.go` の `var Version = "x.y.z"`
 
 `.github/workflows/release.yml`（workflow_dispatch で始める）が、main から出します。
 
-1. plan：前の tag からリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・`web/COMMIT`・リリースの scripts）が変わったかを見て、版を決める
+1. plan：前の tag からリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める
 2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64）の runner で gasho-hub を静的に（cgo を使わずに）ビルドする（`scripts/native.ts`）
-3. release：版を書いて Go の試験を流し、`web/COMMIT` の [Gasho.Web](https://github.com/4rtofl/Gasho.Web) をビルドして（`scripts/web.ts`、ビルド名は `hub-<版>`）、tarball・`manifest.json`・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、版のコミットと tag を push し、artifact attestations を付けて GitHub Releases に出す
+3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、版のコミットと tag を push し、artifact attestations を付けて GitHub Releases に出す
 
 Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release にします。`https://gasho.4rtofl.org/hub/`（`infra/install` の Worker）は、最新のリリースの `install.sh` と `latest.json` を出し、版ごとのファイルを GitHub Releases に渡します。pre-release は `latest` に出ません。
 
@@ -73,25 +73,27 @@ Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release に�
 - `RELEASE_DEPLOY_KEY`（Secrets）：main に版のコミットと tag を push するための、書き込みのできるデプロイキーの秘密鍵。ruleset でデプロイキーに main への直接の push を許す
 - `HUB_PRERELEASE`（Variables）：最初は `true`。TS 版からの切り替えを確かめたら外す
 
+リリースの文には、前のリリースからマージしたプルリクエストを並べます。プルリクエストの本文に「## リリースの文」の節があれば、その中身を「## お知らせ」に写します（上げる人に知らせること：開けるポート、先に通る版など）。
+
 ## 画面
 
-tarball の `web/` は、`web/COMMIT` に書いた Gasho.Web のコミットの画面です。画面を上げるときは、`web/COMMIT` を書き換えるプルリクエストを出します。手元では次でビルドします（`dist/web/` に置く）。
+1.2.0 から、リリースに画面は入りません。画面は gasho-web（[Gasho.Web](https://github.com/4rtofl/Gasho.Web)）が自分のリリースで配ります（4rtofl/Gasho.Epic#4、Gasho.Hub#29）。install.sh と更新の確かめで入れる gasho-web は、`tests/gasho-web/COMMIT` に書いた Gasho.Web のコミットです。`scripts/gasho-web.ts` が、そのコミットの scripts で、画面の代わりの `index.html` を入れたリリースを `dist/web-releases/<版>/` に作ります。
 
 ```sh
-node scripts/web.ts            # GASHO_WEB_REPO=<clone のパス> で、手元の clone から取れる
+node scripts/gasho-web.ts      # GASHO_WEB_REPO=<clone のパス> で、手元の clone から取れる。go が要る
 ```
 
 ## 入れ方と更新の確かめ
 
 CI（`.github/workflows/ci.yml`）は、リリースと同じ形で tarball を作り、runner の home に入れて確かめます。
 
-- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。ほかのプログラムが IPv4 だけ（`0.0.0.0`）でポートを持っているときは、常駐の設定だけを書いて「使われている」と言い、空いてから始めると動く（`--from-ts` でないほう）。入れたあと、常駐の Gasho サーバーが版を言い、画面を出す。`--from-ts` は、TS 版（`tests/parity/ts-hub/COMMIT` の 4rtofl/Gasho からビルドした 0.x を、TS 版自身の `service install` で常駐させたもの、`scripts/ts-hub-package.ts`）から切り替える。起動で失敗させた版は TS 版に戻り（1）、次は引き継ぐ（0）。引き継いだあと、画面の「前の版に戻す」と同じ `hub.update` で TS 版に戻せる
-- `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がブラウザーの代わりをする）。リリースと次の版（`scripts/next-release.ts`）を `scripts/serve-releases.ts` で `gasho.4rtofl.org/hub/` と同じ形に出し、合わないリリースでは何も変えず、次の版は試しの期間のあとに確定し、起動で失敗する版は自分で戻り、前の版へは取り直さずに戻る
+- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。ほかのプログラムが IPv4 だけ（`0.0.0.0`）でポートを持っているときは、常駐の設定だけを書いて「使われている」と言い、空いてから始めると動く。gasho-web のリリースが無いときは、gasho-hub を入れたまま gasho-web の入れ方を出して 1 で終わり、もう一度流すと gasho-web を入れる。入れたあと、gasho-web が 7740 で画面を配って gasho-hub のポートを言い、gasho-hub は 7742 で gasho-web へのリンクを出す。`--from-ts` は、TS 版（`tests/parity/ts-hub/COMMIT` の 4rtofl/Gasho からビルドした 0.x を、TS 版自身の `service install` で常駐させたもの、`scripts/ts-hub-package.ts`。画面は代わりのもの）から切り替えようとして、gasho-web が用意されていないので TS 版に戻る（1）
+- `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がブラウザーの代わりをする）。1.1.0（`hub-v1.1.0` の tag から `scripts/next-release.ts --from-ref` で作る。画面は代わりのもの）と、このソースの版（1.2.0 として作る）と、gasho-web のリリースを、`scripts/serve-releases.ts` で `gasho.4rtofl.org/hub/`・`/web/` と同じ形に出す。合わないリリースと、gasho-web が無いときは何も変えない。gasho-web がほかのポートを言うときは、試しの期間に gasho-web を止めて 1.1.0 に戻り、1.1.0 がまた画面を配る。1.2.0 に上がると 7742 に移り、gasho-web が 7740 で画面を配る。起動で失敗する 1.1.0 へは、gasho-web を止めてから移り、1.2.0 に戻って gasho-web を始め直す。「前の版に戻す」では gasho-web を止め、1.1.0 が取り直さずに画面を配る
 
-macOS の runner は少なく、アカウントのリポジトリ全体で取り合うので、macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流します。Go の vet と試験、scripts の試験、macOS 用のビルド、両方のマシンのリリース（Linux 用は `native (linux-x64)` の job から受け取る）の作成と確かめ、`check-install.sh`、`check-install.sh --from-ts`、`check-update.sh` の順です。3 つの確かめは、どれも gasho-hub の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消します（CI の macOS の runner でしか動かない）。gasho-hub 自身・リリースの scripts・`web/COMMIT`・`tests/parity/ts-hub/`・`package*.json`・`ci.yml` のどれにも触れないプルリクエストでは、この job を飛ばします（`changes` の job が決める。飛ばした job は、必須のチェックでは通ったものとみなされる）。main への push では、いつも流します。
+macOS の runner は少なく、アカウントのリポジトリ全体で取り合うので、macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流します。Go の vet と試験、scripts の試験、macOS 用のビルド、両方のマシンのリリース（Linux 用は `native (linux-x64)` の job から受け取る）の作成と確かめ、`check-install.sh`、`check-install.sh --from-ts`、`check-update.sh` の順です。3 つの確かめは、どれも gasho-hub と gasho-web の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消します（CI の macOS の runner でしか動かない）。gasho-hub 自身・リリースの scripts・`tests/gasho-web/`・`tests/parity/ts-hub/`・`package*.json`・`ci.yml` のどれにも触れないプルリクエストでは、この job を飛ばします（`changes` の job が決める。飛ばした job は、必須のチェックでは通ったものとみなされる）。main への push では、いつも流します。
 
 Linux の runner にはユーザーの systemd が無いので、`scripts/fake-systemd/systemctl`（ユニットを systemd と同じに読み、`INVOCATION_ID` を付けて動かし、失敗したら起動し直す）が代わりをします。macOS は launchd で動かします。
 
 起動で失敗させるのには、`GASHO_HUB_FAIL_ON_START=<版>`（hub.env に書く）を使います。その版は起動するときに失敗します。試しのためのもので、ふだんは使いません。
 
-手元の Linux で流すときは、動いている Gasho に触れないように、`HOME`・`XDG_*` を一時フォルダーに、`GASHO_HUB_PORT` を別のポートに向け、`XDG_RUNTIME_DIR`・`DBUS_SESSION_BUS_ADDRESS` を外します（本物の `systemctl --user` には届かなくなる）。
+手元の Linux で流すときは、動いている Gasho に触れないように、`HOME`・`XDG_*` を一時フォルダーに、`GASHO_HUB_PORT`・`GASHO_WEB_PORT` を別のポートに向け（hub.env と web.env に書く）、`XDG_RUNTIME_DIR`・`DBUS_SESSION_BUS_ADDRESS` を外します（本物の `systemctl --user` には届かなくなる）。

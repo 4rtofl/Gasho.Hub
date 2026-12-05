@@ -60,3 +60,23 @@ test("next-release.ts builds the version after this one unless told another", ()
   assert.equal(withVersion(go, "1.0.2"), 'x\nvar Version = "1.0.2"\ny\n');
   assert.throws(() => withVersion("nothing", "1.0.2"), /is not in go\/internal\/version\/version.go/);
 });
+
+test("gasho-web's releases are served under /web/, its latest the newest one unless told another", () => {
+  const web = fs.mkdtempSync(path.join(os.tmpdir(), "serve-releases-web-"));
+  after(() => fs.rmSync(web, { recursive: true, force: true }));
+  for (const v of ["0.9.0", "0.10.0"]) {
+    fs.mkdirSync(path.join(web, v));
+    fs.writeFileSync(path.join(web, v, "manifest.json"), `{"version":"${v}"}\n`);
+    fs.writeFileSync(path.join(web, v, "install.sh"), `VERSION="${v}"\n`);
+    fs.writeFileSync(path.join(web, v, "gasho-web-linux-x64.tar.gz"), `tarball ${v}`);
+  }
+  const o = { dir, web };
+  assert.deepEqual(route(o, "/web/latest.json"), { file: path.join(web, "0.10.0", "manifest.json") });
+  assert.deepEqual(route(o, "/web/install.sh"), { file: path.join(web, "0.10.0", "install.sh") });
+  assert.deepEqual(route(o, "/web/0.9.0/gasho-web-linux-x64.tar.gz"), { file: path.join(web, "0.9.0", "gasho-web-linux-x64.tar.gz") });
+  assert.deepEqual(route({ ...o, webLatest: "0.9.0" }, "/web/latest.json"), { file: path.join(web, "0.9.0", "manifest.json") });
+  assert.deepEqual(route(o, "/web/1.0.0/manifest.json"), { status: 404 });
+  assert.deepEqual(route(o, "/web/0.9.0/../x"), { status: 404 });
+  // Without --web, nothing is there.
+  assert.deepEqual(route({ dir }, "/web/latest.json"), { status: 404 });
+});

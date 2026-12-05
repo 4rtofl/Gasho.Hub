@@ -381,10 +381,17 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
  * A scenario made from one test of 4rtofl/Gasho's apps/hub/test (`source` is "<file>:<line>" at the commit in
  * ts-hub/COMMIT), recorded as recordings/<file>/<line>.json.
  */
-export function scenario(source: string, title: string, fn: (s: Scene) => Promise<void>, opts: { timeout?: number } = {}): void {
+export function scenario(
+  source: string,
+  title: string,
+  fn: (s: Scene) => Promise<void>,
+  opts: { timeout?: number; notInGo?: string } = {},
+): void {
   const [file = "", line = ""] = source.split(":");
   const out = path.join(ROOT, "recordings", file.replace(/\.test\.ts$/, ""), `${line}.json`);
-  test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000 }, async () => {
+  // What the Laravel Go gasho-hub does not do on purpose (notInGo says why: differences.md) is recorded, not compared.
+  const skip = IMPL === "go" && MODE !== "record" && opts.notInGo ? `not in the Laravel Go gasho-hub: ${opts.notInGo}` : false;
+  test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000, skip }, async () => {
     if (MODE === "record") {
       assert.equal(IMPL, "ts", "recordings are made with the TypeScript gasho-hub");
       const a = await runOnce(fn);

@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
+	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
+	"github.com/4rtofl/Gasho.Hub/go/internal/webrelease"
 )
 
 // The update to a version that moves to gasho-web (its manifest says gashoWeb: 4rtofl/Gasho.Epic#4, Gasho.Hub#29):
@@ -21,7 +23,7 @@ import (
 
 // HubPort is the port of the Gasho server once it moves to gasho-web, unless hub.env says another
 // (4rtofl/Gasho.Epic#4: 7741 is gasho-daemon's port for Claude Code's hooks).
-const HubPort = 7742
+const HubPort = config.DefaultPort
 
 // PortSetting is what decides where the Gasho server and gasho-web listen after the move.
 type PortSetting struct {
@@ -161,4 +163,110 @@ func (u *Updater) readyToMove(ctx context.Context) (PortSetting, error) {
 		return s, fmt.Errorf("つながっている gasho-daemon を確かめられなかったので、更新をやめました：%v", err)
 	}
 	return s, NotFollowingError(list)
+}
+
+// ---- since 1.2.0: gasho-web serves the screen ----
+
+// WebControl starts and stops gasho-web (package webrelease), for the version that serves no screen.
+type WebControl interface {
+	// Ensure has gasho-web serve the screen: installs the one in web-release/, and starts its service unless it
+	// answers already.
+	Ensure(ctx context.Context) error
+	// Stop stops gasho-web's service and keeps it from starting with the machine, for a version that serves the
+	// screen itself on its port.
+	Stop(ctx context.Context) error
+	// Answers says whether gasho-web answers on its port now.
+	Answers(ctx context.Context) bool
+}
+
+// webControl is WebControl on this machine: gasho-web on the port web.env gives it, telling of this Gasho server on
+// hubPort.
+type webControl struct {
+	l       install.Layout
+	hubPort int
+	setting func() PortSetting
+	log     func(string)
+}
+
+func (w webControl) Ensure(ctx context.Context) error {
+	return webrelease.Ensure(ctx, w.l, w.setting().webPort(), w.hubPort, w.log)
+}
+
+func (w webControl) Stop(ctx context.Context) error { return webrelease.Stop(ctx) }
+
+func (w webControl) Answers(ctx context.Context) bool {
+	return webrelease.Answers(ctx, w.setting().webPort(), 0)
+}
+
+// WebStartedFile is the rollback (its at) after which this Gasho server started gasho-web again (StartsWeb), so that
+// it does so once.
+func WebStartedFile(l install.Layout) string { return filepath.Join(l.Root, "web-started.json") }
+
+// StartsWeb says whether this start of the Gasho server starts gasho-web's service: on trial, as it takes the screen
+// over; and once after a version that serves the screen itself went back to it by itself (rollback.json), as gasho-web
+// was stopped for that version. Otherwise gasho-web, enabled as a service, starts by itself with the login or the
+// machine: one stopped by its user is left stopped (4rtofl/Gasho.Hub#29).
+func (u *Updater) StartsWeb() bool {
+	if u.OnTrial() {
+		return true
+	}
+	back, ok := ReadRecord(u.Layout().RollbackFile)
+	if !ok || back.To != u.o.Version || !ServesScreen(install.VersionDir(u.Layout(), back.From)) {
+		return false
+	}
+	done, ok := readJSON(WebStartedFile(u.Layout()))
+	at, _ := done["rollbackAt"].(float64)
+	return !ok || int64(at) != back.At
+}
+
+// webStarted records that gasho-web was started again after the rollback on record.
+func (u *Updater) webStarted() {
+	if back, ok := ReadRecord(u.Layout().RollbackFile); ok {
+		_ = WriteJSON(WebStartedFile(u.Layout()), object{{"rollbackAt", back.At}})
+	}
+}
+
+// WebAnswers says whether gasho-web answers on its port (WebControl.Answers).
+func (u *Updater) WebAnswers(ctx context.Context) bool { return u.o.Web.Answers(ctx) }
+
+// NotReadyForWeb is why this version, on trial after one that served the screen itself, does not take over from it:
+// no gasho-web was got ready (web-release/) nor is installed. The version before (1.1.0 and after) gets it ready as it
+// updates; 1.0.x, the TypeScript one and install.sh do not. Checked before the port is taken: it goes back at once.
+func (u *Updater) NotReadyForWeb() error {
+	u.mu.Lock()
+	trial, has := u.s.trial, u.s.hasTrial
+	u.mu.Unlock()
+	if !has || !ServesScreen(install.VersionDir(u.Layout(), trial.From)) {
+		return nil
+	}
+	if _, ok := webrelease.Find(u.Layout()); ok {
+		return nil
+	}
+	if _, ok := webrelease.Installed(); ok {
+		return nil
+	}
+	return fmt.Errorf("画面を受け持つ gasho-web が用意されていないので、Gasho サーバー %s は %s に戻ります（ポートも画面もそのまま）。%s へは、Gasho サーバー 1.1.0 以降の「端末」の画面から上げてください（1.0.x・TypeScript 版からは、先に %s で 1.1.0 を入れてください）。", u.o.Version, trial.From, u.o.Version, "curl -fsSL "+install.ReleasesBase()+"/install.sh | GASHO_HUB_VERSION=1.1.0 sh")
+}
+
+// ManagesWeb says whether this Gasho server starts gasho-web: installed by install.sh and run as the service.
+func (u *Updater) ManagesWeb() bool { return u.managed() && u.o.Setup.Service }
+
+// EnsureWeb has gasho-web serve the screen (WebControl.Ensure). On trial, when it cannot, why is recorded and gasho-web
+// stopped: the version before, which serves the screen itself, takes the port back as this one ends.
+func (u *Updater) EnsureWeb(ctx context.Context) error {
+	err := u.o.Web.Ensure(ctx)
+	if !u.OnTrial() {
+		u.webStarted()
+	}
+	if err == nil {
+		return nil
+	}
+	if u.OnTrial() {
+		err = fmt.Errorf("画面を受け持つ gasho-web を起動できなかったので、前の版に戻ります：%v", err)
+		u.RecordFailure(err.Error())
+		if serr := u.o.Web.Stop(ctx); serr != nil {
+			u.o.Log(fmt.Sprintf("could not stop gasho-web: %v", serr))
+		}
+	}
+	return err
 }

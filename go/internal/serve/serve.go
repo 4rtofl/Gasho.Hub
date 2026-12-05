@@ -15,7 +15,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -127,9 +126,10 @@ func newUpdater(cfg config.Config, setup selfupdate.Setup, w *wiring) *selfupdat
 			}
 			return hub.DaemonsNotFollowing(ctx)
 		},
-		Exit:  os.Exit,
-		Drain: selfupdate.Drain,
-		Poll:  selfupdate.DrainPoll,
+		HubPort: cfg.Port,
+		Exit:    os.Exit,
+		Drain:   selfupdate.Drain,
+		Poll:    selfupdate.DrainPoll,
 	})
 }
 
@@ -143,7 +143,7 @@ func failOnStart() error {
 }
 
 // selfCheck is how a version on trial checks itself before it is confirmed: it answers (any answer counts: a narrow
-// GASHO_ALLOW_NETS answers 403 to the loopback), and its screen is there.
+// GASHO_ALLOW_NETS answers 403 to the loopback). gasho-web, which serves the screen, has answered before.
 func selfCheck(cfg config.Config) error {
 	host := cfg.Host
 	switch host {
@@ -177,10 +177,6 @@ func selfCheck(cfg config.Config) error {
 		}
 		return fmt.Errorf("/api/health に答えませんでした：%v", err)
 	}
-	index := filepath.Join(cfg.WebDist, "index.html")
-	if st, err := os.Stat(index); err != nil || !st.Mode().IsRegular() {
-		return fmt.Errorf("画面（%s）がありません。", index)
-	}
 	return nil
 }
 
@@ -193,12 +189,45 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	if err != nil {
 		return err
 	}
+	// Taking over from a version that serves the screen itself, with no gasho-web to serve it: back at once, its port
+	// left as it is.
+	if err := u.NotReadyForWeb(); err != nil {
+		return err
+	}
 	// Before the database: another Gasho server on the port is not a failure of this version.
 	listener, err := Bind(cfg.Host, cfg.Port)
 	if err != nil {
 		return err
 	}
 	defer listener.Close()
+	// gasho-web serves the screen: started once this Gasho server has its port (the version before, which served it on
+	// gasho-web's port, has ended), on trial or after a version that serves the screen went back to this one
+	// (StartsWeb). On trial, this version is confirmed only once gasho-web answers.
+	webReady := make(chan error, 1)
+	switch {
+	case u.ManagesWeb() && !u.StartsWeb():
+		// gasho-web starts by itself, as a service: said only, when it does not answer.
+		webReady <- nil
+		go func() {
+			if !u.WebAnswers(context.Background()) {
+				hublog.Logf("gasho-web does not answer on its port; start it with: gasho-web service install")
+			}
+		}()
+	case u.ManagesWeb():
+		go func() {
+			// Not ended by a stop of this version: a stop on trial is not a failure.
+			err := u.EnsureWeb(context.Background())
+			if err != nil {
+				hublog.Logf("gasho-web: %v", err)
+				if u.OnTrial() {
+					os.Exit(1)
+				}
+			}
+			webReady <- err
+		}()
+	default:
+		webReady <- nil
+	}
 	application, err := app.New(cfg.DBFile)
 	if err != nil {
 		return err
@@ -216,7 +245,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	if err != nil {
 		return err
 	}
-	f, err := newFeatures(appCtx, cfg.PluginsDir, cfg.PluginCacheDir, cfg.WebDist, u)
+	f, err := newFeatures(appCtx, cfg.PluginsDir, cfg.PluginCacheDir, u)
 	if err != nil {
 		return err
 	}
@@ -234,7 +263,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	app.AllowOrigins(cfg.Origins)
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx, Permits: cfg.Origins.Permits}
 	server := &http.Server{
-		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, cfg.WebDist), cfg.Origins))),
+		Handler:           Allow(allow, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, cfg.Origins.WebPort), cfg.Origins))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger := hublog.Slog()
@@ -264,6 +293,9 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 		trialMs := selfupdate.TrialMsFromEnv()
 		hublog.Logf("on trial: confirmed in %d s if all is well", trialMs/1000)
 		trial := time.AfterFunc(time.Duration(trialMs)*time.Millisecond, func() {
+			if err := <-webReady; err != nil {
+				return
+			}
 			if err := selfCheck(cfg); err != nil {
 				hublog.Logf("stopped: %v", err)
 				u.RecordFailure(err.Error())
@@ -309,10 +341,11 @@ func Shared(screen http.Handler, allowed origins.Policy) http.Handler {
 	})
 }
 
-// files serves the files of the screen, and the installed plugins' files to registered browsers.
-func (f *features) files(appCtx context.Context, webDist string) *files.Files {
+// files serves the installed plugins' files to registered browsers, and tells a browser that opens this Gasho server
+// that gasho-web serves the screen, on webPort.
+func (f *features) files(appCtx context.Context, webPort int) *files.Files {
 	return &files.Files{
-		WebDist:    webDist,
+		WebPort:    webPort,
 		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(appCtx, r) },
 		PluginFile: f.registry.FilePath,
 	}

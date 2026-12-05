@@ -32,6 +32,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+	"github.com/4rtofl/Gasho.Hub/go/internal/webrelease"
 )
 
 const (
@@ -99,7 +100,7 @@ func PlaceRelease(l install.Layout, v, from string) (string, error) {
 		return dir, nil
 	}
 	if !selfupdate.WholeRelease(from) {
-		return "", fmt.Errorf("%s has no whole release of gasho-hub beside it (%s and %s/index.html): run gasho-hub install from what install.sh unpacked", from, install.Program, install.Web)
+		return "", fmt.Errorf("%s has no release of gasho-hub beside it (%s): run gasho-hub install from what install.sh unpacked", from, install.Program)
 	}
 	if err := os.MkdirAll(l.Versions, 0o755); err != nil {
 		return "", fmt.Errorf("%s: %v", l.Versions, errText(err))
@@ -109,7 +110,8 @@ func PlaceRelease(l install.Layout, v, from string) (string, error) {
 	if err := os.Mkdir(staged, 0o755); err != nil {
 		return "", fmt.Errorf("%s: %v", staged, errText(err))
 	}
-	for _, name := range []string{install.Program, install.Web} {
+	// The release is gasho-hub alone; gasho-web serves the screen (4rtofl/Gasho.Epic#4).
+	for _, name := range []string{install.Program} {
 		if err := copyTree(filepath.Join(from, name), filepath.Join(staged, name)); err != nil {
 			return "", fmt.Errorf("%s: %v", filepath.Join(from, name), errText(err))
 		}
@@ -591,7 +593,8 @@ func ServicePrint(i install.Install, l install.Layout) (string, error) {
 }
 
 // ServiceUse is `service use <version>`: from a shell, it switches to another version (installing a 1.x when it is not
-// there), on trial as an update is, and restarts the service. The way back when the screen cannot be opened.
+// there), on trial as an update is, and restarts the service. The way back when the screen cannot be opened. To a version
+// that serves the screen itself (before 1.2.0), gasho-web is stopped first, as the update does.
 func ServiceUse(args []string, l install.Layout) error {
 	v := ""
 	if len(args) > 0 {
@@ -644,6 +647,12 @@ func ServiceUse(args []string, l install.Layout) error {
 	}
 	if err := selfupdate.EnsureLauncher(l, dir); err != nil {
 		return err
+	}
+	// A version that serves the screen itself, on gasho-web's port: gasho-web gives it up first.
+	if selfupdate.ServesScreen(dir) {
+		if err := webrelease.Stop(ctx); err != nil {
+			return fmt.Errorf("could not stop gasho-web, so %s stays: %v", from, err)
+		}
 	}
 	if _, err := os.Stat(cfg.DBFile); err == nil {
 		copy := selfupdate.DBCopyBefore(cfg.DBFile, v)

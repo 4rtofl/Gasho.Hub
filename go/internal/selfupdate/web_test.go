@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -214,6 +215,8 @@ func TestGoingBackOrToAVersionThatServesTheScreenAsksNothingOfGashoWeb(t *testin
 	equal(t, r.settled(t), UpdateExitCode)
 	equal(t, r.asked.Load(), int64(0))
 	equal(t, r.prepared.Load(), int64(0))
+	// 1.0.4 serves the screen on gasho-web's port: gasho-web gives it up first.
+	equal(t, r.web.calls(), []string{"stop"})
 }
 
 func TestAVersionInstalledAlreadyMovesToGashoWebWhenItHasNoScreen(t *testing.T) {
@@ -267,4 +270,175 @@ func TestThePortSettingIsReadFromTheEnvironmentAndWebEnv(t *testing.T) {
 	got = PortSettingOf(getenv, lookup)
 	equal(t, got.WebEnv+got.WebPort+got.HubPort, "")
 	equal(t, got.Moves(), true)
+}
+
+// ---- 1.2.0: the version that serves no screen ----
+
+// screenless makes the setup of a version that serves no screen, 1.2.0, running: the one before, 1.1.0, served it.
+func screenless(t *testing.T) (setup, *updating) {
+	s := newSetup(t)
+	releaseIn(t, install.VersionDir(s.layout, "1.1.0"), "1.1.0", false, true)
+	releaseIn(t, install.VersionDir(s.layout, "1.2.0"), "1.2.0", false, false)
+	must(t, SwitchTo(s.layout, "1.2.0"))
+	o := defaults()
+	o.version = "1.2.0"
+	return s, newRun(s, o)
+}
+
+func TestGoingBackToAVersionThatServesTheScreenStopsGashoWebFirst(t *testing.T) {
+	s, r := screenless(t)
+	r.u.Load()
+	r.u.Start("1.1.0")
+	equal(t, r.settled(t), UpdateExitCode)
+	equal(t, r.web.calls(), []string{"stop"})
+	equal(t, CurrentVersion(s.layout), "1.1.0")
+}
+
+func TestGoingBackStopsWhenGashoWebDoesNotStop(t *testing.T) {
+	s, r := screenless(t)
+	r.web.failing["stop"] = errors.New("launchctl disable: failed")
+	r.u.Load()
+	r.u.Start("1.1.0")
+	equal(t, r.settled(t), -1)
+	e := r.u.Info()["failed"].(map[string]any)["error"].(string)
+	equal(t, e, "gasho-web を止められなかったので、1.1.0 に戻るのをやめました：launchctl disable: failed")
+	// Started again; this version stays, taking new commands again.
+	equal(t, r.web.calls(), []string{"stop", "ensure"})
+	equal(t, CurrentVersion(s.layout), "1.2.0")
+	equal(t, r.held(), []string{Holding, ""})
+}
+
+func TestAnUpdateToANewerVersionLeavesGashoWebAsItIs(t *testing.T) {
+	s, r := screenless(t)
+	releaseIn(t, install.VersionDir(s.layout, "1.2.1"), "1.2.1", false, false)
+	r.u.o.NotFollowing = func(context.Context) ([]relay.NotFollowing, error) { return none(), nil }
+	r.u.o.PortSetting = func() PortSetting { return PortSetting{} }
+	r.u.o.PrepareWeb = func(context.Context, install.Layout, string) (webrelease.Prepared, error) {
+		return webrelease.Prepared{}, nil
+	}
+	r.u.Load()
+	r.u.Start("1.2.1")
+	equal(t, r.settled(t), UpdateExitCode)
+	equal(t, r.web.calls(), []string{})
+}
+
+// onTrial is 1.2.0 on trial after from, as the service started it.
+func onTrial(t *testing.T, s setup, r *updating, from string) {
+	t.Helper()
+	must(t, WriteJSON(s.layout.TrialFile, trialJSON(Trial{From: from, To: "1.2.0", At: 1, Starts: 1})))
+	r.u.Load()
+	equal(t, r.u.OnTrial(), true)
+}
+
+func TestAVersionThatServesNoScreenDoesNotTakeOverWithoutGashoWeb(t *testing.T) {
+	s, r := screenless(t)
+	// Not on trial (installed by install.sh, started again): nothing to check.
+	r.u.Load()
+	must(t, r.u.NotReadyForWeb())
+	onTrial(t, s, r, "1.1.0")
+	err := r.u.NotReadyForWeb()
+	if err == nil || !strings.HasPrefix(err.Error(), "画面を受け持つ gasho-web が用意されていないので、Gasho サーバー 1.2.0 は 1.1.0 に戻ります（ポートも画面もそのまま）。") ||
+		!strings.Contains(err.Error(), "GASHO_HUB_VERSION=1.1.0 sh") {
+		t.Fatal(err)
+	}
+	// gasho-web got ready by 1.1.0.
+	dir := filepath.Join(webrelease.Dir(s.layout), "1.0.0")
+	must(t, os.MkdirAll(filepath.Join(dir, "web"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, "web", "index.html"), nil, 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, "gasho-web"), []byte("#!/bin/sh\n"), 0o755))
+	must(t, r.u.NotReadyForWeb())
+	must(t, webrelease.Remove(s.layout))
+	// gasho-web installed (and stopped as this version went back to 1.1.0 before).
+	current := filepath.Join(webrelease.WebRoot(), "current")
+	must(t, os.MkdirAll(current, 0o755))
+	must(t, os.WriteFile(filepath.Join(current, "gasho-web"), []byte("#!/bin/sh\n"), 0o755))
+	must(t, r.u.NotReadyForWeb())
+}
+
+func TestAVersionThatServesNoScreenOnTrialAfterAnotherSuchNeedsNothingReady(t *testing.T) {
+	s, r := screenless(t)
+	releaseIn(t, install.VersionDir(s.layout, "1.1.9"), "1.1.9", false, false)
+	onTrial(t, s, r, "1.1.9")
+	must(t, r.u.NotReadyForWeb())
+}
+
+func TestGashoWebThatDoesNotStartOnTrialIsRecordedAndStopped(t *testing.T) {
+	s, r := screenless(t)
+	r.web.failing["ensure"] = errors.New("gasho-web が 60 秒のうちに 7740 で答えませんでした。")
+	r.u.Load()
+	// Not on trial: said, nothing recorded.
+	if err := r.u.EnsureWeb(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	equal(t, exists(s.layout.LastErrorFile), false)
+	equal(t, r.web.calls(), []string{"ensure"})
+	onTrial(t, s, r, "1.1.0")
+	err := r.u.EnsureWeb(context.Background())
+	want := "画面を受け持つ gasho-web を起動できなかったので、前の版に戻ります：gasho-web が 60 秒のうちに 7740 で答えませんでした。"
+	if err == nil || err.Error() != want {
+		t.Fatal(err)
+	}
+	equal(t, r.web.calls(), []string{"ensure", "ensure", "stop"})
+	last, ok := readJSON(s.layout.LastErrorFile)
+	equal(t, ok, true)
+	equal(t, last["message"], want)
+	// Its next start goes back to 1.1.0 with why.
+	equal(t, StartOnTrial(s.layout, "1.2.0", func(string) {}, 2), "1.1.0")
+	back, ok := ReadRecord(s.layout.RollbackFile)
+	equal(t, ok, true)
+	equal(t, *back.Error, want)
+}
+
+func TestGoingBackByItselfToAVersionThatServesTheScreenStopsGashoWeb(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("systemctl stands in for the service manager")
+	}
+	s, _ := screenless(t)
+	// gasho-web's service, and a systemctl that says what it was asked.
+	unit := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "systemd", "user", "gasho-web.service")
+	must(t, os.MkdirAll(filepath.Dir(unit), 0o755))
+	must(t, os.WriteFile(unit, []byte("[Service]\n"), 0o644))
+	bin := t.TempDir()
+	asked := filepath.Join(bin, "asked")
+	must(t, os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\necho \"$*\" >>"+asked+"\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	must(t, WriteJSON(s.layout.TrialFile, trialJSON(Trial{From: "1.1.0", To: "1.2.0", At: 1, Starts: 1})))
+	equal(t, StartOnTrial(s.layout, "1.2.0", func(string) {}, 2), "1.1.0")
+	said, err := os.ReadFile(asked)
+	must(t, err)
+	equal(t, string(said), "--user stop gasho-web\n--user disable gasho-web\n")
+	// Back from one that serves no screen either: gasho-web stays.
+	must(t, os.Remove(asked))
+	releaseIn(t, install.VersionDir(s.layout, "1.1.9"), "1.1.9", false, false)
+	must(t, SwitchTo(s.layout, "1.2.0"))
+	must(t, WriteJSON(s.layout.TrialFile, trialJSON(Trial{From: "1.1.9", To: "1.2.0", At: 1, Starts: 1})))
+	equal(t, StartOnTrial(s.layout, "1.2.0", func(string) {}, 3), "1.1.9")
+	equal(t, exists(asked), false)
+}
+
+// gasho-web is started by the Gasho server on trial, and once after a version that serves the screen went back to it;
+// otherwise it starts by itself as a service, and one its user stopped is left stopped.
+func TestGashoWebIsStartedOnTrialAndOnceAfterGoingBackOnly(t *testing.T) {
+	s, r := screenless(t)
+	r.u.Load()
+	equal(t, r.u.StartsWeb(), false)
+	// 1.1.0 failed as it started, and went back to 1.2.0 by itself.
+	must(t, WriteJSON(s.layout.RollbackFile, object{{"from", "1.1.0"}, {"to", "1.2.0"}, {"error", "x"}, {"at", int64(5)}}))
+	equal(t, r.u.StartsWeb(), true)
+	r.web.failing["ensure"] = errors.New("did not answer")
+	if err := r.u.EnsureWeb(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	// Once, whether it started or not.
+	equal(t, r.u.StartsWeb(), false)
+	// A later rollback is another.
+	must(t, WriteJSON(s.layout.RollbackFile, object{{"from", "1.1.0"}, {"to", "1.2.0"}, {"error", "x"}, {"at", int64(9)}}))
+	equal(t, r.u.StartsWeb(), true)
+	// Back from a version that serves no screen either: gasho-web was not stopped for it.
+	releaseIn(t, install.VersionDir(s.layout, "1.1.9"), "1.1.9", false, false)
+	must(t, WriteJSON(s.layout.RollbackFile, object{{"from", "1.1.9"}, {"to", "1.2.0"}, {"error", "x"}, {"at", int64(12)}}))
+	equal(t, r.u.StartsWeb(), false)
+	// On trial: always.
+	onTrial(t, s, r, "1.1.0")
+	equal(t, r.u.StartsWeb(), true)
 }

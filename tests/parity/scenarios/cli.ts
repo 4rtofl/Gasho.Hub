@@ -5,7 +5,18 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { IMPL } from "../lib/hub.ts";
 import { scenario } from "../lib/scenario.ts";
+
+/**
+ * How pair says to register, as the TypeScript gasho-hub says it, for what the Laravel Go one says: the screen is
+ * gasho-web's, on 7740, and the Gasho server is on 7742 (Gasho.Hub#29, differences.md).
+ */
+const PAIR_AS_TS: Record<string, string> = {
+  "- browser: open the screen (gasho-web, http://<this server>:7740) and enter the code": "- browser: open the Gasho server and enter the code",
+  "- working server: npx @4rtofl/gasho-daemon register --server http://<this server>:7742 --code <code>":
+    "- working server: npx @4rtofl/gasho-daemon register --server http://<this server>:7740 --code <code>",
+};
 
 function writePlugin(folder: string, id: string): string {
   fs.mkdirSync(folder, { recursive: true });
@@ -83,7 +94,10 @@ scenario("cli.test.ts:107", "pair issues a code the Gasho server takes once; dev
   const paired = hub.cli(["pair"]);
   s.fact("pair", {
     code: paired.status,
-    lines: paired.stdout.split("\n").map((l) => l.replace(/^(registration code: ).*$/, "$1<code>").replace(/^(valid until ).*( \(single use\))$/, "$1<time>$2")),
+    lines: paired.stdout
+      .split("\n")
+      .map((l) => l.replace(/^(registration code: ).*$/, "$1<code>").replace(/^(valid until ).*( \(single use\))$/, "$1<time>$2"))
+      .map((l) => (IMPL === "go" ? (PAIR_AS_TS[l] ?? l) : l)),
     stderr: paired.stderr,
   });
   const code = /^registration code: (\S+)$/m.exec(paired.stdout)?.[1] ?? "";

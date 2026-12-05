@@ -11,7 +11,11 @@
 //                                                                     two redirects of the real one), the file at last
 //   /hub/latest.json, /hub/install.sh                           the --latest version's, else 404 (pre-releases only)
 //
-//   node scripts/serve-releases.ts <dir> [--port N] [--host H] [--latest VERSION]
+// With --web WEBDIR, it serves gasho-web's releases too, as gasho.4rtofl.org/web/ is to (Gasho.Hub#29; what
+// scripts/gasho-web.ts builds, <webdir>/<version>/ as for gasho-hub): /web/<version>/<file>, and /web/latest.json and
+// /web/install.sh of the newest version there (--web-latest says another).
+//
+//   node scripts/serve-releases.ts <dir> [--port N] [--host H] [--latest VERSION] [--web WEBDIR [--web-latest VERSION]]
 //
 // The port is 0 (any) by default; the first line it prints is the base URL. It logs each request after it.
 import fs from "node:fs";
@@ -24,17 +28,43 @@ const FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export interface Options {
   dir: string;
   latest?: string;
+  /** gasho-web's releases, and the version of /web/latest.json (the newest one there when not given). */
+  web?: string;
+  webLatest?: string;
+}
+
+/** The newest version in dir (a folder per version). */
+export function newest(dir: string): string | undefined {
+  const key = (v: string) => v.split(".").map(Number);
+  const versions = fs.readdirSync(dir).filter((v) => VERSION_RE.test(v));
+  versions.sort((a, b) => {
+    const [x, y] = [key(a), key(b)];
+    for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i];
+    return 0;
+  });
+  return versions.at(-1);
 }
 
 /** What a path is answered with: a file, a redirect, or 404. */
 export function route(o: Options, url: string): { file: string } | { redirect: string } | { status: 404 } {
   const parts = url.split("?")[0].split("/").filter((p) => p !== "");
-  const file = (version: string, name: string) => {
+  const fileIn = (dir: string, version: string, name: string) => {
     if (!VERSION_RE.test(version) || !FILE_RE.test(name)) return undefined;
-    const f = path.join(o.dir, version, name);
+    const f = path.join(dir, version, name);
     return fs.existsSync(f) && fs.statSync(f).isFile() ? f : undefined;
   };
+  const file = (version: string, name: string) => fileIn(o.dir, version, name);
   const [top, a, b] = parts;
+  if (top === "web" && o.web) {
+    const latest = o.webLatest ?? newest(o.web);
+    const f =
+      parts.length === 2 && (a === "latest.json" || a === "install.sh") && latest
+        ? fileIn(o.web, latest, a === "latest.json" ? "manifest.json" : a)
+        : parts.length === 3
+          ? fileIn(o.web, a, b)
+          : undefined;
+    return f ? { file: f } : { status: 404 };
+  }
   if (parts.length === 2 && top === "hub" && (a === "latest.json" || a === "install.sh") && o.latest) {
     const f = file(o.latest, a === "latest.json" ? "manifest.json" : a);
     if (f) return { file: f };
@@ -83,12 +113,15 @@ if (import.meta.main) {
   const port = Number(opt("--port") ?? 0);
   const host = opt("--host") ?? "127.0.0.1";
   const latest = opt("--latest");
+  const web = opt("--web");
+  const webLatest = opt("--web-latest");
   const [dir] = args;
-  if (!dir || args.length !== 1 || !fs.existsSync(dir) || (latest !== undefined && !VERSION_RE.test(latest))) {
-    console.error("usage: node scripts/serve-releases.ts <dir> [--port N] [--host H] [--latest VERSION]");
+  const bad = (v: string | undefined) => v !== undefined && !VERSION_RE.test(v);
+  if (!dir || args.length !== 1 || !fs.existsSync(dir) || bad(latest) || bad(webLatest) || (web !== undefined && !fs.existsSync(web))) {
+    console.error("usage: node scripts/serve-releases.ts <dir> [--port N] [--host H] [--latest VERSION] [--web WEBDIR [--web-latest VERSION]]");
     process.exit(2);
   }
-  const server = await serve({ dir: path.resolve(dir), latest }, port, host);
+  const server = await serve({ dir: path.resolve(dir), latest, web: web && path.resolve(web), webLatest }, port, host);
   const at = server.address();
   if (at && typeof at === "object") console.log(`http://${host}:${at.port}/hub`);
 }

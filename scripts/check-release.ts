@@ -1,11 +1,10 @@
 // Checks the files of a release that pack.ts built (or that were downloaded from one), as what reads them will:
 //
-//   - manifest.json has the version in the source, and a SHA-256 and size that match each
-//     tarball; with GASHO_NATIVE_REQUIRED=1, a tarball for each of RELEASE_TARGETS
-//   - each tarball has gasho-hub and web/ at its top, and nothing else
+//   - manifest.json has the version in the source, "gashoWeb": true (the screen is gasho-web's: Gasho.Hub#29), and a
+//     SHA-256 and size that match each tarball; with GASHO_NATIVE_REQUIRED=1, a tarball for each of RELEASE_TARGETS
+//   - each tarball has gasho-hub at its top, and nothing else
 //   - install.sh has the version and the SHA-256 of each tarball of manifest.json, and is scripts/install.sh with them
-//   - the tarball of this machine, unpacked, runs: `gasho-hub version` says the version, and its web/ has the screen
-//     (index.html, build.json)
+//   - the tarball of this machine, unpacked, runs: `gasho-hub version` says the version
 //
 //   node scripts/check-release.ts [dir]      dir: dist/release by default
 import { execFileSync } from "node:child_process";
@@ -20,6 +19,7 @@ function check(dir: string): void {
   const want = hubVersion();
   const problems: string[] = [];
   if (manifest.version !== want) problems.push(`${MANIFEST} says ${manifest.version}, not ${want}`);
+  if (manifest.gashoWeb !== true) problems.push(`${MANIFEST} does not say "gashoWeb": true`);
   const platforms = Object.keys(manifest.platforms).sort();
   const missing = Object.keys(RELEASE_TARGETS).filter((p) => !platforms.includes(p));
   if (process.env.GASHO_NATIVE_REQUIRED === "1" && missing.length > 0) problems.push(`no tarball for ${missing.join(", ")}`);
@@ -65,7 +65,6 @@ function check(dir: string): void {
       const said = execFileSync(path.join(into, "gasho-hub"), ["version"], { encoding: "utf8" }).trim();
       console.log(`${here}: gasho-hub version: ${said}`);
       if (said !== want) problems.push(`${here}: gasho-hub version says ${said}, not ${want}`);
-      for (const f of ["web/index.html", "web/build.json"]) if (!fs.existsSync(path.join(into, f))) problems.push(`${here}: ${f} is not there`);
     } finally {
       fs.rmSync(into, { recursive: true, force: true });
     }

@@ -2,13 +2,6 @@ package serve
 
 import (
 	"context"
-	"encoding/json"
-	"os"
-	"path/filepath"
-	"time"
-	"unicode/utf16"
-
-	"github.com/fsnotify/fsnotify"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/catalog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
@@ -18,25 +11,20 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 )
 
-// webBuildSettle: the build of the screen writes several files in a row; its build.json is read again this long after
-// the last change (WEB_BUILD_SETTLE of the Rust gasho-hub).
-const webBuildSettle = 300 * time.Millisecond
-
 // features are what the relay shows of the other parts of gasho-hub (relay::start of the Rust gasho-hub): the plugin
-// catalog, the installed plugins, the latest versions, Web Push, the screen it serves and the update of the Gasho
-// server.
+// catalog, the installed plugins, the latest versions, Web Push and the update of the Gasho server. The screen is
+// gasho-web's (4rtofl/Gasho.Epic#4): ServerInfo has no build of a screen, so that no page reloads for one.
 type features struct {
 	catalog  *catalog.Source
 	registry *plugins.Registry
 	latest   *latest.Check // nil when the latest versions are not looked up (GASHO_LATEST_CHECK=off)
 	push     *push.Push
-	webDist  string
 	appCtx   context.Context
 	updater  *selfupdate.Updater
 }
 
 // newFeatures makes them; ctx is the application's (hub.db, and Laravel Go's HTTP client for latest).
-func newFeatures(ctx context.Context, pluginsDir, pluginCacheDir, webDist string, u *selfupdate.Updater) (*features, error) {
+func newFeatures(ctx context.Context, pluginsDir, pluginCacheDir string, u *selfupdate.Updater) (*features, error) {
 	p, err := push.New(ctx, push.SubjectFromEnv())
 	if err != nil {
 		return nil, err
@@ -45,7 +33,6 @@ func newFeatures(ctx context.Context, pluginsDir, pluginCacheDir, webDist string
 		catalog:  catalog.FromEnv(),
 		registry: plugins.NewRegistry(pluginsDir, pluginCacheDir),
 		push:     p,
-		webDist:  webDist,
 		appCtx:   ctx,
 		updater:  u,
 	}
@@ -62,7 +49,7 @@ func (f *features) sources() relay.Sources {
 		Plugins:       f.registry,
 		PluginManager: &plugins.Manager{Registry: f.registry, Catalog: f.catalog},
 		Server: func() map[string]any {
-			info := relay.ServerInfo(webBuildOf(f.webDist))
+			info := relay.ServerInfo("")
 			if f.updater != nil {
 				info["update"] = f.updater.Info()
 			}
@@ -124,7 +111,6 @@ func (f *features) start(ctx, appCtx context.Context, hub *relay.Hub) {
 		}()
 		f.latest.Start(appCtx)
 	}
-	watchWebBuild(ctx, f.webDist, hub.ServerChanged)
 	f.catalog.Start(appCtx)
 }
 
@@ -138,62 +124,6 @@ func follow(ctx context.Context, subscribe func() (<-chan struct{}, func()), cha
 				return
 			case <-changes:
 				changed()
-			}
-		}
-	}()
-}
-
-// webBuildOf is the build of the screen in webDist (its build.json's build), as the TypeScript gasho-hub's webBuildOf
-// reads it: "" when there is none.
-func webBuildOf(webDist string) string {
-	data, err := os.ReadFile(filepath.Join(webDist, "build.json"))
-	if err != nil {
-		return ""
-	}
-	var v struct {
-		Build any `json:"build"`
-	}
-	if json.Unmarshal(data, &v) != nil {
-		return ""
-	}
-	build, ok := v.Build.(string)
-	if !ok || build == "" || len(utf16.Encode([]rune(build))) > 100 {
-		return ""
-	}
-	return build
-}
-
-// watchWebBuild tells changed when the screen in webDist is rebuilt (its build.json says another build), for pages to
-// reload: the folder is watched (not what is under it), and read once its changes settle.
-func watchWebBuild(ctx context.Context, webDist string, changed func()) {
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		return
-	}
-	if w.Add(webDist) != nil {
-		w.Close()
-		return
-	}
-	go func() {
-		defer w.Close()
-		last := webBuildOf(webDist)
-		var settle <-chan time.Time
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case _, ok := <-w.Events:
-				if !ok {
-					return
-				}
-				settle = time.After(webBuildSettle)
-			case <-w.Errors:
-			case <-settle:
-				settle = nil
-				if now := webBuildOf(webDist); now != last {
-					last = now
-					changed()
-				}
 			}
 		}
 	}()

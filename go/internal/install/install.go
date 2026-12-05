@@ -19,9 +19,9 @@ import (
 const (
 	// TSPackage is the TypeScript gasho-hub's npm package (0.y.z), as a folder of `versions` holds it.
 	TSPackage = "@4rtofl/gasho-hub"
-	// Program is the program of a release (and, beside it, the screen in web/).
+	// Program is the program of a release (before 1.2.0, the screen in web/ was beside it).
 	Program = "gasho-hub"
-	// Web is the screen of a release, beside the program.
+	// Web is the screen of a release before 1.2.0, beside the program (since then, gasho-web's).
 	Web = "web"
 	// LauncherEnv is how the service marks the process it starts (the TypeScript launcher's GASHO_HUB_LAUNCHER): with
 	// INVOCATION_ID (systemd) or XPC_SERVICE_NAME (launchd), the Gasho server knows that it runs as the service.

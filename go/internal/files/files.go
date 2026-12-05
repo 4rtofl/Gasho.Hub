@@ -1,15 +1,20 @@
-// Package files serves the files of the screen (GASHO_WEB_DIST) over plain net/http, in front of the Laravel Go
-// application, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57) and src/web.rs of the Rust gasho-hub
-// serve them: any path but /api/ and the WebSocket relay; a path the screen routes itself gets index.html. The
-// installed plugins' files (/plugins/) go to registered browsers only. A request
-// with Range gets the part it asks for (http.ServeContent). This package does not depend on Laravel Go.
+// Package files serves what gasho-hub serves over plain net/http, in front of the Laravel Go application, beside /api/
+// and the WebSocket relay: the installed plugins' files (/plugins/), to registered browsers only, with the part a Range
+// asks for (http.ServeContent). It served the screen too, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho
+// 3cbef57) and src/web.rs of the Rust one did, until gasho-web took it over (4rtofl/Gasho.Epic#4): a browser that
+// opens gasho-hub now is shown where gasho-web is. This package does not depend on Laravel Go.
 package files
 
 import (
+	"html"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,10 +22,10 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 )
 
-// Files serves the screen.
+// Files serves the plugins' files, and shows the way to gasho-web.
 type Files struct {
-	// WebDist is the built screen.
-	WebDist string
+	// WebPort is gasho-web's port, on the host name the browser opened gasho-hub with.
+	WebPort int
 	// Registered says whether a request comes from a registered browser (its cookie): the installed plugins' files are
 	// for those only. Nil: none is.
 	Registered func(r *http.Request) (bool, error)
@@ -42,36 +47,55 @@ func (f *Files) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Text(w, http.StatusNotFound, "not found")
 		return
 	}
-	decoded, ok := DecodeURIComponent(pathname)
-	if !ok {
-		Text(w, http.StatusBadRequest, "bad request")
+	f.moved(w, r)
+}
+
+// moved is what a browser that opens gasho-hub is shown: a page with a link to gasho-web, on the host name it opened
+// gasho-hub with. Not a redirect: while gasho-web is stopped, a browser would go back and forth. A path of a file
+// (with an extension: the screen's assets, asked for by a page of before) is 404.
+func (f *Files) moved(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		Text(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	rel := strings.TrimLeft(decoded, "/")
-	root := filepath.Clean(f.WebDist)
-	file := filepath.Join(root, rel)
-	if file != root && !strings.HasPrefix(file, root+string(filepath.Separator)) {
-		w.WriteHeader(http.StatusForbidden)
+	if strings.Contains(path.Base(r.URL.Path), ".") {
+		Text(w, http.StatusNotFound, "not found")
 		return
 	}
-	if info, err := os.Stat(file); rel == "" || err != nil || info.IsDir() {
-		file = filepath.Join(root, "index.html")
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
 	}
-	if _, err := os.Stat(file); err != nil {
-		Text(w, http.StatusServiceUnavailable, "gasho-web is not built yet (npm run web:build)")
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	link := (&url.URL{Scheme: scheme, Host: net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(f.WebPort)), Path: "/"}).String()
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	if r.Method == http.MethodHead {
 		return
 	}
-	// Vite puts a hash in the name of each file it writes to assets/; the others keep their names, so the browser
-	// asks whether they changed. The Service Worker (Web Push) is never kept, so an update of the screen reaches it.
-	served, _ := filepath.Rel(root, file)
-	cache := "no-cache"
-	switch {
-	case served == "sw.js":
-		cache = "no-store"
-	case served == "assets" || strings.HasPrefix(served, "assets"+string(filepath.Separator)):
-		cache = "public, max-age=31536000, immutable"
-	}
-	SendFile(w, r, file, map[string]string{"Content-Type": MimeOf(file), "Cache-Control": cache})
+	_, _ = io.WriteString(w, MovedPage(link))
+}
+
+// MovedPage is the page that shows the way to gasho-web at link.
+func MovedPage(link string) string {
+	l := html.EscapeString(link)
+	return `<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gasho</title>
+<body style="font-family: system-ui, sans-serif; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.7">
+<h1 style="font-size: 1.3rem">Gasho の画面は gasho-web に移りました</h1>
+<p>ここは Gasho サーバー（gasho-hub）です。画面は gasho-web が配っています。</p>
+<p><a href="` + l + `">` + l + `</a></p>
+<p style="color: #666; font-size: .9rem">開けないときは、Gasho サーバーのマシンで gasho-web が動いているかを確かめてください。</p>
+</body>
+</html>
+`
 }
 
 // servePlugin serves a plugin's file, to registered browsers: /plugins/<id>/<hash>/<file>. The hash is the version,

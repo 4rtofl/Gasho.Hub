@@ -70,6 +70,11 @@ type setup struct {
 
 func newSetup(t *testing.T) setup {
 	root := t.TempDir()
+	// gasho-web's service and layout are looked for here, never in the home of who runs the tests.
+	t.Setenv("HOME", filepath.Join(root, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "home", ".config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "home", ".local", "share"))
+	t.Setenv("GASHO_WEB_HOME", "")
 	s := setup{root: root, layout: install.LayoutIn(filepath.Join(root, "hub")), db: filepath.Join(root, "hub.db")}
 	must(t, os.WriteFile(s.db, []byte("the database"), 0o644))
 	// The service's file of `gasho-hub install`.
@@ -81,7 +86,32 @@ func newSetup(t *testing.T) setup {
 	return s
 }
 
+// fakeWeb is gasho-web as the tests see it: what was asked of it, and what it answers.
+type fakeWeb struct {
+	mu      sync.Mutex
+	asked   []string
+	failing map[string]error
+}
+
+func (w *fakeWeb) do(what string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.asked = append(w.asked, what)
+	return w.failing[what]
+}
+
+func (w *fakeWeb) Ensure(context.Context) error { return w.do("ensure") }
+func (w *fakeWeb) Stop(context.Context) error   { return w.do("stop") }
+func (w *fakeWeb) Answers(context.Context) bool { return w.do("answers") == nil }
+
+func (w *fakeWeb) calls() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string{}, w.asked...)
+}
+
 type updating struct {
+	web    *fakeWeb
 	u      *Updater
 	mu     sync.Mutex
 	states []map[string]any
@@ -104,7 +134,7 @@ func defaults() opts {
 }
 
 func newRun(s setup, o opts) *updating {
-	r := &updating{exited: make(chan int, 4)}
+	r := &updating{exited: make(chan int, 4), web: &fakeWeb{failing: map[string]error{}}}
 	how := install.Managed(o.version)
 	if o.install != nil {
 		how = *o.install
@@ -135,6 +165,7 @@ func newRun(s setup, o opts) *updating {
 		Poll:  10 * time.Millisecond,
 		Now:   o.now,
 		Log:   func(string) {},
+		Web:   r.web,
 	})
 	return r
 }
