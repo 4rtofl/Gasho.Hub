@@ -10,7 +10,10 @@
 #         runs again, and rollback.json says why
 #       - the release: install.sh ends with 0 once its trial is over; the browser registered under the TypeScript one
 #         is still registered (the database carried over), and hub.db.before-<version> is kept
-#   - without --from-ts: a database is there already (a Gasho server run by hand); install.sh keeps a copy of it
+#   - without --from-ts: a database is there already (a Gasho server run by hand); install.sh keeps a copy of it. The
+#     port is held by another program, on 0.0.0.0 for IPv4 alone (gasho-web, which serves the screen on 7740; macOS
+#     would let gasho-hub open [::] beside it): install.sh puts the release in place and sets the service up, says the
+#     port is in use, and does not start it; once the port is free, the service starts
 #   - the release: versions/<version>/ (gasho-hub and web/), `current`, ~/.local/bin/gasho-hub, the service's file
 #     (/bin/sh, which starts current's gasho-hub); the service's Gasho server says its version, and serves the screen
 #   - install.sh again: it is installed already (0)
@@ -62,7 +65,9 @@ version=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$dist/install.sh")
 [ ! -e "$service" ] || fail "$service is there already: run this on a machine without gasho-hub"
 
 work=$(mktemp -d)
+holder=
 cleanup() {
+  [ -z "$holder" ] || kill "$holder" 2>/dev/null || true
   if [ "$(uname -s)" != Darwin ]; then systemctl --user stop gasho-hub || true; fi
   rm -rf "$work"
 }
@@ -135,8 +140,29 @@ else
   tar -xzf "$work/good/$version/gasho-hub-$mine.tar.gz" -C "$work/unpacked"
   "$work/unpacked/gasho-hub" pair >/dev/null || fail "could not make a database"
   [ -f "$db" ] || fail "no database in $db"
-  GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" || fail "install.sh failed"
+  # The port held by another program, on 0.0.0.0 for IPv4 alone.
+  node -e 'const s = require("node:net").createServer(); s.listen(Number(process.argv[1]), "0.0.0.0", () => console.log("held"));' "$port" >"$work/holder.log" 2>&1 &
+  holder=$!
+  i=0
+  until grep -q held "$work/holder.log"; do
+    i=$((i + 1))
+    [ "$i" -lt 50 ] || fail "could not hold port $port: $(cat "$work/holder.log")"
+    sleep 0.1
+  done
+  GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" | tee "$work/held.log" || fail "install.sh failed with the port held"
+  grep -q "port $port is in use" "$work/held.log" || fail "install.sh did not say the port is in use"
   [ -f "$db.before-$version" ] || fail "the database there before ($db.before-$version) is not kept"
+  [ "$(readlink "$root/current")" = "versions/$version" ] || fail "current links to $(readlink "$root/current"), not versions/$version"
+  [ -e "$service" ] || fail "$service was not written"
+  kill "$holder"
+  wait "$holder" 2>/dev/null || true
+  holder=
+  case $(uname -s) in
+    Darwin) launchctl bootstrap "gui/$(id -u)" "$service" || fail "launchctl bootstrap failed" ;;
+    *) systemctl --user start gasho-hub || fail "systemctl --user start gasho-hub failed" ;;
+  esac
+  answers
+  echo "✓ set up while the port was held, and started once it was free"
 fi
 
 [ "$(readlink "$root/current")" = "versions/$version" ] || fail "current links to $(readlink "$root/current"), not versions/$version"
