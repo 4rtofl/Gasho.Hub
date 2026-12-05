@@ -29,9 +29,23 @@ func TestAManifestSaysItsVersionAndPlainFilesOnly(t *testing.T) {
 		`{"version":"1.0.1","platforms":{"x":{"file":"x","sha256":"ABC","size":1}}}`:            "manifest.json の x の書き方が正しくありません。",
 		`{"version":"1.0.1","platforms":{"x":{"file":"x","sha256":"` + sha + `","size":1.5}}}`:  "manifest.json の x の書き方が正しくありません。",
 		`{"version":"1.0.1","platforms":{"x":{"file":"x","sha256":"` + sha + `","size":0}}}`:    "manifest.json の x の書き方が正しくありません。",
+		`{"version":"1.0.1","gashoWeb":"yes"}`:                                                  "manifest.json の gashoWeb の書き方が正しくありません。",
 	} {
 		if _, err := ParseManifest(text, "1.0.1"); err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%s: %v", text, err)
+		}
+	}
+}
+
+func TestAManifestSaysWhetherTheReleaseMovesToGashoWeb(t *testing.T) {
+	for text, want := range map[string]bool{
+		`{"version":"1.2.0","gashoWeb":true}`:  true,
+		`{"version":"1.2.0","gashoWeb":false}`: false,
+		`{"version":"1.2.0","gashoWeb":null}`:  false,
+		`{"version":"1.2.0"}`:                  false,
+	} {
+		if m, err := ParseManifest(text, "1.2.0"); err != nil || m.GashoWeb != want {
+			t.Errorf("%s: %v %v", text, m.GashoWeb, err)
 		}
 	}
 }

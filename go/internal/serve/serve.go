@@ -120,6 +120,13 @@ func newUpdater(cfg config.Config, setup selfupdate.Setup, w *wiring) *selfupdat
 				hub.ServerChanged()
 			}
 		},
+		NotFollowing: func(ctx context.Context) ([]relay.NotFollowing, error) {
+			_, hub := w.get()
+			if hub == nil {
+				return nil, errors.New("the relay is not up yet")
+			}
+			return hub.DaemonsNotFollowing(ctx)
+		},
 		Exit:  os.Exit,
 		Drain: selfupdate.Drain,
 		Poll:  selfupdate.DrainPoll,

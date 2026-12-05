@@ -168,6 +168,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	}
 	c.machine = device.ID
 	h.daemons[device.ID] = c
+	// Said again by its capabilities.
+	delete(h.followsHub, device.ID)
 	m := h.machines[device.ID]
 	if m == nil {
 		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}}
@@ -215,6 +217,7 @@ func stringOrUndefined(v any) any {
 
 // capabilities keeps what a working server's gasho-daemon says it can do.
 func (h *Hub) capabilities(m, msg map[string]any) {
+	h.followsHubSaid(m, msg)
 	set(m, "canLaunch", get(msg, "canLaunch"))
 	set(m, "folders", get(msg, "folders"))
 	folderRepos := undefined
@@ -369,6 +372,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		return nil
 	}
 	delete(h.daemons, id)
+	delete(h.followsHub, id)
 	if m := h.machines[id]; m != nil {
 		m["connected"] = false
 		m["lastSeen"] = now()

@@ -961,6 +961,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 	for _, id := range ids {
 		if d := h.daemons[id]; d != nil {
 			delete(h.daemons, id)
+			delete(h.followsHub, id)
 			if h.daemonConns[d] {
 				h.close(d, CloseInvalidCredentials, "registration revoked")
 			}

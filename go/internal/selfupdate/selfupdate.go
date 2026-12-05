@@ -446,8 +446,17 @@ func WholeRelease(dir string) bool {
 // FinishVersion renames a release put together in staged (a hidden folder of `versions`) into versions/<version>,
 // replacing a folder there that is not a whole install.
 func FinishVersion(l install.Layout, version, staged string) (string, error) {
+	return finishVersion(l, version, staged, true)
+}
+
+// finishVersion is FinishVersion of a release with its screen (screen), or one that leaves it to gasho-web (its
+// manifest says gashoWeb): gasho-hub alone.
+func finishVersion(l install.Layout, version, staged string, screen bool) (string, error) {
 	dir := install.VersionDir(l, version)
-	if !WholeRelease(staged) {
+	if !screen && !install.Executable(install.BinaryIn(staged)) {
+		return "", fmt.Errorf("Gasho サーバー %s の tarball に gasho-hub がありません。", version)
+	}
+	if screen && !WholeRelease(staged) {
 		return "", fmt.Errorf("Gasho サーバー %s の tarball に、gasho-hub と web/index.html がそろっていません。", version)
 	}
 	_ = os.RemoveAll(dir)
@@ -472,6 +481,11 @@ func errText(err error) string {
 // downloaded and unpacked beside the versions in hidden places (removed whatever happens), checked, and renamed into
 // place, so that a folder of `versions` is always a whole install.
 func InstallVersion(ctx context.Context, l install.Layout, version, node, releases string) (string, bool, error) {
+	return InstallVersionOf(ctx, l, version, node, releases, nil)
+}
+
+// InstallVersionOf is InstallVersion with the release's manifest, when it was fetched already (nil: fetched here).
+func InstallVersionOf(ctx context.Context, l install.Layout, version, node, releases string, manifest *release.Manifest) (string, bool, error) {
 	dir := install.VersionDir(l, version)
 	if install.ProgramIn(dir, node) != nil {
 		return dir, false, nil
@@ -482,9 +496,12 @@ func InstallVersion(ctx context.Context, l install.Layout, version, node, releas
 		}
 		return "", false, fmt.Errorf("Gasho サーバー %s は 1.x ではないので、この版からは更新できません。", version)
 	}
-	manifest, err := release.FetchManifest(ctx, releases, version)
-	if err != nil {
-		return "", false, err
+	if manifest == nil {
+		m, err := release.FetchManifest(ctx, releases, version)
+		if err != nil {
+			return "", false, err
+		}
+		manifest = &m
 	}
 	machine := install.Machine()
 	asset, ok := manifest.Platforms[machine]
@@ -507,7 +524,7 @@ func InstallVersion(ctx context.Context, l install.Layout, version, node, releas
 	if err := release.Unpack(tarball, staged); err != nil {
 		return "", false, err
 	}
-	dir, err = FinishVersion(l, version, staged)
+	dir, err := finishVersion(l, version, staged, !manifest.GashoWeb)
 	if err != nil {
 		return "", false, err
 	}
@@ -553,6 +570,12 @@ func NoDB(context.Context, string) error { return nil }
 // there (and a TypeScript version's launcher loads); and it opens (migrating) a copy of the database, when there is
 // one. The error says why it does not pass, in words for the screen.
 func CheckVersion(ctx context.Context, dir, version, node, dbFile, scratch string, copyDB CopyDB) error {
+	return CheckVersionOf(ctx, dir, version, node, dbFile, scratch, copyDB, true)
+}
+
+// CheckVersionOf is CheckVersion of a version with its screen (screen), or of one that leaves it to gasho-web (its
+// manifest says gashoWeb), whose screen is not looked for.
+func CheckVersionOf(ctx context.Context, dir, version, node, dbFile, scratch string, copyDB CopyDB, screen bool) error {
 	argv := install.ProgramIn(dir, node)
 	if argv == nil {
 		argv = []string{install.BinaryIn(dir)}
@@ -572,7 +595,10 @@ func CheckVersion(ctx context.Context, dir, version, node, dbFile, scratch strin
 	}
 	ts := !install.Executable(install.BinaryIn(dir))
 	web := install.WebIn(dir)
-	needed := []string{filepath.Join(web, "index.html"), filepath.Join(web, "build.json")}
+	needed := []string{}
+	if screen {
+		needed = append(needed, filepath.Join(web, "index.html"), filepath.Join(web, "build.json"))
+	}
 	if ts {
 		needed = append(needed, install.TSLauncherIn(dir))
 	}
