@@ -1,6 +1,8 @@
 # gasho-hub の入れ方
 
-gasho-hub（Gasho サーバーの 1.x。Laravel Go で作っている）は、Gasho サーバーにするマシンで install.sh を流して入れます。TS 版（npm の `@4rtofl/gasho-hub`、0.x）からの切り替えも、同じ install.sh で行います。動くのは macOS（Apple シリコン）と Linux（x86_64）です。
+gasho-hub（Gasho サーバーの 1.x。Laravel Go で作っている）は、Gasho サーバーにするマシンで install.sh を流して入れます。動くのは macOS（Apple シリコン）と Linux（x86_64）です。
+
+1.2.0 から、画面は gasho-hub に入っていません。画面は gasho-web（[4rtofl/Gasho.Web](https://github.com/4rtofl/Gasho.Web)）が 7740 で配り、gasho-hub は 7742 で動きます（4rtofl/Gasho.Epic#4）。install.sh は、gasho-hub を入れたあと、gasho-web も入れます。ブラウザーは 7740 を、gasho-daemon は 7742 を開きます。ファイアウォールなどで、どちらのポートも通してください。
 
 ```sh
 curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
@@ -13,33 +15,37 @@ curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
   ```
 - 取り先は `GASHO_HUB_RELEASES` で変えられます（既定は `https://gasho.4rtofl.org/hub`）。tarball は `<取り先>/<版>/<ファイル>` です
+- gasho-web の取り先は `GASHO_WEB_RELEASES` で変えられます（既定は `https://gasho.4rtofl.org/web`。gasho-web の install.sh と同じ）
+- 1.0.x・TS 版（npm の `@4rtofl/gasho-hub`、0.x）のマシンでは、先に 1.1.0 を入れます（[1.0.x・TS 版から](#10xts-版から)）
 
 ## install.sh がすること
 
 1. このマシンの tarball（`gasho-hub-darwin-arm64.tar.gz`・`gasho-hub-linux-x64.tar.gz`）を、`<取り先>/<版>/` から一時フォルダーに取る
 2. install.sh に書き込まれた SHA-256 と合うかを確かめる。合わなければ、何も変えずに 1 で終わる
-3. 展開して、中の `gasho-hub install` を流す。終わったら一時フォルダーを消す
+3. 展開して、中の `gasho-hub install` を流す。だめなら、その終わりの番号で終わる（gasho-web は入れない）
+4. gasho-web の最新のリリースの install.sh（`<gasho-web の取り先>/install.sh`）を流す。gasho-web は自分の `~/.local/share/gasho/web/` に入り、7740 で常駐する。だめなら、gasho-hub は入ったまま、「画面はまだ入っていません。`curl -fsSL https://gasho.4rtofl.org/web/install.sh | sh` で入れてください」と出して 1 で終わる
+5. 一時フォルダーを消す
 
-tarball には、`gasho-hub` と `web/`（Gasho の画面。[4rtofl/Gasho.Web](https://github.com/4rtofl/Gasho.Web) の `web/COMMIT` のコミットをビルドしたもの）が並んで入っています。gasho-hub は、自分の隣の `web/` を画面として配ります（`GASHO_WEB_DIST` で変えられる）。
+tarball には `gasho-hub` だけが入っています。ブラウザーが gasho-hub（7742）を開くと、同じホスト名の gasho-web（`GASHO_WEB_PORT`、既定 7740）へのリンクの小さなページを出します（転送はしない）。`/api/`・`/ws/`・`/plugins/`・`/media/`・`/.well-known/` は今までどおりです。
 
 `gasho-hub install` は、次のものを置きます。
 
 | もの | 場所 |
 |---|---|
-| gasho-hub・`web/` | `~/.local/share/gasho/hub/versions/<版>/`（`GASHO_HUB_HOME` で変えられる。既定は `$XDG_DATA_HOME/gasho/hub`）。隠したフォルダーに写してから名前を変える |
+| gasho-hub | `~/.local/share/gasho/hub/versions/<版>/`（`GASHO_HUB_HOME` で変えられる。既定は `$XDG_DATA_HOME/gasho/hub`）。隠したフォルダーに写してから名前を変える |
 | 動かす版へのリンク | `~/.local/share/gasho/hub/current` → `versions/<版>` |
 | コマンド | `~/.local/bin/gasho-hub` → `…/current/gasho-hub`。`~/.local/bin` が PATH に無ければ、ログインシェルの設定ファイルに 1 行足す |
 | 常駐の設定 | Linux は systemd のユーザーのサービス（`~/.config/systemd/user/gasho-hub.service`）、Mac は launchd のエージェント（`~/Library/LaunchAgents/local.gasho.hub.plist`）。名前は TS 版と同じ。前のファイルは `.bak` に残す |
 
 常駐の設定は `/bin/sh` を起動し、`current/gasho-hub` があればそれを、無ければ TS 版の `launcher.mjs`（`~/.local/share/gasho/hub/launcher.mjs`）を Node.js で起動します。そのため、`current` を TS 版に戻しても同じファイルで起動します。
 
-`GASHO_HUB_PORT` などの設定は、常駐の設定ではなく `~/.config/gasho/hub.env`（`GASHO_HUB_ENV` で変えられる。1 行に `名前=値`）に書きます。TS 版と同じファイルです。データベース（`~/.local/share/gasho/hub.db`）もそのまま使います。
+`GASHO_HUB_PORT`（既定 7742）などの設定は、常駐の設定ではなく `~/.config/gasho/hub.env`（`GASHO_HUB_ENV` で変えられる。1 行に `名前=値`）に書きます。TS 版と同じファイルです。データベース（`~/.local/share/gasho/hub.db`）もそのまま使います。gasho-web の設定は `~/.config/gasho/web.env` です（gasho-hub は読むだけで、書きません）。gasho-hub を 7742 以外で動かすときは、web.env に `GASHO_HUB_URL=http://<ホスト名>:<ポート>` を書きます。
 
-### 別のポートで配る画面（gasho-web）
+### 画面（gasho-web）のオリジン
 
-ブラウザーの画面は、gasho-hub 自身が配るもののほかに、gasho-web が別のポートで配るものも、gasho-hub の `/api/`・`/ws/client`・`/plugins/`・`/media/` を使えます（4rtofl/Gasho.Epic#4）。許すのは、次のオリジン（画面を開いた URL の `scheme://ホスト名:ポート`）のページです。
+gasho-web が配る画面は、gasho-hub の `/api/`・`/ws/client`・`/plugins/`・`/media/` を使います（4rtofl/Gasho.Epic#4）。許すのは、次のオリジン（画面を開いた URL の `scheme://ホスト名:ポート`）のページです。
 
-- gasho-hub 自身のオリジン（今までどおり）
+- gasho-hub 自身のオリジン
 - gasho-hub を開いたのと同じホスト名で、ポートが `GASHO_WEB_PORT`（既定 7740）のもの。http・https のどちらも
 - `GASHO_HUB_ALLOW_ORIGINS` に書いたもの。カンマで区切る（例：`GASHO_HUB_ALLOW_ORIGINS=https://gasho.example.ts.net:8443`）。HTTPS の proxy の後ろで、gasho-web を別の名前やポートで出すときに使う
 
@@ -51,17 +57,32 @@ Linux では、ログアウトしているあいだも動かすために、`logi
 
 ## 新しいマシン
 
-install.sh を流すと、置いてから常駐を始めます。始まったら、ブラウザーやマシンを登録します。hub.db がすでにある（前に手で動かした）ときは、切り替えの前に `hub.db.before-<版>` に写して残します。
+install.sh を流すと、置いてから常駐を始め、gasho-web も入れます。始まったら、ブラウザーやマシンを登録します（ブラウザーは `http://<ホスト名>:7740` を開き、gasho-daemon は `--server http://<ホスト名>:7742` で登録する）。hub.db がすでにある（前に手で動かした）ときは、切り替えの前に `hub.db.before-<版>` に写して残します。
 
 ```sh
 gasho-hub pair
 ```
 
-ポート（既定 7740）を、ほかの Gasho サーバーが使っているときは、常駐の設定だけを書いて始めません。そのサーバーを止めてから、出てきたコマンド（`systemctl --user start gasho-hub` など）で始めます。
+ポート（既定 7742）を、ほかのプログラムが使っているときは、常駐の設定だけを書いて始めません。そのプログラムを止めてから、出てきたコマンド（`systemctl --user start gasho-hub` など）で始めます。
 
-## TS 版からの切り替え
+常駐した gasho-hub は、起動するたびに gasho-web が 7740 で答えるかを見ます。答えなければ、gasho-web の常駐を始め直します（`gasho-web service install`）。gasho-web が入っていなければ、ログにそう出すだけです。
 
-TS 版（`service install` で常駐させた 0.x）のマシンで、install.sh を流します。更新と同じ形で引き継ぎます。
+## 1.0.x・TS 版から
+
+1.0.x と TS 版（`service install` で常駐させた 0.x）は、7740 で画面を配っています。1.2.0 からの版は画面を配らないので、間に 1.1.0 を挟みます。1.1.0 が、上げる前の確かめと、gasho-web の用意をします（[画面を gasho-web に分ける版への更新](#画面を-gasho-web-に分ける版への更新)）。
+
+1. install.sh で 1.1.0 を入れる（下の「引き継ぎ」の形で、今の版から引き継ぐ）
+
+   ```sh
+   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
+   ```
+2. Gasho の画面（設定の「Gasho サーバー」）の「更新」から、最新の版に上げる
+
+1.0.x・TS 版のマシンで 1.2.0 からの版の install.sh を流すと、その版は、画面を受け持つ gasho-web が用意されていないので、ポートを取らずにすぐ前の版に戻ります（install.sh は 1 で終わり、理由と 1.1.0 の入れ方を出す。gasho-web は入れない）。
+
+### 引き継ぎ
+
+ほかの版が常駐しているマシンで install.sh を流すと、更新と同じ形で引き継ぎます。
 
 1. 新しい版を `versions/<版>/` に置き、その版で `version` と、データベースの写しでの `check-db` を流して確かめる
 2. データベースを `hub.db.before-<版>` に写して残す
@@ -74,10 +95,11 @@ TS 版（`service install` で常駐させた 0.x）のマシンで、install.sh
 | `gasho-hub <版> did not start well, so it went back to <前の版>: <理由>`：新しい版が試しの期間に止まったので、TS 版に戻した。画面にも、戻ったことと理由が出る | 1 |
 | `gasho-hub <版> is not confirmed yet; …`：待つあいだに結果が出なかった。うまく起動しなければ、あとで自分で TS 版に戻る。ログを見る（Linux は `journalctl --user -u gasho-hub -n 100`、Mac は `~/Library/Logs/gasho-hub.log`） | 2 |
 
-- 登録したブラウザーとマシンは、そのまま使えます（同じ hub.db を使う）。開いている画面は、つなぎ直すと新しい版の画面を読み直します
-- 前の 1.x が入っているマシンで、新しい版の install.sh を流したときも、同じ形で引き継ぎます。同じ版が入っているときは、常駐の設定とリンクだけを直します（`gasho-hub <版> is installed already`）
+- 登録したブラウザーとマシンは、そのまま使えます（同じ hub.db を使う）
+- 同じ版が入っているときは、常駐の設定とリンクだけを直します（`gasho-hub <版> is installed already`）
+- 1.1.0 から 1.2.0 からの版へは、install.sh ではなく「更新」で上げます。install.sh では gasho-web が用意されないので、上の 1.0.x・TS 版と同じく前の版に戻ります
 
-TS 版は `versions/` に残ります。確定したあとも、Gasho の画面の「前の版に戻す」で TS 版に戻せます。
+前の版は `versions/` に残ります。確定したあとも、Gasho の画面の「前の版に戻す」で戻せます。
 
 ## 更新
 
@@ -85,12 +107,12 @@ TS 版は `versions/` に残ります。確定したあとも、Gasho の画面�
 
 1. `versions/<版>` にすでにあれば、取らずにそれを使う（前の 1.x、切り替える前の TS 版の 0.x）。無ければ、1.x だけを取る。0.x（npm にしか無い）と 1.x でない版は、理由を付けて断る
 2. `<取り先>/<版>/manifest.json` を読み、このマシンの tarball を取る（リダイレクトをたどる）。大きさと SHA-256 が `manifest.json` と合わなければ、何も変えずに失敗する
-3. 展開して、`gasho-hub` と `web/index.html` がそろっていれば `versions/<版>` に置く
-4. その版を一度起動して確かめる：`version` がその版を言うこと、画面（`web/index.html`・`build.json`）があること、データベースの写しで `check-db` が通ること（TS 版の版は、launcher の `--check` も）
+3. 展開して、`gasho-hub` があれば `versions/<版>` に置く（1.2.0 より前の版、画面を配る版は、`web/index.html` も）
+4. その版を一度起動して確かめる：`version` がその版を言うこと、データベースの写しで `check-db` が通ること（画面を配る版は画面の `web/index.html`・`build.json` があること、TS 版の版は launcher の `--check` も）
 5. データベースを `hub.db.before-<版>` に写して残す
 6. 実行中のコマンドが終わるのを待つ（最長 2 分）。待つあいだ、新しいコマンドとプラグインの変更は断る。終わらなければ、更新をやめて受け付けを戻す
 7. `trial.json` を書いて `current` を切り替え、75 で終わる。常駐の設定が起動し直す
-8. 新しい版は、試しの期間（60 秒）のあいだ `/api/health` に答え、画面があれば確定する（`update.json` を書き、`trial.json` を消す）。使わなくなった版を片付ける（前の版は残す）。`hub.db.before-*` は、確定したときにだけ片付ける（確定した版と、最後に戻した版の写しは残す）
+8. 新しい版は、試しの期間（60 秒）のあいだ `/api/health` に答え、gasho-web が答えていれば確定する（1.2.0 より前の版は、画面があれば。`update.json` を書き、`trial.json` を消す）。使わなくなった版を片付ける（前の版は残す）。`hub.db.before-*` は、確定したときにだけ片付ける（確定した版と、最後に戻した版の写しは残す）
 
 ### 画面を gasho-web に分ける版への更新
 
@@ -100,9 +122,17 @@ TS 版は `versions/` に残ります。確定したあとも、Gasho の画面�
 2. Gasho サーバーが 7742 に移るなら、つながっている gasho-daemon がどれも、capabilities で `canFollowHub: true` を言っていること（4rtofl/Gasho.Daemon#50。移ったあと、`/.well-known/gasho-hub` で見つけ直せる）。古い gasho-daemon は「先に gasho-daemon を上げてください」、`GASHO_HUB_URL` でつないでいるもの（`false` を言う）は「`GASHO_HUB_URL` を外すか、ポートを 7742 にする」と、機械の名前を付けて出す。実行中のコマンドを待ったあと、切り替える前にもう一度確かめる
 3. 新しい版を取って確かめたあと（画面が無いことは断る理由にしない）、gasho-web の最新のリリースを、gasho-web の install.sh と同じ所（`GASHO_WEB_RELEASES`、既定は `https://gasho.4rtofl.org/web`）から取る。`latest.json` を読み、大きさと SHA-256 を確かめて、`~/.local/share/gasho/hub/web-release/<版>/` に展開する（隠したフォルダーで組んでから名前を変える。置くのは 1 つの版だけで、前のものは消してから置く）。そこで `gasho-web version` と、127.0.0.1 の空いたポートで一度だけ `gasho-web start` を流し、`/web/config.json` がその版を答えるのを確かめてから止める（web.env はそのまま読む）
 
-`web-release/` には gasho-web を置くだけで、gasho-web の `~/.local/share/gasho/web/`・常駐の設定・`~/.local/bin/gasho-web` には触りません（今の版が 7740 で画面を配っているあいだに gasho-web が起動しないように）。gasho-web を入れて 7740 で起動するのは、切り替えた先の版が 7742 に移ってからです。更新が途中で失敗したら、`web-release/` は消します。
+`web-release/` には gasho-web を置くだけで、gasho-web の `~/.local/share/gasho/web/`・常駐の設定・`~/.local/bin/gasho-web` には触りません（今の版が 7740 で画面を配っているあいだに gasho-web が起動しないように）。更新が途中で失敗したら、`web-release/` は消します。
 
-1.0.x と TS 版は、この確かめをしません。そのため、画面を gasho-web に分ける版へは、先に 1.1.0 に上げてから上げます。1.0.x の「更新」からは、画面の無い版を入れずに失敗します（TS 版の「更新」は npm から取るので、もともと 1.x には上げられません）。どちらも、install.sh で 1.1.0 を入れます（`curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh`）。
+切り替えた先の版（1.2.0 から）は、試しの期間に次のことをします。
+
+1. 画面を配る版から来て、`web-release/` にも、入った gasho-web（`~/.local/share/gasho/web/current`）にも gasho-web が無ければ、ポートを取らずに止まり、前の版に戻る（理由に 1.1.0 からの上げ方を書く）
+2. 自分のポート（7742）を取ったあと、`web-release/` の gasho-web を `gasho-web install` で入れる（gasho-web の `~/.local/share/gasho/web/` と常駐の設定を置き、7740 で起動する）。gasho-web が答えなければ、常駐を有効にし直して `gasho-web service install` で始める
+3. gasho-web が 7740 で答え、`/.well-known/gasho-hub` が自分のポートを言うのを確かめてから、`web-release/` を消す。gasho-web の常駐が始まらない、答えない、ほかのポートを言うときは、理由を残して gasho-web を止め、自分も止まる。次の起動で前の版に戻り、前の版がまた 7740 で画面を配る
+
+画面を配る版へ戻るとき（「前の版に戻す」、試しの期間に止まった版が戻るとき）は、先に gasho-web を止め、マシンの起動で始まらないようにします（Linux は `systemctl --user stop gasho-web` と `disable`、Mac は `launchctl bootout` と `disable`）。gasho-web の unit・plist とファイルは消しません。もう一度 1.2.0 からの版に上げると、2. で常駐を有効にし直して始めます。
+
+1.0.x と TS 版は、上げる前の確かめをしません。1.0.x の「更新」からは、画面の無い版を入れずに失敗します（TS 版の「更新」は npm から取るので、もともと 1.x には上げられません）。どちらも、[1.0.x・TS 版から](#10xts-版から) のとおり、install.sh で 1.1.0 を入れてから上げます。
 
 試しの期間に止まった版は、次に起動するときに前の版に戻ります（`rollback.json` に理由を書く。1 週間、画面に出る）。戻った版が起動しても、止まった版が migrate する前の `hub.db.before-<止まった版>` は残ります。ただし、TS 版に戻ったときは、TS 版が起動するときの片付けで `hub.db.before-1.x` が消えます（TS 版の振る舞い）。`update.json`・`trial.json`・`rollback.json`・`last-error.json` は、TS 版と同じ形です。
 

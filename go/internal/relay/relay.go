@@ -100,7 +100,8 @@ type Sources struct {
 	// LatestCheck looks the latest versions up again now (latest.check); browsers hear of them through LatestChanged.
 	// Default: nothing.
 	LatestCheck func()
-	// Server is the Gasho server itself: version, pluginApi, web (the build of the screen), update. The relay adds the
+	// Server is the Gasho server itself: version, pluginApi, update (and web, the build of the screen of a version
+	// that serves one). The relay adds the
 	// default agent, effort and model. Default: this version, PluginAPI, and an update it cannot do.
 	Server func() map[string]any
 	// Update starts updating the Gasho server to version (hub.update): {"ok": true} or {"ok": false, "error": ...}.
@@ -272,7 +273,7 @@ func (h *Hub) LatestChanged(latest any) {
 	})
 }
 
-// ServerChanged tells the browsers of the Gasho server's own state (its update, the build of the screen it serves).
+// ServerChanged tells the browsers of the Gasho server's own state (its update).
 func (h *Hub) ServerChanged() { h.enqueue(h.broadcastServer) }
 
 // Hold makes commands wait with why (the Gasho server updates itself), or takes them again ("").
@@ -479,7 +480,8 @@ func (h *Hub) serverSource() map[string]any {
 }
 
 // ServerInfo is the Gasho server itself for browsers (ServerSource.info of the Rust gasho-hub): its version, its
-// plugin API, the build of the screen it serves (web, left out when unknown) and its update: as one run from a clone
+// plugin API, the build of the screen it serves (web: left out when "", as gasho-hub serves none since gasho-web took
+// the screen over) and its update: as one run from a clone
 // here; the Gasho server puts its updater's (package selfupdate) in its place (Sources.Server).
 func ServerInfo(web string) map[string]any {
 	info := map[string]any{

@@ -32,6 +32,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+	"github.com/4rtofl/Gasho.Hub/go/internal/webrelease"
 )
 
 const (
@@ -592,7 +593,8 @@ func ServicePrint(i install.Install, l install.Layout) (string, error) {
 }
 
 // ServiceUse is `service use <version>`: from a shell, it switches to another version (installing a 1.x when it is not
-// there), on trial as an update is, and restarts the service. The way back when the screen cannot be opened.
+// there), on trial as an update is, and restarts the service. The way back when the screen cannot be opened. To a version
+// that serves the screen itself (before 1.2.0), gasho-web is stopped first, as the update does.
 func ServiceUse(args []string, l install.Layout) error {
 	v := ""
 	if len(args) > 0 {
@@ -645,6 +647,12 @@ func ServiceUse(args []string, l install.Layout) error {
 	}
 	if err := selfupdate.EnsureLauncher(l, dir); err != nil {
 		return err
+	}
+	// A version that serves the screen itself, on gasho-web's port: gasho-web gives it up first.
+	if selfupdate.ServesScreen(dir) {
+		if err := webrelease.Stop(ctx); err != nil {
+			return fmt.Errorf("could not stop gasho-web, so %s stays: %v", from, err)
+		}
 	}
 	if _, err := os.Stat(cfg.DBFile); err == nil {
 		copy := selfupdate.DBCopyBefore(cfg.DBFile, v)

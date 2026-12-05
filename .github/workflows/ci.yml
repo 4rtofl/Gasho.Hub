@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# The version the update starts from (scripts/check-update.sh): the last that serves the screen itself, and gets gasho-web
+# ready as it updates (Gasho.Hub#29).
+env:
+  BEFORE_GASHO_WEB: hub-v1.1.0
+
 # A newer push to a pull request makes its older run useless; on main, every commit keeps its own result.
 concurrency:
   group: ci-${{ github.ref }}
@@ -16,8 +21,8 @@ concurrency:
 
 jobs:
   # Whether this pull request needs the darwin-arm64 job below: a change to gasho-hub itself (go/), to the scripts of
-  # the release and of its checks, to what a release packs (web/COMMIT) or installs from (tests/parity/ts-hub/COMMIT),
-  # or to this workflow. A push to main always needs it. macOS runners are few and shared by every repository of the
+  # the release and of its checks, to what its checks install (tests/gasho-web/COMMIT, tests/parity/ts-hub/COMMIT), or
+  # to this workflow. A push to main always needs it. macOS runners are few and shared by every repository of the
   # account, so a pull request that changes only docs or tests does not wait for one.
   changes:
     name: changes
@@ -40,7 +45,7 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE" HEAD)
           printf '%s\n' "$changed"
-          if printf '%s\n' "$changed" | grep -qE '^(go/|scripts/|web/COMMIT$|tests/parity/ts-hub/|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -qE '^(go/|scripts/|tests/gasho-web/|tests/parity/ts-hub/|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then
             echo darwin=true >>"$GITHUB_OUTPUT"
           else
             echo darwin=false >>"$GITHUB_OUTPUT"
@@ -62,8 +67,7 @@ jobs:
       - run: node --test scripts/*.test.ts scripts/*/*.test.ts
 
   # The files of a release, as the release builds them (.github/workflows/release.yml): gasho-hub for Linux
-  # (scripts/native.ts), and the screen of Gasho.Web at web/COMMIT (scripts/web.ts), packed into a tarball with
-  # manifest.json and install.sh (scripts/pack.ts), which Linux checks as install.sh and an update read it, and runs
+  # (scripts/native.ts), packed into a tarball with manifest.json and install.sh (scripts/pack.ts), which Linux checks as install.sh and an update read it, and runs
   # (scripts/check-release.ts). The darwin-arm64 job packs the release of both machines, as the release does, and checks
   # it on macOS.
   native:
@@ -87,8 +91,10 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  web:
-    name: web
+  # gasho-web's release for both machines, as gasho.4rtofl.org/web/ gives it, which install.sh and the update install
+  # (scripts/gasho-web.ts: 4rtofl/Gasho.Web at tests/gasho-web/COMMIT, with a stand-in for its screen).
+  gasho-web:
+    name: gasho-web
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -96,17 +102,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node scripts/web.ts
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: node scripts/gasho-web.ts --platform linux-x64 --platform darwin-arm64
       - uses: actions/upload-artifact@v4
         with:
-          name: web
-          path: dist/web/
+          name: web-releases
+          path: dist/web-releases/
           if-no-files-found: error
           retention-days: 3
 
   package:
     name: package
-    needs: [native, web]
+    needs: [native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -117,10 +127,6 @@ jobs:
         with:
           name: native-linux-x64
           path: native
-      - uses: actions/download-artifact@v4
-        with:
-          name: web
-          path: dist/web
       - run: node scripts/pack.ts
       - uses: actions/upload-artifact@v4
         with:
@@ -147,14 +153,15 @@ jobs:
 
   # install.sh of the release, as a machine runs it (scripts/check-install.sh), into the runner's own home: a tarball
   # that does not match changes nothing; the release is put in versions/<version>/ with `current`,
-  # ~/.local/bin/gasho-hub and the service's file, and the service runs it and serves the screen. "from-ts" starts from
-  # the TypeScript gasho-hub (npm's 0.x, built from 4rtofl/Gasho at tests/parity/ts-hub/COMMIT and set up by its own
-  # `service install`): the release told to fail as it starts goes back to it (install.sh ends with 1), and then the
-  # release takes over from it with its database (0), and goes back to it as the screen's 「前の版に戻す」 asks. A runner has no user systemd: a stand-in for systemctl runs the
-  # service (scripts/fake-systemd/). macOS (launchd): the darwin-arm64 job.
+  # ~/.local/bin/gasho-hub and the service's file, the service runs it on 7742, and gasho-web's install.sh (its release
+  # from the gasho-web job) installs gasho-web, which serves the screen on 7740; without gasho-web, install.sh says how
+  # to install it (1). "from-ts" starts from the TypeScript gasho-hub (npm's 0.x, built from 4rtofl/Gasho at
+  # tests/parity/ts-hub/COMMIT and set up by its own `service install`): with no gasho-web got ready (1.1.0 does that),
+  # the release goes back to it at once (install.sh ends with 1). A runner has no user systemd: a stand-in for systemctl
+  # runs the services (scripts/fake-systemd/). macOS (launchd): the darwin-arm64 job.
   install:
     name: install.sh (linux-x64${{ matrix.from-ts && ', from-ts' || '' }})
-    needs: [package, web]
+    needs: [package, gasho-web]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -174,19 +181,21 @@ jobs:
           path: dist/release
       - uses: actions/download-artifact@v4
         with:
-          name: web
-          path: dist/web
-      - run: sh scripts/check-install.sh ${{ matrix.from-ts && '--from-ts' || '' }} dist/release
+          name: web-releases
+          path: dist/web-releases
+      - run: sh scripts/check-install.sh ${{ matrix.from-ts && '--from-ts' || '' }} dist/release dist/web-releases
 
-  # The update from Gasho, as a machine runs it (scripts/check-update.sh): the release and the next version
-  # (scripts/next-release.ts: this source with z + 1) are served as gasho.4rtofl.org/hub/ serves them, with its two
-  # redirects (scripts/serve-releases.ts). The release is installed with its install.sh, and a browser asks the
-  # service's gasho-hub to update (hub.update): a release that does not match changes nothing, the next one is confirmed
-  # after its trial, one that fails as it starts goes back by itself, and going back downloads nothing. macOS: the
-  # darwin-arm64 job.
+  # The update from Gasho, as a machine runs it (scripts/check-update.sh), from the version that serves the screen
+  # itself and gets gasho-web ready (1.1.0, built from its tag: BEFORE_GASHO_WEB) to this source (as 1.2.0), which
+  # leaves the screen to gasho-web (scripts/next-release.ts builds both): they and gasho-web's release are served as
+  # gasho.4rtofl.org/hub/ and /web/ serve them (scripts/serve-releases.ts). 1.1.0 is installed with its install.sh,
+  # and a browser asks the service's gasho-hub to update (hub.update): a release that does not match, or no gasho-web,
+  # changes nothing; a gasho-web that is wrong on the trial goes back to 1.1.0 with its screen; the update moves the
+  # Gasho server to 7742 and gasho-web serves the screen on 7740; going back stops gasho-web. macOS: the darwin-arm64
+  # job.
   update:
     name: update (linux-x64)
-    needs: [package, web]
+    needs: [gasho-web]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -202,21 +211,14 @@ jobs:
           cache-dependency-path: go/go.sum
       - uses: actions/download-artifact@v4
         with:
-          name: release
-          path: dist/release
-      - uses: actions/download-artifact@v4
-        with:
-          name: web
-          path: dist/web
-      - name: the release and the next version
+          name: web-releases
+          path: dist/web-releases
+      - name: 1.1.0 and this source
         run: |
-          from=$(node -p 'JSON.parse(require("fs").readFileSync("dist/release/manifest.json", "utf8")).version')
-          to=$(node --input-type=module -e 'import { nextVersion } from "./scripts/next-release.ts"; console.log(nextVersion(process.argv[1]))' "$from")
-          mkdir -p dist/releases
-          cp -R dist/release "dist/releases/$from"
-          node scripts/next-release.ts "$to" --platform linux-x64
-          printf 'FROM=%s\nTO=%s\n' "$from" "$to" >>"$GITHUB_ENV"
-      - run: sh scripts/check-update.sh dist/releases "$FROM" "$TO"
+          git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
+          node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform linux-x64
+          node scripts/next-release.ts 1.2.0 --platform linux-x64
+      - run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
 
   # Everything of macOS (Apple silicon) in one job, one after the other on one runner, as macOS runners are few: the
   # Go tests and vet, the scripts' tests with macOS's sh, gasho-hub built for it (scripts/native.ts), the release of
@@ -228,7 +230,7 @@ jobs:
   # or its release (the changes job): it is skipped then, and a skipped job counts as passed.
   darwin:
     name: darwin-arm64
-    needs: [changes, native, web]
+    needs: [changes, native, gasho-web]
     if: needs.changes.outputs.darwin == 'true'
     runs-on: macos-15
     timeout-minutes: 90
@@ -260,8 +262,8 @@ jobs:
           path: native
       - uses: actions/download-artifact@v4
         with:
-          name: web
-          path: dist/web
+          name: web-releases
+          path: dist/web-releases
       - name: package
         run: node scripts/pack.ts
         env:
@@ -271,28 +273,27 @@ jobs:
         env:
           GASHO_NATIVE_REQUIRED: "1"
       - name: install.sh
-        run: sh scripts/check-install.sh dist/release
+        run: sh scripts/check-install.sh dist/release dist/web-releases
       - name: a machine without gasho-hub again
         run: sh scripts/ci-darwin-reset.sh
       - name: install.sh (from-ts)
-        run: sh scripts/check-install.sh --from-ts dist/release
+        run: sh scripts/check-install.sh --from-ts dist/release dist/web-releases
       - name: a machine without gasho-hub again
         run: sh scripts/ci-darwin-reset.sh
-      - name: the release and the next version
+      - name: 1.1.0 and this source
         run: |
-          from=$(node -p 'JSON.parse(require("fs").readFileSync("dist/release/manifest.json", "utf8")).version')
-          to=$(node --input-type=module -e 'import { nextVersion } from "./scripts/next-release.ts"; console.log(nextVersion(process.argv[1]))' "$from")
-          mkdir -p dist/releases
-          cp -R dist/release "dist/releases/$from"
-          node scripts/next-release.ts "$to" --platform darwin-arm64
-          printf 'FROM=%s\nTO=%s\n' "$from" "$to" >>"$GITHUB_ENV"
+          git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
+          node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform darwin-arm64
+          node scripts/next-release.ts 1.2.0 --platform darwin-arm64
       - name: update
-        run: sh scripts/check-update.sh dist/releases "$FROM" "$TO"
+        run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
       - if: always()
-        name: the service and its log
+        name: the services and their logs
         run: |
           launchctl print "gui/$(id -u)/local.gasho.hub" | head -n 30 || true
           tail -n 80 ~/Library/Logs/gasho-hub.log || true
+          launchctl print "gui/$(id -u)/local.gasho.web" | head -n 30 || true
+          tail -n 40 ~/Library/Logs/gasho-web.log || true
 
   # Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the Laravel Go gasho-hub's migrations keep hub.db so that the
   # TypeScript gasho-hub (its Store, copied in tests/ts-hub/) still opens it. The Go tests (go/internal/hubdb) leave

@@ -1,5 +1,5 @@
 // Package app is the Laravel Go application of gasho-hub: its database, its migrations, its HTTP API (/api/...) and
-// its commands. The WebSocket relay (package ws), the files of the screen (package files) and the timers (package
+// its commands. The WebSocket relay (package ws), the plugins' files (package files) and the timers (package
 // timers) are not part of it: they are plain net/http and Go, put in front of it or beside it (package serve).
 package app
 

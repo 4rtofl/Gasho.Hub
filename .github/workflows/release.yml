@@ -4,15 +4,15 @@
 # hand, or by the Cloudflare Worker that starts the releases of Gasho every 15 minutes, once this repository is added to
 # it.
 #
-# A release has gasho-hub-darwin-arm64.tar.gz and gasho-hub-linux-x64.tar.gz (each with gasho-hub and web/, the screen
-# of 4rtofl/Gasho.Web at the commit in web/COMMIT), manifest.json, and install.sh with the version and the SHA-256 of
-# each tarball written into it (scripts/pack.ts), and the provenance of each tarball (artifact attestations:
+# A release has gasho-hub-darwin-arm64.tar.gz and gasho-hub-linux-x64.tar.gz (each with gasho-hub alone: the screen is
+# gasho-web's, 4rtofl/Gasho.Web, released apart), manifest.json ("gashoWeb": true), and install.sh with the version and
+# the SHA-256 of each tarball written into it (scripts/pack.ts), and the provenance of each tarball (artifact attestations:
 # gh attestation verify <tarball> -R 4rtofl/Gasho.Hub). gasho.4rtofl.org/hub/ (infra/install) serves them. While the
 # Actions variable HUB_PRERELEASE is true, it is a pre-release. What it needs (RELEASE_DEPLOY_KEY) is in
 # docs/development.md.
 #
 # The plan job decides what to release, the native job builds gasho-hub on a runner of each machine (it carries the
-# version, so after it is written), and the release job builds the screen, packs and publishes. All build from the
+# version, so after it is written), and the release job packs and publishes. All build from the
 # commit the plan chose (ref).
 name: Release
 
@@ -126,8 +126,6 @@ jobs:
       - if: needs.plan.outputs.release == 'true'
         run: go test -count=1 ./...
         working-directory: go
-      # The screen of Gasho.Web at web/COMMIT, built as hub-<version> (a page of another build reloads).
-      - run: node scripts/web.ts
       # The tarballs, manifest.json and install.sh in dist/release, checked as install.sh and an update read them.
       - run: node scripts/release.ts pack
       - run: node scripts/check-release.ts

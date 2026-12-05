@@ -88,5 +88,6 @@ gasho-web が別のポートで配る画面を受け入れるため（Gasho.Hub#
 - 画面のファイル（`GASHO_WEB_DIST`）を配りません。`/api/`・`/ws/`・`/plugins/`・`/media/`・`/.well-known/` のほかのパスには、gasho-web（開いたホスト名の `GASHO_WEB_PORT`、既定 7740）へのリンクの小さな HTML を返します。転送はしません。拡張子のあるパス（前の画面が求めるファイル）は 404 の `not found` です。
 - 画面のビルド（`build.json`）を見ないので、ServerInfo に `web` が無く、ビルドし直しても `server` を送りません。
 - 既定のポートは 7742 です（TypeScript 版は 7740）。試験はどちらにも `GASHO_HUB_PORT` を渡すので、答えは変わりません。
+- `pair` が出す登録の仕方は、ブラウザーは gasho-web（`http://<this server>:7740`）を開くこと、作業サーバーは `--server http://<this server>:7742` で登録することを言います。試験（`scenarios/cli.ts` の `PAIR_AS_TS`）は、その 2 行を TypeScript 版の言い方に直してから比べます。
 
 画面を配ることを確かめる場面（`server.test.ts:190`、`cli.ts:100`）は、Laravel Go 版では比べずに飛ばします（`scenario` の `notInGo`）。記録はそのまま残します。Laravel Go 版の答えは Go のテスト（`go/internal/serve/serve_test.go`、`go/internal/files/moved_test.go`）で確かめます。
