@@ -50,6 +50,8 @@ export class Hub {
   private exited?: Promise<number | null>;
   /** What the server printed, for reading when a scenario fails; never compared. */
   log = "";
+  /** How long the last `start` took until /api/health answered (tests/perf measures it; never compared). */
+  readyMs = 0;
 
   private constructor(dir: string, port: number, env: Record<string, string>) {
     this.dir = dir;
@@ -101,9 +103,15 @@ export class Hub {
     return { code: r.status, stdout: r.stdout, stderr: r.stderr };
   }
 
-  /** Starts `start` and waits until it answers HTTP. */
-  async start(): Promise<void> {
+  /** The process of `start`, while it runs (tests/perf reads its memory). */
+  get pid(): number | undefined {
+    return this.proc?.pid;
+  }
+
+  /** Starts `start` and waits until it answers HTTP, asking every `pollMs`. */
+  async start(pollMs = 100): Promise<void> {
     const [bin = "", ...pre] = command();
+    const started = performance.now();
     const proc = spawn(bin, [...pre, "start"], { env: this.env, stdio: ["ignore", "pipe", "pipe"] });
     this.proc = proc;
     proc.stdout?.on("data", (d) => (this.log += String(d)));
@@ -114,13 +122,14 @@ export class Hub {
       if (proc.exitCode !== null) throw new Error(`the Gasho server ended with ${proc.exitCode} while starting:\n${this.log}`);
       try {
         await fetch(`${this.url}/api/health`, { signal: AbortSignal.timeout(1000) });
+        this.readyMs = performance.now() - started;
         // The catalog is read as it starts (with a gh that fails at once, unless a scenario says otherwise): over
         // before a browser connects, so that its snapshot does not depend on how fast that was.
         await new Promise((r) => setTimeout(r, 300));
         return;
       } catch {
         if (Date.now() > until) throw new Error(`the Gasho server did not answer in 20 s:\n${this.log}`);
-        await new Promise((r) => setTimeout(r, 100));
+        await new Promise((r) => setTimeout(r, pollMs));
       }
     }
   }

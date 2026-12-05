@@ -9,7 +9,9 @@
     "hub-db:test": "node --test tests/hub-db/*.test.ts",
     "parity:prepare": "node tests/parity/ts-hub/prepare.ts",
     "parity:record": "PARITY_MODE=record node --test --test-concurrency=4 tests/parity/scenarios/*.ts",
-    "parity:check": "PARITY_MODE=check node --test --test-concurrency=4 tests/parity/scenarios/*.ts"
+    "parity:check": "PARITY_MODE=check node --test --test-concurrency=4 tests/parity/scenarios/*.ts",
+    "perf:run": "node tests/perf/run.ts",
+    "perf:compare": "node tests/perf/compare.ts"
   },
   "devDependencies": {
     "ws": "8.22.2"
