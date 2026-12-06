@@ -167,7 +167,7 @@ func TestABadRepoIsSaidAndNotRead(t *testing.T) {
 	}
 }
 
-// What the parity scenarios see with GASHO_GH_BIN=/bin/false: a snapshot's catalog. (macOS has false in /usr/bin.)
+// What gasho-hub answers with GASHO_GH_BIN=/bin/false: a snapshot's catalog. (macOS has false in /usr/bin.)
 func TestAGhThatFailsIsSaidAsTheCommandLine(t *testing.T) {
 	t.Setenv("TMPDIR", "/tmp")
 	falseBin := "/bin/false"

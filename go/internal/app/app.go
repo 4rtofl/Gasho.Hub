@@ -78,7 +78,7 @@ func Options(dbFile string) (laravel.Options, error) {
 			// The kernel takes the X-Forwarded-* headers away from any proxy not trusted; the TypeScript gasho-hub
 			// reads X-Forwarded-Proto from anyone, to mark the device cookie Secure behind an HTTPS proxy (Tailscale
 			// serve and the like), as the Laravel Rust gasho-hub trusts every proxy for. Who sent a request for the
-			// limits stays the socket's address (RemoteAddr, which the kernel leaves): tests/parity/differences.md.
+			// limits stays the socket's address (RemoteAddr, which the kernel leaves).
 			m.Proxies = []string{"*"}
 			m.Remove(
 				middleware.SecurityHeaders{},

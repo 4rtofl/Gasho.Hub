@@ -224,8 +224,7 @@ func GhProblem(e *GhError) string {
 	return "gh が失敗しました。"
 }
 
-// mkdtemp makes a folder of its own under the temporary folder, as mkdtemp makes it ("<prefix>XXXXXX"): the
-// parity tests know it by its 6 last characters.
+// mkdtemp makes a folder of its own under the temporary folder, as mkdtemp makes it ("<prefix>XXXXXX").
 func mkdtemp(prefix string) (string, error) {
 	const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 	for range 100 {

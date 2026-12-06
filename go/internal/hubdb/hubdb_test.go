@@ -1,19 +1,15 @@
-// Gasho.Hub#4, "hub.db の版を守るテスト（CI）", for the Laravel Go gasho-hub (Gasho.Hub#13), as tests/hub_db.rs is for
-// the Rust one. The migrations of this gasho-hub must keep the two rules of "版の決まり" (hubdb.go), so that the
-// TypeScript gasho-hub still opens hub.db after it.
+// Gasho.Hub#4, "hub.db の版を守るテスト（CI）", for the Laravel Go gasho-hub (Gasho.Hub#13). The migrations of this
+// gasho-hub must keep the two rules of "版の決まり" (hubdb.go), so that an earlier gasho-hub still opens hub.db after
+// it.
 //
 //  1. An empty database gets the tables of schema 7, and user_version SchemaVersion (7 or above).
-//  2. A hub.db with data in every table, made by the TypeScript gasho-hub (tests/hub-db/seed.ts), keeps its rows, and
-//     its user_version does not go down.
+//  2. A hub.db as the TypeScript gasho-hub left it (the tables of tests/schema/0.28.1.json, with a row in each) keeps
+//     its rows, and its user_version does not go down.
 //  3. Migrating again changes nothing.
 //  4. Run one at a time, no migration leaves user_version below 7 or lowers it.
 //  5. Against the schema of each earlier release (tests/schema/<version>.json), a table or column that is gone or
 //     changed needs min_schema raised above that release's schema.
 //  6. A database whose min_schema is above SchemaVersion is refused, and left as it was.
-//
-// With HUB_DB_DIR, the databases of 1, 2 and 6 are left there with their manifests (<name>.db.json), for the
-// TypeScript gasho-hub to open next (tests/hub-db/ts-opens.test.ts). Tests 2, 3, 4 and 6 run Node 24 to make the
-// hub.db.
 package hubdb_test
 
 import (
@@ -21,8 +17,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -70,24 +66,49 @@ func on[T any](t *testing.T, file string, work func(ctx context.Context) (T, err
 	return v
 }
 
-// seeded is a hub.db of the TypeScript gasho-hub with data in every table, and its manifest.
-func seeded(t *testing.T, dir string) (string, map[string]any) {
+// old is a hub.db as the TypeScript gasho-hub left it: the tables of its 0.28.1 (tests/schema/0.28.1.json), with a
+// row in each, user_version 7, and no migrations table.
+func old(t *testing.T, dir string) string {
 	t.Helper()
-	file := filepath.Join(dir, "seeded.db")
-	cmd := exec.Command("node", filepath.Join(root(t), "tests/hub-db/seed.ts"), file)
-	cmd.Dir = root(t)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("Node 24 runs tests/hub-db/seed.ts: %v: %s", err, out)
-	}
-	data, err := os.ReadFile(file + ".json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest map[string]any
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		t.Fatal(err)
-	}
-	return file, manifest
+	file := filepath.Join(dir, "old.db")
+	_, ts := releaseSchema(t, filepath.Join(root(t), "tests/schema/0.28.1.json"))
+	on(t, file, func(ctx context.Context) (any, error) {
+		for _, table := range slices.Sorted(maps.Keys(ts)) {
+			var defs, values []string
+			pk := map[int64]string{}
+			for _, c := range ts[table] {
+				def := fmt.Sprintf(`"%s" %s`, c.Name, c.Type)
+				if c.NotNull {
+					def += " NOT NULL"
+				}
+				defs = append(defs, def)
+				if c.PK > 0 {
+					pk[c.PK] = fmt.Sprintf(`"%s"`, c.Name)
+				}
+				if c.Type == "INTEGER" {
+					values = append(values, "1")
+				} else {
+					values = append(values, "'1'")
+				}
+			}
+			var keys []string
+			for _, k := range slices.Sorted(maps.Keys(pk)) {
+				keys = append(keys, pk[k])
+			}
+			if len(keys) > 0 {
+				defs = append(defs, "PRIMARY KEY ("+strings.Join(keys, ", ")+")")
+			}
+			if _, err := db.Unprepared(ctx, fmt.Sprintf(`CREATE TABLE "%s" (%s)`, table, strings.Join(defs, ", "))); err != nil {
+				return nil, err
+			}
+			if _, err := db.Unprepared(ctx, fmt.Sprintf(`INSERT INTO "%s" VALUES (%s)`, table, strings.Join(values, ", "))); err != nil {
+				return nil, err
+			}
+		}
+		_, err := db.Unprepared(ctx, "PRAGMA user_version = 7")
+		return nil, err
+	})
+	return file
 }
 
 func tables(ctx context.Context) ([]string, error) {
@@ -140,44 +161,6 @@ func minSchema(ctx context.Context) (int64, error) {
 	}
 	n, _ := strconv.ParseInt(values[0], 10, 64)
 	return n, nil
-}
-
-// leave leaves a database in HUB_DB_DIR as name, with its manifest, for the TypeScript gasho-hub to open.
-func leave(t *testing.T, file, name string, manifest map[string]any) {
-	t.Helper()
-	dir := os.Getenv("HUB_DB_DIR")
-	if dir == "" {
-		return
-	}
-	// Into the file itself, so that a copy of it is the whole database.
-	on(t, file, func(ctx context.Context) (any, error) {
-		_, err := db.Unprepared(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
-		return nil, err
-	})
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	m, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, name+".json"), m, 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func emptyManifest() map[string]any {
-	return map[string]any{
-		"expect": "opens", "userVersion": 7, "devices": []any{}, "machines": []any{}, "events": 0,
-		"notifications": []any{}, "plugins": []any{}, "push": []any{}, "tokenDays": map[string]any{}, "meta": map[string]any{},
-	}
 }
 
 // releaseSchema is the schema of an earlier release, from tests/schema/<version>.json.
@@ -239,11 +222,10 @@ func TestAnEmptyDatabaseGetsTheTablesOfSchema7(t *testing.T) {
 			t.Errorf("table %s as the TypeScript gasho-hub 0.28.1 makes it: got %v, want %v", table, g.schema[table], columns)
 		}
 	}
-	leave(t, file, "empty.db", emptyManifest())
 }
 
 func TestAHubDBOfTheTypeScriptGashoHubKeepsItsRowsAndItsVersion(t *testing.T) {
-	file, manifest := seeded(t, t.TempDir())
+	file := old(t, t.TempDir())
 	type state struct {
 		version int64
 		counts  map[string]int64
@@ -276,11 +258,10 @@ func TestAHubDBOfTheTypeScriptGashoHubKeepsItsRowsAndItsVersion(t *testing.T) {
 			t.Errorf("rows of %s: %d, then %d", table, n, after.counts[table])
 		}
 	}
-	leave(t, file, "seeded.db", manifest)
 }
 
 func TestMigratingAgainChangesNothing(t *testing.T) {
-	file, _ := seeded(t, t.TempDir())
+	file := old(t, t.TempDir())
 	type ranRow struct {
 		Migration string
 		Batch     int64
@@ -333,8 +314,8 @@ func TestNoMigrationLeavesUserVersionBelow7OrLowersIt(t *testing.T) {
 	if len(steps) == 0 {
 		t.Fatal("no migrations")
 	}
-	seededFile, _ := seeded(t, t.TempDir())
-	for _, file := range []string{filepath.Join(t.TempDir(), "empty.db"), seededFile} {
+	oldFile := old(t, t.TempDir())
+	for _, file := range []string{filepath.Join(t.TempDir(), "empty.db"), oldFile} {
 		last := on(t, file, hubdb.UserVersion)
 		for k := 1; k <= len(steps); k++ {
 			version := on(t, file, func(ctx context.Context) (int64, error) {
@@ -403,7 +384,7 @@ func TestATableOrColumnGoneOrChangedNeedsMinSchemaRaised(t *testing.T) {
 }
 
 func TestADatabaseOnlyANewerGashoHubMayOpenIsRefusedAndLeftAsItWas(t *testing.T) {
-	file, manifest := seeded(t, t.TempDir())
+	file := old(t, t.TempDir())
 	newer := hubdb.SchemaVersion + 1
 	type state struct {
 		Schema schema
@@ -439,6 +420,4 @@ func TestADatabaseOnlyANewerGashoHubMayOpenIsRefusedAndLeftAsItWas(t *testing.T)
 	if after := on(t, file, read); !reflect.DeepEqual(before, after) {
 		t.Fatalf("refusing it changed the database:\n%+v\n%+v", before, after)
 	}
-	manifest["expect"] = "refuses"
-	leave(t, file, "min-schema.db", manifest)
 }

@@ -5,22 +5,16 @@
 # CI runs it on a runner of each machine (.github/workflows/ci.yml), in the runner's own home:
 #
 #   - a tarball whose SHA-256 does not match: install.sh stops, and nothing is installed
-#   - with --from-ts: the TypeScript gasho-hub (npm's 0.x, built by scripts/ts-hub-package.ts), which serves the
-#     screen itself, is installed and runs first, with a browser registered; then install.sh of the release ends with
-#     1: with no gasho-web got ready to take the screen over (1.1.0 does that), the release goes back to the TypeScript
-#     one at once, which runs again with the browser still registered, and rollback.json says why. gasho-web is not
-#     installed
-#   - without --from-ts: a database is there already (a Gasho server run by hand); install.sh keeps a copy of it. The
-#     port is held by another program, on 0.0.0.0 for IPv4 alone (macOS would let gasho-hub open [::] beside it), and
-#     gasho-web has no release yet: install.sh puts the release in place and sets the service up, says the port is in
-#     use, does not start it, and ends with 1, saying how to install the screen (gasho-web); once the port is free, the
-#     service starts
+#   - a database is there already (a Gasho server run by hand); install.sh keeps a copy of it. The port is held by
+#     another program, on 0.0.0.0 for IPv4 alone (macOS would let gasho-hub open [::] beside it), and gasho-web has no
+#     release yet: install.sh puts the release in place and sets the service up, says the port is in use, does not
+#     start it, and ends with 1, saying how to install the screen (gasho-web); once the port is free, the service starts
 #   - the release: versions/<version>/ (gasho-hub alone), `current`, ~/.local/bin/gasho-hub, the service's file
 #     (/bin/sh, which starts current's gasho-hub)
 #   - install.sh again: gasho-hub is installed already, and gasho-web is installed (0); gasho-web serves the screen on
 #     7740 and says where the Gasho server is (7742), and the Gasho server shows the way to it
 #
-#   sh scripts/check-install.sh [--from-ts] [dist/release] [dist/web-releases]
+#   sh scripts/check-install.sh [dist/release] [dist/web-releases]
 #
 # On Linux the services are run by a stand-in for systemctl (scripts/fake-systemd/), not the user's systemd; on macOS
 # by launchd. The Gasho server listens on 7742 and gasho-web on 7740; with GASHO_HUB_PORT (and GASHO_WEB_PORT), hub.env
@@ -28,22 +22,16 @@
 # or (on Linux) with HOME and XDG_* pointed at a temporary folder and other ports.
 set -eu
 
-from_ts=
-if [ "${1:-}" = --from-ts ]; then
-  from_ts=1
-  shift
-fi
 dist=${1:-dist/release}
 web_releases=${2:-dist/web-releases}
 here=$(cd "$(dirname "$0")" && pwd)
 if [ -n "${GASHO_HUB_PORT:-}" ]; then
-  port=$GASHO_HUB_PORT web_port=${GASHO_WEB_PORT:?GASHO_WEB_PORT is needed with GASHO_HUB_PORT} ts_port=$GASHO_HUB_PORT
+  port=$GASHO_HUB_PORT web_port=${GASHO_WEB_PORT:?GASHO_WEB_PORT is needed with GASHO_HUB_PORT}
 else
-  port=7742 web_port=7740 ts_port=7740
+  port=7742 web_port=7740
 fi
 url=http://127.0.0.1:$port
 web_url=http://127.0.0.1:$web_port
-ts_url=http://127.0.0.1:$ts_port
 config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/gasho
 data_dir=${XDG_DATA_HOME:-$HOME/.local/share}/gasho
 root=${GASHO_HUB_HOME:-$data_dir/hub}
@@ -128,33 +116,6 @@ fi
 [ ! -e "$data_dir/web" ] || fail "install.sh installed gasho-web with a tarball that does not match"
 
 cookie=
-if [ -n "$from_ts" ]; then
-  echo "--- the TypeScript gasho-hub"
-  ts=$(node "$here/ts-hub-package.ts") || fail "could not install the TypeScript gasho-hub"
-  answers "$ts_url"
-  cookie=$(GASHO_HUB_BIN="$root/current/node_modules/@4rtofl/gasho-hub/lib/cli.js" node "$here/hub-client.ts" pair "$ts_url") ||
-    fail "could not register a browser with the TypeScript gasho-hub"
-  answers "$ts_url" "$ts"
-  echo "✓ the TypeScript gasho-hub $ts runs, with a browser registered"
-
-  echo "--- $version from $ts, with no gasho-web got ready: back to $ts"
-  set +e
-  GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh"
-  code=$?
-  set -e
-  [ "$code" -eq 1 ] || fail "install.sh from $ts ended with $code, not 1"
-  [ "$(readlink "$root/current")" = "versions/$ts" ] || fail "current links to $(readlink "$root/current"), not versions/$ts"
-  grep -q "画面を受け持つ gasho-web が用意されていないので、Gasho サーバー $version は $ts に戻ります" "$root/rollback.json" ||
-    fail "rollback.json does not say why: $(cat "$root/rollback.json")"
-  grep -q "GASHO_HUB_VERSION=1.1.0" "$root/rollback.json" || fail "rollback.json does not say to go through 1.1.0: $(cat "$root/rollback.json")"
-  [ ! -e "$root/trial.json" ] || fail "trial.json is left"
-  [ ! -e "$data_dir/web" ] || fail "gasho-web was installed"
-  answers "$ts_url" "$ts"
-  curl -fs "$ts_url/" | grep -q "<title>Gasho</title>" || fail "the TypeScript gasho-hub does not serve its screen (ts-hub-package.ts puts a stand-in)"
-  echo "✓ $version went back to $ts, which serves the screen with the browser still registered: $(cat "$root/rollback.json")"
-  exit 0
-fi
-
 echo "--- the release, with a database there already, the port held and no gasho-web"
 # A Gasho server run before by hand: the release's own gasho-hub makes its database (and registers a browser).
 mkdir "$work/unpacked"
