@@ -1,8 +1,5 @@
 node_modules/
-tests/parity/.cache/
-tests/parity/.out/
-tests/perf/.out/
-# What the scripts fetch and build for themselves (scripts/web.ts, ts-hub-package.ts, next-release.ts).
+# What the scripts fetch and build for themselves (scripts/gasho-web.ts, next-release.ts).
 /target/
 /native/
 /dist/

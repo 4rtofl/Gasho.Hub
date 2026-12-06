@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
 
+# The jobs that build Go keep their own caches of it (.github/actions/go-cache): a push to main saves them, and deletes
+# the job's older ones (actions: write, given to those jobs alone).
 permissions:
   contents: read
 
@@ -21,9 +23,9 @@ concurrency:
 
 jobs:
   # Whether this pull request needs the darwin-arm64 job below: a change to gasho-hub itself (go/), to the scripts of
-  # the release and of its checks, to what its checks install (tests/gasho-web/COMMIT, tests/parity/ts-hub/COMMIT), or
-  # to this workflow. A push to main always needs it. macOS runners are few and shared by every repository of the
-  # account, so a pull request that changes only docs or tests does not wait for one.
+  # the release and of its checks, to what its checks install (tests/gasho-web/COMMIT), or to this workflow and the Go
+  # cache it uses (.github/actions/go-cache). A push to main always needs it. macOS runners are few and shared by every
+  # repository of the account, so a pull request that changes only docs or tests does not wait for one.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -45,7 +47,7 @@ jobs:
           fi
           changed=$(git diff --name-only "$BASE" HEAD)
           printf '%s\n' "$changed"
-          if printf '%s\n' "$changed" | grep -qE '^(go/|scripts/|tests/gasho-web/|tests/parity/ts-hub/|package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -qE '^(go/|scripts/|tests/gasho-web/|package(-lock)?\.json$|\.github/workflows/ci\.yml$|\.github/actions/go-cache/)'; then
             echo darwin=true >>"$GITHUB_OUTPUT"
           else
             echo darwin=false >>"$GITHUB_OUTPUT"
@@ -72,6 +74,9 @@ jobs:
   # it on macOS.
   native:
     name: native (linux-x64)
+    permissions:
+      contents: read
+      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -82,8 +87,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
       - run: node scripts/native.ts linux-x64
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save
       - uses: actions/upload-artifact@v4
         with:
           name: native-linux-x64
@@ -95,6 +106,9 @@ jobs:
   # (scripts/gasho-web.ts: 4rtofl/Gasho.Web at tests/gasho-web/COMMIT, with a stand-in for its screen).
   gasho-web:
     name: gasho-web
+    permissions:
+      contents: read
+      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -105,8 +119,14 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
       - run: node scripts/gasho-web.ts --platform linux-x64 --platform darwin-arm64
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save
       - uses: actions/upload-artifact@v4
         with:
           name: web-releases
@@ -155,19 +175,13 @@ jobs:
   # that does not match changes nothing; the release is put in versions/<version>/ with `current`,
   # ~/.local/bin/gasho-hub and the service's file, the service runs it on 7742, and gasho-web's install.sh (its release
   # from the gasho-web job) installs gasho-web, which serves the screen on 7740; without gasho-web, install.sh says how
-  # to install it (1). "from-ts" starts from the TypeScript gasho-hub (npm's 0.x, built from 4rtofl/Gasho at
-  # tests/parity/ts-hub/COMMIT and set up by its own `service install`): with no gasho-web got ready (1.1.0 does that),
-  # the release goes back to it at once (install.sh ends with 1). A runner has no user systemd: a stand-in for systemctl
-  # runs the services (scripts/fake-systemd/). macOS (launchd): the darwin-arm64 job.
+  # to install it (1). A runner has no user systemd: a stand-in for systemctl runs the services (scripts/fake-systemd/).
+  # macOS (launchd): the darwin-arm64 job.
   install:
-    name: install.sh (linux-x64${{ matrix.from-ts && ', from-ts' || '' }})
+    name: install.sh (linux-x64)
     needs: [package, gasho-web]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        from-ts: [false, true]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -183,7 +197,7 @@ jobs:
         with:
           name: web-releases
           path: dist/web-releases
-      - run: sh scripts/check-install.sh ${{ matrix.from-ts && '--from-ts' || '' }} dist/release dist/web-releases
+      - run: sh scripts/check-install.sh dist/release dist/web-releases
 
   # The update from Gasho, as a machine runs it (scripts/check-update.sh), from the version that serves the screen
   # itself and gets gasho-web ready (1.1.0, built from its tag: BEFORE_GASHO_WEB) to this source (as 1.2.0), which
@@ -196,6 +210,9 @@ jobs:
   # job.
   update:
     name: update (linux-x64)
+    permissions:
+      contents: read
+      actions: write
     needs: [gasho-web]
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -209,7 +226,10 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
       - uses: actions/download-artifact@v4
         with:
           name: web-releases
@@ -220,17 +240,23 @@ jobs:
           node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform linux-x64
           node scripts/next-release.ts 1.2.0 --platform linux-x64
       - run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save
 
   # Everything of macOS (Apple silicon) in one job, one after the other on one runner, as macOS runners are few: the
   # Go tests and vet, the scripts' tests with macOS's sh, gasho-hub built for it (scripts/native.ts), the release of
   # both machines packed as the release packs it (with Linux's gasho-hub from the native job) and checked
-  # (scripts/check-release.ts), then install.sh, install.sh from the TypeScript gasho-hub, and the update from Gasho, as
-  # the Linux jobs above check them, with launchd. Those three each want a machine without gasho-hub, so what one
-  # installed is taken away before the next (the service, ~/.local/share/gasho, ~/.config/gasho, the service's file and
-  # log, ~/.local/bin/gasho-hub: all in the runner's home). Not needed by a pull request that does not change gasho-hub
+  # (scripts/check-release.ts), then install.sh and the update from Gasho, as the Linux jobs above check them, with
+  # launchd. Those two each want a machine without gasho-hub, so what the first installed is taken away before the next
+  # (the service, ~/.local/share/gasho, ~/.config/gasho, the service's file and log, ~/.local/bin/gasho-hub: all in the
+  # runner's home). Not needed by a pull request that does not change gasho-hub
   # or its release (the changes job): it is skipped then, and a skipped job counts as passed.
   darwin:
     name: darwin-arm64
+    permissions:
+      contents: read
+      actions: write
     needs: [changes, native, gasho-web]
     if: needs.changes.outputs.darwin == 'true'
     runs-on: macos-15
@@ -245,11 +271,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
       - name: go vet
         run: go vet ./...
         working-directory: go
-      # go/internal/hubdb runs Node 24.
       - name: go test
         run: go test -count=1 -race ./...
         working-directory: go
@@ -277,10 +305,6 @@ jobs:
         run: sh scripts/check-install.sh dist/release dist/web-releases
       - name: a machine without gasho-hub again
         run: sh scripts/ci-darwin-reset.sh
-      - name: install.sh (from-ts)
-        run: sh scripts/check-install.sh --from-ts dist/release dist/web-releases
-      - name: a machine without gasho-hub again
-        run: sh scripts/ci-darwin-reset.sh
       - name: 1.1.0 and this source
         run: |
           git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
@@ -288,6 +312,9 @@ jobs:
           node scripts/next-release.ts 1.2.0 --platform darwin-arm64
       - name: update
         run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save
       - if: always()
         name: the services and their logs
         run: |
@@ -296,36 +323,13 @@ jobs:
           launchctl print "gui/$(id -u)/local.gasho.web" | head -n 30 || true
           tail -n 40 ~/Library/Logs/gasho-web.log || true
 
-  # Gasho.Hub#4, "hub.db の版を守るテスト（CI）": the Laravel Go gasho-hub's migrations keep hub.db so that the
-  # TypeScript gasho-hub (its Store, copied in tests/ts-hub/) still opens it. The Go tests (go/internal/hubdb) leave
-  # their databases in HUB_DB_DIR, and the TypeScript side opens them next, with the files it makes itself.
-  hub-db:
-    name: hub-db
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
-      - run: go test -count=1 ./internal/hubdb/
-        working-directory: go
-        env:
-          HUB_DB_DIR: ${{ runner.temp }}/hub-db
-      - run: npm run hub-db:test
-        env:
-          HUB_DB_DIR: ${{ runner.temp }}/hub-db
-
-  # gasho-hub's own tests (go/: with the race detector), formatting and vet, and its builds for each machine of a
-  # release (static, without cgo). go/internal/hubdb runs Node 24 to make a hub.db of the TypeScript gasho-hub.
+  # gasho-hub's own tests (go/: with the race detector), formatting and vet. Its builds for each machine of a release
+  # are the native (linux-x64) and darwin-arm64 jobs' (scripts/native.ts, static, without cgo).
   go:
     name: go
+    permissions:
+      contents: read
+      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -333,16 +337,13 @@ jobs:
         working-directory: go
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-        working-directory: .
       - uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
-          cache-dependency-path: go/go.sum
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
       - run: go mod verify
       - name: gofmt
         run: |
@@ -353,11 +354,9 @@ jobs:
           fi
       - run: go vet ./...
       - run: go test -count=1 -race ./...
-      - name: build (linux-x64, darwin-arm64)
-        run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin/linux-x64/gasho-hub ./cmd/gasho-hub
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o bin/darwin-arm64/gasho-hub ./cmd/gasho-hub
-          ls -l bin/*/gasho-hub
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save
 
   # The Cloudflare Worker of gasho.4rtofl.org/hub/ (infra/install): its tests, on Node.js 24's own test runner, need
   # no npm install.

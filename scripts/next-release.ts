@@ -7,18 +7,24 @@
 // VERSION is the source's version with z + 1 by default; DIR is dist/releases. With PLATFORM (one of RELEASE_TARGETS),
 // it is built for that machine instead of this one. With REF (a commit or tag of this repository, such as hub-v1.1.0),
 // the source is that commit's (git archive), with its own scripts: a version from before the screen moved to gasho-web
-// is packed with a stand-in for the screen (ts-hub-package.ts's stubScreen) beside it. The copy is in
+// is packed with a stand-in for the screen (stubScreen) beside it. The copy is in
 // target/next-release.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "./native.ts";
 import { hubVersion } from "./pack.ts";
-import { stubScreen } from "./ts-hub-package.ts";
 import { writeVersion } from "./version.ts";
 
 const VERSION_ARG_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 const COPIED = ["go", "scripts"];
+
+/** A stand-in for the screen in web/ (its index.html is titled Gasho), with the build it says it is. */
+function stubScreen(web: string, build: string): void {
+  fs.mkdirSync(web, { recursive: true });
+  fs.writeFileSync(path.join(web, "index.html"), "<!doctype html><title>Gasho</title>\n");
+  fs.writeFileSync(path.join(web, "build.json"), `${JSON.stringify({ build })}\n`);
+}
 
 /** The version after `v`: z + 1. */
 export function nextVersion(v: string): string {

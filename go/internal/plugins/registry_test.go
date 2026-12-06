@@ -340,7 +340,7 @@ func compact(t *testing.T, s string) string {
 	return text(t, m)
 }
 
-// The plugin of tests/parity/scenarios/plugins.ts has the version its recordings show.
+// The version of a plugin is the hash of its files.
 func TestTheVersionOfAPluginIsTheHashOfItsFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "hello")
 	write(t, dir, map[string]string{
