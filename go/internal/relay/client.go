@@ -206,6 +206,13 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		h.send(c, map[string]any{"type": "pong"})
 	case "presence":
 		h.presence[c] = &presence{visible: isTrue(msg["visible"]), at: now()}
+	case "features":
+		list, _ := array(get(msg, "features"))
+		c.sessionDiffs = slices.Contains(list, any("machine.sessions"))
+	case "machine.get":
+		if m := h.machines[strOr(get(msg, "machine"))]; m != nil {
+			h.send(c, map[string]any{"type": "machine", "machine": m})
+		}
 	case "push.subscribe", "push.unsubscribe":
 		var err error
 		if t == "push.subscribe" && h.src.PushSubscribe != nil {
