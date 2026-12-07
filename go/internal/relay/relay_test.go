@@ -29,6 +29,7 @@ type hubT struct {
 	url string
 	ctx context.Context
 	hub *relay.Hub
+	api http.Handler
 }
 
 func start(t *testing.T) *hubT {
@@ -55,7 +56,19 @@ func startWith(t *testing.T, src relay.Sources) *hubT {
 	}
 	s := httptest.NewServer(serve.Handler(a, &ws.Relay{Serve: h.Serve}, &files.Files{WebPort: 7740}))
 	t.Cleanup(s.Close)
-	return &hubT{t, s.URL, ctx, h}
+	return &hubT{t, s.URL, ctx, h, a}
+}
+
+// again is a relay started afresh on the same hub.db, as gasho-hub is once it restarts.
+func (h *hubT) again() *hubT {
+	h.t.Helper()
+	r, err := relay.New(h.ctx, relay.Sources{})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	s := httptest.NewServer(serve.Handler(h.api, &ws.Relay{Serve: r.Serve}, &files.Files{WebPort: 7740}))
+	h.t.Cleanup(s.Close)
+	return &hubT{h.t, s.URL, h.ctx, r, h.api}
 }
 
 func (h *hubT) code() string {
@@ -246,9 +259,10 @@ func TestTheRelay(t *testing.T) {
 	if get["limit"] != float64(500) || get["before"] != float64(10) || get["sessionId"] != "s1" || get["requestId"] == nil {
 		t.Fatalf("transcript.get: %v", get)
 	}
-	daemon.send(map[string]any{"type": "transcript.page", "requestId": get["requestId"], "sessionId": "s1", "entries": []any{big}, "start": 0, "total": 1})
+	entry := map[string]any{"uuid": "u1", "role": "assistant", "blocks": []any{map[string]any{"type": "text", "text": big}}}
+	daemon.send(map[string]any{"type": "transcript.page", "requestId": get["requestId"], "sessionId": "s1", "entries": []any{entry}, "start": 0, "total": 1})
 	page := browser.next("transcript.page")
-	if page["machine"] != machine || page["requestId"] != nil || page["entries"].([]any)[0] != big {
+	if page["machine"] != machine || page["requestId"] != nil || page["entries"].([]any)[0].(map[string]any)["blocks"].([]any)[0].(map[string]any)["text"] != big {
 		t.Fatalf("transcript.page: %d entries", len(page["entries"].([]any)))
 	}
 	browser.send(map[string]any{"type": "transcript.get", "machine": machine, "sessionId": "s1", "limit": 1.5})
@@ -433,6 +447,55 @@ func TestWhatWorkingServersTellReachesTheBrowsers(t *testing.T) {
 	}
 	if got := browser.next("machine.memory"); got["memory"] != nil {
 		t.Fatalf("memory forgotten: %v", got)
+	}
+}
+
+// A session or an entry of a conversation without the fields a browser reads of each would stop it drawing the
+// sidebar or the conversation (4rtofl/Gasho.Epic#46): it is left out, the others reach the browsers as they came.
+func TestSessionsAndEntriesWithoutTheirFieldsAreLeftOut(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("0.41.0")
+	good := map[string]any{"sessionId": "s1", "cwd": "/w/a", "status": "idle", "worktree": map[string]any{"path": "/w/a", "repo": "/w/main", "branch": "fix"}}
+	noRepo := map[string]any{"sessionId": "s2", "cwd": "/w/b", "status": "idle", "worktree": map[string]any{"path": "/w/b"}}
+	noCwd := map[string]any{"sessionId": "s3", "status": "idle"}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{good, noRepo, noCwd}})
+	sessions := browser.next("machine")["machine"].(map[string]any)["sessions"].([]any)
+	if len(sessions) != 1 || sessions[0].(map[string]any)["sessionId"] != "s1" {
+		t.Fatalf("sessions: %v", sessions)
+	}
+	if kept, err := db.SelectOne[string](h.ctx, "SELECT sessions FROM machines WHERE id = ?", machine); err != nil || strings.Contains(kept, "s2") || !strings.Contains(kept, "s1") {
+		t.Fatalf("kept: %s %v", kept, err)
+	}
+
+	said := map[string]any{"uuid": "u1", "role": "assistant", "blocks": []any{map[string]any{"type": "text", "text": "<b>済み</b>"}}}
+	broken := []any{
+		map[string]any{"uuid": "u2", "role": "assistant"},
+		map[string]any{"uuid": "u3", "role": "user", "blocks": []any{map[string]any{"text": "型がない"}}},
+		map[string]any{"uuid": "u4", "role": "user", "blocks": []any{map[string]any{"type": "text"}}},
+		"u5",
+	}
+	daemon.send(map[string]any{"type": "transcript.append", "sessionId": "s1", "entries": append([]any{said}, broken...)})
+	if got := browser.next("transcript.append")["entries"].([]any); len(got) != 1 || got[0].(map[string]any)["uuid"] != "u1" {
+		t.Fatalf("transcript.append: %v", got)
+	}
+	browser.send(map[string]any{"type": "transcript.get", "machine": machine, "sessionId": "s1", "limit": 50})
+	get := daemon.next("transcript.get")
+	daemon.send(map[string]any{"type": "transcript.page", "requestId": get["requestId"], "sessionId": "s1", "entries": append(broken, said), "start": 0, "total": 5})
+	if got := browser.next("transcript.page")["entries"].([]any); len(got) != 1 || got[0].(map[string]any)["blocks"].([]any)[0].(map[string]any)["text"] != "<b>済み</b>" {
+		t.Fatalf("transcript.page: %v", got)
+	}
+
+	// What an earlier gasho-hub kept is not told once it restarts, while the working server is offline.
+	if err := store.SaveMachine(h.ctx, map[string]any{"id": machine, "lastSeen": 1, "sessions": []any{good, noRepo}}); err != nil {
+		t.Fatal(err)
+	}
+	later, err := h.again().dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := later.next("snapshot")["machines"].([]any)[0].(map[string]any)
+	if sessions := m["sessions"].([]any); m["connected"] != false || len(sessions) != 1 || sessions[0].(map[string]any)["sessionId"] != "s1" {
+		t.Fatalf("restarted: %v", m)
 	}
 }
 

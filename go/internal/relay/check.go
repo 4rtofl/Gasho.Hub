@@ -611,15 +611,73 @@ func isMemory(m any) bool {
 	return ok1 && ok2 && total > 0 && used >= 0 && used <= total
 }
 
-func isSessionList(v any) bool {
+// sessionsOf is a working server's sessions without those that lack what the browsers read of every session, and how
+// many it left out: a browser draws the whole sidebar from them, so one such session would stop it drawing anything
+// (4rtofl/Gasho.Epic#46). ok is false when they are not a list (kept is then empty).
+func sessionsOf(v any) (kept []any, leftOut int, ok bool) {
 	list, ok := array(v)
 	if !ok {
+		return []any{}, 0, false
+	}
+	kept = make([]any, 0, len(list))
+	for _, s := range list {
+		if isSession(s) {
+			kept = append(kept, s)
+		}
+	}
+	return kept, len(list) - len(kept), true
+}
+
+// isSession is a session with its id and folder and, when it is in a worktree, the worktree's folder and repository.
+// The other fields protocol requires are not checked: an older gasho-daemon may leave them out.
+func isSession(s any) bool {
+	_, ok1 := str(get(s, "sessionId"))
+	_, ok2 := str(get(s, "cwd"))
+	return isObject(s) && ok1 && ok2 && isSessionWorktree(get(s, "worktree"))
+}
+
+func isSessionWorktree(w any) bool {
+	if w == nil || !defined(w) {
+		return true
+	}
+	_, path := str(get(w, "path"))
+	_, repo := str(get(w, "repo"))
+	branch := get(w, "branch")
+	_, named := str(branch)
+	return isObject(w) && path && repo && (named || branch == nil || !defined(branch))
+}
+
+// transcriptEntriesOf is entries of a conversation without those that lack what the browsers read of every entry, and
+// how many it left out: a browser reads every entry loaded to draw any of them. What is not a list is kept as it is.
+func transcriptEntriesOf(v any) (any, int) {
+	list, ok := array(v)
+	if !ok {
+		return v, 0
+	}
+	kept := make([]any, 0, len(list))
+	for _, e := range list {
+		if isTranscriptEntry(e) {
+			kept = append(kept, e)
+		}
+	}
+	return kept, len(list) - len(kept)
+}
+
+// isTranscriptEntry is an entry with its uuid, its role and its blocks, each block of a type (a text block with its
+// text).
+func isTranscriptEntry(e any) bool {
+	_, uuid := str(get(e, "uuid"))
+	_, role := str(get(e, "role"))
+	blocks, ok := array(get(e, "blocks"))
+	if !isObject(e) || !uuid || !role || !ok {
 		return false
 	}
-	for _, s := range list {
-		_, ok1 := str(get(s, "sessionId"))
-		_, ok2 := str(get(s, "cwd"))
-		if !isObject(s) || !ok1 || !ok2 {
+	for _, b := range blocks {
+		t, ok := str(get(b, "type"))
+		if !isObject(b) || !ok {
+			return false
+		}
+		if _, text := str(get(b, "text")); t == "text" && !text {
 			return false
 		}
 	}
