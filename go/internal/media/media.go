@@ -1,6 +1,8 @@
-// Package media serves the images and videos Claude sends to the person in a session (Claude Code's SendUserFile) to
-// registered browsers over HTTP, as media.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57) and src/media.rs of the
-// Rust one do: GET /media/<machine>/<session>?path=<the file's path on the working server>. The Gasho server asks the
+// Package media serves the files Claude sends to the person in a session (Claude Code's SendUserFile) to registered
+// browsers over HTTP, as media.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57) and src/media.rs of the Rust one do:
+// GET /media/<machine>/<session>?path=<the file's path on the working server>[&download=1]. An image or a video is shown
+// in the browser (inline); any other file, and any file with download=1, is saved (attachment), so that no HTML or
+// other page of a session runs on gasho-hub's origin (4rtofl/Gasho.Epic#73). The Gasho server asks the
 // working server for the file part by part (the relay's media.get), as the browser reads it, and answers Range
 // requests: a video then starts to play at once and can be sought, and Safari plays a video only from a server that
 // answers them.
@@ -64,9 +66,9 @@ func fail(w http.ResponseWriter, status int, e string) {
 	files.Text(w, status, e)
 }
 
-// serve answers GET (and HEAD) /media/<machine>/<session>?path=…: the image or video, whole or the range asked for, read
-// from the working server part by part. The working server reads only images and videos that the session's
-// conversation sent; the type it gives is the only one answered with.
+// serve answers GET (and HEAD) /media/<machine>/<session>?path=…[&download=1]: the file, whole or the range asked for,
+// read from the working server part by part. The working server reads only files that the session's conversation sent;
+// the type it gives is the only one answered with.
 func (m *Media) serve(w http.ResponseWriter, r *http.Request, pathname string) {
 	head := r.Method == http.MethodHead
 	if r.Method != http.MethodGet && !head {
@@ -86,7 +88,9 @@ func (m *Media) serve(w http.ResponseWriter, r *http.Request, pathname string) {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
-	file := queryPath(r.URL.RawQuery)
+	file, _ := queryParam(r.URL.RawQuery, "path")
+	value, given := queryParam(r.URL.RawQuery, "download")
+	download := given && value != "0"
 	if machine == "" || file == "" {
 		fail(w, http.StatusBadRequest, "パスの指定が正しくありません。")
 		return
@@ -130,10 +134,18 @@ func (m *Media) serve(w http.ResponseWriter, r *http.Request, pathname string) {
 	// The file can change under the same path (Claude sends it again): the browser asks each time, by its ETag.
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Disposition", "inline; filename*=UTF-8''"+encodeURIComponent(file[strings.LastIndexByte(file, '/')+1:]))
-	// Opened on its own, an SVG runs no script and loads nothing.
-	if mime == "image/svg+xml" {
+	disposition := "inline"
+	if download || !shown(mime) {
+		disposition = "attachment"
+	}
+	h.Set("Content-Disposition", disposition+"; filename*=UTF-8''"+encodeURIComponent(file[strings.LastIndexByte(file, '/')+1:]))
+	switch {
+	case mime == "image/svg+xml":
+		// Opened on its own, an SVG runs no script and loads nothing.
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	case disposition == "attachment":
+		// A file to be saved, should a browser open it all the same, runs nothing either.
+		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	}
 	h.Set("Content-Length", strconv.FormatInt(end+1-start, 10))
 	status := http.StatusOK
@@ -146,6 +158,12 @@ func (m *Media) serve(w http.ResponseWriter, r *http.Request, pathname string) {
 		return
 	}
 	m.send(w, machine, sessionID, file, start, end, size, mtime)
+}
+
+// shown is whether a file of the type is shown in the browser (an image or a video); any other is saved. The type is
+// the working server's (lower case), which gives application/octet-stream for a file that is neither.
+func shown(mime string) bool {
+	return strings.HasPrefix(mime, "image/") || strings.HasPrefix(mime, "video/")
 }
 
 // send writes the parts of the file, each asked for while the one before is written. The response is cut off (the
@@ -289,15 +307,15 @@ func utcString(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format("Mon, 02 Jan 2006 15:04:05 GMT")
 }
 
-// queryPath is the `path` of a query, as URLSearchParams reads it.
-func queryPath(query string) string {
+// queryParam is the first value of name in a query, as URLSearchParams.get reads it, and whether the query has one.
+func queryParam(query, name string) (string, bool) {
 	for pair := range strings.SplitSeq(query, "&") {
 		k, v, _ := strings.Cut(pair, "=")
-		if decodeForm(k) == "path" {
-			return decodeForm(v)
+		if decodeForm(k) == name {
+			return decodeForm(v), true
 		}
 	}
-	return ""
+	return "", false
 }
 
 // decodeForm decodes a part of a query as URLSearchParams does: + is a space, %XX a byte (a % without two hex digits
