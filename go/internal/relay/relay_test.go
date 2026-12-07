@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,21 +112,21 @@ func (p *peer) send(m any) {
 	}
 }
 
-// next is the next message of the type.
-func (p *peer) next(typ string) map[string]any {
+// next is the next message of one of the types.
+func (p *peer) next(types ...string) map[string]any {
 	p.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for {
 		_, data, err := p.c.Read(ctx)
 		if err != nil {
-			p.t.Fatalf("waiting for %s: %v", typ, err)
+			p.t.Fatalf("waiting for %s: %v", strings.Join(types, " or "), err)
 		}
 		var m map[string]any
 		if err := json.Unmarshal(data, &m); err != nil {
 			p.t.Fatal(err)
 		}
-		if m["type"] == typ {
+		if typ, _ := m["type"].(string); slices.Contains(types, typ) {
 			return m
 		}
 	}
@@ -502,8 +503,11 @@ func TestTheRelayGoesOnWhileHubDbCannotBeWritten(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no web push")
 	}
+	// Marking what was not kept as read changes nothing, which tells nothing of the writes: browsers are not told they work.
 	browser.send(map[string]any{"type": "notification.read", "ids": []any{n["id"]}})
-	browser.next("notification.read")
+	if m := browser.next("notification.read", "server"); m["type"] != "notification.read" {
+		t.Fatalf("told: %v", m)
+	}
 
 	// Commands are relayed and answered, as is an update of the Gasho server.
 	browser.send(map[string]any{"type": "session.input", "requestId": "c", "machine": machine, "sessionId": "s1", "text": "直して"})
@@ -530,11 +534,6 @@ func TestTheRelayGoesOnWhileHubDbCannotBeWritten(t *testing.T) {
 	}
 	if kept, err := db.SelectOne[int64](h.ctx, "SELECT (SELECT count(*) FROM events) + (SELECT count(*) FROM notifications)"); err != nil || kept != 0 {
 		t.Fatalf("kept: %d %v", kept, err)
-	}
-	// Marking what was not kept as read changed nothing, which tells nothing of the writes.
-	later, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
-	if s := later.next("snapshot")["server"].(map[string]any); s["dbWriteFailed"] == nil {
-		t.Fatalf("still failing: %v", s)
 	}
 
 	// Once a write works again (another page connects), browsers hear that it is over.
