@@ -3,11 +3,16 @@
 // into it changed since its last tag (hub-v<version>); without any tag yet, it is released at the version in its source
 // (its first release, 1.0.0: a version with a release already, or older than the newest release, stops the plan).
 //
-// Versions are x.y.z, x fixed at 1 (the TypeScript one is 0.y.z on npm). y goes up for a new feature and z for a fix; z
-// goes back to 0 when y goes up. A release is a feature when a pull request merged since the last tag has the label
-// "enhancement". Pull requests do not touch the version: the release writes it into the source (version.ts: the line
-// `var Version` of go/internal/version/version.go, which gasho-hub says to `version` and an update checks), commits
-// that to main and tags the commit.
+// Versions are x.y.z. The apps of Gasho share x.y, the series: 4rtofl/Gasho.Epic keeps it in versions.json
+// ({"series": "1.3", "issue": 6}: the series, and the issue of Gasho.Epic that set it), and raises it when it merges a
+// feature (y) or a large change (x) (4rtofl/Gasho.Epic#6). The plan reads it from VERSIONS_URL (GASHO_VERSIONS_URL
+// overrides it, with a URL or a file) and compares it with x.y of the last tag:
+//   - newer: the release is <series>.0, even with no change here (also when x goes up: 1.2.3 → 2.0.0)
+//   - the same: z goes up when what goes into gasho-hub changed, and nothing is released otherwise
+//   - older, or not readable: the plan stops (nothing is released until the series is fixed)
+// The labels of pull requests do not touch the version. Pull requests do not write it either: the release writes it
+// into the source (version.ts: the line `var Version` of go/internal/version/version.go, which gasho-hub says to
+// `version` and an update checks), commits that to main and tags the commit.
 //
 // A release is made as a draft, given all its files, and then published: a version counts as released when its release
 // is published (not a draft). A tag pushed without a published release (a run that failed after the push) is published
@@ -34,10 +39,9 @@ import { hubVersion, OUT, pack, readManifest, releaseFiles } from "./pack.ts";
 import { VERSION_FILE, writeVersion as writeVersionIn } from "./version.ts";
 import { ROOT } from "./native.ts";
 
-/** The label that makes a merged pull request a new feature (y goes up) instead of a fix (z goes up). */
-export const FEATURE_LABEL = "enhancement";
 export const TAG_PREFIX = "hub-v";
-export const MAJOR = 1;
+/** Where the series (x.y) of the apps is kept (4rtofl/Gasho.Epic#14); GASHO_VERSIONS_URL overrides it. */
+export const VERSIONS_URL = "https://raw.githubusercontent.com/4rtofl/Gasho.Epic/main/versions.json";
 /** What goes into a release: a change under these paths releases it. */
 export const SOURCES = [
   "go/go.mod",
@@ -49,14 +53,20 @@ export const SOURCES = [
   "scripts/install.sh",
 ];
 
-export type Bump = "minor" | "patch" | "first";
+export type Bump = "series" | "patch" | "first";
+
+/** versions.json of 4rtofl/Gasho.Epic: the x.y the apps share, and the issue of Gasho.Epic that set it. */
+export interface Series {
+  series: string;
+  issue: number;
+}
 
 export interface Plan {
   /** The commit of main the plan was made on. */
   base: string;
   /** What this run builds and publishes from: `base` (with the new version written), or the tag still to publish. */
   ref: string;
-  release?: { from: string; version: string; tag: string; bump: Bump; why: string; pulls: number[] };
+  release?: { from: string; version: string; tag: string; bump: Bump; why: string; pulls: number[]; series: Series };
   /** A tag without a published release (a run that failed after the tag was pushed): this run publishes only it. */
   pending?: string;
 }
@@ -67,11 +77,57 @@ export function parseVersion(version: string): [number, number, number] {
   return [Number(m[1]), Number(m[2]), Number(m[3])];
 }
 
-/** The version after `last`: y up and z back to 0 for a feature, z up for a fix. x stays `major`. */
-export function nextVersion(last: string, bump: Bump, major: number): string {
+/** The series in versions.json, checked: x.y, and the number of an issue. */
+export function parseSeries(text: string): Series {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`versions.json is not JSON: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const { series, issue } = (value ?? {}) as Record<string, unknown>;
+  if (typeof series !== "string" || !/^\d+\.\d+$/.test(series)) throw new Error(`versions.json: "series" is not x.y: ${JSON.stringify(series)}`);
+  if (typeof issue !== "number" || !Number.isInteger(issue) || issue <= 0) throw new Error(`versions.json: "issue" is not the number of an issue: ${JSON.stringify(issue)}`);
+  return { series, issue };
+}
+
+/** Reads versions.json from `source` (a URL, or a file), with `get` for a URL (replaced in the tests). */
+export async function readSeries(source: string, get: (url: string) => Promise<string> = fetchText): Promise<Series> {
+  const text = /^https?:\/\//.test(source) ? await get(source) : fs.readFileSync(source, "utf8");
+  return parseSeries(text);
+}
+
+async function fetchText(url: string): Promise<string> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`${url}: ${res.status} ${res.statusText}`);
+  return res.text();
+}
+
+/** The x.y of a version, compared as a version x.y.0. */
+function seriesOf(version: string): string {
+  const [x, y] = parseVersion(version);
+  return `${x}.${y}`;
+}
+
+/**
+ * The version after `last` under `series`: <series>.0 when the series is newer than x.y of `last` (with or without a
+ * change), z up when it is the same and something `changed`, none when nothing changed. A series older than `last`
+ * throws: the release stops.
+ */
+export function nextVersion(last: string, series: string, changed: boolean): { version: string; bump: Bump } | undefined {
   const [x, y, z] = parseVersion(last);
-  if (x !== major) throw new Error(`the last version ${last} does not have the fixed x ${major}`);
-  return bump === "minor" ? `${x}.${y + 1}.0` : `${x}.${y}.${z + 1}`;
+  const order = compareVersions(`${series}.0`, `${x}.${y}.0`);
+  if (order < 0) throw new Error(`the series ${series} is older than the last version ${last}`);
+  if (order > 0) return { version: `${series}.0`, bump: "series" };
+  return changed ? { version: `${x}.${y}.${z + 1}`, bump: "patch" } : undefined;
+}
+
+/** Why a release has its version: the series it went up to (and the issue of Gasho.Epic that set it), or a fix. */
+export function why(bump: Bump, version: string, series?: Series): string {
+  if (bump === "first") return "最初の公開";
+  if (bump === "patch") return "修正";
+  const xy = seriesOf(version);
+  return series?.series === xy ? `系列 ${xy}。4rtofl/Gasho.Epic#${series.issue}` : `系列 ${xy}`;
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -116,32 +172,52 @@ export function notesSection(body: string | null | undefined): string {
   return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
 }
 
-/** What a release says: how the version went up, and the pull requests merged since the tag before it. */
-export function releaseNotes(version: string, from: string | undefined, pulls: Pull[]): string {
+/**
+ * What a release says: how the version went up (with the issue of Gasho.Epic that set the series, when it went up and
+ * `series` is that series), and the pull requests merged since the tag before it.
+ */
+export function releaseNotes(version: string, from: string | undefined, pulls: Pull[], series?: Series): string {
   if (from === undefined) return `gasho-hub ${version}（最初の公開）\n`;
-  const features = pulls.filter((p) => p.labels.includes(FEATURE_LABEL)).map((p) => `#${p.number}`);
-  const minor = parseVersion(version)[1] !== parseVersion(from)[1];
-  const why = minor ? `機能の追加${features.length ? `。${FEATURE_LABEL}: ${features.join(", ")}` : ""}` : "修正";
-  const list = pulls.length ? pulls.map((p) => `- #${p.number} ${p.title}`).join("\n") : "なし（main に直接入った変更）";
+  const up = seriesOf(version) !== seriesOf(from);
+  const reason = why(up ? "series" : "patch", version, series);
+  const list = pulls.length ? pulls.map((p) => `- #${p.number} ${p.title}`).join("\n") : up ? "なし" : "なし（main に直接入った変更）";
   const notes = pulls.map((p) => ({ p, text: notesSection(p.body) })).filter((n) => n.text !== "");
   const told = notes.map((n) => (notes.length > 1 ? `### #${n.p.number} ${n.p.title}\n\n${n.text}` : n.text)).join("\n\n");
-  return `gasho-hub ${from} → ${version}（${why}）\n\n## マージした PR\n\n${list}\n${told ? `\n## お知らせ\n\n${told}\n` : ""}`;
+  return `gasho-hub ${from} → ${version}（${reason}）\n\n## マージした PR\n\n${list}\n${told ? `\n## お知らせ\n\n${told}\n` : ""}`;
 }
 
-function makePlan(): Plan {
+/** The source of versions.json: GASHO_VERSIONS_URL (a URL or a file), or VERSIONS_URL. */
+function versionsSource(): string {
+  return process.env.GASHO_VERSIONS_URL || VERSIONS_URL;
+}
+
+/** The series, or the plan stops: nothing is released without it. */
+async function series(): Promise<Series> {
+  const source = versionsSource();
+  try {
+    const s = await readSeries(source);
+    console.log(`series ${s.series} (4rtofl/Gasho.Epic#${s.issue}) from ${source}`);
+    return s;
+  } catch (e) {
+    fail(`the series could not be read from ${source}, so nothing is released: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+async function makePlan(): Promise<Plan> {
   const base = git("rev-parse", "HEAD");
   const tags = git("tag", "--list", "--merged", "HEAD").split("\n").filter(Boolean);
   const tag = latestTag(tags, TAG_PREFIX);
   const published = publishedVersions();
+  const current = await series();
   if (!tag) {
-    // Its first release: the version in its source, as it is (nothing to compare with).
+    // Its first release: the version in its source, as it is (nothing to compare with), in the series.
     const version = hubVersion();
-    if (parseVersion(version)[0] !== MAJOR) fail(`${version} in ${VERSION_FILE} does not have the fixed x ${MAJOR}`);
+    if (seriesOf(version) !== current.series) fail(`${version} in ${VERSION_FILE} is not in the series ${current.series}`);
     if (published.includes(version)) fail(`${TAG_PREFIX}${version} has a release already (made by hand?): write a newer version in ${VERSION_FILE}`);
     const newest = [...published].sort(compareVersions).at(-1);
     if (newest && compareVersions(version, newest) < 0) fail(`${version} is older than the release ${TAG_PREFIX}${newest}: write a newer version in ${VERSION_FILE}`);
     console.log(`gasho-hub: no tag yet; first release ${version}`);
-    return { base, ref: base, release: { from: "", version, tag: TAG_PREFIX + version, bump: "first", why: "最初の公開", pulls: [] } };
+    return { base, ref: base, release: { from: "", version, tag: TAG_PREFIX + version, bump: "first", why: why("first", version), pulls: [], series: current } };
   }
   const from = tag.slice(TAG_PREFIX.length);
   // The programs carry the version: one run builds them from one commit. A tag left unpublished goes first, alone.
@@ -152,15 +228,19 @@ function makePlan(): Plan {
   const source = hubVersion();
   if (source !== from) console.log(`::warning::gasho-hub: the source says ${source}, the last tag ${tag}; the tag wins`);
   const changed = git("diff", "--name-only", tag, "HEAD", "--", ...SOURCES).split("\n").filter(Boolean);
-  if (changed.length === 0) {
-    console.log(`gasho-hub: no change since ${tag}`);
+  let next: ReturnType<typeof nextVersion>;
+  try {
+    next = nextVersion(from, current.series, changed.length > 0);
+  } catch (e) {
+    fail(`${e instanceof Error ? e.message : String(e)} (${tag}): fix versions.json of 4rtofl/Gasho.Epic; nothing is released`);
+  }
+  if (!next) {
+    console.log(`gasho-hub: no change since ${tag}, and the series is still ${current.series}`);
     return { base, ref: base };
   }
-  const pulls = pullRequests(`${tag}..HEAD`);
-  const features = pulls.filter((p) => p.labels.includes(FEATURE_LABEL)).map((p) => p.number);
-  const bump: Bump = features.length > 0 ? "minor" : "patch";
-  const version = nextVersion(from, bump, MAJOR);
-  console.log(`gasho-hub: ${from} → ${version} (${bump}; ${changed.length} files changed; pull requests ${pulls.map((p) => `#${p.number}`).join(", ") || "none"})`);
+  const { version, bump } = next;
+  const pulls = changed.length ? pullRequests(`${tag}..HEAD`) : [];
+  console.log(`gasho-hub: ${from} → ${version} (${bump === "series" ? `series ${current.series}` : bump}; ${changed.length} files changed; pull requests ${pulls.map((p) => `#${p.number}`).join(", ") || "none"})`);
   return {
     base,
     ref: base,
@@ -169,8 +249,9 @@ function makePlan(): Plan {
       version,
       tag: TAG_PREFIX + version,
       bump,
-      why: bump === "minor" ? `機能の追加。${FEATURE_LABEL}: ${features.map((n) => `#${n}`).join(", ")}` : "修正",
+      why: why(bump, version, current),
       pulls: pulls.map((p) => p.number),
+      series: current,
     },
   };
 }
@@ -255,19 +336,36 @@ function commit(plan: Plan): string {
   return r.tag;
 }
 
-/** What the release of `tag` says, from the tag before it (the newest older one in its history). */
-function notesOf(tag: string): string {
+/**
+ * What the release of `tag` says, from the tag before it (the newest older one in its history). The issue of
+ * Gasho.Epic that set the series is the plan's ($PLAN) when it made this tag; else versions.json's, if its series is
+ * still the tag's x.y (without it, the release says only the series).
+ */
+async function notesOf(tag: string): Promise<string> {
   const version = tag.slice(TAG_PREFIX.length);
   const tags = git("tag", "--list", "--merged", tag).split("\n").filter(Boolean);
   const previous = latestTag(tags, TAG_PREFIX, version);
-  return releaseNotes(version, previous?.slice(TAG_PREFIX.length), previous ? pullRequests(`${previous}..${tag}`) : []);
+  const from = previous?.slice(TAG_PREFIX.length);
+  let set: Series | undefined;
+  if (from !== undefined && seriesOf(from) !== seriesOf(version)) {
+    const planned = process.env.PLAN ? (JSON.parse(process.env.PLAN) as Plan).release : undefined;
+    if (planned?.tag === tag) set = planned.series;
+    else {
+      try {
+        set = await readSeries(versionsSource());
+      } catch (e) {
+        console.log(`::warning::the series could not be read (${e instanceof Error ? e.message : String(e)}); the release of ${tag} says only its x.y`);
+      }
+    }
+  }
+  return releaseNotes(version, from, previous ? pullRequests(`${previous}..${tag}`) : [], set);
 }
 
 /**
  * Makes the release of `tag` with the files pack.ts built in dist/release, from the tag's commit (the checkout: a tag
  * of an earlier run is published by a run of its own), as a draft, and publishes it once all its files are there.
  */
-function publish(tag: string): void {
+async function publish(tag: string): Promise<void> {
   const version = tag.slice(TAG_PREFIX.length);
   const existing = releases().find((r) => r.tagName === tag);
   if (existing && !existing.isDraft) {
@@ -282,7 +380,7 @@ function publish(tag: string): void {
     run("gh", ["release", "delete", tag, "--yes"], "inherit");
   }
   const notes = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-notes-")), "notes.md");
-  fs.writeFileSync(notes, notesOf(tag));
+  fs.writeFileSync(notes, await notesOf(tag));
   const prerelease = process.env.HUB_PRERELEASE === "true";
   const files = releaseFiles(manifest).map((f) => path.join(OUT, f));
   run("gh", ["release", "create", tag, "--draft", "--verify-tag", "--title", `gasho-hub ${version}`, "--notes-file", notes, ...(prerelease ? ["--prerelease"] : []), ...files], "inherit");
@@ -317,7 +415,7 @@ function planFromEnv(): Plan {
 if (import.meta.main) {
   const step = process.argv[2];
   if (step === "plan") {
-    const plan = makePlan();
+    const plan = await makePlan();
     console.log(JSON.stringify(plan, null, 2));
     output({
       plan: JSON.stringify(plan),
@@ -342,9 +440,9 @@ if (import.meta.main) {
   } else if (step === "publish") {
     const tag = process.env.TAG;
     if (!tag) fail("TAG is not set: give it the tag to publish");
-    publish(tag);
+    await publish(tag);
   } else if (step === "notes" && process.argv[3]) {
-    process.stdout.write(notesOf(process.argv[3]));
+    process.stdout.write(await notesOf(process.argv[3]));
   } else {
     console.error("usage: node scripts/release.ts plan | apply | pack | commit | publish | notes <tag>");
     process.exit(2);
