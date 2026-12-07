@@ -21,7 +21,7 @@ func (h *Hub) onClientConnect(c *conn) error {
 	if err != nil {
 		return err
 	}
-	events, err := store.RecentEvents(h.ctx, 200)
+	kept, err := store.RecentEvents(h.ctx, recentEvents)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"type", "snapshot",
 		"machines", h.machineList(),
 		"notifications", notifications,
-		"events", events,
+		"events", h.withToolHooks(kept),
 		"operations", operations,
 		"plugins", plugins,
 		"pluginEvents", h.pluginEvents(),

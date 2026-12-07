@@ -60,6 +60,9 @@ const (
 	UsageWait = 100 * time.Second
 	// presenceTTL is how long a page said to be on screen is taken to be, without hearing from it.
 	presenceTTL = 60_000
+	// recentEvents is how many of the latest events a browser is given as it connects (snapshot.events), and so how
+	// many hooks of tools are kept (toolHooks).
+	recentEvents = 200
 
 	defaultAgentKey  = "default_agent"
 	defaultEffortKey = "default_effort"
@@ -199,6 +202,8 @@ type Hub struct {
 	mediaParts map[string]*pendingMedia
 	// terminals are the terminals browsers opened, by their id (terminal.go).
 	terminals map[string]*terminal
+	// toolHooks are the latest hooks of tools, in the order they came: kept here, not in hub.db (daemon.go).
+	toolHooks []any
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.

@@ -1,8 +1,9 @@
 package store
 
-// What the relay keeps: working servers as last seen, events (hook events and the records of operations),
-// notifications, the tokens of each day, and the names given to worktrees. JSON values are as JavaScript has them
-// (decoded into any: map[string]any, []any, float64, string, bool, nil), and are kept as JSON.stringify writes them.
+// What the relay keeps: working servers as last seen, events (hook events, but those of tools, and the records of
+// operations), notifications, the tokens of each day, and the names given to worktrees. JSON values are as JavaScript
+// has them (decoded into any: map[string]any, []any, float64, string, bool, nil), and are kept as JSON.stringify writes
+// them.
 
 import (
 	"bytes"
