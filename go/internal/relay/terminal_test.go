@@ -208,8 +208,11 @@ func TestTerminalsGoOnlyToTheBrowsersThatOpenedThem(t *testing.T) {
 	if r := openFrom(c, "c2", "shell"); r["error"] != "Shell は無効になっています。" {
 		t.Fatalf("open disabled: %v", r)
 	}
+	// Enabled again before another page opens one: what two connections send is not taken in a fixed order, so its
+	// answer is waited for (not the answer to "off", still unread).
 	a.send(map[string]any{"type": "plugin.enable", "requestId": "on", "plugin": "shell", "enabled": true})
-	a.next("plugin.result")
+	for a.next("plugin.result")["requestId"] != "on" {
+	}
 
 	// A page that goes closes its terminals; a working server that goes ends them.
 	tc = open(t, machine, c, daemon, "c3")
