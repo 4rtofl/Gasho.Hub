@@ -324,21 +324,22 @@ func (h *Hub) transcriptPage(id string, raw map[string]json.RawMessage) {
 }
 
 // keptEntries is a page's entries without those transcriptEntriesOf leaves out, each as it came, and how many it left
-// out. What is not a list is kept as it is.
+// out. What is not a list is kept as it is. A page (up to 16 MB) is decoded once; it is split into the bytes of each
+// entry only when one is left out.
 func keptEntries(raw json.RawMessage) (json.RawMessage, int) {
+	var entries []any
+	if json.Unmarshal(raw, &entries) != nil || entries == nil {
+		return raw, 0
+	}
 	var list []json.RawMessage
-	if json.Unmarshal(raw, &list) != nil || list == nil {
+	if !slices.ContainsFunc(entries, func(e any) bool { return !isTranscriptEntry(e) }) || json.Unmarshal(raw, &list) != nil {
 		return raw, 0
 	}
 	kept := make([][]byte, 0, len(list))
-	for _, e := range list {
-		var v any
-		if json.Unmarshal(e, &v) == nil && isTranscriptEntry(v) {
+	for i, e := range list {
+		if isTranscriptEntry(entries[i]) {
 			kept = append(kept, e)
 		}
-	}
-	if len(kept) == len(list) {
-		return raw, 0
 	}
 	return slices.Concat([]byte("["), bytes.Join(kept, []byte(",")), []byte("]")), len(list) - len(kept)
 }

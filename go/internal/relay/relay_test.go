@@ -127,7 +127,12 @@ func (p *peer) send(m any) {
 // next is the next message of the type.
 func (p *peer) next(typ string) map[string]any {
 	p.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	return p.nextWithin(typ, 5*time.Second)
+}
+
+func (p *peer) nextWithin(typ string, d time.Duration) map[string]any {
+	p.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 	for {
 		_, data, err := p.c.Read(ctx)
@@ -261,7 +266,9 @@ func TestTheRelay(t *testing.T) {
 	}
 	entry := map[string]any{"uuid": "u1", "role": "assistant", "blocks": []any{map[string]any{"type": "text", "text": big}}}
 	daemon.send(map[string]any{"type": "transcript.page", "requestId": get["requestId"], "sessionId": "s1", "entries": []any{entry}, "start": 0, "total": 1})
-	page := browser.next("transcript.page")
+	// With -race, encoding and decoding 15 MB of JSON (by the working server, gasho-hub and the browser) is some 30 times
+	// slower, more than the 5 seconds next waits on a slow runner.
+	page := browser.nextWithin("transcript.page", 20*time.Second)
 	if page["machine"] != machine || page["requestId"] != nil || page["entries"].([]any)[0].(map[string]any)["blocks"].([]any)[0].(map[string]any)["text"] != big {
 		t.Fatalf("transcript.page: %d entries", len(page["entries"].([]any)))
 	}
