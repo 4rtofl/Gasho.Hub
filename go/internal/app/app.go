@@ -57,8 +57,12 @@ func Options(dbFile string) (laravel.Options, error) {
 	// value it cannot take stops every command, though gasho-hub has its own settings (GASHO_*) and documents none of
 	// Laravel's.
 	vars := map[string]string{
-		"APP_ENV":      "production",
-		"DATABASE_URL": "sqlite:" + file,
+		"APP_ENV": "production",
+		// synchronous(NORMAL), on every connection of the pool: under WAL a commit then waits for no fsync (only a
+		// checkpoint does), so the relay's one goroutine, which writes each hook event and session list, does not
+		// wait for the disk. A crash of gasho-hub loses nothing; one of the OS or a power cut may lose the last
+		// commits, which is accepted (4rtofl/Gasho.Epic#41).
+		"DATABASE_URL": "sqlite:" + file + "?_pragma=synchronous(NORMAL)",
 		// The application's own folder (its public/ and storage/) is the database's, not the working directory's.
 		"APP_BASE_PATH": filepath.Dir(file),
 	}
