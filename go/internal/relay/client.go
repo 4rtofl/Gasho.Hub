@@ -227,6 +227,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 				h.sendBytes(x, out)
 			}
 		}
+	case "transcript.watch":
+		h.transcriptWatch(c, msg)
 	case "transcript.get":
 		h.transcriptGet(c, msg)
 	case "git.graph.get":
@@ -928,6 +930,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 func (h *Hub) onClientClose(c *conn) {
 	h.removeClient(c)
 	delete(h.presence, c)
+	delete(h.watching, c)
 	for id, x := range h.commands {
 		if x.client == c {
 			delete(h.commands, id)
@@ -977,6 +980,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.removeClient(c)
 			h.close(c, CloseUnauthorized, "registration revoked")
 			delete(h.presence, c)
+			delete(h.watching, c)
 			h.onPluginClientClose(c)
 			h.onTerminalClientClose(c)
 		}

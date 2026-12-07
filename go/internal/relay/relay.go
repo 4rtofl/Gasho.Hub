@@ -188,6 +188,9 @@ type Hub struct {
 	seq      uint64
 	holding  string
 	presence map[*conn]*presence
+	// watching is the conversations each page said it shows (transcript.watch), by watchKey; a page not here never
+	// said it, and is sent every transcript.append (watch.go).
+	watching map[*conn]map[string]bool
 	gate     *notificationGate
 	timers   uint64
 	plugins  pluginHub
@@ -213,7 +216,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		usageReads: map[string]uint64{}, usageAnswered: map[string]int64{}, tellTokenDays: map[string]bool{},
 		daemons: map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
-		presence: map[*conn]*presence{}, gate: newNotificationGate(),
+		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
 		plugins:    newPluginHub(),
 		mediaParts: map[string]*pendingMedia{},
 		terminals:  map[string]*terminal{},

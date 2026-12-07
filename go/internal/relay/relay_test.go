@@ -111,7 +111,7 @@ func (p *peer) send(m any) {
 	}
 }
 
-// next is the next message of the type.
+// next is the next message of the type ("": of any type).
 func (p *peer) next(typ string) map[string]any {
 	p.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -125,8 +125,24 @@ func (p *peer) next(typ string) map[string]any {
 		if err := json.Unmarshal(data, &m); err != nil {
 			p.t.Fatal(err)
 		}
-		if m["type"] == typ {
+		if typ == "" || m["type"] == typ {
 			return m
+		}
+	}
+}
+
+// notSent pings and reads up to the pong: what was sent to the peer before it (all that was taken before the ping)
+// holds no message of the type.
+func (p *peer) notSent(typ string) {
+	p.t.Helper()
+	p.send(map[string]any{"type": "ping"})
+	for {
+		m := p.next("")
+		if m["type"] == typ {
+			p.t.Fatalf("sent: %v", m)
+		}
+		if m["type"] == "pong" {
+			return
 		}
 	}
 }
@@ -461,4 +477,73 @@ func TestNothingIsSentOnceTheRelayStops(t *testing.T) {
 	if _, data, err := browser.c.Read(ctx); err == nil {
 		t.Fatalf("sent after the relay stopped: %s", data)
 	}
+}
+
+// A page that says which conversations it shows (transcript.watch) is sent what is added to those only; one that never
+// says it (an older screen) is sent everything, and so is a page connected again (after gasho-hub restarted) until it
+// says it again (4rtofl/Gasho.Hub#56).
+func TestTranscriptAppendsGoToThePagesThatShowTheConversation(t *testing.T) {
+	h := start(t)
+	machine, daemon, a, cookie := h.registered("1.0.0")
+	b, old := h.browserOf(cookie), h.browserOf(cookie)
+	watch := func(p *peer, sessions ...string) {
+		list := []any{}
+		for _, s := range sessions {
+			list = append(list, map[string]any{"machine": machine, "sessionId": s})
+		}
+		p.send(map[string]any{"type": "transcript.watch", "sessions": list})
+	}
+	added := func(session string) {
+		daemon.send(map[string]any{"type": "transcript.append", "sessionId": session, "entries": []any{map[string]any{"uuid": "u"}}})
+	}
+	got := func(p *peer, session string) {
+		t.Helper()
+		if m := p.next("transcript.append"); m["machine"] != machine || m["sessionId"] != session || len(m["entries"].([]any)) != 1 {
+			t.Fatalf("transcript.append: %v", m)
+		}
+	}
+
+	// A shows x, B the home screen.
+	watch(a, "x")
+	watch(b)
+	a.notSent("transcript.append")
+	b.notSent("transcript.append")
+	added("x")
+	got(a, "x")
+	got(old, "x")
+	b.notSent("transcript.append")
+	// What no page shows reaches the older screen only.
+	added("y")
+	got(old, "y")
+	a.notSent("transcript.append")
+	b.notSent("transcript.append")
+
+	// A list that is not one is not taken.
+	a.send(map[string]any{"type": "transcript.watch", "sessions": "x"})
+	a.send(map[string]any{"type": "transcript.watch", "sessions": []any{map[string]any{"machine": machine}}})
+	a.notSent("transcript.append")
+	added("x")
+	got(a, "x")
+	got(old, "x")
+
+	// A closed x.
+	watch(a)
+	a.notSent("transcript.append")
+	added("x")
+	got(old, "x")
+	a.notSent("transcript.append")
+
+	// Connected again, as after gasho-hub restarted: everything, until the page says again what it shows.
+	a.c.CloseNow()
+	again := h.browserOf(cookie)
+	added("y")
+	got(again, "y")
+	got(old, "y")
+	watch(again, "x")
+	again.notSent("transcript.append")
+	added("y")
+	got(old, "y")
+	again.notSent("transcript.append")
+	added("x")
+	got(again, "x")
 }
