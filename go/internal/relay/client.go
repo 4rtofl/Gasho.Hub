@@ -367,6 +367,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		if h.src.CatalogRead != nil {
 			go h.src.CatalogRead(isTrue(get(msg, "refresh")))
 		}
+	case "terminal.open", "terminal.input", "terminal.resize", "terminal.close", "terminal.end":
+		return h.onTerminalClientMessage(c, t, msg)
 	case "plugin.request", "plugin.enable", "plugin.setting", "plugin.shared", "plugin.install", "plugin.update", "plugin.remove":
 		return h.onPluginClientMessage(c, msg)
 	default:
@@ -937,6 +939,7 @@ func (h *Hub) onClientClose(c *conn) {
 		}
 	}
 	h.onPluginClientClose(c)
+	h.onTerminalClientClose(c)
 }
 
 // ---- devices ----
@@ -965,6 +968,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			if h.daemonConns[d] {
 				h.close(d, CloseInvalidCredentials, "registration revoked")
 			}
+			h.onTerminalDaemonClose(id, terminalRevoked)
 		}
 		for _, c := range slices.Clone(h.clients) {
 			if c.device != id {
@@ -974,6 +978,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.close(c, CloseUnauthorized, "registration revoked")
 			delete(h.presence, c)
 			h.onPluginClientClose(c)
+			h.onTerminalClientClose(c)
 		}
 		delete(h.memory, id)
 		delete(h.usageReads, id)

@@ -137,6 +137,9 @@ func (h *Hub) pluginsChanged() error {
 	if err := h.forgetPluginEvents(); err != nil {
 		return err
 	}
+	if err := h.closeTerminalsNotAllowed(); err != nil {
+		return err
+	}
 	if err := h.pluginsToClients(); err != nil {
 		return err
 	}

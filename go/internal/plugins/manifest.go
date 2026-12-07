@@ -16,8 +16,8 @@ import (
 // The plugin API this Gasho server serves: plugins written for 1.0 ... 1.APIMinor.
 const (
 	APIMajor = 1
-	APIMinor = 21
-	API      = "1.21"
+	APIMinor = 22
+	API      = "1.22"
 )
 
 var permissions = []string{
@@ -26,6 +26,8 @@ var permissions = []string{
 	"session.remove",
 	"worktree.remove",
 	"session.notification",
+	// terminal opens the pty terminal of a session's folder in the web part (4rtofl/Gasho.Epic#84).
+	"terminal",
 }
 
 // themeNames is the names a theme (P16) may set.
@@ -42,7 +44,9 @@ var themeNames = []string{
 const (
 	// themeAPIMinor is the plugin API that brought themes.
 	themeAPIMinor = 6
-	themeValueMax = 64
+	// terminalAPIMinor is the plugin API that brought the permission terminal.
+	terminalAPIMinor = 22
+	themeValueMax    = 64
 	// DefaultTimeoutSeconds is how long a method of a daemon part may take when its manifest does not say.
 	DefaultTimeoutSeconds = 15
 	// MaxTimeoutSeconds is the longest a method may take.
@@ -443,7 +447,12 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 			}
 		}
 		if !isList {
-			return nil, errors.New("permissions に使えるのは session.input、session.launch、session.remove、worktree.remove、session.notification です。")
+			return nil, errors.New("permissions に使えるのは session.input、session.launch、session.remove、worktree.remove、session.notification、terminal です。")
+		}
+		if slices.Contains(list, any("terminal")) {
+			if _, minor, ok := apiOf(api); !ok || minor < terminalAPIMinor {
+				return nil, fmt.Errorf("permissions の terminal を使うには、api を 1.%d 以上にしてください。", terminalAPIMinor)
+			}
 		}
 		seen := []any{}
 		for _, p := range list {
@@ -527,4 +536,14 @@ func SettingProblem(spec any, value any, present bool) string {
 		}
 	}
 	return ""
+}
+
+// HasPermission is whether a manifest (as CheckManifest made it) asks for the permission p.
+func HasPermission(m *Object, p string) bool {
+	if m == nil {
+		return false
+	}
+	list, _ := m.Get("permissions")
+	l, _ := list.([]any)
+	return slices.Contains(l, any(p))
 }
