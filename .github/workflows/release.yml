@@ -11,9 +11,9 @@
 # Actions variable HUB_PRERELEASE is true, it is a pre-release. What it needs (RELEASE_DEPLOY_KEY) is in
 # docs/development.md.
 #
-# The plan job decides what to release, the native job builds gasho-hub on a runner of each machine (it carries the
-# version, so after it is written), and the release job packs and publishes. All build from the
-# commit the plan chose (ref).
+# The plan job decides what to release (from the series in 4rtofl/Gasho.Epic's versions.json, and what changed: it stops
+# when the series cannot be read), the native job builds gasho-hub on a runner of each machine (it carries the version,
+# so after it is written), and the release job packs and publishes. All build from the commit the plan chose (ref).
 name: Release
 
 on:
