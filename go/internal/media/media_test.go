@@ -112,6 +112,7 @@ func TestDispositionIsInlineOnlyForImagesAndVideosNotToBeDownloaded(t *testing.T
 		{"/tmp/v.mp4", "video/mp4", "", []byte("mp4"), "inline; filename*=UTF-8''v.mp4"},
 		{"/tmp/a.png", "image/png", "1", []byte("png"), "attachment; filename*=UTF-8''a.png"},
 		{"/tmp/v.mp4", "video/mp4", "1", []byte("mp4"), "attachment; filename*=UTF-8''v.mp4"},
+		{"/tmp/写真 1.png", "image/png", "1", []byte("png"), "attachment; filename*=UTF-8''%E5%86%99%E7%9C%9F%201.png"},
 		{"/tmp/a.png", "image/png", "0", []byte("png"), "inline; filename*=UTF-8''a.png"},
 		{"/tmp/資料 一覧.zip", "application/octet-stream", "", big, "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99%20%E4%B8%80%E8%A6%A7.zip"},
 		{"/tmp/report.pdf", "application/octet-stream", "", []byte("%PDF-1.7"), "attachment; filename*=UTF-8''report.pdf"},
@@ -122,7 +123,12 @@ func TestDispositionIsInlineOnlyForImagesAndVideosNotToBeDownloaded(t *testing.T
 	} {
 		w := get(fakeFile(c.mime, c.data), c.file, c.download)
 		h := w.Header()
-		if w.Code != http.StatusOK || h.Get("Content-Disposition") != c.want || h.Get("Content-Type") != c.mime ||
+		// Asked to be saved, any file is untyped: WebKit saves an image or a video only then (4rtofl/Gasho.Web#59).
+		mime := c.mime
+		if c.download != "" && c.download != "0" {
+			mime = "application/octet-stream"
+		}
+		if w.Code != http.StatusOK || h.Get("Content-Disposition") != c.want || h.Get("Content-Type") != mime ||
 			h.Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(w.Body.Bytes(), c.data) {
 			t.Errorf("%s (download=%q): %d %v, %d bytes", c.file, c.download, w.Code, h, w.Body.Len())
 		}
