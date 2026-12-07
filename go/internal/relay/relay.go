@@ -192,6 +192,7 @@ type Hub struct {
 	timers   uint64
 	plugins  pluginHub
 	outbox   []outgoing
+	writes   dbWrites
 
 	inFlight atomic.Int64
 
