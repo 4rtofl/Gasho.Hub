@@ -651,7 +651,10 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		}
 		return fmt.Sprintf("%s%s [%dKB]", jsSlice(s("path"), 300), created, kb)
 	case "session.input":
-		parts := []string{jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]")}
+		parts := []string{
+			jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]"),
+			tagged("agentModel", "[model: %s]"), tagged("agentEffort", "[effort: %s]"),
+		}
 		if u := v("ultracode"); defined(u) {
 			onOff := "off"
 			if truthy(u) {
@@ -903,19 +906,33 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 	} else {
 		have = legacyFeatures(daemonVersion)
 	}
+	// A model of the agent's own list (agentModel, agentEffort) needs a gasho-daemon that lists the models of the
+	// session's agent, and switches them.
+	agentCan := func(op string) bool {
+		agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent"))
+		if agent == "" {
+			agent = "claude"
+		}
+		info := get(mf("agents"), agent)
+		ops, _ := array(get(info, "operations"))
+		_, listed := array(get(info, "models"))
+		return listed && slices.Contains(ops, any(op))
+	}
 	files, _ := array(get(cmd, "files"))
 	var missing []string
 	for _, x := range []struct {
-		asked   bool
-		feature string
-		name    string
+		asked bool
+		can   bool
+		name  string
 	}{
-		{defined(get(cmd, "model")), "model", "モデル"},
-		{defined(get(cmd, "effort")), "effort", "Effort"},
-		{defined(get(cmd, "ultracode")), "ultracode", "Ultracode"},
-		{len(files) > 0, "files", "ファイルの添付"},
+		{defined(get(cmd, "model")), slices.Contains(have, "model"), "モデル"},
+		{defined(get(cmd, "effort")), slices.Contains(have, "effort"), "Effort"},
+		{defined(get(cmd, "agentModel")), agentCan("model"), "モデル"},
+		{defined(get(cmd, "agentEffort")), agentCan("effort"), "Effort"},
+		{defined(get(cmd, "ultracode")), slices.Contains(have, "ultracode"), "Ultracode"},
+		{len(files) > 0, slices.Contains(have, "files"), "ファイルの添付"},
 	} {
-		if x.asked && !slices.Contains(have, x.feature) {
+		if x.asked && !x.can && !slices.Contains(missing, x.name) {
 			missing = append(missing, x.name)
 		}
 	}

@@ -378,6 +378,47 @@ func TestCommandsAreCheckedRelayedRecordedAndAnswered(t *testing.T) {
 	}
 }
 
+func TestAModelOfAnAgentsListIsSentOnlyToAGashoDaemonThatListsThem(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.11.0")
+	session := map[string]any{"sessionId": "c1", "cwd": "/home/rg", "status": "idle", "managed": true, "agent": "codex"}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session}})
+	browser.next("machine")
+	codex := map[string]any{"status": "available", "canLaunch": true, "operations": []any{}}
+	daemon.send(map[string]any{"type": "capabilities", "features": []any{"model", "effort"}, "agents": map[string]any{"codex": codex}})
+	browser.next("machine")
+	input := map[string]any{"type": "session.input", "requestId": "a", "machine": machine, "sessionId": "c1", "text": "直して", "agentModel": "gpt-6-luna"}
+	browser.send(input)
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、次のものを扱えません：モデル。gasho-daemon を更新してください。" {
+		t.Fatalf("not listed: %v", r)
+	}
+
+	codex["operations"] = []any{"model", "effort"}
+	codex["models"] = []any{
+		map[string]any{"id": "gpt-6-luna", "name": "GPT-6-Luna", "efforts": []any{"low", "High!", "high", "low"}, "defaultEffort": "low"},
+		map[string]any{"id": "no id", "name": "X", "efforts": []any{}},
+	}
+	daemon.send(map[string]any{"type": "capabilities", "features": []any{"model", "effort"}, "agents": map[string]any{"codex": codex}})
+	m := browser.next("machine")["machine"].(map[string]any)
+	got, _ := json.Marshal(m["agents"].(map[string]any)["codex"].(map[string]any)["models"])
+	if string(got) != `[{"defaultEffort":"low","efforts":["low","high"],"id":"gpt-6-luna","name":"GPT-6-Luna"}]` {
+		t.Fatalf("models: %s", got)
+	}
+	input["requestId"], input["agentEffort"] = "b", "high"
+	browser.send(input)
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "直して [model: gpt-6-luna] [effort: high] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	if got := daemon.next("session.input"); got["agentModel"] != "gpt-6-luna" || got["agentEffort"] != "high" {
+		t.Fatalf("relayed: %v", got)
+	}
+	input["requestId"], input["agentEffort"] = "c", "High!"
+	browser.send(input)
+	if r := browser.next("command.result"); r["requestId"] != "c" || r["result"].(map[string]any)["error"] != "Effort の指定が正しくありません。" {
+		t.Fatalf("wrong effort: %v", r)
+	}
+}
+
 func TestWhatWorkingServersTellReachesTheBrowsers(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, cookie := h.registered("0.41.0")
