@@ -38,7 +38,7 @@ const (
 )
 
 // PluginAPI is the plugin API this Gasho server gives (plugins.ts).
-const PluginAPI = "1.21"
+const PluginAPI = plugins.API
 
 const (
 	// writeWait is how long the relay waits for one message to be written before it goes on to the next.
@@ -197,6 +197,8 @@ type Hub struct {
 
 	// mediaParts are the reads of parts of files for /media/ waiting for their working server's answer (media.go).
 	mediaParts map[string]*pendingMedia
+	// terminals are the terminals browsers opened, by their id (terminal.go).
+	terminals map[string]*terminal
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -214,6 +216,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		presence: map[*conn]*presence{}, gate: newNotificationGate(),
 		plugins:    newPluginHub(),
 		mediaParts: map[string]*pendingMedia{},
+		terminals:  map[string]*terminal{},
 	}
 	for _, m := range machines {
 		id := m["id"].(string)
@@ -389,7 +392,9 @@ func (h *Hub) flush() {
 	for _, x := range all {
 		written := make(chan struct{})
 		x.o.written = written
-		if x.c.push(x.o) {
+		// Terminal output, and what goes to a connection with terminal output still to write, is not waited for: a
+		// slow browser's terminal would hold up every other relay (terminal.go).
+		if x.c.push(x.o) && !x.o.terminal && x.c.terminalQueued.Load() == 0 {
 			waits = append(waits, written)
 		}
 	}

@@ -33,6 +33,12 @@ type hubT struct {
 
 func start(t *testing.T) *hubT {
 	t.Helper()
+	return startWith(t, relay.Sources{})
+}
+
+// startWith is start with what the relay hands on from other features.
+func startWith(t *testing.T, src relay.Sources) *hubT {
+	t.Helper()
 	dir := t.TempDir()
 	a, err := app.New(filepath.Join(dir, "hub.db"))
 	if err != nil {
@@ -43,7 +49,7 @@ func start(t *testing.T) *hubT {
 		t.Fatal(err)
 	}
 	ctx := a.Context(context.Background())
-	h, err := relay.New(ctx, relay.Sources{})
+	h, err := relay.New(ctx, src)
 	if err != nil {
 		t.Fatal(err)
 	}

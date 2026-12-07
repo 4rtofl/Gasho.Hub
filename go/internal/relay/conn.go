@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -31,14 +32,24 @@ type conn struct {
 	queue   []out
 	stopped bool
 	wake    chan struct{}
+
+	// terminalQueued is the bytes of terminal output handed to the writer and not written yet (terminal.go): over
+	// maxTerminalQueued, more is dropped. drainWanted asks the writer to call drained once they are down to
+	// terminalLowWater, for the terminals whose output was dropped to be drawn again.
+	terminalQueued atomic.Int64
+	drainWanted    atomic.Bool
+	drained        func()
 }
 
 // out is a message to send, or the close to send (code set); written is closed once it is written (or dropped).
+// terminal is set for terminal output (terminal.go): its bytes are counted in terminalQueued until written, and the
+// event loop does not wait for it.
 type out struct {
-	text    []byte
-	code    websocket.StatusCode
-	reason  string
-	written chan struct{}
+	text     []byte
+	code     websocket.StatusCode
+	reason   string
+	terminal bool
+	written  chan struct{}
 }
 
 func (o out) done() {
@@ -110,6 +121,9 @@ func (c *conn) write(ctx context.Context) {
 			// A failed write is not retried: the connection is ending, and its reader says so.
 			_ = c.ws.Write(ctx, websocket.MessageText, o.text)
 			o.done()
+			if o.terminal {
+				c.terminalWritten(int64(len(o.text)))
+			}
 		}
 		if stopped {
 			return
@@ -122,9 +136,18 @@ func (c *conn) write(ctx context.Context) {
 	}
 }
 
+// terminalWritten counts terminal output written; once what is left is down to terminalLowWater, the drain asked for
+// is told.
+func (c *conn) terminalWritten(n int64) {
+	if c.terminalQueued.Add(-n) <= terminalLowWater && c.drainWanted.CompareAndSwap(true, false) && c.drained != nil {
+		c.drained()
+	}
+}
+
 // Serve runs a connection that package ws took (ws.Serve).
 func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r *http.Request) {
 	c := &conn{ws: socket, daemon: kind == ws.Daemon, wake: make(chan struct{}, 1)}
+	c.drained = func() { h.enqueue(func() error { return h.onTerminalDrained(c) }) }
 	if kind == ws.Client {
 		device, err := h.browser(r)
 		if err != nil {
@@ -235,6 +258,10 @@ func parse(data []byte, daemon bool) (map[string]any, map[string]json.RawMessage
 	}
 	if daemon && bytes.Equal(raw["type"], []byte(`"transcript.page"`)) {
 		return map[string]any{"type": "transcript.page"}, raw, true
+	}
+	// Terminal output is relayed as it came too, many times a second (terminal.go).
+	if daemon && bytes.Equal(raw["type"], []byte(`"terminal.output"`)) {
+		return map[string]any{"type": "terminal.output"}, raw, true
 	}
 	msg := make(map[string]any, len(raw))
 	for k, v := range raw {

@@ -131,6 +131,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			h.broadcastMachine(id)
 		}
 		return h.onPluginDaemonMessage(id, c, msg)
+	case "terminal.opened", "terminal.output", "terminal.exit":
+		h.onTerminalDaemonMessage(id, t, msg, raw)
 	case "plugin.code.get", "plugin.response", "plugin.event":
 		return h.onPluginDaemonMessage(id, c, msg)
 	case "worktree.name":
@@ -248,7 +250,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -396,5 +398,6 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	h.failPending(func(r *pendingRequest) bool { return jsEq(r.machine, id) }, gone)
 	h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
 	h.failMedia(id, gone)
+	h.onTerminalDaemonClose(id, gone)
 	return h.onPluginDaemonClose(id)
 }
