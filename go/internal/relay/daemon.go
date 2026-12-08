@@ -273,6 +273,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "agents", agentsOf(get(msg, "agents")))
 	set(m, "accounts", machineAccountsOf(get(msg, "accounts")))
+	set(m, "profiles", profilesOf(get(msg, "profiles")))
 	set(m, "update", updateInfoFor(strOr(m["daemonVersion"]), get(msg, "update")))
 }
 
