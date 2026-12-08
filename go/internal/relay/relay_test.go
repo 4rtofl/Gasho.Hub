@@ -661,6 +661,66 @@ func TestAChatIsLaunchedOnlyByAGashoDaemonThatKnowsItsProfileAndIsMarkedForTheBr
 	}
 }
 
+// A plugin's useResumeSession (plugin API 1.24, 4rtofl/Gasho.Epic#209) sends session.resume and session.wake as Gasho's own
+// screens do: the browser lets only a plugin with the permission session.launch send them, and gasho-hub relays them alike.
+func TestASessionIsResumedAndWokenThroughTheRelay(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	result := func(requestID string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("command.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+
+	// A gasho-daemon that does not say it can resume is not sent session.resume.
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true})
+	browser.next("machine")
+	browser.send(map[string]any{"type": "session.resume", "requestId": "a", "machine": machine, "sessionId": "old"})
+	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、過去の会話を一覧にも開き直しもできません。gasho-daemon を更新してください。" {
+		t.Fatalf("old gasho-daemon: %v", r)
+	}
+
+	// session.resume reaches gasho-daemon, and the session it opened again comes back to the browser.
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canResume": true})
+	browser.next("machine")
+	browser.send(map[string]any{"type": "session.resume", "requestId": "b", "machine": machine, "sessionId": "old"})
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "old (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	resume := daemon.next("session.resume")
+	if resume["sessionId"] != "old" {
+		t.Fatalf("relayed: %v", resume)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": resume["requestId"], "result": map[string]any{"ok": true, "sessionId": "new"}})
+	if r := result("b"); r["ok"] != true || r["sessionId"] != "new" {
+		t.Fatalf("result: %v", r)
+	}
+
+	// A failure comes back as gasho-daemon says it.
+	browser.send(map[string]any{"type": "session.resume", "requestId": "c", "machine": machine, "sessionId": "gone"})
+	browser.next("event")
+	resume = daemon.next("session.resume")
+	daemon.send(map[string]any{"type": "command.result", "requestId": resume["requestId"], "result": map[string]any{"ok": false, "error": "会話が見つかりません。"}})
+	if r := result("c"); r["ok"] != false || r["error"] != "会話が見つかりません。" {
+		t.Fatalf("failed: %v", r)
+	}
+
+	// session.wake reaches gasho-daemon too.
+	browser.send(map[string]any{"type": "session.wake", "requestId": "d", "machine": machine, "sessionId": "new"})
+	browser.next("event")
+	wake := daemon.next("session.wake")
+	if wake["sessionId"] != "new" {
+		t.Fatalf("relayed: %v", wake)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": wake["requestId"], "result": map[string]any{"ok": true}})
+	if r := result("d"); r["ok"] != true {
+		t.Fatalf("result: %v", r)
+	}
+}
+
 func TestAModelOfAnAgentsListIsSentOnlyToAGashoDaemonThatListsThem(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, _ := h.registered("1.11.0")
