@@ -22,7 +22,7 @@ npm ci && node --test scripts/*.test.ts scripts/*/*.test.ts   # リリースの 
 
 ## 版
 
-gasho-hub の版は `go/internal/version/version.go` の `var Version = "x.y.z"` の行です（`scripts/version.ts` が読み書きする）。1.x で、TS 版（npm の 0.x）の続きです。プルリクエストでは版を変えません。リリースのときに `scripts/release.ts` が書いて、main にコミットし、`hub-v<版>` の tag を付けます。
+gasho-hub の版は `go/internal/version/version.go` の `var Version = "x.y.z"` の行です（`scripts/version.ts` が読み書きする）。1.x で、TS 版（npm の 0.x）の続きです。プルリクエストでは版を変えません。リリースのときに `scripts/release.ts` がビルドの前に書き込み（コミットはしない）、元にしたコミットに `hub-v<版>` の tag を付けます。main には何も push しないので、main のソースの版は古いままです（tag が優先）。
 
 x.y は Gasho のアプリで揃えます（系列。4rtofl/Gasho.Epic#6）。系列は 4rtofl/Gasho.Epic の `versions.json`（`{"series": "1.3", "issue": 6}`：揃える x.y と、その系列にした Gasho.Epic の Issue）にあり、リリースの plan が `https://raw.githubusercontent.com/4rtofl/Gasho.Epic/main/versions.json` から読みます。環境変数 `GASHO_VERSIONS_URL` に URL かファイルを渡すと、そこから読みます（手元で plan を試すとき）。
 
@@ -34,20 +34,25 @@ tag がまだ無いときは、ソースの版で出します（x.y が系列と
 
 ## リリース
 
-`.github/workflows/release.yml`（workflow_dispatch で始める）が、main から出します。
+`.github/workflows/release.yml`（workflow_dispatch で始める。4rtofl/Gasho の Worker が 15 分ごとに起動する）が、main の先頭ではなく、4rtofl/Gasho.Epic の main の submodule `Gasho.Hub` が指すコミット（gitlink）から出します（4rtofl/Gasho.Epic#232）。main にマージしたプルリクエストは、それを取り込む Gasho.Epic のプルリクエストがマージされて gitlink が進んだときに出ます。
 
-1. plan：系列（上の「版」）と、前の tag からリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める
+gitlink は `https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub` の `.sha` から読みます（`GH_TOKEN` か `GITHUB_TOKEN` があれば付ける）。環境変数 `GASHO_GITLINK_URL` に http(s) の URL か `file:` の URL（中身は 40 桁の sha か `{"sha": "..."}`）を渡すと、そこから読みます（手元で plan を試すとき）。
+
+- gitlink が読めない、またはこのリポジトリのコミットでない：plan が止まり、何も出さない
+- 前の tag が gitlink の祖先でない（gitlink が前の tag より古いとき。切り替えのときなど）：何も出さずに成功で終わり、次の起動でまた見る
+- tag を push したのにリリースを出せなかった版があれば、gitlink より先に、その tag から出す
+
+1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める
 2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64）の runner で gasho-hub を静的に（cgo を使わずに）ビルドする（`scripts/native.ts`）
-3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、版のコミットと tag を push し、artifact attestations を付けて GitHub Releases に出す
+3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、gitlink のコミットに tag を付けて tag だけを push し、artifact attestations を付けて GitHub Releases に出す
 
 Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release にします。`https://gasho.4rtofl.org/hub/`（`infra/install` の Worker）は、最新のリリースの `install.sh` と `latest.json` を出し、版ごとのファイルを GitHub Releases に渡します。pre-release は `latest` に出ません。
 
 要るもの（人が用意する）：
 
-- `RELEASE_DEPLOY_KEY`（Secrets）：main に版のコミットと tag を push するための、書き込みのできるデプロイキーの秘密鍵。ruleset でデプロイキーに main への直接の push を許す
 - `HUB_PRERELEASE`（Variables）：最初は `true`。TS 版からの切り替えを確かめたら外す
 
-リリースの文には、前のリリースからマージしたプルリクエストを並べます。プルリクエストの本文に「## リリースの文」の節があれば、その中身を「## お知らせ」に写します（上げる人に知らせること：開けるポート、先に通る版など）。
+リリースの文には、gitlink を進めた Gasho.Epic のプルリクエスト（わかるとき）と、前のリリースからマージしたプルリクエストを並べます。プルリクエストの本文に「## リリースの文」の節があれば、その中身を「## お知らせ」に写します（上げる人に知らせること：開けるポート、先に通る版など）。
 
 ## 画面
 
