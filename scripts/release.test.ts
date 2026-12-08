@@ -1,10 +1,12 @@
-// What a release says (release.ts): node --test scripts/
+// What a release says, and what it is made from (release.ts): node --test scripts/
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { nextVersion, notesSection, parseSeries, readSeries, releaseNotes } from "./release.ts";
+import { pathToFileURL } from "node:url";
+import { gitlinkSource, GITLINK_URL, makePlan, nextVersion, notesSection, parseGitlink, parseSeries, readGitlink, readSeries, releaseNotes, type PlanDeps } from "./release.ts";
 
 test("the section under ## リリースの文 of a pull request's description is read up to the next heading", () => {
   assert.equal(notesSection(null), "");
@@ -79,4 +81,185 @@ test("versions.json is read from a URL or a file, and one that cannot be read or
   fs.writeFileSync(file, '{"series": "2.0", "issue": 15}\n');
   assert.deepEqual(await readSeries(file), { series: "2.0", issue: 15 });
   await assert.rejects(readSeries(path.join(dir, "none.json")), /ENOENT/);
+});
+
+test("a release tells the pull request of Gasho.Epic that moved the gitlink, when it is known", () => {
+  const epic = { number: 211, title: "submodule を進める" };
+  assert.equal(releaseNotes("1.0.0", undefined, [], undefined, epic), "gasho-hub 1.0.0（最初の公開）\n\n4rtofl/Gasho.Epic#211 submodule を進める から出した。\n");
+  assert.equal(
+    releaseNotes("1.0.5", "1.0.4", [{ number: 3, title: "直す", labels: [] }], undefined, epic),
+    "gasho-hub 1.0.4 → 1.0.5（修正）\n\n4rtofl/Gasho.Epic#211 submodule を進める から出した。\n\n## マージした PR\n\n- #3 直す\n",
+  );
+});
+
+const SHA = "2715093b527c054625a5e3e92fc3d84d2c29eb87";
+
+test("the gitlink is read from GASHO_GITLINK_URL (an http(s) URL with the token, or a file: URL), or from Gasho.Epic's main", async () => {
+  const saved = { url: process.env.GASHO_GITLINK_URL, gh: process.env.GH_TOKEN, github: process.env.GITHUB_TOKEN };
+  try {
+    delete process.env.GASHO_GITLINK_URL;
+    assert.equal(gitlinkSource(), GITLINK_URL);
+    assert.equal(GITLINK_URL, "https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub");
+    process.env.GASHO_GITLINK_URL = "file:///tmp/gitlink";
+    assert.equal(gitlinkSource(), "file:///tmp/gitlink");
+
+    assert.equal(parseGitlink(`${SHA}\n`), SHA);
+    assert.equal(parseGitlink(JSON.stringify({ name: "Gasho.Hub", type: "submodule", sha: SHA })), SHA);
+    for (const bad of ["", "main", "{", "{}", '{"sha": "abc"}', SHA.slice(1)]) assert.throws(() => parseGitlink(bad), /gitlink/, bad);
+
+    const seen: [string, Record<string, string>][] = [];
+    const get = async (url: string, headers: Record<string, string>) => {
+      seen.push([url, headers]);
+      return JSON.stringify({ sha: SHA });
+    };
+    delete process.env.GH_TOKEN;
+    delete process.env.GITHUB_TOKEN;
+    assert.equal(await readGitlink("https://example.test/contents/Gasho.Hub", get), SHA);
+    assert.equal(seen[0]?.[1].Authorization, undefined);
+    process.env.GITHUB_TOKEN = "t1";
+    await readGitlink("https://example.test/contents/Gasho.Hub", get);
+    assert.equal(seen[1]?.[1].Authorization, "Bearer t1");
+    process.env.GH_TOKEN = "t0";
+    await readGitlink("https://example.test/contents/Gasho.Hub", get);
+    assert.equal(seen[2]?.[1].Authorization, "Bearer t0");
+    await assert.rejects(readGitlink("https://example.test/x", async () => {
+      throw new Error("404 Not Found");
+    }), /404/);
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-gitlink-"));
+    const file = path.join(dir, "gitlink");
+    fs.writeFileSync(file, `${SHA}\n`);
+    assert.equal(await readGitlink(pathToFileURL(file).href), SHA);
+    fs.writeFileSync(file, JSON.stringify({ sha: SHA }));
+    assert.equal(await readGitlink(pathToFileURL(file).href), SHA);
+    await assert.rejects(readGitlink(pathToFileURL(path.join(dir, "none")).href), /ENOENT/);
+    await assert.rejects(readGitlink(file), /not an http\(s\) or file: URL/);
+  } finally {
+    for (const [k, v] of [["GASHO_GITLINK_URL", saved.url], ["GH_TOKEN", saved.gh], ["GITHUB_TOKEN", saved.github]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+/** A repository with gasho-hub's version file, where commits and tags are made as main and the release make them. */
+function repo() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-plan-"));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  git("init", "--quiet", "--initial-branch=main");
+  // The release.ts of these rules (it reads GASHO_GITLINK_URL), on every commit after the first.
+  fs.mkdirSync(path.join(root, "scripts"));
+  fs.writeFileSync(path.join(root, "scripts/release.ts"), "process.env.GASHO_GITLINK_URL;\n");
+  const write = (file: string, text: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), text);
+  };
+  const commit = (file: string, text: string, message: string) => {
+    write(file, text);
+    git("add", "--all");
+    git("commit", "--quiet", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  return { root, git, commit };
+}
+
+function deps(root: string, gitlink: string | (() => Promise<string>), published: string[], pulls: string[] = []): PlanDeps {
+  return {
+    root,
+    gitlink: typeof gitlink === "string" ? async () => gitlink : gitlink,
+    series: async () => ({ series: "1.3", issue: 6 }),
+    published: () => published,
+    pulls: (range) => {
+      pulls.push(range);
+      return [{ number: 7, title: "直す", labels: [] }];
+    },
+    epic: () => ({ number: 211, title: "submodule を進める" }),
+  };
+}
+
+test("the plan releases from the gitlink, not from the head of main", async () => {
+  const { root, git, commit } = repo();
+  const tagged = commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  git("tag", "hub-v1.3.0");
+  const fixed = commit("go/internal/hub/hub.go", "package hub // fixed\n", "直す (#7)");
+  const docs = commit("docs/a.md", "a\n", "書く");
+
+  // A pull request merged into main, with the gitlink still on the tag: nothing.
+  assert.deepEqual(await makePlan(deps(root, tagged, ["1.3.0"])), { base: tagged, ref: tagged });
+
+  // The gitlink moved to a commit with a change: z goes up, from that commit (not main's head), with its range.
+  const ranges: string[] = [];
+  const plan = await makePlan(deps(root, fixed, ["1.3.0"], ranges));
+  assert.deepEqual(plan, {
+    base: fixed,
+    ref: fixed,
+    release: { from: "1.3.0", version: "1.3.1", tag: "hub-v1.3.1", bump: "patch", why: "修正", pulls: [7], series: { series: "1.3", issue: 6 }, epic: { number: 211, title: "submodule を進める" } },
+  });
+  assert.deepEqual(ranges, [`hub-v1.3.0..${fixed}`]);
+  assert.notEqual(plan.base, docs);
+
+  // Moved on past what goes into a release only: nothing.
+  git("tag", "hub-v1.3.1", fixed);
+  assert.deepEqual(await makePlan(deps(root, docs, ["1.3.0", "1.3.1"])), { base: docs, ref: docs });
+});
+
+test("a last tag that is not an ancestor of the gitlink releases nothing, and the plan ends well", async () => {
+  const { root, git, commit } = repo();
+  const old = commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  git("tag", "hub-v1.3.0");
+  commit("go/internal/hub/hub.go", "package hub\n", "直す");
+  git("tag", "hub-v1.3.1");
+  // The gitlink is behind the last tag (as while moving to these rules).
+  assert.deepEqual(await makePlan(deps(root, old, ["1.3.0", "1.3.1"])), { base: old, ref: old });
+  // Off its line altogether.
+  git("checkout", "--quiet", "-b", "other", old);
+  const off = commit("go/cmd/x.go", "package main\n", "ほか");
+  assert.deepEqual(await makePlan(deps(root, off, ["1.3.0", "1.3.1"])), { base: off, ref: off });
+});
+
+test("a tag without a published release is published first, alone, from the tag", async () => {
+  const { root, git, commit } = repo();
+  commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  git("tag", "hub-v1.3.0");
+  const fixed = commit("go/internal/hub/hub.go", "package hub\n", "直す");
+  git("tag", "hub-v1.3.1");
+  const more = commit("go/internal/hub/more.go", "package hub\n", "足す");
+  assert.deepEqual(await makePlan(deps(root, more, ["1.3.0"])), { base: more, ref: "hub-v1.3.1", pending: "hub-v1.3.1" });
+  assert.notEqual(fixed, more);
+});
+
+test("without its first tag, the version in the gitlink's source is released", async () => {
+  const { root, commit } = repo();
+  const first = commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  commit("go/internal/version/version.go", 'var Version = "1.3.5"\n', "main の先");
+  const plan = await makePlan(deps(root, first, []));
+  assert.equal(plan.ref, first);
+  assert.equal(plan.release?.version, "1.3.0");
+  assert.equal(plan.release?.bump, "first");
+});
+
+test("a gitlink that cannot be read, or is not a commit here, stops the plan", async () => {
+  const { root, commit } = repo();
+  commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  await assert.rejects(makePlan(deps(root, async () => {
+    throw new Error("404 Not Found");
+  }, [])), /gitlink of Gasho.Hub could not be read .*nothing is released: 404/);
+  await assert.rejects(makePlan(deps(root, "0".repeat(40), [])), /is not a commit of this repository/);
+});
+
+test("a gitlink from before releases were made from it releases nothing, and the plan ends well", async () => {
+  const { root, git, commit } = repo();
+  const before = commit("scripts/release.ts", "// commits the version to main\n", "前のしくみ");
+  commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  git("tag", "hub-v1.3.0");
+  const changed = commit("go/internal/hub/hub.go", "package hub\n", "直す");
+  // The release.ts of before is still there: nothing, even with a change.
+  assert.deepEqual(await makePlan(deps(root, changed, ["1.3.0"])), { base: changed, ref: changed });
+  assert.deepEqual(await makePlan(deps(root, before, [])), { base: before, ref: before });
+  // None at all is not one of these rules either.
+  fs.rmSync(path.join(root, "scripts/release.ts"));
+  const none = commit("go/cmd/x.go", "package main\n", "消す");
+  assert.deepEqual(await makePlan(deps(root, none, ["1.3.0"])), { base: none, ref: none });
+  const now = commit("scripts/release.ts", "process.env.GASHO_GITLINK_URL;\n", "このしくみ");
+  assert.equal((await makePlan(deps(root, now, ["1.3.0"]))).release?.version, "1.3.1");
 });
