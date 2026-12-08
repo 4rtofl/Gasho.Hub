@@ -629,6 +629,105 @@ func TestTheKindsOfNotificationOnTheHomeAreToldToEveryBrowserAndKept(t *testing.
 	}
 }
 
+func TestAChatIsLaunchedOnlyByAGashoDaemonThatKnowsItsProfileAndIsMarkedForTheBrowsers(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("1.24.0")
+	differ, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	differ.next("snapshot")
+	differ.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}})
+	differ.send(map[string]any{"type": "ping"})
+	differ.next("pong")
+	result := func(requestID string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("command.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+	answer := func(launch map[string]any, requestID string) {
+		t.Helper()
+		daemon.send(map[string]any{"type": "command.result", "requestId": launch["requestId"], "result": map[string]any{"ok": true}})
+		if r := result(requestID); r["ok"] != true {
+			t.Fatalf("result: %v", r)
+		}
+	}
+	browser.send(map[string]any{"type": "defaultEffort.set", "requestId": "d", "effort": "high"})
+	browser.next("server")
+	differ.next("server")
+	daemon.next("launch.defaults")
+	browser.next("server.result")
+	chat := map[string]any{"type": "session.launch", "requestId": "a", "machine": machine, "cwd": "/home/rg/.gasho/chats/c1", "profile": "chat"}
+
+	// A gasho-daemon that does not tell its profiles would start an ordinary session: the chat is not relayed.
+	browser.send(chat)
+	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、チャットを起動できません。gasho-daemon を更新してください。" {
+		t.Fatalf("old gasho-daemon: %v", r)
+	}
+
+	// The profiles it tells reach the browsers, those this Gasho server does not know too, each once.
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "profiles": []any{"chat", "later", 3, "", "chat"}})
+	m := browser.next("machine")["machine"].(map[string]any)
+	if got, _ := json.Marshal(m["profiles"]); string(got) != `["chat","later"]` {
+		t.Fatalf("profiles: %s", got)
+	}
+	differ.next("machine")
+
+	// A profile that is not one is refused before anything else.
+	chat["requestId"], chat["profile"] = "b", "later"
+	browser.send(chat)
+	if r := result("b"); r["error"] != "起動の設定の指定が正しくありません。" {
+		t.Fatalf("unknown profile: %v", r)
+	}
+
+	// A chat goes to gasho-daemon with its profile and, as every launch does, the default effort; the audit log names it.
+	chat["requestId"], chat["profile"] = "c", "chat"
+	browser.send(chat)
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "/home/rg/.gasho/chats/c1 [profile: chat] [effort: high] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	differ.next("event")
+	launch := daemon.next("session.launch")
+	if launch["profile"] != "chat" || launch["effort"] != "high" || launch["cwd"] != "/home/rg/.gasho/chats/c1" {
+		t.Fatalf("relayed: %v", launch)
+	}
+	answer(launch, "c")
+
+	// What the browser chose is kept.
+	chat["requestId"], chat["effort"], chat["model"] = "d", "low", "sonnet"
+	browser.send(chat)
+	browser.next("event")
+	differ.next("event")
+	if launch := daemon.next("session.launch"); launch["profile"] != "chat" || launch["effort"] != "low" || launch["model"] != "sonnet" {
+		t.Fatalf("chosen: %v", launch)
+	} else {
+		answer(launch, "d")
+	}
+
+	// A launch without a profile goes as it did.
+	browser.send(map[string]any{"type": "session.launch", "requestId": "e", "machine": machine, "cwd": "/home/rg"})
+	browser.next("event")
+	differ.next("event")
+	if launch := daemon.next("session.launch"); launch["profile"] != nil || launch["effort"] != "high" {
+		t.Fatalf("ordinary: %v", launch)
+	} else {
+		answer(launch, "e")
+	}
+
+	// The mark gasho-daemon puts on a chat's session reaches every browser, in the whole machine and in a diff.
+	chatSession := map[string]any{"sessionId": "s1", "cwd": "/home/rg/.gasho/chats/c1", "status": "idle", "managed": true, "profile": "chat"}
+	ordinary := map[string]any{"sessionId": "s2", "cwd": "/home/rg", "status": "idle", "managed": true}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{chatSession, ordinary}})
+	sessions := browser.next("machine")["machine"].(map[string]any)["sessions"].([]any)
+	if len(sessions) != 2 || sessions[0].(map[string]any)["profile"] != "chat" || sessions[1].(map[string]any)["profile"] != nil {
+		t.Fatalf("machine: %v", sessions)
+	}
+	changed := differ.next("machine.sessions")["sessions"].([]any)
+	if len(changed) != 2 || changed[0].(map[string]any)["profile"] != "chat" || changed[1].(map[string]any)["profile"] != nil {
+		t.Fatalf("machine.sessions: %v", changed)
+	}
+}
+
 func TestAModelOfAnAgentsListIsSentOnlyToAGashoDaemonThatListsThem(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, _ := h.registered("1.11.0")

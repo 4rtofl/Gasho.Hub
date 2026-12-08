@@ -30,14 +30,20 @@ const (
 	// An agent's list of models, and the effort levels of one of them.
 	maxAgentModels  = 50
 	maxAgentEfforts = 10
+	// The profiles a gasho-daemon launches sessions with, and the length of one.
+	maxProfiles = 20
+	maxProfile  = 40
 )
 
 var (
-	models          = []string{"default", "opus", "fable", "sonnet", "haiku"}
-	efforts         = []string{"low", "medium", "high", "xhigh", "max"}
-	features        = []string{"model", "effort", "ultracode", "files"}
-	agentKinds      = []string{"claude", "codex"}
-	notifyKinds     = []string{"done", "permission", "idle", "error"}
+	models      = []string{"default", "opus", "fable", "sonnet", "haiku"}
+	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
+	features    = []string{"model", "effort", "ultracode", "files"}
+	agentKinds  = []string{"claude", "codex"}
+	notifyKinds = []string{"done", "permission", "idle", "error"}
+	// sessionProfiles are the settings a session can be launched with (session.launch's profile): "chat" for a chat that
+	// belongs to no folder (4rtofl/Gasho.Epic#176).
+	sessionProfiles = []string{"chat"}
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	agentOperations = []string{"model", "effort", "ultracode", "files", "fork", "background", "skills", "shell"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
@@ -769,6 +775,34 @@ func featuresOf(v any) any {
 	return seen
 }
 
+// profilesOf is the profiles a gasho-daemon launches sessions with (capabilities' profiles), each once: the strings of
+// the list, those this Gasho server does not know too (a browser may), or undefined for what is not a list.
+func profilesOf(v any) any {
+	list, ok := array(v)
+	if !ok {
+		return undefined
+	}
+	seen := []any{}
+	for _, p := range list {
+		if s, ok := str(p); ok && s != "" && jsLen(s) <= maxProfile && len(seen) < maxProfiles && !slices.Contains(seen, p) {
+			seen = append(seen, s)
+		}
+	}
+	return seen
+}
+
+// stringsOf is the strings of a list.
+func stringsOf(v any) []string {
+	list, _ := array(v)
+	out := []string{}
+	for _, x := range list {
+		if s, ok := str(x); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func viaError(cmd any) string {
 	via := get(cmd, "via")
 	if !defined(via) {
@@ -856,6 +890,9 @@ func validateCommand(cmd any) string {
 		}
 		if has("model") && !isModel(v("model")) {
 			return "モデルの指定が正しくありません。"
+		}
+		if has("profile") && !oneOf(v("profile"), sessionProfiles) {
+			return "起動の設定の指定が正しくありません。"
 		}
 		return ""
 	case "folder.create":
