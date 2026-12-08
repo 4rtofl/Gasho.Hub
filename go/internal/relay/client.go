@@ -1040,12 +1040,17 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 		return old("過去の会話を一覧にも開き直しもできません。gasho-daemon を更新してください。")
 	case "permission.answer":
-		if strOr(cmd["decision"]) == "deny" {
-			break
-		}
 		r := undefined
 		if hasMachine {
 			r = h.permissionRequest(machine, get(cmd, "sessionId"), get(cmd, "permissionId"))
+		}
+		// A question whose hook ran out or never reached gasho-daemon (4rtofl/Gasho.Hub#102): Claude Code asks it in
+		// the terminal now, and no answer from Gasho, not even a deny, would reach it. Any reason, known or not.
+		if s, ok := str(get(r, "unanswerable")); ok && s != "" {
+			return unanswerable
+		}
+		if strOr(cmd["decision"]) == "deny" {
+			break
 		}
 		tool := strOr(get(r, "toolName"))
 		if tool == "AskUserQuestion" {

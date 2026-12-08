@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -559,6 +560,96 @@ func TestCommandsAreCheckedRelayedRecordedAndAnswered(t *testing.T) {
 	}
 	if code := daemon.closed(); code != relay.CloseInvalidCredentials {
 		t.Fatalf("daemon closed: %v", code)
+	}
+}
+
+// A question whose hook ran out (or never reached gasho-daemon) is one Claude Code asks in the terminal: gasho-daemon
+// marks it unanswerable, the browsers are told so, and an answer to it from Gasho is refused, not relayed to go
+// nowhere. A question without the mark is answered as before (4rtofl/Gasho.Hub#102, docs/questions.md).
+func TestAQuestionThatCanNoLongerBeAnsweredFromGashoIsToldAndItsAnswersAreRefused(t *testing.T) {
+	h := start(t)
+	machine, daemon, old, cookie := h.registered("1.27.2")
+	browser, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	browser.next("snapshot")
+	browser.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}})
+	browser.send(map[string]any{"type": "ping"})
+	browser.next("pong")
+	question := func(unanswerable any) map[string]any {
+		q := map[string]any{
+			"id": "p1", "toolName": "AskUserQuestion", "input": "{}", "at": 1000, "summary": "どちら？",
+			"questions": []any{map[string]any{"question": "どちら？", "options": []any{map[string]any{"label": "赤"}, map[string]any{"label": "青"}}}},
+		}
+		if unanswerable != nil {
+			q["unanswerable"] = unanswerable
+		}
+		return q
+	}
+	asking := func(q map[string]any) {
+		t.Helper()
+		daemon.send(map[string]any{"type": "sessions", "sessions": []any{map[string]any{
+			"sessionId": "s1", "cwd": "/x", "status": "waiting", "managed": true, "terminal": "Bobert-s1", "permissionRequests": []any{q},
+		}}})
+	}
+	told := func(m map[string]any) any {
+		return m["sessions"].([]any)[0].(map[string]any)["permissionRequests"].([]any)[0].(map[string]any)["unanswerable"]
+	}
+	answer := func(id string, decision string) {
+		browser.send(map[string]any{"type": "permission.answer", "requestId": id, "machine": machine, "sessionId": "s1",
+			"permissionId": "p1", "decision": decision, "answers": []any{map[string]any{"picked": []any{0}}}})
+	}
+
+	// Without the mark (an older gasho-daemon), an answer goes to gasho-daemon as before.
+	asking(question(nil))
+	if u := told(old.next("machine")["machine"].(map[string]any)); u != nil {
+		t.Fatalf("machine: %v", u)
+	}
+	browser.next("machine.sessions")
+	answer("a", "allow")
+	browser.next("event")
+	relayed := daemon.next("permission.answer")
+	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": true}})
+	if r := browser.next("command.result"); r["requestId"] != "a" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("answered: %v", r)
+	}
+
+	// Marked: told as it is, to the browsers that take the whole machine and to those that take what changed.
+	asking(question("expired"))
+	if u := told(old.next("machine")["machine"].(map[string]any)); u != "expired" {
+		t.Fatalf("machine: %v", u)
+	}
+	changed := browser.next("machine.sessions")
+	if u := told(changed); u != "expired" {
+		t.Fatalf("machine.sessions: %v", u)
+	}
+	// With the name of the session's terminal, for the screen to say how to answer there.
+	if s := changed["sessions"].([]any)[0].(map[string]any); s["terminal"] != "Bobert-s1" {
+		t.Fatalf("terminal: %v", s)
+	}
+	// Any answer, a deny too, is refused and not relayed or recorded.
+	for i, decision := range []string{"allow", "always", "deny"} {
+		id := "b" + strconv.Itoa(i)
+		answer(id, decision)
+		r := browser.next("command.result", "event")
+		if r["type"] != "command.result" || r["requestId"] != id || r["result"].(map[string]any)["error"] != "この質問は Gasho から答えられなくなりました。端末で答えてください。" {
+			t.Fatalf("%s: %v", decision, r)
+		}
+	}
+
+	// A reason this gasho-hub does not know refuses it too; an empty one does not.
+	asking(question("later"))
+	browser.next("machine.sessions")
+	answer("c", "allow")
+	if r := browser.next("command.result"); r["result"].(map[string]any)["ok"] != false {
+		t.Fatalf("later: %v", r)
+	}
+	asking(question(""))
+	browser.next("machine.sessions")
+	browser.send(map[string]any{"type": "permission.answer", "requestId": "d", "machine": machine, "sessionId": "s1",
+		"permissionId": "p1", "decision": "deny", "message": "やめて"})
+	browser.next("event")
+	// The first answer gasho-daemon gets since the one answered before: none of those refused reached it.
+	if relayed := daemon.next("permission.answer"); relayed["message"] != "やめて" {
+		t.Fatalf("relayed: %v", relayed)
 	}
 }
 
