@@ -56,6 +56,11 @@ const (
 	worktreeRemoveTimeout = 150 * time.Second
 	cloneTimeout          = 630 * time.Second
 	stopTimeout           = 60 * time.Second
+	// gasho-daemon waits up to 10 seconds for the URL of a login, 30 for a login to finish with the code given, 60 for
+	// a change of the default account (Codex's app-server is started again), and 15 for the rest.
+	accountTimeout        = 20 * time.Second
+	loginCodeTimeout      = 40 * time.Second
+	defaultAccountTimeout = 70 * time.Second
 	// UsageWait is how long a read of a working server's plan usage is waited for.
 	UsageWait = 100 * time.Second
 	// presenceTTL is how long a page said to be on screen is taken to be, without hearing from it.
@@ -149,6 +154,8 @@ type pendingCommand struct {
 	client          *conn
 	clientRequestID any
 	machine         any
+	// kind is the command's type.
+	kind string
 }
 
 type presence struct {

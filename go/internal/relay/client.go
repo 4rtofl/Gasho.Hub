@@ -194,7 +194,8 @@ var commandTypes = []string{
 	"session.launch", "session.input", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
 	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "file.write",
-	"worktree.remove", "daemon.update",
+	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
+	"account.logout", "account.default.set",
 }
 
 func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
@@ -516,6 +517,12 @@ func commandTimeout(t string) time.Duration {
 		return cloneTimeout
 	case "worktree.remove":
 		return worktreeRemoveTimeout
+	case "account.login.start", "account.login.cancel", "account.logout":
+		return accountTimeout
+	case "account.login.code":
+		return loginCodeTimeout
+	case "account.default.set":
+		return defaultAccountTimeout
 	}
 	return requestTimeout
 }
@@ -578,7 +585,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 		h.broadcast(map[string]any{"type": "event", "event": event})
 	}
 	rid := newID()
-	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine}
+	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t}
 	h.commands[rid] = pc
 	h.after(commandTimeout(t), func() {
 		if h.commands[rid] == pc {
@@ -657,6 +664,9 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			return jsString(y)
 		}
 		return ""
+	}
+	if isAccountCommand(s("type")) {
+		return h.accountSummary(machine, cmd)
 	}
 	switch s("type") {
 	case "file.write":
@@ -867,6 +877,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("スキルの候補を出せません。gasho-daemon を更新してください。")
+	case "account.login.start", "account.login.code", "account.login.cancel", "account.logout", "account.default.set":
+		if !known || truthy(mf("canManageAccounts")) {
+			return ""
+		}
+		return old(accountsTooOld)
 	case "session.history", "session.resume":
 		if !known || truthy(mf("canResume")) {
 			return ""
