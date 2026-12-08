@@ -23,8 +23,16 @@ func (h *Hub) onClientConnect(c *conn) error {
 	if err != nil {
 		return err
 	}
-	operations, err := store.RecentOperations(h.ctx, now())
-	if err != nil {
+	var operations []any
+	var sentAt any = undefined
+	if c.latestOperations {
+		if operations, err = store.LatestOperations(h.ctx); err != nil {
+			return err
+		}
+		if sentAt, err = store.SentTimes(h.ctx, now()); err != nil {
+			return err
+		}
+	} else if operations, err = store.RecentOperations(h.ctx, now()); err != nil {
 		return err
 	}
 	plugins, err := h.pluginInfos()
@@ -45,6 +53,7 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"notifications", notifications,
 		"events", h.withToolHooks(kept),
 		"operations", operations,
+		"sentAt", sentAt,
 		"plugins", plugins,
 		"pluginEvents", h.pluginEvents(),
 		"catalog", h.catalog(),

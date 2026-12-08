@@ -25,7 +25,12 @@ func TestTheRecordsOfOperationsAreReadThroughTheirIndex(t *testing.T) {
 	if _, err := hubdb.Migrate(ctx, migrations.All); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{operationsSince, latestOperations} {
+	for q, want := range map[string]string{
+		operationsSince:  "USING INDEX events_event (event>? AND event<?)",
+		latestOperations: "USING INDEX events_event (event>? AND event<?)",
+		// In the order of the index: no sorting.
+		sentSince: "USING INDEX events_event (event=? AND at>?)",
+	} {
 		steps, err := db.Select[struct {
 			ID      int64  `db:"id"`
 			Parent  int64  `db:"parent"`
@@ -39,7 +44,7 @@ func TestTheRecordsOfOperationsAreReadThroughTheirIndex(t *testing.T) {
 		for _, s := range steps {
 			plan = append(plan, s.Detail)
 		}
-		if !strings.Contains(strings.Join(plan, "; "), "USING INDEX events_event (event>? AND event<?)") {
+		if got := strings.Join(plan, "; "); !strings.Contains(got, want) || q == sentSince && strings.Contains(got, "TEMP B-TREE") {
 			t.Errorf("%s: %v", q, plan)
 		}
 	}
