@@ -27,7 +27,7 @@ export type SessionProfile = "chat";
 
 ## 既定の model と effort
 
-チャットの起動も、ふつうの起動と同じに扱います。ブラウザーが `model`・`effort` を付けていればそれを使い、無ければ（Claude Code の起動では）gasho-hub の既定（`defaultModel`・`defaultEffort`）を付けて送ります。Codex の起動に既定を付けないのも同じです。
+チャットの起動も、ふつうの起動と同じに扱います。ブラウザーが `model`・`effort` を付けていればそれを使い、無ければ（Claude Code の起動では）gasho-hub の既定（`defaultModel`・`defaultEffort`）を付けて送ります。Codex と Antigravity の起動に既定を付けないのも同じです。
 
 ## protocol の置き場と反映の手順
 
