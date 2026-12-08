@@ -37,6 +37,7 @@ var (
 	efforts         = []string{"low", "medium", "high", "xhigh", "max"}
 	features        = []string{"model", "effort", "ultracode", "files"}
 	agentKinds      = []string{"claude", "codex"}
+	notifyKinds     = []string{"done", "permission", "idle", "error"}
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	agentOperations = []string{"model", "effort", "ultracode", "files", "fork", "background", "skills", "shell"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
