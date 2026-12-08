@@ -68,8 +68,9 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			kept[i] = store.TokenDay{Day: d.Day, Tokens: d.Tokens}
 			told[i] = []any{d.Day, d.Tokens}
 		}
-		// Without days, it only forgets old ones, which changes nothing most of the time (as MarkRead).
-		if err := store.SaveTokenDays(h.ctx, id, kept, now()); err != nil {
+		// Without days, it only forgets old ones, which changes nothing most of the time (as MarkRead): only a failure
+		// tells how writes go. With days, it writes them, and its working ends the failures of token_days.
+		if err := store.SaveTokenDays(h.ctx, id, kept, now()); err != nil || len(kept) > 0 {
 			h.kept("token_days", err)
 		}
 		h.broadcast(map[string]any{"type": "token.days.update", "machine": id, "days": told})

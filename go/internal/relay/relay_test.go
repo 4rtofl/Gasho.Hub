@@ -664,11 +664,20 @@ func TestTheRelayGoesOnWhileHubDbCannotBeWritten(t *testing.T) {
 		t.Fatalf("kept: %d %v", kept, err)
 	}
 
-	// Once a write works again (another page connects), browsers hear that it is over.
+	// A write of one table that works (another page connects: devices) does not end the failures of the others.
 	h.failWrites(false)
 	if _, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}}); err != nil {
 		t.Fatal(err)
 	}
+	browser.notSent("server")
+	// Once each table that failed is written again, browsers hear that it is over.
+	daemon, _ = h.dial("/ws/daemon", nil)
+	daemon.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": "1.7.0"})
+	daemon.next("welcome")
+	daemon.send(map[string]any{"type": "token.days", "days": []any{[]any{time.Now().Format("2006-01-02"), 43}}})
+	browser.next("token.days.update")
+	browser.notSent("server")
+	daemon.send(map[string]any{"type": "hook", "event": map[string]any{"sessionId": "s1", "event": "Stop", "at": 2000, "summary": "終わりました"}})
 	if s := browser.next("server")["server"].(map[string]any); s["dbWriteFailed"] != nil {
 		t.Fatalf("server: %v", s)
 	}

@@ -29,7 +29,7 @@ func TestFailingWritesAreLoggedOnceAMinuteAtMost(t *testing.T) {
 		if c.at != 0 {
 			line, tell = w.failed(c.at, "events", full)
 		} else {
-			line, tell = w.worked()
+			line, tell = w.worked("events")
 		}
 		if line != c.line || tell != c.tell {
 			t.Errorf("%d: %q %v", i, line, tell)
@@ -37,5 +37,45 @@ func TestFailingWritesAreLoggedOnceAMinuteAtMost(t *testing.T) {
 	}
 	if w.info() != nil {
 		t.Errorf("info: %v", w.info())
+	}
+}
+
+// A write that works ends only the failures of its own table: on a full disk an UPDATE in place can work while an
+// INSERT fails, and the failures shown are not to come and go with it. They end, and browsers are told so, once each
+// table that failed is written again; since is when the writes still failing began.
+func TestAWriteThatWorksEndsOnlyTheFailuresOfItsTable(t *testing.T) {
+	full := errors.New("database or disk is full")
+	var w dbWrites
+	if line, tell := w.failed(1_000, "events", full); line == "" || !tell {
+		t.Fatalf("events: %q %v", line, tell)
+	}
+	// Another table that works, and one that begins to fail.
+	if line, tell := w.worked("devices"); line != "" || tell {
+		t.Fatalf("devices: %q %v", line, tell)
+	}
+	if line, tell := w.failed(2_000, "notifications", errors.New("disk I/O error")); line != "" || !tell {
+		t.Fatalf("notifications: %q %v", line, tell)
+	}
+	if got := w.info(); got["since"] != int64(1_000) || got["at"] != int64(2_000) || got["error"] != "disk I/O error" {
+		t.Fatalf("info: %v", got)
+	}
+	// The events are written again: the notifications still fail, since they began.
+	if line, tell := w.worked("events"); line != "" || tell {
+		t.Fatalf("events again: %q %v", line, tell)
+	}
+	if got := w.info(); got["since"] != int64(2_000) || got["at"] != int64(2_000) {
+		t.Fatalf("info: %v", got)
+	}
+	if line, tell := w.failed(3_000, "notifications", full); line != "" || tell {
+		t.Fatalf("notifications again: %q %v", line, tell)
+	}
+	if got := w.info(); got["since"] != int64(2_000) || got["at"] != int64(3_000) || got["error"] != "database or disk is full" {
+		t.Fatalf("info: %v", got)
+	}
+	if line, tell := w.worked("notifications"); line != "hub.db: writes work again (2 more failed before)" || !tell {
+		t.Fatalf("all again: %q %v", line, tell)
+	}
+	if w.info() != nil {
+		t.Fatalf("info: %v", w.info())
 	}
 }
