@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -362,6 +363,92 @@ func TestHooksOfToolsAreGivenWhileTheRelayRunsButNotKept(t *testing.T) {
 	if got := names(again["operations"]); !slices.Equal(got, []string{"Gasho:session.input"}) {
 		t.Fatalf("snapshot.operations after a restart: %v", got)
 	}
+}
+
+// A screen that asks for the latest operations only (?operations=latest) is sent 20 of them, and the times of the
+// instructions of 48 hours (sentAt): counted as the screen counts them (sentTrend of Gasho.Web), they are what it
+// counted among the operations of 48 hours, which a screen that does not ask is still sent (4rtofl/Gasho.Epic#45).
+func TestAScreenThatAsksForTheLatestOperationsCountsTheInstructionsFromTheirTimes(t *testing.T) {
+	h := start(t)
+	machine, _, _, cookie := h.registered("0.41.0")
+	const hour = 3_600_000
+	base := time.Now().UnixMilli()
+	add := func(event string, at int64) {
+		t.Helper()
+		if err := store.AddEvent(h.ctx, map[string]any{"machine": machine, "sessionId": "s1", "event": event, "at": at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var inputs []int64
+	// One too old to count, one of the 24 hours before, then six of the last 24 hours.
+	for _, ago := range []int64{50 * hour, 30 * hour, 23*hour + 30*60_000, 21 * hour, 15 * hour, 9 * hour, 3 * hour, hour} {
+		add("Gasho:session.input", base-ago)
+		if ago < 48*hour {
+			inputs = append(inputs, base-ago)
+		}
+	}
+	for i := range int64(30) {
+		add("Gasho:session.rename", base-50*60_000+i*60_000)
+	}
+	add("Stop", base-10*60_000)
+
+	snapshot := func(path string) map[string]any {
+		t.Helper()
+		p, err := h.dial(path, http.Header{"Cookie": {cookie}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.next("snapshot")
+	}
+	whole, latest := snapshot("/ws/client"), snapshot("/ws/client?operations=latest")
+
+	all := whole["operations"].([]any)
+	if _, has := whole["sentAt"]; has || len(all) != 37 {
+		t.Fatalf("a screen that does not ask: %d operations, sentAt %v", len(all), whole["sentAt"])
+	}
+	if got := latest["operations"].([]any); !reflect.DeepEqual(got, all[len(all)-20:]) {
+		t.Fatalf("the latest operations: %v", got)
+	}
+	var sentAt []int64
+	for _, at := range latest["sentAt"].([]any) {
+		sentAt = append(sentAt, int64(at.(float64)))
+	}
+	if !slices.Equal(sentAt, inputs) {
+		t.Fatalf("sentAt: %v, want %v", sentAt, inputs)
+	}
+
+	var counted []int64
+	for _, e := range all {
+		if e := e.(map[string]any); e["event"] == "Gasho:session.input" {
+			counted = append(counted, int64(e["at"].(float64)))
+		}
+	}
+	// At the snapshot, and as the screen's clock goes on (the steps move with it).
+	for _, now := range []int64{base, base + 90*60_000, base + 5*hour} {
+		trend, previous := sentTrend(counted, now)
+		if gotTrend, gotPrevious := sentTrend(sentAt, now); gotTrend != trend || gotPrevious != previous {
+			t.Errorf("at +%dms: %v %d, counted among the operations %v %d", now-base, gotTrend, gotPrevious, trend, previous)
+		}
+	}
+	if trend, previous := sentTrend(sentAt, base); trend != [12]int{1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1} || previous != 1 {
+		t.Errorf("counted: %v %d", trend, previous)
+	}
+}
+
+// sentTrend is sentTrend of Gasho.Web's home screen: the instructions of the last 24 hours in twelve 2-hour steps,
+// and those of the 24 hours before.
+func sentTrend(sent []int64, now int64) (trend [12]int, previous int) {
+	const hour = 3_600_000
+	start := now - 24*hour
+	for _, at := range sent {
+		switch {
+		case at >= start && at < now:
+			trend[(at-start)/(2*hour)]++
+		case at >= now-48*hour && at < start:
+			previous++
+		}
+	}
+	return trend, previous
 }
 
 // registered is a working server said hello and a browser connected, both registered.

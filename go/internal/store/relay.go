@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
+	"slices"
 	"time"
 
 	"go.laravel.com/db"
@@ -265,6 +266,35 @@ func RecentOperations(ctx context.Context, now int64) ([]any, error) {
 		}
 	}
 	return reversed(rows), nil
+}
+
+// LatestOperations is the latest 20 records of operations, oldest first: what a screen that counts the instructions
+// from SentTimes is sent instead of RecentOperations.
+func LatestOperations(ctx context.Context) ([]any, error) {
+	rows, err := db.Select[string](ctx, latestOperations, minOperations)
+	if err != nil {
+		return nil, err
+	}
+	return reversed(rows), nil
+}
+
+// sentSince is the times of the instructions sent from Gasho since a time, the latest first, read from the index
+// events_event alone.
+const sentSince = "SELECT at FROM events WHERE event = 'Gasho:session.input' AND at >= ? ORDER BY at DESC, id DESC LIMIT ?"
+
+// SentTimes is the times of the instructions sent from Gasho (Gasho:session.input) of the last 48 hours, the latest
+// 2000 at most, oldest first: the instructions a screen counted among the records of RecentOperations, without the
+// records. Empty, not nil, when there are none.
+func SentTimes(ctx context.Context, now int64) ([]int64, error) {
+	rows, err := db.Select[int64](ctx, sentSince, now-operationsMs, maxOperations)
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(rows)
+	if rows == nil {
+		rows = []int64{}
+	}
+	return rows, nil
 }
 
 // AddNotification keeps a notification (one with the same id is replaced).
