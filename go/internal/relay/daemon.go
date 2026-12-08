@@ -1,9 +1,12 @@
 package relay
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"slices"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
 
@@ -29,14 +32,18 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	m["lastSeen"] = now()
 	switch t {
 	case "sessions":
-		if !isSessionList(msg["sessions"]) {
+		sessions, leftOut, ok := sessionsOf(msg["sessions"])
+		if !ok {
 			return nil
 		}
-		m["sessions"] = msg["sessions"]
-		if err := store.SaveMachine(h.ctx, m); err != nil {
-			return err
+		// A working server tells its sessions again on every change: the same left out are logged once.
+		if leftOut != h.leftOutSessions[id] {
+			if leftOut > 0 {
+				hublog.Logf("%s: left out %d session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+			}
+			h.leftOutSessions[id] = leftOut
 		}
-		h.broadcastMachine(id)
+		return h.takeSessions(id, m, sessions)
 	case "memory":
 		if memory := get(msg, "memory"); isMemory(memory) {
 			h.memory[id] = memory
@@ -71,12 +78,19 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			kept[i] = store.TokenDay{Day: d.Day, Tokens: d.Tokens}
 			told[i] = []any{d.Day, d.Tokens}
 		}
-		if err := store.SaveTokenDays(h.ctx, id, kept, now()); err != nil {
-			return err
+		// Without days, it only forgets old ones, which changes nothing most of the time (as MarkRead): only a failure
+		// tells how writes go. With days, it writes them, and its working ends the failures of token_days.
+		if err := store.SaveTokenDays(h.ctx, id, kept, now()); err != nil || len(kept) > 0 {
+			h.kept("token_days", err)
 		}
 		h.broadcast(map[string]any{"type": "token.days.update", "machine": id, "days": told})
 	case "transcript.append":
-		h.broadcast(obj("type", "transcript.append", "machine", id, "sessionId", get(msg, "sessionId"), "entries", get(msg, "entries")))
+		entries, leftOut := transcriptEntriesOf(get(msg, "entries"))
+		h.logLeftOutEntries(id, get(msg, "sessionId"), leftOut)
+		if leftOut > 0 {
+			msg["entries"] = entries
+		}
+		h.transcriptAppend(id, msg)
 	case "capabilities":
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
@@ -174,7 +188,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	delete(h.followsHub, device.ID)
 	m := h.machines[device.ID]
 	if m == nil {
-		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}}
+		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}, "sessionsSeq": int64(0)}
 		h.machines[device.ID] = m
 		h.order = append(h.order, device.ID)
 	}
@@ -185,12 +199,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// Said again by its capabilities and plugin.status; an update that ended with the restart is over.
 	delete(m, "update")
 	delete(m, "pluginApi")
-	if err := store.SaveMachine(h.ctx, m); err != nil {
-		return err
-	}
-	if err := store.TouchDevice(h.ctx, device.ID, now()); err != nil {
-		return err
-	}
+	h.kept("machines", store.SaveMachine(h.ctx, m))
+	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
@@ -281,7 +291,8 @@ func isSubscriptionType(s string) bool {
 	return true
 }
 
-// transcriptPage relays a page of a transcript to the browser that asked for it, without decoding its entries.
+// transcriptPage relays a page of a transcript to the browser that asked for it, its entries as they came (those left
+// out aside).
 func (h *Hub) transcriptPage(id string, raw map[string]json.RawMessage) {
 	var rid string
 	if json.Unmarshal(raw["requestId"], &rid) != nil {
@@ -306,9 +317,42 @@ func (h *Hub) transcriptPage(id string, raw map[string]json.RawMessage) {
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
-		pairs = append(pairs, k, raw[k])
+		v := raw[k]
+		if k == "entries" {
+			var leftOut int
+			v, leftOut = keptEntries(v)
+			h.logLeftOutEntries(id, req.sessionID, leftOut)
+		}
+		pairs = append(pairs, k, v)
 	}
 	h.sendBytes(req.client, object(pairs...))
+}
+
+// keptEntries is a page's entries without those transcriptEntriesOf leaves out, each as it came, and how many it left
+// out. What is not a list is kept as it is. A page (up to 16 MB) is decoded once; it is split into the bytes of each
+// entry only when one is left out.
+func keptEntries(raw json.RawMessage) (json.RawMessage, int) {
+	var entries []any
+	if json.Unmarshal(raw, &entries) != nil || entries == nil {
+		return raw, 0
+	}
+	var list []json.RawMessage
+	if !slices.ContainsFunc(entries, func(e any) bool { return !isTranscriptEntry(e) }) || json.Unmarshal(raw, &list) != nil {
+		return raw, 0
+	}
+	kept := make([][]byte, 0, len(list))
+	for i, e := range list {
+		if isTranscriptEntry(entries[i]) {
+			kept = append(kept, e)
+		}
+	}
+	return slices.Concat([]byte("["), bytes.Join(kept, []byte(",")), []byte("]")), len(list) - len(kept)
+}
+
+func (h *Hub) logLeftOutEntries(id string, sessionID any, leftOut int) {
+	if leftOut > 0 {
+		hublog.Logf("%s: left out %d entr(ies) of session %s without the fields an entry must have", strOr(get(h.machines[id], "name")), leftOut, jsString(sessionID))
+	}
 }
 
 func (h *Hub) onHook(id string, msg map[string]any) error {
@@ -318,8 +362,10 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 	}
 	event := boundedHook(ev.(map[string]any))
 	event["machine"] = id
-	if err := store.AddEvent(h.ctx, event); err != nil {
-		return err
+	if slices.Contains(toolHookEvents, event["event"]) {
+		h.keepToolHook(event)
+	} else {
+		h.kept("events", store.AddEvent(h.ctx, event))
 	}
 	h.broadcast(map[string]any{"type": "event", "event": event})
 	sessionID := strOr(event["sessionId"])
@@ -347,9 +393,7 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 	if !h.gate.pass(id, event, made, func(string) bool { return lastUnread }) || made == nil {
 		return nil
 	}
-	if err := store.AddNotification(h.ctx, made); err != nil {
-		return err
-	}
+	h.kept("notifications", store.AddNotification(h.ctx, made))
 	h.broadcast(map[string]any{"type": "notification", "notification": made})
 	if h.src.Notify == nil {
 		return nil
@@ -371,6 +415,31 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 	return nil
 }
 
+// toolHookEvents are the hooks of tools. They are most of the hooks there are, and of use only while recent (what a
+// session is working on, the plugins' useSessionActivity), so they are kept in memory rather than in hub.db, and are
+// gone once gasho-hub restarts (4rtofl/Gasho.Epic#44).
+var toolHookEvents = []any{"PreToolUse", "PostToolUse", "PostToolUseFailure"}
+
+// keepToolHook keeps a hook of a tool among the latest recentEvents.
+func (h *Hub) keepToolHook(event map[string]any) {
+	h.toolHooks = append(h.toolHooks, event)
+	if len(h.toolHooks) > recentEvents {
+		h.toolHooks = slices.Delete(h.toolHooks, 0, len(h.toolHooks)-recentEvents)
+	}
+}
+
+// withToolHooks is the latest recentEvents of the events of hub.db (oldest first) and the hooks of tools kept, by
+// their time; of one time, those of hub.db first.
+func (h *Hub) withToolHooks(kept []any) []any {
+	all := append(slices.Clip(kept), h.toolHooks...)
+	slices.SortStableFunc(all, func(a, b any) int {
+		x, _ := finite(get(a, "at"))
+		y, _ := finite(get(b, "at"))
+		return cmp.Compare(x, y)
+	})
+	return all[max(0, len(all)-recentEvents):]
+}
+
 func (h *Hub) onDaemonClose(c *conn) error {
 	if !h.daemonConns[c] {
 		return nil
@@ -387,9 +456,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		m["lastSeen"] = now()
 		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
 		delete(m, "pluginApi")
-		if err := store.SaveMachine(h.ctx, m); err != nil {
-			return err
-		}
+		h.kept("machines", store.SaveMachine(h.ctx, m))
 		h.broadcastMachine(id)
 	}
 	h.forgetMemory(id)

@@ -83,9 +83,7 @@ func (h *Hub) onTerminalClientMessage(c *conn, t string, msg map[string]any) err
 		}
 		h.send(daemon, map[string]any{"type": "terminal.resize", "terminal": id, "cols": cols, "rows": rows})
 	case "terminal.close", "terminal.end":
-		if err := h.terminalAudit(term, "Gasho:"+t); err != nil {
-			return err
-		}
+		h.terminalAudit(term, "Gasho:"+t)
 		h.send(daemon, map[string]any{"type": t, "terminal": id})
 		if t == "terminal.close" || !term.opened {
 			// Closed: nothing more goes to the browser. Ended: gasho-daemon tells every terminal of the shell
@@ -149,9 +147,7 @@ func (h *Hub) terminalOpen(c *conn, msg map[string]any) error {
 	plugin, _ := str(get(msg, "plugin"))
 	term := &terminal{id: newID(), client: c, requestID: rid, machine: machine, sessionID: sessionID, plugin: plugin}
 	h.terminals[term.id] = term
-	if err := h.terminalAudit(term, "Gasho:terminal.open"); err != nil {
-		return err
-	}
+	h.terminalAudit(term, "Gasho:terminal.open")
 	h.after(requestTimeout, func() {
 		if h.terminals[term.id] == term && !term.opened {
 			delete(h.terminals, term.id)
@@ -187,7 +183,7 @@ func (h *Hub) terminalRefused(id any) (string, error) {
 }
 
 // terminalAudit records an open, close or end of a terminal in the operations log: never what is typed.
-func (h *Hub) terminalAudit(term *terminal, event string) error {
+func (h *Hub) terminalAudit(term *terminal, event string) {
 	name := term.plugin
 	if e, ok := h.pluginEntry(term.plugin); ok {
 		name = e.Name()
@@ -197,7 +193,7 @@ func (h *Hub) terminalAudit(term *terminal, event string) error {
 	if cwd, ok := str(get(session, "cwd")); ok && cwd != "" {
 		where = jsSlice(cwd, 300)
 	}
-	return h.audit(map[string]any{
+	h.audit(map[string]any{
 		"machine": term.machine, "sessionId": term.sessionID, "event": event, "at": now(),
 		"summary": fmt.Sprintf("%s：%s (by %s via %s)", name, where, term.client.device, term.plugin),
 	})

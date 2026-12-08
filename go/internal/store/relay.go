@@ -1,8 +1,9 @@
 package store
 
-// What the relay keeps: working servers as last seen, events (hook events and the records of operations),
-// notifications, the tokens of each day, and the names given to worktrees. JSON values are as JavaScript has them
-// (decoded into any: map[string]any, []any, float64, string, bool, nil), and are kept as JSON.stringify writes them.
+// What the relay keeps: working servers as last seen, events (hook events, but those of tools, and the records of
+// operations), notifications, the tokens of each day, and the names given to worktrees. JSON values are as JavaScript
+// has them (decoded into any: map[string]any, []any, float64, string, bool, nil), and are kept as JSON.stringify writes
+// them.
 
 import (
 	"bytes"
@@ -10,6 +11,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
+	"slices"
 	"time"
 
 	"go.laravel.com/db"
@@ -239,8 +241,12 @@ func reversed(rows []string) []any {
 	return out
 }
 
-// operation is the records of what the Gasho server was asked to do (relayed commands name their events Gasho:...).
-const operation = "json_extract(data, '$.event') GLOB 'Gasho:*'"
+// The records of what the Gasho server was asked to do (relayed commands name their events Gasho:...), read through
+// the index events_event: those since a time, and the latest.
+const (
+	operationsSince  = "SELECT data FROM events WHERE event GLOB 'Gasho:*' AND at >= ? ORDER BY at DESC, id DESC LIMIT ?"
+	latestOperations = "SELECT data FROM events WHERE event GLOB 'Gasho:*' ORDER BY at DESC, id DESC LIMIT ?"
+)
 
 const (
 	operationsMs  = 48 * 3_600_000
@@ -250,17 +256,45 @@ const (
 
 // RecentOperations is the records of operations of the last 48 hours, or the latest 20 when fewer, oldest first.
 func RecentOperations(ctx context.Context, now int64) ([]any, error) {
-	rows, err := db.Select[string](ctx, "SELECT data FROM events WHERE at >= ? AND "+operation+" ORDER BY at DESC, id DESC LIMIT ?",
-		now-operationsMs, maxOperations)
+	rows, err := db.Select[string](ctx, operationsSince, now-operationsMs, maxOperations)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) < minOperations {
-		if rows, err = db.Select[string](ctx, "SELECT data FROM events WHERE "+operation+" ORDER BY at DESC, id DESC LIMIT ?", minOperations); err != nil {
+		if rows, err = db.Select[string](ctx, latestOperations, minOperations); err != nil {
 			return nil, err
 		}
 	}
 	return reversed(rows), nil
+}
+
+// LatestOperations is the latest 20 records of operations, oldest first: what a screen that counts the instructions
+// from SentTimes is sent instead of RecentOperations.
+func LatestOperations(ctx context.Context) ([]any, error) {
+	rows, err := db.Select[string](ctx, latestOperations, minOperations)
+	if err != nil {
+		return nil, err
+	}
+	return reversed(rows), nil
+}
+
+// sentSince is the times of the instructions sent from Gasho since a time, the latest first, read from the index
+// events_event alone.
+const sentSince = "SELECT at FROM events WHERE event = 'Gasho:session.input' AND at >= ? ORDER BY at DESC, id DESC LIMIT ?"
+
+// SentTimes is the times of the instructions sent from Gasho (Gasho:session.input) of the last 48 hours, the latest
+// 2000 at most, oldest first: the instructions a screen counted among the records of RecentOperations, without the
+// records. Empty, not nil, when there are none.
+func SentTimes(ctx context.Context, now int64) ([]int64, error) {
+	rows, err := db.Select[int64](ctx, sentSince, now-operationsMs, maxOperations)
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(rows)
+	if rows == nil {
+		rows = []int64{}
+	}
+	return rows, nil
 }
 
 // AddNotification keeps a notification (one with the same id is replaced).

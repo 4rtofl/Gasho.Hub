@@ -27,6 +27,12 @@ type conn struct {
 	// machine is the working server's id once it said hello; device is the browser's.
 	machine string
 	device  string
+	// latestOperations is a browser that asked for the latest operations only (/ws/client?operations=latest): it counts
+	// the instructions from the times of them it is sent (sentAt). A screen that does not ask counts them among the
+	// operations, and is sent those of 48 hours (4rtofl/Gasho.Epic#45).
+	latestOperations bool
+	// sessionDiffs: the browser said it takes machine.sessions (sessions.go).
+	sessionDiffs bool
 
 	mu      sync.Mutex
 	queue   []out
@@ -158,6 +164,7 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 			return
 		}
 		c.device = device.ID
+		c.latestOperations = r.URL.Query().Get("operations") == "latest"
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

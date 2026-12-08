@@ -14,19 +14,25 @@ import (
 // ---- browsers ----
 
 func (h *Hub) onClientConnect(c *conn) error {
-	if err := store.TouchDevice(h.ctx, c.device, now()); err != nil {
-		return err
-	}
+	h.kept("devices", store.TouchDevice(h.ctx, c.device, now()))
 	notifications, err := store.RecentNotifications(h.ctx, 100)
 	if err != nil {
 		return err
 	}
-	events, err := store.RecentEvents(h.ctx, 200)
+	kept, err := store.RecentEvents(h.ctx, recentEvents)
 	if err != nil {
 		return err
 	}
-	operations, err := store.RecentOperations(h.ctx, now())
-	if err != nil {
+	var operations []any
+	var sentAt any = undefined
+	if c.latestOperations {
+		if operations, err = store.LatestOperations(h.ctx); err != nil {
+			return err
+		}
+		if sentAt, err = store.SentTimes(h.ctx, now()); err != nil {
+			return err
+		}
+	} else if operations, err = store.RecentOperations(h.ctx, now()); err != nil {
 		return err
 	}
 	plugins, err := h.pluginInfos()
@@ -45,8 +51,9 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"type", "snapshot",
 		"machines", h.machineList(),
 		"notifications", notifications,
-		"events", events,
+		"events", h.withToolHooks(kept),
 		"operations", operations,
+		"sentAt", sentAt,
 		"plugins", plugins,
 		"pluginEvents", h.pluginEvents(),
 		"catalog", h.catalog(),
@@ -120,6 +127,9 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 		return nil, err
 	}
 	info["agentDefaults"] = agentDefaults
+	if failed := h.writes.info(); failed != nil {
+		info["dbWriteFailed"] = failed
+	}
 	return info, nil
 }
 
@@ -253,6 +263,13 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		h.send(c, map[string]any{"type": "pong"})
 	case "presence":
 		h.presence[c] = &presence{visible: isTrue(msg["visible"]), at: now()}
+	case "features":
+		list, _ := array(get(msg, "features"))
+		c.sessionDiffs = slices.Contains(list, any("machine.sessions"))
+	case "machine.get":
+		if m := h.machines[strOr(get(msg, "machine"))]; m != nil {
+			h.send(c, map[string]any{"type": "machine", "machine": m})
+		}
 	case "push.subscribe", "push.unsubscribe":
 		var err error
 		if t == "push.subscribe" && h.src.PushSubscribe != nil {
@@ -274,6 +291,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 				h.sendBytes(x, out)
 			}
 		}
+	case "transcript.watch":
+		h.transcriptWatch(c, msg)
 	case "transcript.get":
 		h.transcriptGet(c, msg)
 	case "git.graph.get":
@@ -293,8 +312,9 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			}
 			ids = append(ids, s)
 		}
+		// Marking what was not kept changes nothing, and works on a full disk: only a failure tells how writes go.
 		if err := store.MarkRead(h.ctx, ids); err != nil {
-			return err
+			h.kept("notifications", err)
 		}
 		h.broadcast(map[string]any{"type": "notification.read", "ids": ids})
 	case "latest.check":
@@ -327,9 +347,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 				"machine": "", "sessionId": "", "event": "Gasho:hub.update", "at": now(),
 				"summary": fmt.Sprintf("Gasho サーバー %s → %s (by %s)", version.Version, to, c.device),
 			}
-			if err := store.AddEvent(h.ctx, event); err != nil {
-				return err
-			}
+			h.kept("events", store.AddEvent(h.ctx, event))
 			h.broadcast(map[string]any{"type": "event", "event": event})
 		}
 		h.serverResult(c, rid, result)
@@ -640,9 +658,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 			"machine": machineID, "sessionId": sessionID, "event": "Gasho:" + t, "at": now(),
 			"summary": h.summaryOf(machineID, cmd) + " (by " + c.device + ")",
 		}
-		if err := store.AddEvent(h.ctx, event); err != nil {
-			return err
-		}
+		h.kept("events", store.AddEvent(h.ctx, event))
 		h.broadcast(map[string]any{"type": "event", "event": event})
 	}
 	rid := newID()
@@ -1029,6 +1045,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 func (h *Hub) onClientClose(c *conn) {
 	h.removeClient(c)
 	delete(h.presence, c)
+	delete(h.watching, c)
 	for id, x := range h.commands {
 		if x.client == c {
 			delete(h.commands, id)
@@ -1078,6 +1095,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.removeClient(c)
 			h.close(c, CloseUnauthorized, "registration revoked")
 			delete(h.presence, c)
+			delete(h.watching, c)
 			h.onPluginClientClose(c)
 			h.onTerminalClientClose(c)
 		}

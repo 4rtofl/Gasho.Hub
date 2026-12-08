@@ -237,9 +237,10 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 		return err
 	}
 	appCtx := application.Context(context.Background())
-	// Old rows are forgotten as the server starts, and every hour after (Timers).
+	// Old rows are forgotten as the server starts, and every hour after (Timers). They may wait: on a full disk, the
+	// Gasho server starts all the same.
 	if err := store.Prune(appCtx, auth.NowMs()); err != nil {
-		return err
+		hublog.Logf("hub.db: cannot forget old rows: %v", err)
 	}
 	devices, err := db.SelectOne[int64](appCtx, "SELECT count(*) FROM devices")
 	if err != nil {
