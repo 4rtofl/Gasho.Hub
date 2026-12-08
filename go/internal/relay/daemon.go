@@ -33,11 +33,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		if !isSessionList(msg["sessions"]) {
 			return nil
 		}
-		m["sessions"] = msg["sessions"]
-		if err := store.SaveMachine(h.ctx, m); err != nil {
-			return err
-		}
-		h.broadcastMachine(id)
+		return h.takeSessions(id, m, msg["sessions"].([]any))
 	case "memory":
 		if memory := get(msg, "memory"); isMemory(memory) {
 			h.memory[id] = memory
@@ -175,7 +171,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	delete(h.followsHub, device.ID)
 	m := h.machines[device.ID]
 	if m == nil {
-		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}}
+		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}, "sessionsSeq": int64(0)}
 		h.machines[device.ID] = m
 		h.order = append(h.order, device.ID)
 	}

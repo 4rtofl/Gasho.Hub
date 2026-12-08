@@ -225,6 +225,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 	}
 	for _, m := range machines {
 		id := m["id"].(string)
+		m["sessionsSeq"] = int64(0)
 		h.machines[id] = m
 		h.order = append(h.order, id)
 	}

@@ -508,6 +508,96 @@ func TestWhatWorkingServersTellReachesTheBrowsers(t *testing.T) {
 	}
 }
 
+func TestBrowsersThatTakeThemAreToldOnlyTheSessionsThatChanged(t *testing.T) {
+	h := start(t)
+	machine, daemon, whole, cookie := h.registered("1.10.0")
+	browser, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if m := browser.next("snapshot")["machines"].([]any)[0].(map[string]any); m["sessionsSeq"] != float64(0) {
+		t.Fatalf("snapshot: %v", m)
+	}
+	browser.send(map[string]any{"type": "features", "features": []any{"machine.sessions", "later"}})
+	browser.send(map[string]any{"type": "ping"})
+	browser.next("pong")
+	kept := func() string {
+		t.Helper()
+		s, err := db.SelectOne[string](h.ctx, "SELECT sessions FROM machines WHERE id = ?", machine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	session := func(id, status string, tokens int) map[string]any {
+		return map[string]any{"sessionId": id, "cwd": "/x", "status": status, "tokens": map[string]any{"input": tokens}, "tokenHours": []any{[]any{0, map[string]any{"input": tokens}}}}
+	}
+	type told struct {
+		seq      float64
+		ids      []any
+		sessions []string
+	}
+	diff := func(want told) {
+		t.Helper()
+		got := browser.next("machine.sessions")
+		var sessions []string
+		for _, s := range got["sessions"].([]any) {
+			b, _ := json.Marshal(s)
+			sessions = append(sessions, string(b))
+		}
+		if got["machine"] != machine || got["seq"] != want.seq || len(got["ids"].([]any)) != len(want.ids) || len(sessions) != len(want.sessions) {
+			t.Fatalf("machine.sessions: %v, want %v", got, want)
+		}
+		for i := range want.ids {
+			if got["ids"].([]any)[i] != want.ids[i] {
+				t.Fatalf("ids: %v, want %v", got["ids"], want.ids)
+			}
+		}
+		for i := range want.sessions {
+			if !strings.Contains(sessions[i], want.sessions[i]) {
+				t.Fatalf("sessions: %v, want %v", sessions, want.sessions)
+			}
+		}
+		// The other browser gets the whole machine, as it did.
+		if m := whole.next("machine")["machine"].(map[string]any); m["sessionsSeq"] != want.seq || len(m["sessions"].([]any)) != len(want.ids) {
+			t.Fatalf("machine: %v", m)
+		}
+	}
+
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session("s1", "busy", 1), session("s2", "idle", 5)}})
+	diff(told{1, []any{"s1", "s2"}, []string{`"sessionId":"s1"`, `"sessionId":"s2"`}})
+	if s := kept(); !strings.Contains(s, `"s2"`) {
+		t.Fatalf("kept: %s", s)
+	}
+
+	// Only the tokens: the session that changed, and nothing written.
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session("s1", "busy", 2), session("s2", "idle", 5)}})
+	diff(told{2, []any{"s1", "s2"}, []string{`"input":2`}})
+	if s := kept(); !strings.Contains(s, `"input":1`) {
+		t.Fatalf("tokens alone were written: %s", s)
+	}
+
+	// The same list again is no change; a state, and a session gone, are written at once with the latest tokens.
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session("s1", "busy", 2), session("s2", "idle", 5)}})
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session("s1", "idle", 3)}})
+	diff(told{3, []any{"s1"}, []string{`"status":"idle"`}})
+	if s := kept(); !strings.Contains(s, `"input":3`) || strings.Contains(s, `"s2"`) {
+		t.Fatalf("kept: %s", s)
+	}
+	// A list in another order is told by its ids alone.
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session("s2", "idle", 5), session("s1", "idle", 3)}})
+	diff(told{4, []any{"s2", "s1"}, []string{`"sessionId":"s2"`}})
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session("s1", "idle", 3), session("s2", "idle", 5)}})
+	diff(told{5, []any{"s1", "s2"}, nil})
+
+	// Asked for again (a browser that missed one), the whole machine; a page that connects later gets it in its snapshot.
+	browser.send(map[string]any{"type": "machine.get", "machine": machine})
+	if m := browser.next("machine")["machine"].(map[string]any); m["sessionsSeq"] != float64(5) || len(m["sessions"].([]any)) != 2 {
+		t.Fatalf("machine.get: %v", m)
+	}
+	later, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if m := later.next("snapshot")["machines"].([]any)[0].(map[string]any); m["sessionsSeq"] != float64(5) || len(m["sessions"].([]any)) != 2 {
+		t.Fatalf("snapshot: %v", m)
+	}
+}
+
 // The TypeScript gasho-hub exits at once on SIGTERM: once the Gasho server stops, browsers are told of nothing more,
 // not even of a working server whose connection was cut first (hub.test.ts:819, its restart).
 func TestNothingIsSentOnceTheRelayStops(t *testing.T) {
