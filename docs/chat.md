@@ -38,3 +38,12 @@ protocol の型の正は、今も Gasho.Daemon の `protocol/schema/protocol.ts`
 3. **Gasho.Hub**：gasho-hub は型を持たず、受けたメッセージを JSON のまま扱う。素通しの項目は変えなくても届くが、検証（`check.go` の `validateCommand`）・起動の可否（`client.go` の `unsupported`）・capabilities の写し（`daemon.go` の `capabilities`）に関わる項目は gasho-hub にも足し、この `docs/` に中継の決まりを書いて試験で確かめる
 
 3 つのリポジトリで同じ名前と形にし、形を変えるときは Gasho.Epic の Issue で決めてから入れます。
+
+## プラグインからの再開と起こし（プラグイン API 1.24）
+
+記録の消えたチャットをプラグインが続きから開けるよう、plugin-sdk に `useResumeSession` を足し、プラグイン API を 1.24 にしました（4rtofl/Gasho.Epic#209、4rtofl/Gasho.Hub#96）。gasho-hub が受け付けるプラグインの `api` は 1.24 までです（`go/internal/plugins/manifest.go` の `API`）。
+
+- `useResumeSession` は `session.resume` を、休止したセッションを起こす口は `session.wake` を送ります。形は Gasho の本体の画面が送るものと同じ（`{ type, machine, sessionId }`）で、`via` は付きません
+- 新しい権限はありません。送れるのは権限 `session.launch` を持つプラグインだけで、それを確かめるのは `useLaunchSession` と同じくブラウザー（Gasho.Web の plugin-sdk）です。gasho-hub はプラグインから来たかを区別せず、本体の画面からの `session.resume`・`session.wake` と同じに検証し、gasho-daemon へ送ります
+- `session.resume` は、`capabilities` に `canResume` を言わない gasho-daemon には送らずに断ります。待つ長さは `session.launch` と同じです。結果（再開したセッションの `sessionId` か、`ok: false` と `error`）は gasho-daemon の言うとおりに返します
+- 試験は `relay_test.go` の `TestASessionIsResumedAndWokenThroughTheRelay` と、`manifest_test.go` の api 1.24 の受け付けです
