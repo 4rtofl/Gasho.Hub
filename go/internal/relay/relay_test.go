@@ -762,6 +762,111 @@ func TestAModelOfAnAgentsListIsSentOnlyToAGashoDaemonThatListsThem(t *testing.T)
 	}
 }
 
+// Antigravity (4rtofl/Gasho.Epic#79) is launched as Codex is: only on a gasho-daemon that says it can, since an older one
+// would launch Claude Code in its place, and without Claude Code's defaults, which are not its own.
+func TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("1.24.0")
+	result := func(requestID string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("command.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+	for id, m := range map[string]map[string]any{"a": {"type": "defaultModel.set", "model": "opus"}, "b": {"type": "defaultEffort.set", "effort": "high"}} {
+		m["requestId"] = id
+		browser.send(m)
+		browser.next("server.result")
+		daemon.next("launch.defaults")
+	}
+	launch := map[string]any{"type": "session.launch", "requestId": "c", "machine": machine, "cwd": "/home/rg", "agent": "antigravity"}
+
+	// A gasho-daemon that does not tell Antigravity: agy is not installed, or gasho-daemon does not know it.
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "agents": map[string]any{"claude": map[string]any{"status": "available", "canLaunch": true}}})
+	browser.next("machine")
+	browser.send(launch)
+	if r := result("c"); r["error"] != "この working server では Antigravity を使えません。agy を入れて、gasho-daemon を更新してください。" {
+		t.Fatalf("not told: %v", r)
+	}
+	// One that tells it but does not launch it.
+	antigravity := map[string]any{"status": "available", "version": "1.5.26", "operations": []any{"effort", "files", "skills"}}
+	agents := map[string]any{"antigravity": antigravity}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "agents": agents})
+	browser.next("machine")
+	launch["requestId"] = "d"
+	browser.send(launch)
+	if r := result("d"); r["error"] != "この working server の gasho-daemon は古いため、Antigravity のセッションを起動できません。gasho-daemon を更新してください。" {
+		t.Fatalf("cannot launch: %v", r)
+	}
+
+	// One that launches it is sent the launch as the browser asked, without Claude Code's default model and effort.
+	antigravity["canLaunch"] = true
+	antigravity["operations"] = []any{"model", "effort", "files", "skills", "fork"}
+	antigravity["models"] = []any{
+		map[string]any{"id": "gemini-4-neon", "name": "Gemini 4 Neon", "efforts": []any{"low", "medium", "high", "xhigh"}, "defaultEffort": "high"},
+		map[string]any{"id": "gemini-pro-orchestrator", "name": "Gemini Pro Orchestrator", "efforts": []any{}},
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "agents": agents})
+	m := browser.next("machine")["machine"].(map[string]any)
+	if got := jsonText(m["agents"]); got != `{"antigravity":{"canLaunch":true,"models":[{"defaultEffort":"high","efforts":["low","medium","high","xhigh"],"id":"gemini-4-neon","name":"Gemini 4 Neon"},{"efforts":[],"id":"gemini-pro-orchestrator","name":"Gemini Pro Orchestrator"}],"operations":["model","effort","files","skills","fork"],"status":"available","version":"1.5.26"}}` {
+		t.Fatalf("agents: %s", got)
+	}
+	launch["requestId"] = "e"
+	browser.send(launch)
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "/home/rg [antigravity] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	got := daemon.next("session.launch")
+	if got["agent"] != "antigravity" || got["model"] != nil || got["effort"] != nil || got["cwd"] != "/home/rg" {
+		t.Fatalf("relayed: %v", got)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": got["requestId"], "result": map[string]any{"ok": true, "sessionId": "a1"}})
+	if r := result("e"); r["ok"] != true || r["sessionId"] != "a1" {
+		t.Fatalf("result: %v", r)
+	}
+
+	// An input to its session switches the model and the thinking level of the agent's own list.
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{map[string]any{"sessionId": "a1", "cwd": "/home/rg", "status": "idle", "managed": true, "agent": "antigravity", "model": "gemini-4-neon", "agentEffort": "high"}}})
+	browser.next("machine")
+	browser.send(map[string]any{"type": "session.input", "requestId": "f", "machine": machine, "sessionId": "a1", "text": "直して", "agentModel": "gemini-pro-orchestrator", "agentEffort": "low"})
+	browser.next("event")
+	if got := daemon.next("session.input"); got["agentModel"] != "gemini-pro-orchestrator" || got["agentEffort"] != "low" {
+		t.Fatalf("input: %v", got)
+	}
+
+	// Claude Code's launches still start with its defaults.
+	browser.send(map[string]any{"type": "session.launch", "requestId": "g", "machine": machine, "cwd": "/home/rg", "agent": "claude"})
+	browser.next("event")
+	if got := daemon.next("session.launch"); got["model"] != "opus" || got["effort"] != "high" {
+		t.Fatalf("claude: %v", got)
+	}
+
+	// Antigravity can be the default agent, which is kept for every browser.
+	browser.send(map[string]any{"type": "defaultAgent.set", "requestId": "h", "agent": "antigravity"})
+	if s := browser.next("server")["server"].(map[string]any); s["defaultAgent"] != "antigravity" {
+		t.Fatalf("server: %v", s)
+	}
+	browser.next("server.result")
+	other, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := other.next("snapshot")["server"].(map[string]any); s["defaultAgent"] != "antigravity" {
+		t.Fatalf("read again: %v", s)
+	}
+	browser.send(map[string]any{"type": "defaultAgent.set", "requestId": "i", "agent": "gemini"})
+	if r := browser.next("server.result")["result"].(map[string]any); r["error"] != "エージェントの指定が正しくありません。" {
+		t.Fatalf("unknown agent: %v", r)
+	}
+}
+
+func jsonText(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
 func TestWhatWorkingServersTellReachesTheBrowsers(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, cookie := h.registered("0.41.0")

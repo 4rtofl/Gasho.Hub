@@ -22,6 +22,10 @@ const (
 	accountsTooOld = "アカウントを扱えません。gasho-daemon を更新してください。"
 )
 
+// accountAgents are the agents whose accounts Gasho handles. Antigravity is not one: agy keeps its own login
+// (`agy acp --login`), which Gasho neither reads nor carries (4rtofl/Gasho.Epic#79).
+var accountAgents = []string{"claude", "codex"}
+
 // accountCommands are the commands about accounts; each answers with command.result.
 var accountCommands = []string{
 	"account.login.start", "account.login.code", "account.login.cancel", "account.logout", "account.default.set",
@@ -42,7 +46,7 @@ func idOf(v any, max int) (string, bool) {
 func validateAccountCommand(cmd any) string {
 	v := func(k string) any { return get(cmd, k) }
 	agent := func() string {
-		if oneOf(v("agent"), agentKinds) {
+		if oneOf(v("agent"), accountAgents) {
 			return ""
 		}
 		return "エージェントの指定が正しくありません。"
@@ -121,7 +125,7 @@ func machineAccountsOf(v any) any {
 		return undefined
 	}
 	kept := map[string]any{}
-	for _, kind := range agentKinds {
+	for _, kind := range accountAgents {
 		if a := agentAccountsOf(get(v, kind)); defined(a) {
 			kept[kind] = a
 		}

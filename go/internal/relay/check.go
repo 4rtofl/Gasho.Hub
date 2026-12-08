@@ -36,16 +36,26 @@ const (
 )
 
 var (
-	models     = []string{"default", "opus", "fable", "sonnet", "haiku"}
-	efforts    = []string{"low", "medium", "high", "xhigh", "max"}
-	features   = []string{"model", "effort", "ultracode", "files"}
-	agentKinds = []string{"claude", "codex"}
+	models   = []string{"default", "opus", "fable", "sonnet", "haiku"}
+	efforts  = []string{"low", "medium", "high", "xhigh", "max"}
+	features = []string{"model", "effort", "ultracode", "files"}
+	// agentKinds are the agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79).
+	agentKinds = []string{"claude", "codex", "antigravity"}
 	// sessionProfiles are the settings a session can be launched with (session.launch's profile): "chat" for a chat that
 	// belongs to no folder (4rtofl/Gasho.Epic#176).
 	sessionProfiles = []string{"chat"}
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	agentOperations = []string{"model", "effort", "ultracode", "files", "fork", "background", "skills", "shell"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
+	// agentNames are the names, for people, of the agents a session is launched with only on a gasho-daemon that says it
+	// can (AgentInfo.canLaunch): one that does not know the agent would launch Claude Code in its place.
+	agentNames = map[string]string{"codex": "Codex", "antigravity": "Antigravity"}
+	// agentInstallHints are what to do when a working server does not tell such an agent at all: it is not installed,
+	// or gasho-daemon is older than the agent.
+	agentInstallHints = map[string]string{
+		"codex":       "Codex を入れて、gasho-daemon を更新してください。",
+		"antigravity": "agy を入れて、gasho-daemon を更新してください。",
+	}
 )
 
 // oneOf is a string of the list.
