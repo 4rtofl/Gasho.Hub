@@ -697,7 +697,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		if s("model") != "default" {
 			model = tagged("model", "[model: %s]")
 		}
-		return join(s("cwd"), trust, codex, model, tagged("effort", "[effort: %s]"))
+		return join(s("cwd"), trust, codex, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"))
 	case "folder.create":
 		return posixJoin(s("parent"), s("name"))
 	case "repo.clone":
@@ -830,6 +830,13 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 		return updateTooOld
 	case "session.launch":
+		// A gasho-daemon that does not know a profile would start an ordinary session in its place.
+		if profile, ok := str(cmd["profile"]); ok && known && !slices.Contains(stringsOf(mf("profiles")), profile) {
+			if profile == "chat" {
+				return old("チャットを起動できません。gasho-daemon を更新してください。")
+			}
+			return old("この設定でセッションを起動できません。gasho-daemon を更新してください。")
+		}
 		if strOr(cmd["agent"]) == "codex" && known {
 			codex := get(mf("agents"), "codex")
 			if !truthy(codex) {
