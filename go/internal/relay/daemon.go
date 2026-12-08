@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"slices"
 
@@ -42,11 +43,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			}
 			h.leftOutSessions[id] = leftOut
 		}
-		m["sessions"] = sessions
-		if err := store.SaveMachine(h.ctx, m); err != nil {
-			return err
-		}
-		h.broadcastMachine(id)
+		return h.takeSessions(id, m, sessions)
 	case "memory":
 		if memory := get(msg, "memory"); isMemory(memory) {
 			h.memory[id] = memory
@@ -88,7 +85,10 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	case "transcript.append":
 		entries, leftOut := transcriptEntriesOf(get(msg, "entries"))
 		h.logLeftOutEntries(id, get(msg, "sessionId"), leftOut)
-		h.broadcast(obj("type", "transcript.append", "machine", id, "sessionId", get(msg, "sessionId"), "entries", entries))
+		if leftOut > 0 {
+			msg["entries"] = entries
+		}
+		h.transcriptAppend(id, msg)
 	case "capabilities":
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
@@ -186,7 +186,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	delete(h.followsHub, device.ID)
 	m := h.machines[device.ID]
 	if m == nil {
-		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}}
+		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}, "sessionsSeq": int64(0)}
 		h.machines[device.ID] = m
 		h.order = append(h.order, device.ID)
 	}
@@ -357,7 +357,9 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 	}
 	event := boundedHook(ev.(map[string]any))
 	event["machine"] = id
-	if err := store.AddEvent(h.ctx, event); err != nil {
+	if slices.Contains(toolHookEvents, event["event"]) {
+		h.keepToolHook(event)
+	} else if err := store.AddEvent(h.ctx, event); err != nil {
 		return err
 	}
 	h.broadcast(map[string]any{"type": "event", "event": event})
@@ -408,6 +410,31 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 	notify := h.src.Notify
 	go notify(made, label, badge, onScreen)
 	return nil
+}
+
+// toolHookEvents are the hooks of tools. They are most of the hooks there are, and of use only while recent (what a
+// session is working on, the plugins' useSessionActivity), so they are kept in memory rather than in hub.db, and are
+// gone once gasho-hub restarts (4rtofl/Gasho.Epic#44).
+var toolHookEvents = []any{"PreToolUse", "PostToolUse", "PostToolUseFailure"}
+
+// keepToolHook keeps a hook of a tool among the latest recentEvents.
+func (h *Hub) keepToolHook(event map[string]any) {
+	h.toolHooks = append(h.toolHooks, event)
+	if len(h.toolHooks) > recentEvents {
+		h.toolHooks = slices.Delete(h.toolHooks, 0, len(h.toolHooks)-recentEvents)
+	}
+}
+
+// withToolHooks is the latest recentEvents of the events of hub.db (oldest first) and the hooks of tools kept, by
+// their time; of one time, those of hub.db first.
+func (h *Hub) withToolHooks(kept []any) []any {
+	all := append(slices.Clip(kept), h.toolHooks...)
+	slices.SortStableFunc(all, func(a, b any) int {
+		x, _ := finite(get(a, "at"))
+		y, _ := finite(get(b, "at"))
+		return cmp.Compare(x, y)
+	})
+	return all[max(0, len(all)-recentEvents):]
 }
 
 func (h *Hub) onDaemonClose(c *conn) error {

@@ -1,8 +1,9 @@
 package store
 
-// What the relay keeps: working servers as last seen, events (hook events and the records of operations),
-// notifications, the tokens of each day, and the names given to worktrees. JSON values are as JavaScript has them
-// (decoded into any: map[string]any, []any, float64, string, bool, nil), and are kept as JSON.stringify writes them.
+// What the relay keeps: working servers as last seen, events (hook events, but those of tools, and the records of
+// operations), notifications, the tokens of each day, and the names given to worktrees. JSON values are as JavaScript
+// has them (decoded into any: map[string]any, []any, float64, string, bool, nil), and are kept as JSON.stringify writes
+// them.
 
 import (
 	"bytes"
@@ -239,8 +240,12 @@ func reversed(rows []string) []any {
 	return out
 }
 
-// operation is the records of what the Gasho server was asked to do (relayed commands name their events Gasho:...).
-const operation = "json_extract(data, '$.event') GLOB 'Gasho:*'"
+// The records of what the Gasho server was asked to do (relayed commands name their events Gasho:...), read through
+// the index events_event: those since a time, and the latest.
+const (
+	operationsSince  = "SELECT data FROM events WHERE event GLOB 'Gasho:*' AND at >= ? ORDER BY at DESC, id DESC LIMIT ?"
+	latestOperations = "SELECT data FROM events WHERE event GLOB 'Gasho:*' ORDER BY at DESC, id DESC LIMIT ?"
+)
 
 const (
 	operationsMs  = 48 * 3_600_000
@@ -250,13 +255,12 @@ const (
 
 // RecentOperations is the records of operations of the last 48 hours, or the latest 20 when fewer, oldest first.
 func RecentOperations(ctx context.Context, now int64) ([]any, error) {
-	rows, err := db.Select[string](ctx, "SELECT data FROM events WHERE at >= ? AND "+operation+" ORDER BY at DESC, id DESC LIMIT ?",
-		now-operationsMs, maxOperations)
+	rows, err := db.Select[string](ctx, operationsSince, now-operationsMs, maxOperations)
 	if err != nil {
 		return nil, err
 	}
 	if len(rows) < minOperations {
-		if rows, err = db.Select[string](ctx, "SELECT data FROM events WHERE "+operation+" ORDER BY at DESC, id DESC LIMIT ?", minOperations); err != nil {
+		if rows, err = db.Select[string](ctx, latestOperations, minOperations); err != nil {
 			return nil, err
 		}
 	}

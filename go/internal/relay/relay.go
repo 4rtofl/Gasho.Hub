@@ -60,6 +60,9 @@ const (
 	UsageWait = 100 * time.Second
 	// presenceTTL is how long a page said to be on screen is taken to be, without hearing from it.
 	presenceTTL = 60_000
+	// recentEvents is how many of the latest events a browser is given as it connects (snapshot.events), and so how
+	// many hooks of tools are kept (toolHooks).
+	recentEvents = 200
 
 	defaultAgentKey  = "default_agent"
 	defaultEffortKey = "default_effort"
@@ -190,6 +193,9 @@ type Hub struct {
 	seq      uint64
 	holding  string
 	presence map[*conn]*presence
+	// watching is the conversations each page said it shows (transcript.watch), by watchKey; a page not here never
+	// said it, and is sent every transcript.append (watch.go).
+	watching map[*conn]map[string]bool
 	gate     *notificationGate
 	timers   uint64
 	plugins  pluginHub
@@ -201,6 +207,8 @@ type Hub struct {
 	mediaParts map[string]*pendingMedia
 	// terminals are the terminals browsers opened, by their id (terminal.go).
 	terminals map[string]*terminal
+	// toolHooks are the latest hooks of tools, in the order they came: kept here, not in hub.db (daemon.go).
+	toolHooks []any
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -216,7 +224,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		leftOutSessions: map[string]int{},
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
-		presence: map[*conn]*presence{}, gate: newNotificationGate(),
+		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
 		plugins:    newPluginHub(),
 		mediaParts: map[string]*pendingMedia{},
 		terminals:  map[string]*terminal{},
@@ -229,6 +237,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 			hublog.Logf("%s: left out %d kept session(s) without the fields a session must have", strOr(m["name"]), leftOut)
 		}
 		m["sessions"] = sessions
+		m["sessionsSeq"] = int64(0)
 		h.machines[id] = m
 		h.order = append(h.order, id)
 	}
