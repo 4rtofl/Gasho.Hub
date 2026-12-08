@@ -36,3 +36,19 @@ gasho-daemon は、セッションのどれかが変わるたびに、一覧を�
 ## hub.db
 
 トークンの数（`tokens`・`tokenHours`）だけが変わった一覧は、hub.db（`machines.sessions`）に書きません。hub.db の一覧は、マシンがオフラインのあいだと gasho-hub を起動し直した直後に出す写しです。最新のトークンの数は、次の書き込み（ほかの項目の変化か、gasho-daemon の切断）で書かれます。
+
+## 作業の始まり（`work`）
+
+セッションが作業しているあいだ（`status` が `busy`。確認を待つ `waiting` も同じ作業として続く）、gasho-hub はセッションに `work` を付けて送ります（4rtofl/Gasho.Epic#220、4rtofl/Gasho.Hub#100）。画面は、作業の経過時間と、作業を始めてから書いたトークン数（`tokens.output` − `work.outputTokens`）を出し、作業ごとの文言を `sessionId` と `work.startedAt` から選びます。どの画面も、ページを読み直しても、同じ値を受けます。
+
+| フィールド | 意味 |
+|---|---|
+| `work.startedAt` | 作業の始まり（ms。gasho-hub の時計）。gasho-hub がそのセッションを作業中と最初に見た時刻 |
+| `work.outputTokens` | そのときの `tokens.output`。無いときは省く |
+
+- `busy` と `waiting` を行き来しても、`work` は変わりません。`idle`・`unknown` になると `work` を消します。次の作業は、新しい `startedAt` から数えます
+- `work` は gasho-hub が付けるもので、gasho-daemon は送りません。gasho-daemon が送った `work` は、gasho-hub の値で置き換えます
+- 作業の始まりに `tokens` が無いセッションには、`outputTokens` を付けません。Claude Code の `tokens` は、まだ数え終えていないと無く、あとから付いた数を起点にすると前の作業の分が入るためです。その作業のあいだに `tokens` が届いても、付けません。Codex（`agent: "codex"`）の `tokens` は、gasho-daemon がスレッドを見始めてから増えた分の合計で、無いのはまだ何も報告していないときなので、`outputTokens` を 0 にします。`tokens` を持たないエージェントのセッションには付けません
+- `work` は一覧の一部として hub.db（`machines.sessions`）にも書かれ、gasho-hub を起動し直しても、gasho-daemon がつなぎ直しても、作業が続いていれば同じ値を送ります。gasho-daemon が切れているあいだに作業が終わって次が始まったときは、前の作業の値が続きます
+- `work` だけを見て送り分けることはありません。`work` が付くのも消えるのも `status` が変わったときなので、`machine.sessions` の差分にも、`machine` の全体にも載ります
+- 前の版の gasho-hub は `work` を送りません。画面は、`work` が無ければ経過時間とトークン数を出しません

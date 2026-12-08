@@ -1303,3 +1303,105 @@ func TestTranscriptAppendsGoToThePagesThatShowTheConversation(t *testing.T) {
 	added("x")
 	got(again, "x")
 }
+
+// A session at work is told with when its work started and the tokens it had written then (work), the same to every
+// browser and through waiting for an answer and a restart of gasho-hub, until its work ends. docs/sessions.md.
+func TestASessionAtWorkIsToldWhenItsWorkStartedAndItsTokensThen(t *testing.T) {
+	h := start(t)
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
+	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
+	cookie := strings.Split(headers.Get("Set-Cookie"), ";")[0]
+	var daemon, browser *peer
+	connect := func() {
+		t.Helper()
+		browser, _ = h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+		browser.next("snapshot")
+		daemon, _ = h.dial("/ws/daemon", nil)
+		daemon.send(map[string]any{"type": "hello", "machineId": m["deviceId"], "token": m["token"], "daemonVersion": "1.10.0"})
+		daemon.next("welcome")
+		browser.next("machine")
+	}
+	connect()
+	session := func(id, status string, output any, more ...any) map[string]any {
+		s := map[string]any{"sessionId": id, "cwd": "/x", "status": status}
+		if output != nil {
+			s["tokens"] = map[string]any{"input": 1, "output": output, "cacheWrite": 0, "cacheRead": 0}
+		}
+		for i := 0; i+1 < len(more); i += 2 {
+			s[more[i].(string)] = more[i+1]
+		}
+		return s
+	}
+	told := func(m map[string]any) map[string]map[string]any {
+		got := map[string]map[string]any{}
+		for _, s := range m["sessions"].([]any) {
+			s := s.(map[string]any)
+			w, _ := s["work"].(map[string]any)
+			got[s["sessionId"].(string)] = w
+		}
+		return got
+	}
+	send := func(list ...any) map[string]map[string]any {
+		t.Helper()
+		daemon.send(map[string]any{"type": "sessions", "sessions": list})
+		return told(browser.next("machine")["machine"].(map[string]any))
+	}
+	codex := []any{"agent", "codex"}
+
+	// Out of work: no work. Into it: from now, with the tokens written so far; without tokens (Claude Code's not
+	// counted yet) none, and Codex's (none reported yet) from none.
+	work := send(session("s1", "idle", 100), session("s2", "idle", nil), session("s3", "idle", nil, codex...))
+	if work["s1"] != nil || work["s2"] != nil || work["s3"] != nil {
+		t.Fatalf("idle: %v", work)
+	}
+	before := float64(time.Now().UnixMilli())
+	work = send(session("s1", "busy", 100), session("s2", "busy", nil), session("s3", "busy", nil, codex...))
+	started := work["s1"]["startedAt"]
+	if f, _ := started.(float64); f < before || work["s1"]["outputTokens"] != float64(100) {
+		t.Fatalf("busy: %v", work["s1"])
+	}
+	if _, ok := work["s2"]["outputTokens"]; ok || work["s2"]["startedAt"] == nil {
+		t.Fatalf("busy without tokens: %v", work["s2"])
+	}
+	if work["s3"]["outputTokens"] != float64(0) {
+		t.Fatalf("busy, Codex: %v", work["s3"])
+	}
+
+	// The tokens and the waiting are the same work; tokens that come later are not its count's start. A browser that
+	// connects then is told the same.
+	time.Sleep(5 * time.Millisecond)
+	send(session("s1", "busy", 180), session("s2", "busy", 20), session("s3", "busy", 7, codex...))
+	work = send(session("s1", "waiting", 200), session("s2", "busy", 30), session("s3", "busy", 9, codex...))
+	if work["s1"]["startedAt"] != started || work["s1"]["outputTokens"] != float64(100) || work["s3"]["outputTokens"] != float64(0) {
+		t.Fatalf("waiting: %v", work)
+	}
+	if _, ok := work["s2"]["outputTokens"]; ok {
+		t.Fatalf("tokens that came later: %v", work["s2"])
+	}
+	later, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if got := told(later.next("snapshot")["machines"].([]any)[0].(map[string]any)); got["s1"]["startedAt"] != started || got["s1"]["outputTokens"] != float64(100) {
+		t.Fatalf("snapshot: %v", got)
+	}
+
+	// Through a restart of gasho-hub, from the list kept in hub.db, and on as the working server tells it again.
+	h.restart()
+	connect()
+	work = send(session("s1", "busy", 250), session("s2", "idle", 40), session("s3", "busy", 12, codex...))
+	if work["s1"]["startedAt"] != started || work["s1"]["outputTokens"] != float64(100) {
+		t.Fatalf("after a restart: %v", work["s1"])
+	}
+
+	// Its end takes it away; the next work starts anew.
+	if work["s2"] != nil {
+		t.Fatalf("ended: %v", work["s2"])
+	}
+	work = send(session("s1", "idle", 260), session("s2", "busy", 40), session("s3", "busy", 12, codex...))
+	if work["s1"] != nil || work["s2"]["outputTokens"] != float64(40) {
+		t.Fatalf("ended, and started: %v", work)
+	}
+	time.Sleep(5 * time.Millisecond)
+	work = send(session("s1", "busy", 260), session("s2", "busy", 40), session("s3", "busy", 12, codex...))
+	if work["s1"]["startedAt"] == started || work["s1"]["outputTokens"] != float64(260) {
+		t.Fatalf("the next work: %v", work["s1"])
+	}
+}
