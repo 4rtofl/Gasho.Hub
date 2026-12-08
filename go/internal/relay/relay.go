@@ -69,7 +69,8 @@ const (
 	// many hooks of tools are kept (toolHooks).
 	recentEvents = 200
 
-	defaultAgentKey  = "default_agent"
+	defaultAgentKey = "default_agent"
+	// Claude Code's defaults; those of an agent that lists its models are agentDefaultKeys.
 	defaultEffortKey = "default_effort"
 	defaultModelKey  = "default_model"
 	// homeKindsKey holds the kinds of notification the screens show on their home, as a JSON array; absent: all.
@@ -81,6 +82,12 @@ const (
 )
 
 // The versions of gasho-daemon that first did these.
+// agentDefaultKeys are where the defaults of an agent that lists its models (AgentDefault) are kept in meta, by agent
+// and field.
+var agentDefaultKeys = map[string]map[string]string{
+	"codex": {"model": "default_model_codex", "effort": "default_effort_codex"},
+}
+
 var (
 	sessionActionsSince = [2]int64{0, 9}
 	folderActionsSince  = [2]int64{0, 10}

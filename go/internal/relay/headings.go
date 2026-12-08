@@ -16,7 +16,7 @@ import (
 // A browser asks with heading.add (title), heading.rename (id, title), heading.move (id, delta -1 or 1),
 // heading.remove (id: the worktrees put in it go back to 「その他」) and worktree.place (machine, path, heading: absent
 // or null takes the worktree out of its heading), each with a requestId, answered with server.result once every browser
-// was told; heading.add's result has the new heading's id.
+// was told; heading.add's result has the new heading's id (CommandResult.headingId).
 
 const noHeading = "見出しが見つかりません。"
 
@@ -131,7 +131,7 @@ func (h *Hub) headingCommand(t string, msg map[string]any) (map[string]any, erro
 		if err := h.headingsTakenOver(); err != nil {
 			return nil, err
 		}
-		return map[string]any{"ok": true, "id": added}, nil
+		return map[string]any{"ok": true, "headingId": added}, nil
 	case "heading.rename":
 		title, wrong := headingTitleOf(get(msg, "title"))
 		if wrong != "" {

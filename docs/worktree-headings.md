@@ -20,6 +20,11 @@ interface ServerInfo {
   headings?: WorktreeHeading[];
 }
 
+interface CommandResult {
+  /** heading.add：足した見出しの ID。 */
+  headingId?: string;
+}
+
 interface MachineInfo {
   /** worktree のフォルダー（worktreeNames と同じ、worktree の最上位の絶対パス）→ 入れた見出しの ID。どこにも入れていなければ無い。 */
   worktreeHeadings?: Record<string, string>;
@@ -38,7 +43,7 @@ interface MachineInfo {
 
 | type | フィールド | 意味 |
 |---|---|---|
-| `heading.add` | `title` | 見出しを最後に足す。答えは `{ ok: true, id }`（gasho-hub が作った新しい ID）。見出しは 100 個まで |
+| `heading.add` | `title` | 見出しを最後に足す。答えは `{ ok: true, headingId }`（gasho-hub が作った新しい ID。`CommandResult.headingId`）。見出しは 100 個まで |
 | `heading.rename` | `id`・`title` | 名前を変える。ID は変わらない |
 | `heading.move` | `id`・`delta`（`-1` か `1`） | 1 つ上・下へ動かす。端より先へは動かず、そのまま `ok` |
 | `heading.remove` | `id` | 見出しを消す。そこに入れていた worktree は、どこにも入っていない状態（「その他」）になる |

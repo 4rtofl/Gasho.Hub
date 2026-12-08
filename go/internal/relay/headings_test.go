@@ -81,7 +81,7 @@ func TestTheHeadingsOfTheWorktreesAreToldToEveryBrowserAndKept(t *testing.T) {
 		}
 		added = got[2].(map[string]any)["id"].(string)
 	}
-	if r := resultOf(t, pc, "a"); r["ok"] != true || r["id"] != added {
+	if r := resultOf(t, pc, "a"); r["ok"] != true || r["headingId"] != added {
 		t.Fatalf("add: %v (%s)", r, added)
 	}
 
