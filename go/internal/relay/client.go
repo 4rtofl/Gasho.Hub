@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/headings"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
@@ -123,6 +124,9 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 		info["defaultModel"] = model
 	}
 	if info["homeNotificationKinds"], err = h.homeKinds(); err != nil {
+		return nil, err
+	}
+	if info["headings"], err = headings.List(h.ctx); err != nil {
 		return nil, err
 	}
 	if failed := h.writes.info(); failed != nil {
@@ -434,6 +438,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return err
 		}
 		h.serverResult(c, rid, result)
+	case "heading.add", "heading.rename", "heading.move", "heading.remove", "worktree.place":
+		return h.onHeadingMessage(c, t, msg)
 	case "plugin.catalog.get":
 		// Every browser hears of the catalog read again (plugin.catalog).
 		if h.src.CatalogRead != nil {

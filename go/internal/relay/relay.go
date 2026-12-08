@@ -251,6 +251,9 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		h.machines[id] = m
 		h.order = append(h.order, id)
 	}
+	if _, err := h.placeHeadings(); err != nil {
+		return nil, err
+	}
 	go h.run()
 	// Devices revoked from the command line (another process) are found here.
 	go func() {
