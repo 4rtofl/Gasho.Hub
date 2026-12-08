@@ -15,12 +15,15 @@ import (
 	"context"
 
 	"go.laravel.com/db"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/headings"
 )
 
 // All lists the migrations, as Laravel Go's Migrations option and db.Migrator take them.
 var All = []db.Migration{
 	{Name: "0001_01_01_000000_gasho_schema_7", Run: schema7},
 	{Name: "2026_12_08_000000_events_event", Run: eventsEvent},
+	{Name: "2026_12_08_120000_worktree_headings", Run: worktreeHeadings},
 }
 
 const schema7SQL = `
@@ -78,6 +81,31 @@ CREATE INDEX events_event ON events(event, at);
 	}
 	if version < 8 {
 		_, err = db.Unprepared(ctx, "PRAGMA user_version = 8")
+	}
+	return err
+}
+
+// worktreeHeadings adds the headings of 「手で決めた状態」 and the heading each worktree was put in (package headings,
+// 4rtofl/Gasho.Epic#221), and moves there what the plugin Worktree Status kept in its shared values (plugin_shared), with
+// the headings' ids: its defaults (進行中, レビュー待ち) when it kept none. While no browser has changed them here,
+// what the plugin writes later is moved again (package relay), so that a screen that still runs it loses nothing.
+func worktreeHeadings(ctx context.Context) error {
+	if _, err := db.Unprepared(ctx, `
+CREATE TABLE headings (id TEXT PRIMARY KEY, title TEXT NOT NULL, position INTEGER NOT NULL);
+CREATE TABLE worktree_headings (machine TEXT NOT NULL, path TEXT NOT NULL, heading TEXT NOT NULL, PRIMARY KEY (machine, path));
+CREATE INDEX worktree_headings_heading ON worktree_headings(heading);
+`); err != nil {
+		return err
+	}
+	if err := headings.FromPlugin(ctx); err != nil {
+		return err
+	}
+	version, err := db.SelectOne[int64](ctx, "PRAGMA user_version")
+	if err != nil {
+		return err
+	}
+	if version < 9 {
+		_, err = db.Unprepared(ctx, "PRAGMA user_version = 9")
 	}
 	return err
 }

@@ -553,6 +553,9 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		if err != nil || wrong != "" {
 			return wrong, err
 		}
+		if err := h.headingsFromPlugin(entry.ID, strOr(get(cmd, "key"))); err != nil {
+			return "", err
+		}
 		// Only browsers read them, and they go to every browser before this answer does: a web part that waits for
 		// the answer already has the value. Not in the operations log: a web part writes them as the person drags.
 		return "", h.pluginsToClients()
