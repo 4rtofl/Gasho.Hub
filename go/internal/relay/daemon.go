@@ -1,10 +1,12 @@
 package relay
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"slices"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
 
@@ -30,10 +32,18 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	m["lastSeen"] = now()
 	switch t {
 	case "sessions":
-		if !isSessionList(msg["sessions"]) {
+		sessions, leftOut, ok := sessionsOf(msg["sessions"])
+		if !ok {
 			return nil
 		}
-		return h.takeSessions(id, m, msg["sessions"].([]any))
+		// A working server tells its sessions again on every change: the same left out are logged once.
+		if leftOut != h.leftOutSessions[id] {
+			if leftOut > 0 {
+				hublog.Logf("%s: left out %d session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+			}
+			h.leftOutSessions[id] = leftOut
+		}
+		return h.takeSessions(id, m, sessions)
 	case "memory":
 		if memory := get(msg, "memory"); isMemory(memory) {
 			h.memory[id] = memory
@@ -73,6 +83,11 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		}
 		h.broadcast(map[string]any{"type": "token.days.update", "machine": id, "days": told})
 	case "transcript.append":
+		entries, leftOut := transcriptEntriesOf(get(msg, "entries"))
+		h.logLeftOutEntries(id, get(msg, "sessionId"), leftOut)
+		if leftOut > 0 {
+			msg["entries"] = entries
+		}
 		h.transcriptAppend(id, msg)
 	case "capabilities":
 		h.capabilities(m, msg)
@@ -271,7 +286,8 @@ func isSubscriptionType(s string) bool {
 	return true
 }
 
-// transcriptPage relays a page of a transcript to the browser that asked for it, without decoding its entries.
+// transcriptPage relays a page of a transcript to the browser that asked for it, its entries as they came (those left
+// out aside).
 func (h *Hub) transcriptPage(id string, raw map[string]json.RawMessage) {
 	var rid string
 	if json.Unmarshal(raw["requestId"], &rid) != nil {
@@ -296,9 +312,42 @@ func (h *Hub) transcriptPage(id string, raw map[string]json.RawMessage) {
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
-		pairs = append(pairs, k, raw[k])
+		v := raw[k]
+		if k == "entries" {
+			var leftOut int
+			v, leftOut = keptEntries(v)
+			h.logLeftOutEntries(id, req.sessionID, leftOut)
+		}
+		pairs = append(pairs, k, v)
 	}
 	h.sendBytes(req.client, object(pairs...))
+}
+
+// keptEntries is a page's entries without those transcriptEntriesOf leaves out, each as it came, and how many it left
+// out. What is not a list is kept as it is. A page (up to 16 MB) is decoded once; it is split into the bytes of each
+// entry only when one is left out.
+func keptEntries(raw json.RawMessage) (json.RawMessage, int) {
+	var entries []any
+	if json.Unmarshal(raw, &entries) != nil || entries == nil {
+		return raw, 0
+	}
+	var list []json.RawMessage
+	if !slices.ContainsFunc(entries, func(e any) bool { return !isTranscriptEntry(e) }) || json.Unmarshal(raw, &list) != nil {
+		return raw, 0
+	}
+	kept := make([][]byte, 0, len(list))
+	for i, e := range list {
+		if isTranscriptEntry(entries[i]) {
+			kept = append(kept, e)
+		}
+	}
+	return slices.Concat([]byte("["), bytes.Join(kept, []byte(",")), []byte("]")), len(list) - len(kept)
+}
+
+func (h *Hub) logLeftOutEntries(id string, sessionID any, leftOut int) {
+	if leftOut > 0 {
+		hublog.Logf("%s: left out %d entr(ies) of session %s without the fields an entry must have", strOr(get(h.machines[id], "name")), leftOut, jsString(sessionID))
+	}
 }
 
 func (h *Hub) onHook(id string, msg map[string]any) error {
