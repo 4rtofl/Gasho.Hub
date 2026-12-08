@@ -41,17 +41,17 @@ protocol の型の正は、今も Gasho.Daemon の `protocol/schema/protocol.ts`
 
 ## プラグインからの再開と起こし（プラグイン API 1.24）
 
-記録の消えたチャットをプラグインが続きから開けるよう、plugin-sdk に `useResumeSession` を足し、プラグイン API を 1.24 にしました（4rtofl/Gasho.Epic#209、4rtofl/Gasho.Hub#96）。gasho-hub が受け付けるプラグインの `api` は 1.24 まででした（今は 1.25 まで。下の「プラグインからの Antigravity の起動」）。
+記録の消えたチャットをプラグインが続きから開けるよう、plugin-sdk に `useResumeSession` を足し、プラグイン API を 1.24 にしました（4rtofl/Gasho.Epic#209、4rtofl/Gasho.Hub#96）。gasho-hub が受け付けるプラグインの `api` は 1.24 まででした（今は 1.26 まで。1.25 は 4rtofl/Gasho.Epic#162 の添付の Viewer、1.26 は下の「プラグインからの Antigravity の起動」）。
 
 - `useResumeSession` は `session.resume` を、休止したセッションを起こす口は `session.wake` を送ります。形は Gasho の本体の画面が送るものと同じ（`{ type, machine, sessionId }`）で、`via` は付きません
 - 新しい権限はありません。送れるのは権限 `session.launch` を持つプラグインだけで、それを確かめるのは `useLaunchSession` と同じくブラウザー（Gasho.Web の plugin-sdk）です。gasho-hub はプラグインから来たかを区別せず、本体の画面からの `session.resume`・`session.wake` と同じに検証し、gasho-daemon へ送ります
 - `session.resume` は、`capabilities` に `canResume` を言わない gasho-daemon には送らずに断ります。待つ長さは `session.launch` と同じです。結果（再開したセッションの `sessionId` か、`ok: false` と `error`）は gasho-daemon の言うとおりに返します
 - 試験は `relay_test.go` の `TestASessionIsResumedAndWokenThroughTheRelay` と、`manifest_test.go` の api 1.24 の受け付けです
 
-## プラグインからの Antigravity の起動（プラグイン API 1.25）
+## プラグインからの Antigravity の起動（プラグイン API 1.26）
 
-plugin-sdk の `useLaunchSession` で、エージェントに `antigravity` を頼めるようにし、プラグイン API を 1.25 にしました（4rtofl/Gasho.Epic#79、4rtofl/Gasho.Hub#71、4rtofl/Gasho.Web#62）。gasho-hub が受け付けるプラグインの `api` は 1.25 までです（`go/internal/plugins/manifest.go` の `API`）。
+plugin-sdk の `useLaunchSession` で、エージェントに `antigravity` を頼めるようにし、プラグイン API を 1.26 にしました（4rtofl/Gasho.Epic#79、4rtofl/Gasho.Hub#71、4rtofl/Gasho.Web#62、4rtofl/Gasho.Web#102）。1.25 は、先に添付の Viewer（4rtofl/Gasho.Epic#162、4rtofl/Gasho.Web#85）が使ったので、Antigravity は 1.26 です。`antigravity` を頼めるのは `api` が 1.26 以上のプラグインです。gasho-hub が受け付けるプラグインの `api` は 1.26 までです（`go/internal/plugins/manifest.go` の `API`）。
 
 - 新しい権限はありません。送れるのは権限 `session.launch` を持つプラグインだけで、それを確かめるのはブラウザー（Gasho.Web の plugin-sdk）です
 - gasho-hub はプラグインから来たかを区別せず、本体の画面からの `session.launch` と同じに検証して送ります。`agent: "antigravity"` は、`capabilities` の `agents.antigravity` に `canLaunch` を言わない gasho-daemon には送らずに断ります（知らないエージェントを Claude Code として起動させないため）。Claude Code の既定の `model`・`effort` は付けません
-- 試験は `relay_test.go` の `TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt` と、`manifest_test.go` の api 1.25 の受け付けです
+- 試験は `relay_test.go` の `TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt` と、`manifest_test.go` の api 1.26 の受け付けです
