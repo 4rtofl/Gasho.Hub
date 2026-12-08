@@ -1,0 +1,40 @@
+# チャット用の起動の設定とセッションの印（protocol）
+
+Just Chat（4rtofl/Gasho.Epic#176）のチャットは、どのフォルダーにも属さないセッションです。ツールを絞って起動し、ふつうのセッションと分けて扱うため、`session.launch` に起動の設定を、セッションの情報にその印を足しました（4rtofl/Gasho.Hub#93）。
+
+この文書と gasho-hub の実装（`go/internal/relay/check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestAChatIsLaunchedOnlyByAGashoDaemonThatKnowsItsProfileAndIsMarkedForTheBrowsers`）が、gasho-hub の中継の正です。
+
+## 型
+
+```ts
+/** セッションの起動の設定。将来の値を足せるよう、別名にしてある。 */
+export type SessionProfile = "chat";
+```
+
+| どこ | フィールド | 意味 |
+|---|---|---|
+| `session.launch`（ブラウザー → gasho-hub → gasho-daemon） | `profile?: SessionProfile` | `"chat"` でチャット用に起動する（ツールを Web 検索と Web からの取得に絞る。Codex は sandbox を read-only に）。付けないふつうの起動は今までと同じ |
+| `SessionInfo`（gasho-daemon → gasho-hub → ブラウザー） | `profile?: SessionProfile` | その設定で起動したセッションの印。`kind` とは別の項目。ふつうのセッションには付かない |
+| `capabilities`（gasho-daemon → gasho-hub）と `MachineInfo` | `profiles?: SessionProfile[]` | その gasho-daemon が起動できる設定。知らない gasho-daemon は送らない |
+
+## gasho-hub のすること
+
+- `session.launch` の `profile` が `SessionProfile` のどれでもなければ、「起動の設定の指定が正しくありません。」で断る
+- `profile` を付けた `session.launch` は、そのマシンの `profiles` にその値が無ければ、gasho-daemon へ送らずに断る（「この working server の gasho-daemon は古いため、チャットを起動できません。gasho-daemon を更新してください。」）。`profile` を知らない gasho-daemon は、それを読み飛ばしてツールを絞らないふつうのセッションを起動してしまうため
+- 通した `session.launch` は、`profile` をそのまま gasho-daemon へ送る。操作の記録の文には `[profile: chat]` を付ける
+- `capabilities` の `profiles` は、文字列を（gasho-hub の知らない値も）重ねずに `MachineInfo` へ写す。リストでなければ写さない
+- `SessionInfo` の `profile` は、ほかの項目と同じく手を加えずに `machine` と `machine.sessions` で流す
+
+## 既定の model と effort
+
+チャットの起動も、ふつうの起動と同じに扱います。ブラウザーが `model`・`effort` を付けていればそれを使い、無ければ（Claude Code の起動では）gasho-hub の既定（`defaultModel`・`defaultEffort`）を付けて送ります。Codex の起動に既定を付けないのも同じです。
+
+## protocol の置き場と反映の手順
+
+protocol の型の正は、今も Gasho.Daemon の `protocol/schema/protocol.ts` です（4rtofl/Gasho.Hub#2 で Gasho.Hub に移すまでの仮の置き場）。形を足すときは、次の 3 つに同じ変更を入れます。
+
+1. **Gasho.Daemon の `protocol/schema/protocol.ts`**：型を足し（整数のフィールドには `Int`）、`protocol/generate.sh` で JSON Schema（`protocol.schema.json`）と Rust の型（`protocol/src/generated.rs`）を作り直して commit する（Gasho.Daemon の `protocol/README.md`）
+2. **Gasho.Web の `packages/protocol/src/index.ts`**：画面と plugin-sdk が読む写し。1 と同じ名前と形を足す（`Int` は `number`）
+3. **Gasho.Hub**：gasho-hub は型を持たず、受けたメッセージを JSON のまま扱う。素通しの項目は変えなくても届くが、検証（`check.go` の `validateCommand`）・起動の可否（`client.go` の `unsupported`）・capabilities の写し（`daemon.go` の `capabilities`）に関わる項目は gasho-hub にも足し、この `docs/` に中継の決まりを書いて試験で確かめる
+
+3 つのリポジトリで同じ名前と形にし、形を変えるときは Gasho.Epic の Issue で決めてから入れます。
