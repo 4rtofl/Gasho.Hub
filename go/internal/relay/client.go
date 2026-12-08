@@ -105,7 +105,7 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if agent != "codex" {
+	if !slices.Contains(agentKinds, agent) {
 		agent = "claude"
 	}
 	info["defaultAgent"] = agent
@@ -691,8 +691,9 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 		reply(failed(invalid))
 		return nil
 	}
-	// Every launch of Claude Code from Gasho starts with the default effort level and model.
-	if t == "session.launch" && strOr(cmd["agent"]) != "codex" {
+	// Every launch of Claude Code from Gasho starts with the default effort level and model. The other agents start with
+	// their own defaults (agent.defaults), which gasho-daemon applies.
+	if agent := strOr(cmd["agent"]); t == "session.launch" && (agent == "" || agent == "claude") {
 		effort, err := h.defaultEffort()
 		if err != nil {
 			return err
@@ -840,17 +841,17 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		parts = append(parts, tagged("via", "[via: %s]"))
 		return join(parts...)
 	case "session.launch":
-		trust, codex, model := "", "", ""
+		trust, agent, model := "", "", ""
 		if truthy(v("trust")) {
 			trust = "[trust]"
 		}
-		if s("agent") == "codex" {
-			codex = "[codex]"
+		if a := s("agent"); a != "" && a != "claude" {
+			agent = "[" + a + "]"
 		}
 		if s("model") != "default" {
 			model = tagged("model", "[model: %s]")
 		}
-		return join(s("cwd"), trust, codex, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"))
+		return join(s("cwd"), trust, agent, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"))
 	case "folder.create":
 		return posixJoin(s("parent"), s("name"))
 	case "repo.clone":
@@ -990,16 +991,17 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			}
 			return old("この設定でセッションを起動できません。gasho-daemon を更新してください。")
 		}
-		if strOr(cmd["agent"]) == "codex" && known {
-			codex := get(mf("agents"), "codex")
-			if !truthy(codex) {
-				codex = undefined
+		// A gasho-daemon that does not know the agent would start Claude Code in its place.
+		if agent, name := strOr(cmd["agent"]), agentNames[strOr(cmd["agent"])]; name != "" && known {
+			info := get(mf("agents"), agent)
+			if !truthy(info) {
+				info = undefined
 			}
-			if !truthy(get(codex, "canLaunch")) {
-				if defined(codex) {
-					return "この working server の gasho-daemon は古いため、Codex のセッションを起動できません。gasho-daemon を更新してください。"
+			if !truthy(get(info, "canLaunch")) {
+				if defined(info) {
+					return old(name + " のセッションを起動できません。gasho-daemon を更新してください。")
 				}
-				return "この working server では Codex を使えません。Codex を入れて、gasho-daemon を更新してください。"
+				return "この working server では " + name + " を使えません。" + agentInstallHints[agent]
 			}
 		}
 	case "file.write":

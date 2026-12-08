@@ -191,7 +191,7 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 		t.Errorf("api 1.24: %s", said)
 	}
 	// 1.25 brought the attachment viewers of the web part (4rtofl/Gasho.Epic#162).
-	if said := bad(`{"api":"1.25"}`, "hello", all); said != "" {
+	if said := bad(`{"api":"1.25","permissions":["session.launch"]}`, "hello", all); said != "" {
 		t.Errorf("api 1.25: %s", said)
 	}
 	says(bad(`{"api":"1.26"}`, "hello", all), "API 1.26")
