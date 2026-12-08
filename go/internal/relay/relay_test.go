@@ -877,7 +877,7 @@ func TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt(t *testing.
 	}
 	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "agents": agents})
 	m := browser.next("machine")["machine"].(map[string]any)
-	if got := jsonText(m["agents"]); got != `{"antigravity":{"canLaunch":true,"models":[{"defaultEffort":"high","efforts":["low","medium","high","xhigh"],"id":"gemini-4-neon","name":"Gemini 4 Neon"},{"efforts":[],"id":"gemini-pro-orchestrator","name":"Gemini Pro Orchestrator"}],"operations":["model","effort","files","skills","fork"],"status":"available","version":"1.5.26"}}` {
+	if got := asJSON(m["agents"]); got != `{"antigravity":{"canLaunch":true,"models":[{"defaultEffort":"high","efforts":["low","medium","high","xhigh"],"id":"gemini-4-neon","name":"Gemini 4 Neon"},{"efforts":[],"id":"gemini-pro-orchestrator","name":"Gemini Pro Orchestrator"}],"operations":["model","effort","files","skills","fork"],"status":"available","version":"1.5.26"}}` {
 		t.Fatalf("agents: %s", got)
 	}
 	launch["requestId"] = "e"
@@ -929,7 +929,65 @@ func TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt(t *testing.
 	}
 }
 
-func jsonText(v any) string {
+func TestCodexDefaultsAreKeptApartFromClaudeCodesAndToldInAMessageOfTheirOwn(t *testing.T) {
+	h := start(t)
+	_, daemon, browser, _ := h.registered("1.11.0")
+	set := func(id string, m map[string]any) map[string]any {
+		t.Helper()
+		m["type"], m["requestId"] = "agentDefault.set", id
+		browser.send(m)
+		return browser.next("server.result")["result"].(map[string]any)
+	}
+	browser.send(map[string]any{"type": "defaultModel.set", "requestId": "a", "model": "opus"})
+	browser.next("server.result")
+
+	if r := set("b", map[string]any{"agent": "codex", "field": "model", "value": "gpt-5.6-luna"}); r["ok"] != true {
+		t.Fatalf("model: %v", r)
+	}
+	if d := daemon.next("agent.defaults"); asJSON(d["defaults"]) != `{"codex":{"model":"gpt-5.6-luna"}}` {
+		t.Fatalf("agent.defaults: %v", d)
+	}
+	// Every browser is told before the one that asked hears it was done.
+	browser.send(map[string]any{"type": "agentDefault.set", "requestId": "c", "agent": "codex", "field": "effort", "value": "low"})
+	s := browser.next("server")["server"].(map[string]any)
+	if s["defaultModel"] != "opus" || asJSON(s["agentDefaults"]) != `{"codex":{"effort":"low","model":"gpt-5.6-luna"}}` {
+		t.Fatalf("server: %v", s)
+	}
+	if r := browser.next("server.result"); r["requestId"] != "c" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("effort: %v", r)
+	}
+	daemon.next("agent.defaults")
+	for id, m := range map[string]map[string]any{
+		"エージェントの指定が正しくありません。":  {"agent": "claude", "field": "model", "value": "opus"},
+		"既定の項目の指定が正しくありません。":   {"agent": "codex", "field": "ultracode", "value": "on"},
+		"Effort の指定が正しくありません。": {"agent": "codex", "field": "effort", "value": "High!"},
+	} {
+		if r := set("d", m); r["error"] != id {
+			t.Fatalf("%v: %v", m, r)
+		}
+	}
+
+	// A gasho-daemon that connects gets Claude Code's in launch.defaults as before (an older one reads nothing else
+	// there), and Codex's in agent.defaults.
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "mac"}, nil)
+	other, _ := h.dial("/ws/daemon", nil)
+	other.send(map[string]any{"type": "hello", "machineId": m["deviceId"], "token": m["token"], "daemonVersion": "1.11.0"})
+	other.next("welcome")
+	if d := other.next("launch.defaults"); asJSON(d) != `{"model":"opus","type":"launch.defaults"}` {
+		t.Fatalf("launch.defaults: %v", d)
+	}
+	if d := other.next("agent.defaults"); asJSON(d["defaults"]) != `{"codex":{"effort":"low","model":"gpt-5.6-luna"}}` {
+		t.Fatalf("agent.defaults on connecting: %v", d)
+	}
+
+	// Without a value: the agent's own default.
+	set("e", map[string]any{"agent": "codex", "field": "model"})
+	if d := daemon.next("agent.defaults"); asJSON(d["defaults"]) != `{"codex":{"effort":"low"}}` {
+		t.Fatalf("cleared: %v", d)
+	}
+}
+
+func asJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
