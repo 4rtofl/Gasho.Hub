@@ -62,7 +62,7 @@ func TestAManifestIsChecked(t *testing.T) {
 		t.Errorf("%s %v", text(t, ok), err)
 	}
 	_, err = CheckManifest(value(t, `{"id":"hello","name":"x","version":"1.0.0","api":"1.99","web":{"js":"web.js"}}`), "", fs)
-	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.22 までです。" {
+	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.23 までです。" {
 		t.Errorf("%v", err)
 	}
 	if got := SettingProblem(value(t, `{"type":"number","min":1}`), value(t, `0`), true); got != "1 以上にしてください。" {
@@ -182,8 +182,8 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	says(bad(`{"id":"Hello"}`, "hello", all), "id")
 	says(bad(`{}`, "other", all), "フォルダーの名前")
 	says(bad(`{"api":"2.0"}`, "hello", all), "API 2.0")
-	says(bad(`{"api":"1.23"}`, "hello", all), "API 1.23")
-	says(bad(`{"api":"1.23"}`, "hello", all), "この Gasho は 1.22 までです")
+	says(bad(`{"api":"1.24"}`, "hello", all), "API 1.24")
+	says(bad(`{"api":"1.24"}`, "hello", all), "この Gasho は 1.23 までです")
 	says(bad(`{"version":"1"}`, "hello", all), "version")
 	says(bad(`{"genre":"Dev Tools"}`, "hello", all), "genre")
 	says(bad(`{"genre":["devtools"]}`, "hello", all), "genre")
