@@ -927,6 +927,40 @@ func TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt(t *testing.
 	if r := browser.next("server.result")["result"].(map[string]any); r["error"] != "エージェントの指定が正しくありません。" {
 		t.Fatalf("unknown agent: %v", r)
 	}
+
+	// Its default model and thinking level are kept apart from Claude Code's and Codex's, as any the agent may name
+	// (which ones it offers differs between working servers), and told to gasho-daemon in agent.defaults.
+	for id, m := range map[string]map[string]any{"j": {"field": "model", "value": "gemini-pro-orchestrator"}, "k": {"field": "effort", "value": "xhigh"}} {
+		m["type"], m["requestId"], m["agent"] = "agentDefault.set", id, "antigravity"
+		browser.send(m)
+		browser.next("server")
+		if r := browser.next("server.result"); r["requestId"] != id || r["result"].(map[string]any)["ok"] != true {
+			t.Fatalf("agentDefault.set %v: %v", m, r)
+		}
+		daemon.next("agent.defaults")
+	}
+	browser.send(map[string]any{"type": "agentDefault.set", "requestId": "l", "agent": "antigravity", "field": "effort", "value": "X high"})
+	if r := browser.next("server.result")["result"].(map[string]any); r["error"] != "Effort の指定が正しくありません。" {
+		t.Fatalf("wrong effort: %v", r)
+	}
+	again, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := again.next("snapshot")["server"].(map[string]any); asJSON(s["agentDefaults"]) != `{"antigravity":{"effort":"xhigh","model":"gemini-pro-orchestrator"}}` || s["defaultModel"] != "opus" || s["defaultEffort"] != "high" {
+		t.Fatalf("read again: %v", s)
+	}
+	// A gasho-daemon that connects is told them, besides Claude Code's in launch.defaults.
+	_, _, mac := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "mac"}, nil)
+	connecting, _ := h.dial("/ws/daemon", nil)
+	connecting.send(map[string]any{"type": "hello", "machineId": mac["deviceId"], "token": mac["token"], "daemonVersion": "1.24.0"})
+	connecting.next("welcome")
+	if d := connecting.next("launch.defaults"); d["model"] != "opus" || d["effort"] != "high" {
+		t.Fatalf("launch.defaults: %v", d)
+	}
+	if d := connecting.next("agent.defaults"); asJSON(d["defaults"]) != `{"antigravity":{"effort":"xhigh","model":"gemini-pro-orchestrator"}}` {
+		t.Fatalf("agent.defaults: %v", d)
+	}
 }
 
 func TestCodexDefaultsAreKeptApartFromClaudeCodesAndToldInAMessageOfTheirOwn(t *testing.T) {

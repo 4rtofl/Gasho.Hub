@@ -85,7 +85,8 @@ const (
 // agentDefaultKeys are where the defaults of an agent that lists its models (AgentDefault) are kept in meta, by agent
 // and field.
 var agentDefaultKeys = map[string]map[string]string{
-	"codex": {"model": "default_model_codex", "effort": "default_effort_codex"},
+	"codex":       {"model": "default_model_codex", "effort": "default_effort_codex"},
+	"antigravity": {"model": "default_model_antigravity", "effort": "default_effort_antigravity"},
 }
 
 var (
