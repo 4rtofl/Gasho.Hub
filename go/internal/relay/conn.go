@@ -31,6 +31,8 @@ type conn struct {
 	// the instructions from the times of them it is sent (sentAt). A screen that does not ask counts them among the
 	// operations, and is sent those of 48 hours (4rtofl/Gasho.Epic#45).
 	latestOperations bool
+	// sessionDiffs: the browser said it takes machine.sessions (sessions.go).
+	sessionDiffs bool
 
 	mu      sync.Mutex
 	queue   []out
