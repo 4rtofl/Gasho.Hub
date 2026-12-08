@@ -562,6 +562,232 @@ func TestCommandsAreCheckedRelayedRecordedAndAnswered(t *testing.T) {
 	}
 }
 
+// The kinds of notification the screens show on their home are the Gasho server's: all until they are changed, told
+// to every browser when one changes them, and kept over a restart (4rtofl/Gasho.Epic#165).
+func TestTheKindsOfNotificationOnTheHomeAreToldToEveryBrowserAndKept(t *testing.T) {
+	h := start(t)
+	_, _, pc, cookie := h.registered("0.41.0")
+	connect := func() *peer {
+		t.Helper()
+		p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	kinds := func(m map[string]any) []any {
+		t.Helper()
+		list, _ := m["server"].(map[string]any)["homeNotificationKinds"].([]any)
+		return list
+	}
+	result := func(p *peer, requestID string) map[string]any {
+		t.Helper()
+		r := p.next("server.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("server.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+	phone := connect()
+	if got := kinds(phone.next("snapshot")); !slices.Equal(got, []any{"done", "permission", "idle", "error"}) {
+		t.Fatalf("never changed: %v", got)
+	}
+
+	pc.send(map[string]any{"type": "homeNotificationKinds.set", "requestId": "a", "kinds": []any{"error", "permission", "error"}})
+	for _, p := range []*peer{pc, phone} {
+		if got := kinds(p.next("server")); !slices.Equal(got, []any{"permission", "error"}) {
+			t.Fatalf("told: %v", got)
+		}
+	}
+	if r := result(pc, "a"); r["ok"] != true {
+		t.Fatalf("set: %v", r)
+	}
+
+	// A list with something else in it, or no list, changes nothing.
+	pc.send(map[string]any{"type": "homeNotificationKinds.set", "requestId": "b", "kinds": []any{"done", "plugin"}})
+	pc.send(map[string]any{"type": "homeNotificationKinds.set", "requestId": "c", "kinds": "done"})
+	for _, id := range []string{"b", "c"} {
+		if r := result(pc, id); r["error"] != "通知の種類の指定が正しくありません。" {
+			t.Fatalf("wrong %s: %v", id, r)
+		}
+	}
+
+	h.restart()
+	if got := kinds(connect().next("snapshot")); !slices.Equal(got, []any{"permission", "error"}) {
+		t.Fatalf("after a restart: %v", got)
+	}
+
+	// None is kept as none, not taken for never changed.
+	again := connect()
+	again.next("snapshot")
+	again.send(map[string]any{"type": "homeNotificationKinds.set", "requestId": "d", "kinds": []any{}})
+	if got := kinds(again.next("server")); got == nil || len(got) != 0 {
+		t.Fatalf("none: %v", got)
+	}
+	if got := kinds(connect().next("snapshot")); got == nil || len(got) != 0 {
+		t.Fatalf("none, connecting: %v", got)
+	}
+}
+
+func TestAChatIsLaunchedOnlyByAGashoDaemonThatKnowsItsProfileAndIsMarkedForTheBrowsers(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("1.24.0")
+	differ, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	differ.next("snapshot")
+	differ.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}})
+	differ.send(map[string]any{"type": "ping"})
+	differ.next("pong")
+	result := func(requestID string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("command.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+	answer := func(launch map[string]any, requestID string) {
+		t.Helper()
+		daemon.send(map[string]any{"type": "command.result", "requestId": launch["requestId"], "result": map[string]any{"ok": true}})
+		if r := result(requestID); r["ok"] != true {
+			t.Fatalf("result: %v", r)
+		}
+	}
+	browser.send(map[string]any{"type": "defaultEffort.set", "requestId": "d", "effort": "high"})
+	browser.next("server")
+	differ.next("server")
+	daemon.next("launch.defaults")
+	browser.next("server.result")
+	chat := map[string]any{"type": "session.launch", "requestId": "a", "machine": machine, "cwd": "/home/rg/.gasho/chats/c1", "profile": "chat"}
+
+	// A gasho-daemon that does not tell its profiles would start an ordinary session: the chat is not relayed.
+	browser.send(chat)
+	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、チャットを起動できません。gasho-daemon を更新してください。" {
+		t.Fatalf("old gasho-daemon: %v", r)
+	}
+
+	// The profiles it tells reach the browsers, those this Gasho server does not know too, each once.
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "profiles": []any{"chat", "later", 3, "", "chat"}})
+	m := browser.next("machine")["machine"].(map[string]any)
+	if got, _ := json.Marshal(m["profiles"]); string(got) != `["chat","later"]` {
+		t.Fatalf("profiles: %s", got)
+	}
+	differ.next("machine")
+
+	// A profile that is not one is refused before anything else.
+	chat["requestId"], chat["profile"] = "b", "later"
+	browser.send(chat)
+	if r := result("b"); r["error"] != "起動の設定の指定が正しくありません。" {
+		t.Fatalf("unknown profile: %v", r)
+	}
+
+	// A chat goes to gasho-daemon with its profile and, as every launch does, the default effort; the audit log names it.
+	chat["requestId"], chat["profile"] = "c", "chat"
+	browser.send(chat)
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "/home/rg/.gasho/chats/c1 [profile: chat] [effort: high] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	differ.next("event")
+	launch := daemon.next("session.launch")
+	if launch["profile"] != "chat" || launch["effort"] != "high" || launch["cwd"] != "/home/rg/.gasho/chats/c1" {
+		t.Fatalf("relayed: %v", launch)
+	}
+	answer(launch, "c")
+
+	// What the browser chose is kept.
+	chat["requestId"], chat["effort"], chat["model"] = "d", "low", "sonnet"
+	browser.send(chat)
+	browser.next("event")
+	differ.next("event")
+	if launch := daemon.next("session.launch"); launch["profile"] != "chat" || launch["effort"] != "low" || launch["model"] != "sonnet" {
+		t.Fatalf("chosen: %v", launch)
+	} else {
+		answer(launch, "d")
+	}
+
+	// A launch without a profile goes as it did.
+	browser.send(map[string]any{"type": "session.launch", "requestId": "e", "machine": machine, "cwd": "/home/rg"})
+	browser.next("event")
+	differ.next("event")
+	if launch := daemon.next("session.launch"); launch["profile"] != nil || launch["effort"] != "high" {
+		t.Fatalf("ordinary: %v", launch)
+	} else {
+		answer(launch, "e")
+	}
+
+	// The mark gasho-daemon puts on a chat's session reaches every browser, in the whole machine and in a diff.
+	chatSession := map[string]any{"sessionId": "s1", "cwd": "/home/rg/.gasho/chats/c1", "status": "idle", "managed": true, "profile": "chat"}
+	ordinary := map[string]any{"sessionId": "s2", "cwd": "/home/rg", "status": "idle", "managed": true}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{chatSession, ordinary}})
+	sessions := browser.next("machine")["machine"].(map[string]any)["sessions"].([]any)
+	if len(sessions) != 2 || sessions[0].(map[string]any)["profile"] != "chat" || sessions[1].(map[string]any)["profile"] != nil {
+		t.Fatalf("machine: %v", sessions)
+	}
+	changed := differ.next("machine.sessions")["sessions"].([]any)
+	if len(changed) != 2 || changed[0].(map[string]any)["profile"] != "chat" || changed[1].(map[string]any)["profile"] != nil {
+		t.Fatalf("machine.sessions: %v", changed)
+	}
+}
+
+// A plugin's useResumeSession (plugin API 1.24, 4rtofl/Gasho.Epic#209) sends session.resume and session.wake as Gasho's own
+// screens do: the browser lets only a plugin with the permission session.launch send them, and gasho-hub relays them alike.
+func TestASessionIsResumedAndWokenThroughTheRelay(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	result := func(requestID string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("command.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+
+	// A gasho-daemon that does not say it can resume is not sent session.resume.
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true})
+	browser.next("machine")
+	browser.send(map[string]any{"type": "session.resume", "requestId": "a", "machine": machine, "sessionId": "old"})
+	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、過去の会話を一覧にも開き直しもできません。gasho-daemon を更新してください。" {
+		t.Fatalf("old gasho-daemon: %v", r)
+	}
+
+	// session.resume reaches gasho-daemon, and the session it opened again comes back to the browser.
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canResume": true})
+	browser.next("machine")
+	browser.send(map[string]any{"type": "session.resume", "requestId": "b", "machine": machine, "sessionId": "old"})
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "old (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	resume := daemon.next("session.resume")
+	if resume["sessionId"] != "old" {
+		t.Fatalf("relayed: %v", resume)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": resume["requestId"], "result": map[string]any{"ok": true, "sessionId": "new"}})
+	if r := result("b"); r["ok"] != true || r["sessionId"] != "new" {
+		t.Fatalf("result: %v", r)
+	}
+
+	// A failure comes back as gasho-daemon says it.
+	browser.send(map[string]any{"type": "session.resume", "requestId": "c", "machine": machine, "sessionId": "gone"})
+	browser.next("event")
+	resume = daemon.next("session.resume")
+	daemon.send(map[string]any{"type": "command.result", "requestId": resume["requestId"], "result": map[string]any{"ok": false, "error": "会話が見つかりません。"}})
+	if r := result("c"); r["ok"] != false || r["error"] != "会話が見つかりません。" {
+		t.Fatalf("failed: %v", r)
+	}
+
+	// session.wake reaches gasho-daemon too.
+	browser.send(map[string]any{"type": "session.wake", "requestId": "d", "machine": machine, "sessionId": "new"})
+	browser.next("event")
+	wake := daemon.next("session.wake")
+	if wake["sessionId"] != "new" {
+		t.Fatalf("relayed: %v", wake)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": wake["requestId"], "result": map[string]any{"ok": true}})
+	if r := result("d"); r["ok"] != true {
+		t.Fatalf("result: %v", r)
+	}
+}
+
 func TestAModelOfAnAgentsListIsSentOnlyToAGashoDaemonThatListsThem(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, _ := h.registered("1.11.0")

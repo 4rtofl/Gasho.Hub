@@ -1,0 +1,71 @@
+package relay
+
+import (
+	"testing"
+	"time"
+)
+
+func TestCommandsAboutAccountsAreChecked(t *testing.T) {
+	for _, c := range []struct{ cmd, want string }{
+		{`{"type":"account.login.start","agent":"claude"}`, ""},
+		{`{"type":"account.login.start","agent":"antigravity"}`, "エージェントの指定が正しくありません。"},
+		{`{"type":"account.login.start"}`, "エージェントの指定が正しくありません。"},
+		{`{"type":"account.login.code","loginId":"l1","code":"abc#def"}`, ""},
+		{`{"type":"account.login.code","loginId":"","code":"abc"}`, "ログインの指定が正しくありません。"},
+		{`{"type":"account.login.code","loginId":"l1","code":"  "}`, "コードを入れてください。"},
+		{`{"type":"account.login.code","loginId":"l1","code":"a\nb"}`, "コードの指定が正しくありません。"},
+		{`{"type":"account.login.cancel","loginId":"l1"}`, ""},
+		{`{"type":"account.login.cancel","loginId":7}`, "ログインの指定が正しくありません。"},
+		{`{"type":"account.logout","agent":"codex","account":"home"}`, ""},
+		{`{"type":"account.logout","agent":"codex"}`, "アカウントの指定が正しくありません。"},
+		{`{"type":"account.default.set","agent":"claude","account":"home"}`, ""},
+		{`{"type":"account.default.set","agent":"x","account":"home"}`, "エージェントの指定が正しくありません。"},
+	} {
+		if got := validateCommand(js(t, c.cmd)); got != c.want {
+			t.Errorf("%s: %q", c.cmd, got)
+		}
+	}
+	for _, c := range []struct {
+		t    string
+		want time.Duration
+	}{{"account.login.start", 20 * time.Second}, {"account.login.code", 40 * time.Second}, {"account.default.set", 70 * time.Second}, {"account.logout", 20 * time.Second}, {"account.login.cancel", 20 * time.Second}} {
+		if got := commandTimeout(c.t); got != c.want {
+			t.Errorf("%s: %v", c.t, got)
+		}
+	}
+}
+
+func TestAccountsAreKeptToWhatIsExpected(t *testing.T) {
+	accounts := machineAccountsOf(js(t, `{
+		"claude": {
+			"accounts": [
+				{"id": "home", "status": "available", "email": "a@example.com", "plan": "max", "default": true, "accessToken": "secret"},
+				{"id": "home", "status": "available", "default": false},
+				{"id": "b", "status": "nope", "default": false},
+				{"id": "", "status": "available", "default": false},
+				{"id": "c", "status": "loginRequired", "email": 5, "plan": "Max!", "default": "yes"}
+			],
+			"login": {"loginId": "l1", "url": "https://claude.ai/oauth?x=1", "needsCode": true, "startedAt": 5, "refreshToken": "secret"}
+		},
+		"codex": {"accounts": [], "login": {"loginId": "l2", "url": "javascript:alert(1)", "needsCode": false, "startedAt": 5}},
+		"antigravity": {"accounts": [{"id": "home", "status": "available", "default": true}]}
+	}`))
+	want := `{"claude":{"accounts":[{"default":true,"email":"a@example.com","id":"home","plan":"max","status":"available"},{"default":false,"id":"c","status":"loginRequired"}],"login":{"loginId":"l1","needsCode":true,"startedAt":5,"url":"https://claude.ai/oauth?x=1"}},"codex":{"accounts":[]}}`
+	if got := string(encode(accounts)); got != want {
+		t.Error(got)
+	}
+	if defined(machineAccountsOf(undefined)) || defined(machineAccountsOf([]any{})) {
+		t.Error("what is not an object is not kept")
+	}
+	if got := string(encode(machineAccountsOf(js(t, `{"claude":{"accounts":"x"}}`)))); got != `{}` {
+		t.Error(got)
+	}
+
+	result := accountResultOf(js(t, `{"ok":true,"token":"secret","stoppedTurns":2,"login":{"loginId":"l3","url":"https://auth.openai.com/codex/device","userCode":"ABCD-1234","needsCode":false,"startedAt":9,"error":"x","id_token":"secret"}}`))
+	if got := string(encode(result)); got != `{"login":{"error":"x","loginId":"l3","needsCode":false,"startedAt":9,"url":"https://auth.openai.com/codex/device","userCode":"ABCD-1234"},"ok":true,"stoppedTurns":2}` {
+		t.Error(got)
+	}
+	if got := string(encode(accountResultOf(js(t, `{"ok":false,"error":"だめ","stoppedTurns":-1}`)))); got != `{"error":"だめ","ok":false}` {
+		t.Error(got)
+	}
+}

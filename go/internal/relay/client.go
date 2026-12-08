@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -121,6 +122,9 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	if model != "" {
 		info["defaultModel"] = model
 	}
+	if info["homeNotificationKinds"], err = h.homeKinds(); err != nil {
+		return nil, err
+	}
 	// Always there, so that a screen can tell a Gasho server that keeps them.
 	agentDefaults, err := h.agentDefaults()
 	if err != nil {
@@ -183,6 +187,33 @@ func (h *Hub) defaultModel() (string, error) {
 	return m, nil
 }
 
+// homeKinds is the kinds of notification the screens show on their home: all until they are changed. Every kind is
+// still made and kept; this decides only what the home lists and counts.
+func (h *Hub) homeKinds() ([]string, error) {
+	kept, ok, err := store.GetMeta(h.ctx, homeKindsKey)
+	if err != nil {
+		return nil, err
+	}
+	var list []any
+	if !ok || json.Unmarshal([]byte(kept), &list) != nil {
+		return slices.Clone(notifyKinds), nil
+	}
+	kinds, _ := checkKinds(list)
+	return kinds, nil
+}
+
+// checkKinds is the kinds of notification of a list, in notifyKinds' order, each once; ok is false when the list holds
+// anything else.
+func checkKinds(list []any) (kinds []string, ok bool) {
+	kinds = []string{}
+	for _, k := range notifyKinds {
+		if slices.Contains(list, any(k)) {
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds, !slices.ContainsFunc(list, func(x any) bool { return !oneOf(x, notifyKinds) })
+}
+
 // defaultEffort is the effort level every launch of Claude Code starts with; "" for none.
 func (h *Hub) defaultEffort() (string, error) {
 	e, _, err := store.GetMeta(h.ctx, defaultEffortKey)
@@ -241,7 +272,8 @@ var commandTypes = []string{
 	"session.launch", "session.input", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
 	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "file.write",
-	"worktree.remove", "daemon.update",
+	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
+	"account.logout", "account.default.set",
 }
 
 func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
@@ -362,6 +394,28 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return nil
 		}
 		if err := store.SetMeta(h.ctx, defaultAgentKey, agent); err != nil {
+			return err
+		}
+		if err := h.broadcastServer(); err != nil {
+			return err
+		}
+		h.serverResult(c, rid, succeeded())
+	case "homeNotificationKinds.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		list, isArray := array(get(msg, "kinds"))
+		kinds, known := checkKinds(list)
+		if !isArray || !known {
+			h.serverResult(c, rid, failed("通知の種類の指定が正しくありません。"))
+			return nil
+		}
+		kept, err := json.Marshal(kinds)
+		if err != nil {
+			return err
+		}
+		if err := store.SetMeta(h.ctx, homeKindsKey, string(kept)); err != nil {
 			return err
 		}
 		if err := h.broadcastServer(); err != nil {
@@ -600,6 +654,12 @@ func commandTimeout(t string) time.Duration {
 		return cloneTimeout
 	case "worktree.remove":
 		return worktreeRemoveTimeout
+	case "account.login.start", "account.login.cancel", "account.logout":
+		return accountTimeout
+	case "account.login.code":
+		return loginCodeTimeout
+	case "account.default.set":
+		return defaultAccountTimeout
 	}
 	return requestTimeout
 }
@@ -662,7 +722,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 		h.broadcast(map[string]any{"type": "event", "event": event})
 	}
 	rid := newID()
-	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine}
+	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t}
 	h.commands[rid] = pc
 	h.after(commandTimeout(t), func() {
 		if h.commands[rid] == pc {
@@ -742,6 +802,9 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		}
 		return ""
 	}
+	if isAccountCommand(s("type")) {
+		return h.accountSummary(machine, cmd)
+	}
 	switch s("type") {
 	case "file.write":
 		kb := (len(s("content")) + 1023) / 1024
@@ -781,7 +844,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		if s("model") != "default" {
 			model = tagged("model", "[model: %s]")
 		}
-		return join(s("cwd"), trust, codex, model, tagged("effort", "[effort: %s]"))
+		return join(s("cwd"), trust, codex, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"))
 	case "folder.create":
 		return posixJoin(s("parent"), s("name"))
 	case "repo.clone":
@@ -914,6 +977,13 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 		return updateTooOld
 	case "session.launch":
+		// A gasho-daemon that does not know a profile would start an ordinary session in its place.
+		if profile, ok := str(cmd["profile"]); ok && known && !slices.Contains(stringsOf(mf("profiles")), profile) {
+			if profile == "chat" {
+				return old("チャットを起動できません。gasho-daemon を更新してください。")
+			}
+			return old("この設定でセッションを起動できません。gasho-daemon を更新してください。")
+		}
 		if strOr(cmd["agent"]) == "codex" && known {
 			codex := get(mf("agents"), "codex")
 			if !truthy(codex) {
@@ -951,6 +1021,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("スキルの候補を出せません。gasho-daemon を更新してください。")
+	case "account.login.start", "account.login.code", "account.login.cancel", "account.logout", "account.default.set":
+		if !known || truthy(mf("canManageAccounts")) {
+			return ""
+		}
+		return old(accountsTooOld)
 	case "session.history", "session.resume":
 		if !known || truthy(mf("canResume")) {
 			return ""
