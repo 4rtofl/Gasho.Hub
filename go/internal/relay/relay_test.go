@@ -128,26 +128,27 @@ func (p *peer) send(m any) {
 	}
 }
 
-// next is the next message of the type ("": of any type).
-func (p *peer) next(typ string) map[string]any {
+// next is the next message of one of the types ("": of any type).
+func (p *peer) next(types ...string) map[string]any {
 	p.t.Helper()
-	return p.nextWithin(typ, 5*time.Second)
+	return p.nextWithin(5*time.Second, types...)
 }
 
-func (p *peer) nextWithin(typ string, d time.Duration) map[string]any {
+// nextWithin is next, waiting for it up to d.
+func (p *peer) nextWithin(d time.Duration, types ...string) map[string]any {
 	p.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 	for {
 		_, data, err := p.c.Read(ctx)
 		if err != nil {
-			p.t.Fatalf("waiting for %s: %v", typ, err)
+			p.t.Fatalf("waiting for %s: %v", strings.Join(types, " or "), err)
 		}
 		var m map[string]any
 		if err := json.Unmarshal(data, &m); err != nil {
 			p.t.Fatal(err)
 		}
-		if typ == "" || m["type"] == typ {
+		if typ, _ := m["type"].(string); slices.Contains(types, "") || slices.Contains(types, typ) {
 			return m
 		}
 	}
@@ -285,7 +286,7 @@ func TestTheRelay(t *testing.T) {
 	daemon.send(map[string]any{"type": "transcript.page", "requestId": get["requestId"], "sessionId": "s1", "entries": []any{entry}, "start": 0, "total": 1})
 	// With -race, encoding and decoding 15 MB of JSON (by the working server, gasho-hub and the browser) is some 30 times
 	// slower, more than the 5 seconds next waits on a slow runner.
-	page := browser.nextWithin("transcript.page", 20*time.Second)
+	page := browser.nextWithin(20*time.Second, "transcript.page")
 	if page["machine"] != machine || page["requestId"] != nil || page["entries"].([]any)[0].(map[string]any)["blocks"].([]any)[0].(map[string]any)["text"] != big {
 		t.Fatalf("transcript.page: %d entries", len(page["entries"].([]any)))
 	}
@@ -657,6 +658,124 @@ func TestWhatWorkingServersTellReachesTheBrowsers(t *testing.T) {
 	}
 	if got := browser.next("machine.memory"); got["memory"] != nil {
 		t.Fatalf("memory forgotten: %v", got)
+	}
+}
+
+// failWrites makes the writes of what the relay keeps of what passes through it fail, as on a full disk, or work again.
+func (h *hubT) failWrites(fail bool) {
+	h.t.Helper()
+	for _, table := range []string{"machines", "devices", "events", "notifications", "token_days"} {
+		for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
+			name := "fail_" + table + "_" + strings.ToLower(op)
+			q := "DROP TRIGGER " + name
+			if fail {
+				q = "CREATE TRIGGER " + name + " BEFORE " + op + " ON " + table + " BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END"
+			}
+			if _, err := db.Unprepared(h.ctx, q); err != nil {
+				h.t.Fatal(err)
+			}
+		}
+	}
+}
+
+// While hub.db cannot be written, what the relay keeps is lost and all else goes on; browsers are told that the writes
+// fail, and that they work again (4rtofl/Gasho.Epic#40).
+func TestTheRelayGoesOnWhileHubDbCannotBeWritten(t *testing.T) {
+	pushed := make(chan map[string]any, 1)
+	h := startWith(t, relay.Sources{
+		Update: func(string) map[string]any { return map[string]any{"ok": true} },
+		Notify: func(n map[string]any, _ string, _ int, _ []string) { pushed <- n },
+	})
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
+	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
+	cookie := strings.Split(headers.Get("Set-Cookie"), ";")[0]
+	machine := m["deviceId"].(string)
+	h.failWrites(true)
+
+	// A browser that connects meanwhile is given its snapshot, and hears of all that follows.
+	browser, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, _ := browser.next("snapshot")["server"].(map[string]any)["dbWriteFailed"].(map[string]any)
+	if e, _ := failed["error"].(string); !strings.Contains(e, "database or disk is full") || failed["since"] == nil || failed["at"] == nil {
+		t.Fatalf("dbWriteFailed: %v", failed)
+	}
+	daemon, _ := h.dial("/ws/daemon", nil)
+	daemon.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": "1.7.0"})
+	daemon.next("welcome")
+	if got := browser.next("machine")["machine"].(map[string]any); got["connected"] != true {
+		t.Fatalf("machine: %v", got)
+	}
+	session := map[string]any{"sessionId": "s1", "cwd": "/x", "title": "整理", "status": "idle", "managed": true}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session}})
+	if got := browser.next("machine")["machine"].(map[string]any); len(got["sessions"].([]any)) != 1 {
+		t.Fatalf("sessions: %v", got)
+	}
+	daemon.send(map[string]any{"type": "token.days", "days": []any{[]any{time.Now().Format("2006-01-02"), 42}}})
+	browser.next("token.days.update")
+
+	// A hook, its notification and Web Push.
+	daemon.send(map[string]any{"type": "hook", "event": map[string]any{"sessionId": "s1", "event": "Stop", "at": 1000, "summary": "終わりました"}})
+	browser.next("event")
+	n := browser.next("notification")["notification"].(map[string]any)
+	select {
+	case p := <-pushed:
+		if p["id"] != n["id"] {
+			t.Fatalf("web push: %v", p)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no web push")
+	}
+	// Marking what was not kept as read changes nothing, which tells nothing of the writes: browsers are not told they work.
+	browser.send(map[string]any{"type": "notification.read", "ids": []any{n["id"]}})
+	if m := browser.next("notification.read", "server"); m["type"] != "notification.read" {
+		t.Fatalf("told: %v", m)
+	}
+
+	// Commands are relayed and answered, as is an update of the Gasho server.
+	browser.send(map[string]any{"type": "session.input", "requestId": "c", "machine": machine, "sessionId": "s1", "text": "直して"})
+	browser.next("event")
+	input := daemon.next("session.input")
+	daemon.send(map[string]any{"type": "command.result", "requestId": input["requestId"], "result": map[string]any{"ok": true}})
+	if r := browser.next("command.result"); r["requestId"] != "c" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("command.result: %v", r)
+	}
+	browser.send(map[string]any{"type": "hub.update", "requestId": "u", "version": "9.9.9"})
+	if r := browser.next("server.result"); r["requestId"] != "u" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("server.result: %v", r)
+	}
+
+	// A working server that goes is told of, and a request waiting for it is answered at once.
+	browser.send(map[string]any{"type": "transcript.get", "machine": machine, "sessionId": "s1", "limit": 5})
+	daemon.next("transcript.get")
+	daemon.c.Close(websocket.StatusNormalClosure, "")
+	if got := browser.next("machine")["machine"].(map[string]any); got["connected"] != false {
+		t.Fatalf("gone: %v", got)
+	}
+	if page := browser.next("transcript.page"); page["error"] != "working server との接続が切れました。" {
+		t.Fatalf("answered: %v", page)
+	}
+	if kept, err := db.SelectOne[int64](h.ctx, "SELECT (SELECT count(*) FROM events) + (SELECT count(*) FROM notifications)"); err != nil || kept != 0 {
+		t.Fatalf("kept: %d %v", kept, err)
+	}
+
+	// A write of one table that works (another page connects: devices) does not end the failures of the others.
+	h.failWrites(false)
+	if _, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}}); err != nil {
+		t.Fatal(err)
+	}
+	browser.notSent("server")
+	// Once each table that failed is written again, browsers hear that it is over.
+	daemon, _ = h.dial("/ws/daemon", nil)
+	daemon.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": "1.7.0"})
+	daemon.next("welcome")
+	daemon.send(map[string]any{"type": "token.days", "days": []any{[]any{time.Now().Format("2006-01-02"), 43}}})
+	browser.next("token.days.update")
+	browser.notSent("server")
+	daemon.send(map[string]any{"type": "hook", "event": map[string]any{"sessionId": "s1", "event": "Stop", "at": 2000, "summary": "終わりました"}})
+	if s := browser.next("server")["server"].(map[string]any); s["dbWriteFailed"] != nil {
+		t.Fatalf("server: %v", s)
 	}
 }
 

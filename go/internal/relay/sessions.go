@@ -24,9 +24,7 @@ func (h *Hub) takeSessions(id string, m map[string]any, list []any) error {
 	m["sessions"] = list
 	m["sessionsSeq"] = sessionsSeq(m) + 1
 	if !tokensOnly {
-		if err := store.SaveMachine(h.ctx, m); err != nil {
-			return err
-		}
+		h.kept("machines", store.SaveMachine(h.ctx, m))
 	}
 	var whole, diff []byte
 	for _, c := range h.clients {

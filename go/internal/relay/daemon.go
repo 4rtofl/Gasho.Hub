@@ -78,8 +78,10 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			kept[i] = store.TokenDay{Day: d.Day, Tokens: d.Tokens}
 			told[i] = []any{d.Day, d.Tokens}
 		}
-		if err := store.SaveTokenDays(h.ctx, id, kept, now()); err != nil {
-			return err
+		// Without days, it only forgets old ones, which changes nothing most of the time (as MarkRead): only a failure
+		// tells how writes go. With days, it writes them, and its working ends the failures of token_days.
+		if err := store.SaveTokenDays(h.ctx, id, kept, now()); err != nil || len(kept) > 0 {
+			h.kept("token_days", err)
 		}
 		h.broadcast(map[string]any{"type": "token.days.update", "machine": id, "days": told})
 	case "transcript.append":
@@ -197,12 +199,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// Said again by its capabilities and plugin.status; an update that ended with the restart is over.
 	delete(m, "update")
 	delete(m, "pluginApi")
-	if err := store.SaveMachine(h.ctx, m); err != nil {
-		return err
-	}
-	if err := store.TouchDevice(h.ctx, device.ID, now()); err != nil {
-		return err
-	}
+	h.kept("machines", store.SaveMachine(h.ctx, m))
+	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
@@ -359,8 +357,8 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 	event["machine"] = id
 	if slices.Contains(toolHookEvents, event["event"]) {
 		h.keepToolHook(event)
-	} else if err := store.AddEvent(h.ctx, event); err != nil {
-		return err
+	} else {
+		h.kept("events", store.AddEvent(h.ctx, event))
 	}
 	h.broadcast(map[string]any{"type": "event", "event": event})
 	sessionID := strOr(event["sessionId"])
@@ -388,9 +386,7 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 	if !h.gate.pass(id, event, made, func(string) bool { return lastUnread }) || made == nil {
 		return nil
 	}
-	if err := store.AddNotification(h.ctx, made); err != nil {
-		return err
-	}
+	h.kept("notifications", store.AddNotification(h.ctx, made))
 	h.broadcast(map[string]any{"type": "notification", "notification": made})
 	if h.src.Notify == nil {
 		return nil
@@ -453,9 +449,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		m["lastSeen"] = now()
 		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
 		delete(m, "pluginApi")
-		if err := store.SaveMachine(h.ctx, m); err != nil {
-			return err
-		}
+		h.kept("machines", store.SaveMachine(h.ctx, m))
 		h.broadcastMachine(id)
 	}
 	h.forgetMemory(id)

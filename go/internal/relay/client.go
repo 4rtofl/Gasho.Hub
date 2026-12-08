@@ -14,9 +14,7 @@ import (
 // ---- browsers ----
 
 func (h *Hub) onClientConnect(c *conn) error {
-	if err := store.TouchDevice(h.ctx, c.device, now()); err != nil {
-		return err
-	}
+	h.kept("devices", store.TouchDevice(h.ctx, c.device, now()))
 	notifications, err := store.RecentNotifications(h.ctx, 100)
 	if err != nil {
 		return err
@@ -122,6 +120,9 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	}
 	if model != "" {
 		info["defaultModel"] = model
+	}
+	if failed := h.writes.info(); failed != nil {
+		info["dbWriteFailed"] = failed
 	}
 	return info, nil
 }
@@ -264,8 +265,9 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			}
 			ids = append(ids, s)
 		}
+		// Marking what was not kept changes nothing, and works on a full disk: only a failure tells how writes go.
 		if err := store.MarkRead(h.ctx, ids); err != nil {
-			return err
+			h.kept("notifications", err)
 		}
 		h.broadcast(map[string]any{"type": "notification.read", "ids": ids})
 	case "latest.check":
@@ -298,9 +300,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 				"machine": "", "sessionId": "", "event": "Gasho:hub.update", "at": now(),
 				"summary": fmt.Sprintf("Gasho サーバー %s → %s (by %s)", version.Version, to, c.device),
 			}
-			if err := store.AddEvent(h.ctx, event); err != nil {
-				return err
-			}
+			h.kept("events", store.AddEvent(h.ctx, event))
 			h.broadcast(map[string]any{"type": "event", "event": event})
 		}
 		h.serverResult(c, rid, result)
@@ -574,9 +574,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 			"machine": machineID, "sessionId": sessionID, "event": "Gasho:" + t, "at": now(),
 			"summary": h.summaryOf(machineID, cmd) + " (by " + c.device + ")",
 		}
-		if err := store.AddEvent(h.ctx, event); err != nil {
-			return err
-		}
+		h.kept("events", store.AddEvent(h.ctx, event))
 		h.broadcast(map[string]any{"type": "event", "event": event})
 	}
 	rid := newID()
