@@ -108,7 +108,11 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			return nil
 		}
 		delete(h.commands, rid)
-		h.send(cmd.client, obj("type", "command.result", "requestId", cmd.clientRequestID, "machine", id, "result", get(msg, "result")))
+		result := get(msg, "result")
+		if isAccountCommand(cmd.kind) {
+			result = accountResultOf(result)
+		}
+		h.send(cmd.client, obj("type", "command.result", "requestId", cmd.clientRequestID, "machine", id, "result", result))
 	case "transcript.page":
 		h.transcriptPage(id, raw)
 	case "git.graph":
@@ -260,7 +264,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -268,6 +272,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 		set(m, key, v)
 	}
 	set(m, "agents", agentsOf(get(msg, "agents")))
+	set(m, "accounts", machineAccountsOf(get(msg, "accounts")))
 	set(m, "profiles", profilesOf(get(msg, "profiles")))
 	set(m, "update", updateInfoFor(strOr(m["daemonVersion"]), get(msg, "update")))
 }

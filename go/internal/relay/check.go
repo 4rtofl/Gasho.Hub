@@ -868,6 +868,9 @@ func validateCommand(cmd any) string {
 	}
 	v := func(k string) any { return get(cmd, k) }
 	has := func(k string) bool { return defined(v(k)) }
+	if isAccountCommand(strOr(v("type"))) {
+		return validateAccountCommand(cmd)
+	}
 	switch strOr(v("type")) {
 	case "session.launch":
 		if !absolute(v("cwd"), 1024) {
