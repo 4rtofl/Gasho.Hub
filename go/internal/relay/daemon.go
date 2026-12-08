@@ -73,7 +73,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		}
 		h.broadcast(map[string]any{"type": "token.days.update", "machine": id, "days": told})
 	case "transcript.append":
-		h.broadcast(obj("type", "transcript.append", "machine", id, "sessionId", get(msg, "sessionId"), "entries", get(msg, "entries")))
+		h.transcriptAppend(id, msg)
 	case "capabilities":
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
