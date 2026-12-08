@@ -27,6 +27,8 @@ type conn struct {
 	// machine is the working server's id once it said hello; device is the browser's.
 	machine string
 	device  string
+	// sessionDiffs: the browser said it takes machine.sessions (sessions.go).
+	sessionDiffs bool
 
 	mu      sync.Mutex
 	queue   []out

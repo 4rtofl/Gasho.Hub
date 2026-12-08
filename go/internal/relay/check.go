@@ -27,6 +27,9 @@ const (
 	maxQuestions  = 10
 	maxOptions    = 20
 	maxAnswer     = 4000
+	// An agent's list of models, and the effort levels of one of them.
+	maxAgentModels  = 50
+	maxAgentEfforts = 10
 )
 
 var (
@@ -96,6 +99,62 @@ func isAgentVersion(s string) bool {
 
 func isAlnum(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// isAgentModel is ^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$: the id of a model of an agent's list ("gpt-5.6-luna").
+func isAgentModel(v any) bool {
+	s, ok := str(v)
+	if !ok || len(s) < 1 || len(s) > 100 || !isAlnum(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if c := s[i]; !isAlnum(c) && !strings.ContainsRune("._:/@+-", rune(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// isAgentEffort is ^[a-z][a-z0-9_-]{0,31}$: an effort level as an agent names it ("xhigh").
+func isAgentEffort(v any) bool {
+	s, ok := str(v)
+	if !ok || len(s) < 1 || len(s) > 32 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if c := s[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// agentModelsOf is an agent's list of models, kept to the models that are as expected.
+func agentModelsOf(v any) any {
+	list, ok := array(v)
+	if !ok {
+		return undefined
+	}
+	kept := []any{}
+	for _, m := range list {
+		name, ok := str(get(m, "name"))
+		raw, isList := array(get(m, "efforts"))
+		if len(kept) == maxAgentModels || !isAgentModel(get(m, "id")) || !ok || jsLen(name) < 1 || jsLen(name) > 60 || !isList {
+			continue
+		}
+		efforts := []any{}
+		for _, e := range raw {
+			if isAgentEffort(e) && !slices.Contains(efforts, e) && len(efforts) < maxAgentEfforts {
+				efforts = append(efforts, e)
+			}
+		}
+		model := map[string]any{"id": get(m, "id"), "name": name, "efforts": efforts}
+		if d := get(m, "defaultEffort"); isAgentEffort(d) {
+			model["defaultEffort"] = d
+		}
+		kept = append(kept, model)
+	}
+	return kept
 }
 
 // isPluginID is ^[a-z][a-z0-9-]{1,31}$: a plugin's id (the plugin a command came from).
@@ -198,6 +257,9 @@ func agentsOf(u any) any {
 				}
 			}
 			info["operations"] = seen
+		}
+		if models := agentModelsOf(get(a, "models")); defined(models) {
+			info["models"] = models
 		}
 		agents[kind] = info
 	}
@@ -906,6 +968,12 @@ func validateInput(cmd any) string {
 	}
 	if has("ultracode") && !isBool(v("ultracode")) {
 		return "Ultracode の指定が正しくありません。"
+	}
+	if has("agentModel") && !isAgentModel(v("agentModel")) {
+		return "モデルの指定が正しくありません。"
+	}
+	if has("agentEffort") && !isAgentEffort(v("agentEffort")) {
+		return "Effort の指定が正しくありません。"
 	}
 	if has("via") {
 		if s, ok := str(v("via")); !ok || !isPluginID(s) {

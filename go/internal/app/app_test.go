@@ -44,3 +44,33 @@ func TestTheDatabaseIsTheOneGiven(t *testing.T) {
 		t.Fatalf("made %v", matches)
 	}
 }
+
+// Every connection of the pool writes with synchronous NORMAL (1), not SQLite's FULL (2): the relay writes on one
+// goroutine, which FULL's fsync at each commit would hold (4rtofl/Gasho.Epic#41). Connections held at once are
+// distinct ones, each opened with the database's URL.
+func TestEveryConnectionIsSynchronousNormal(t *testing.T) {
+	a, err := New(filepath.Join(t.TempDir(), "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if _, err := Migrate(context.Background(), a); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	pool := db.From(a.Context(ctx)).Pool()
+	for i := range 3 {
+		conn, err := pool.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		var synchronous int64
+		if err := conn.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&synchronous); err != nil {
+			t.Fatal(err)
+		}
+		if synchronous != 1 {
+			t.Errorf("connection %d: synchronous %d, want 1 (NORMAL)", i, synchronous)
+		}
+	}
+}
