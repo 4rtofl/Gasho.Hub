@@ -9,11 +9,13 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	laravel "go.laravel.com"
 	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
@@ -29,6 +31,7 @@ type hubT struct {
 	url string
 	ctx context.Context
 	hub *relay.Hub
+	app *laravel.App
 }
 
 func start(t *testing.T) *hubT {
@@ -55,7 +58,20 @@ func startWith(t *testing.T, src relay.Sources) *hubT {
 	}
 	s := httptest.NewServer(serve.Handler(a, &ws.Relay{Serve: h.Serve}, &files.Files{WebPort: 7740}))
 	t.Cleanup(s.Close)
-	return &hubT{t, s.URL, ctx, h}
+	return &hubT{t, s.URL, ctx, h, a}
+}
+
+// restart is the relay started again on the same hub.db, as when gasho-hub restarts; the one before stops.
+func (h *hubT) restart() {
+	h.t.Helper()
+	h.hub.Stop()
+	hub, err := relay.New(h.ctx, relay.Sources{})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	s := httptest.NewServer(serve.Handler(h.app, &ws.Relay{Serve: hub.Serve}, &files.Files{WebPort: 7740}))
+	h.t.Cleanup(s.Close)
+	h.url, h.hub = s.URL, hub
 }
 
 func (h *hubT) code() string {
@@ -229,14 +245,11 @@ func TestTheRelay(t *testing.T) {
 		t.Fatalf("sessions: %v", got)
 	}
 
-	// A hook is kept and reaches the browser with its machine.
+	// A hook reaches the browser with its machine.
 	daemon.send(map[string]any{"type": "hook", "event": map[string]any{"sessionId": "s1", "event": "PreToolUse", "at": 1765000000000, "toolName": "Bash"}})
 	event := browser.next("event")["event"].(map[string]any)
 	if event["machine"] != machine || event["toolName"] != "Bash" {
 		t.Fatalf("event: %v", event)
-	}
-	if n, err := db.SelectOne[int64](h.ctx, "SELECT count(*) FROM events WHERE at = 1765000000000"); err != nil || n != 1 {
-		t.Fatalf("events kept: %d %v", n, err)
 	}
 
 	// transcript.get to the working server, and its page back, 15 MB included.
@@ -265,6 +278,65 @@ func TestTheRelay(t *testing.T) {
 	}
 	if page := browser.next("transcript.page"); page["error"] != "working server との接続が切れました。" {
 		t.Fatalf("gone: %v", page)
+	}
+}
+
+// The hooks of tools are not kept in hub.db (4rtofl/Gasho.Epic#44). While gasho-hub runs, a browser that connects is
+// given them among the other events, by their time; once it restarts they are gone, and the other hooks and the
+// operations are still there.
+func TestHooksOfToolsAreGivenWhileTheRelayRunsButNotKept(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("0.41.0")
+	const at = 1765000000000
+	hook := func(event string, at int64) {
+		t.Helper()
+		daemon.send(map[string]any{"type": "hook", "event": map[string]any{"sessionId": "s1", "event": event, "at": at}})
+		if got := browser.next("event")["event"].(map[string]any); got["event"] != event || got["machine"] != machine {
+			t.Fatalf("event: %v", got)
+		}
+	}
+	hook("UserPromptSubmit", at)
+	hook("PreToolUse", at+1)
+	// An operation, as a relayed command records it.
+	if err := store.AddEvent(h.ctx, map[string]any{"machine": machine, "sessionId": "s1", "event": "Gasho:session.input", "at": at + 2}); err != nil {
+		t.Fatal(err)
+	}
+	hook("PostToolUse", at+3)
+	// Told after the Stop, though it happened before it.
+	hook("Stop", at+5)
+	hook("PostToolUseFailure", at+4)
+
+	names := func(events any) []string {
+		t.Helper()
+		var out []string
+		for _, e := range events.([]any) {
+			out = append(out, e.(map[string]any)["event"].(string))
+		}
+		return out
+	}
+	snapshot := func() map[string]any {
+		t.Helper()
+		p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.next("snapshot")
+	}
+	kept, err := db.Select[string](h.ctx, "SELECT event FROM events ORDER BY at")
+	if want := []string{"UserPromptSubmit", "Gasho:session.input", "Stop"}; err != nil || !slices.Equal(kept, want) {
+		t.Fatalf("kept in hub.db: %v %v", kept, err)
+	}
+	if got, want := names(snapshot()["events"]), []string{"UserPromptSubmit", "PreToolUse", "Gasho:session.input", "PostToolUse", "PostToolUseFailure", "Stop"}; !slices.Equal(got, want) {
+		t.Fatalf("snapshot.events: %v", got)
+	}
+
+	h.restart()
+	again := snapshot()
+	if got, want := names(again["events"]), []string{"UserPromptSubmit", "Gasho:session.input", "Stop"}; !slices.Equal(got, want) {
+		t.Fatalf("snapshot.events after a restart: %v", got)
+	}
+	if got := names(again["operations"]); !slices.Equal(got, []string{"Gasho:session.input"}) {
+		t.Fatalf("snapshot.operations after a restart: %v", got)
 	}
 }
 
