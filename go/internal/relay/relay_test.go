@@ -562,6 +562,73 @@ func TestCommandsAreCheckedRelayedRecordedAndAnswered(t *testing.T) {
 	}
 }
 
+// The kinds of notification the screens show on their home are the Gasho server's: all until they are changed, told
+// to every browser when one changes them, and kept over a restart (4rtofl/Gasho.Epic#165).
+func TestTheKindsOfNotificationOnTheHomeAreToldToEveryBrowserAndKept(t *testing.T) {
+	h := start(t)
+	_, _, pc, cookie := h.registered("0.41.0")
+	connect := func() *peer {
+		t.Helper()
+		p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	kinds := func(m map[string]any) []any {
+		t.Helper()
+		list, _ := m["server"].(map[string]any)["homeNotificationKinds"].([]any)
+		return list
+	}
+	result := func(p *peer, requestID string) map[string]any {
+		t.Helper()
+		r := p.next("server.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("server.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+	phone := connect()
+	if got := kinds(phone.next("snapshot")); !slices.Equal(got, []any{"done", "permission", "idle", "error"}) {
+		t.Fatalf("never changed: %v", got)
+	}
+
+	pc.send(map[string]any{"type": "homeNotificationKinds.set", "requestId": "a", "kinds": []any{"error", "permission", "error"}})
+	for _, p := range []*peer{pc, phone} {
+		if got := kinds(p.next("server")); !slices.Equal(got, []any{"permission", "error"}) {
+			t.Fatalf("told: %v", got)
+		}
+	}
+	if r := result(pc, "a"); r["ok"] != true {
+		t.Fatalf("set: %v", r)
+	}
+
+	// A list with something else in it, or no list, changes nothing.
+	pc.send(map[string]any{"type": "homeNotificationKinds.set", "requestId": "b", "kinds": []any{"done", "plugin"}})
+	pc.send(map[string]any{"type": "homeNotificationKinds.set", "requestId": "c", "kinds": "done"})
+	for _, id := range []string{"b", "c"} {
+		if r := result(pc, id); r["error"] != "通知の種類の指定が正しくありません。" {
+			t.Fatalf("wrong %s: %v", id, r)
+		}
+	}
+
+	h.restart()
+	if got := kinds(connect().next("snapshot")); !slices.Equal(got, []any{"permission", "error"}) {
+		t.Fatalf("after a restart: %v", got)
+	}
+
+	// None is kept as none, not taken for never changed.
+	again := connect()
+	again.next("snapshot")
+	again.send(map[string]any{"type": "homeNotificationKinds.set", "requestId": "d", "kinds": []any{}})
+	if got := kinds(again.next("server")); got == nil || len(got) != 0 {
+		t.Fatalf("none: %v", got)
+	}
+	if got := kinds(connect().next("snapshot")); got == nil || len(got) != 0 {
+		t.Fatalf("none, connecting: %v", got)
+	}
+}
+
 func TestAChatIsLaunchedOnlyByAGashoDaemonThatKnowsItsProfileAndIsMarkedForTheBrowsers(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, cookie := h.registered("1.24.0")

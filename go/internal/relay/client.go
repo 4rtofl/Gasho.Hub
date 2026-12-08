@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
@@ -121,6 +122,9 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	if model != "" {
 		info["defaultModel"] = model
 	}
+	if info["homeNotificationKinds"], err = h.homeKinds(); err != nil {
+		return nil, err
+	}
 	if failed := h.writes.info(); failed != nil {
 		info["dbWriteFailed"] = failed
 	}
@@ -134,6 +138,33 @@ func (h *Hub) defaultModel() (string, error) {
 		return "", err
 	}
 	return m, nil
+}
+
+// homeKinds is the kinds of notification the screens show on their home: all until they are changed. Every kind is
+// still made and kept; this decides only what the home lists and counts.
+func (h *Hub) homeKinds() ([]string, error) {
+	kept, ok, err := store.GetMeta(h.ctx, homeKindsKey)
+	if err != nil {
+		return nil, err
+	}
+	var list []any
+	if !ok || json.Unmarshal([]byte(kept), &list) != nil {
+		return slices.Clone(notifyKinds), nil
+	}
+	kinds, _ := checkKinds(list)
+	return kinds, nil
+}
+
+// checkKinds is the kinds of notification of a list, in notifyKinds' order, each once; ok is false when the list holds
+// anything else.
+func checkKinds(list []any) (kinds []string, ok bool) {
+	kinds = []string{}
+	for _, k := range notifyKinds {
+		if slices.Contains(list, any(k)) {
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds, !slices.ContainsFunc(list, func(x any) bool { return !oneOf(x, notifyKinds) })
 }
 
 // defaultEffort is the effort level every launch of Claude Code starts with; "" for none.
@@ -316,6 +347,28 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return nil
 		}
 		if err := store.SetMeta(h.ctx, defaultAgentKey, agent); err != nil {
+			return err
+		}
+		if err := h.broadcastServer(); err != nil {
+			return err
+		}
+		h.serverResult(c, rid, succeeded())
+	case "homeNotificationKinds.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		list, isArray := array(get(msg, "kinds"))
+		kinds, known := checkKinds(list)
+		if !isArray || !known {
+			h.serverResult(c, rid, failed("通知の種類の指定が正しくありません。"))
+			return nil
+		}
+		kept, err := json.Marshal(kinds)
+		if err != nil {
+			return err
+		}
+		if err := store.SetMeta(h.ctx, homeKindsKey, string(kept)); err != nil {
 			return err
 		}
 		if err := h.broadcastServer(); err != nil {

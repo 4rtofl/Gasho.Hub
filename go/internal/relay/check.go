@@ -36,9 +36,10 @@ const (
 )
 
 var (
-	models   = []string{"default", "opus", "fable", "sonnet", "haiku"}
-	efforts  = []string{"low", "medium", "high", "xhigh", "max"}
-	features = []string{"model", "effort", "ultracode", "files"}
+	models      = []string{"default", "opus", "fable", "sonnet", "haiku"}
+	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
+	features    = []string{"model", "effort", "ultracode", "files"}
+	notifyKinds = []string{"done", "permission", "idle", "error"}
 	// agentKinds are the agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79).
 	agentKinds = []string{"claude", "codex", "antigravity"}
 	// sessionProfiles are the settings a session can be launched with (session.launch's profile): "chat" for a chat that

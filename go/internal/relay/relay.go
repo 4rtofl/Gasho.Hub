@@ -72,6 +72,8 @@ const (
 	defaultAgentKey  = "default_agent"
 	defaultEffortKey = "default_effort"
 	defaultModelKey  = "default_model"
+	// homeKindsKey holds the kinds of notification the screens show on their home, as a JSON array; absent: all.
+	homeKindsKey = "home_notification_kinds"
 
 	filesTooOld = "この working server の gasho-daemon は古いため、ファイルを扱えません。gasho-daemon を 0.11.0 以上に更新してください。"
 	// Updating is why commands are held while the Gasho server updates itself.
