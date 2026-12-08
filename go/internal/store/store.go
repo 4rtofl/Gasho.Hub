@@ -177,6 +177,7 @@ func RevokeDevice(ctx context.Context, id string, now int64) (bool, error) {
 		"DELETE FROM machines WHERE id = ?",
 		"DELETE FROM token_days WHERE machine = ?",
 		"DELETE FROM worktree_names WHERE machine = ?",
+		"DELETE FROM worktree_headings WHERE machine = ?",
 		"DELETE FROM push_subscriptions WHERE device_id = ?",
 	} {
 		if _, err := db.Exec(ctx, q, id); err != nil {

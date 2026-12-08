@@ -17,6 +17,7 @@ import (
 // write (another change, or the gasho-daemon going away) brings it up to date.
 func (h *Hub) takeSessions(id string, m map[string]any, list []any) error {
 	before, _ := array(m["sessions"])
+	withWork(before, list, now())
 	changed, ids, same, tokensOnly := sessionChanges(before, list)
 	if same {
 		return nil
@@ -86,4 +87,38 @@ func withoutTokens(s any) any {
 	delete(m, "tokens")
 	delete(m, "tokenHours")
 	return m
+}
+
+// withWork marks each session of a list that is at work (busy, or waiting for an answer: the same work goes on) with
+// when its work started and the tokens it had written then (work: startedAt, outputTokens), as the list before had it,
+// or from now for a session that was not at work. Every browser is so told the same start, whenever it connects, and
+// through a restart of gasho-hub (the list kept in hub.db). A session without tokens is told none: Claude Code's are
+// not counted yet, and the count from then would take in the earlier work's; Codex's are what its thread gained since
+// gasho-daemon follows it, none until it reports some. docs/sessions.md.
+func withWork(before, after []any, at int64) {
+	old := make(map[string]any, len(before))
+	for _, s := range before {
+		old[strOr(get(s, "sessionId"))] = s
+	}
+	for _, s := range after {
+		m, ok := s.(map[string]any)
+		if !ok {
+			continue
+		}
+		if status := strOr(m["status"]); status != "busy" && status != "waiting" {
+			delete(m, "work")
+			continue
+		}
+		if w := get(old[strOr(m["sessionId"])], "work"); isObject(w) {
+			m["work"] = w
+			continue
+		}
+		work := map[string]any{"startedAt": at}
+		if output, ok := safeInteger(get(get(m, "tokens"), "output")); ok {
+			work["outputTokens"] = output
+		} else if m["agent"] == "codex" {
+			work["outputTokens"] = int64(0)
+		}
+		m["work"] = work
+	}
 }
