@@ -61,7 +61,8 @@ const (
 	// presenceTTL is how long a page said to be on screen is taken to be, without hearing from it.
 	presenceTTL = 60_000
 
-	defaultAgentKey  = "default_agent"
+	defaultAgentKey = "default_agent"
+	// Claude Code's defaults; those of an agent that lists its models are agentDefaultKeys.
 	defaultEffortKey = "default_effort"
 	defaultModelKey  = "default_model"
 
@@ -71,6 +72,12 @@ const (
 )
 
 // The versions of gasho-daemon that first did these.
+// agentDefaultKeys are where the defaults of an agent that lists its models (AgentDefault) are kept in meta, by agent
+// and field.
+var agentDefaultKeys = map[string]map[string]string{
+	"codex": {"model": "default_model_codex", "effort": "default_effort_codex"},
+}
+
 var (
 	sessionActionsSince = [2]int64{0, 9}
 	folderActionsSince  = [2]int64{0, 10}
