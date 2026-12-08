@@ -177,6 +177,8 @@ type Hub struct {
 	usageReads    map[string]uint64
 	usageAnswered map[string]int64
 	tellTokenDays map[string]bool
+	// leftOutSessions is how many sessions each working server last told were left out (sessionsOf).
+	leftOutSessions map[string]int
 	// daemons are the connections of the working servers said hello, by machine id; daemonConns all daemons' open.
 	daemons     map[string]*conn
 	daemonConns map[*conn]bool
@@ -220,7 +222,8 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		ctx: ctx, src: src, wake: make(chan struct{}, 1),
 		machines: map[string]map[string]any{}, memory: map[string]any{}, usage: map[string]any{},
 		usageReads: map[string]uint64{}, usageAnswered: map[string]int64{}, tellTokenDays: map[string]bool{},
-		daemons: map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
+		leftOutSessions: map[string]int{},
+		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
 		plugins:    newPluginHub(),
@@ -229,6 +232,12 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 	}
 	for _, m := range machines {
 		id := m["id"].(string)
+		// What an earlier gasho-hub kept is told to browsers while the working server is offline.
+		sessions, leftOut, _ := sessionsOf(m["sessions"])
+		if leftOut > 0 {
+			hublog.Logf("%s: left out %d kept session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+		}
+		m["sessions"] = sessions
 		m["sessionsSeq"] = int64(0)
 		h.machines[id] = m
 		h.order = append(h.order, id)
@@ -465,6 +474,7 @@ func (h *Hub) removeMachine(id string) bool {
 		return false
 	}
 	delete(h.machines, id)
+	delete(h.leftOutSessions, id)
 	h.order = slices.DeleteFunc(h.order, func(x string) bool { return x == id })
 	return true
 }
