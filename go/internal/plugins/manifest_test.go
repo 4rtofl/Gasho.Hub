@@ -62,7 +62,7 @@ func TestAManifestIsChecked(t *testing.T) {
 		t.Errorf("%s %v", text(t, ok), err)
 	}
 	_, err = CheckManifest(value(t, `{"id":"hello","name":"x","version":"1.0.0","api":"1.99","web":{"js":"web.js"}}`), "", fs)
-	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.21 までです。" {
+	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.23 までです。" {
 		t.Errorf("%v", err)
 	}
 	if got := SettingProblem(value(t, `{"type":"number","min":1}`), value(t, `0`), true); got != "1 以上にしてください。" {
@@ -182,8 +182,12 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	says(bad(`{"id":"Hello"}`, "hello", all), "id")
 	says(bad(`{}`, "other", all), "フォルダーの名前")
 	says(bad(`{"api":"2.0"}`, "hello", all), "API 2.0")
-	says(bad(`{"api":"1.23"}`, "hello", all), "API 1.23")
-	says(bad(`{"api":"1.22"}`, "hello", all), "この Gasho は 1.21 までです")
+	// 1.23 brought the attachment viewers of the web part (4rtofl/Gasho.Epic#162).
+	if said := bad(`{"api":"1.23"}`, "hello", all); said != "" {
+		t.Errorf("api 1.23: %s", said)
+	}
+	says(bad(`{"api":"1.24"}`, "hello", all), "API 1.24")
+	says(bad(`{"api":"1.24"}`, "hello", all), "この Gasho は 1.23 までです")
 	says(bad(`{"version":"1"}`, "hello", all), "version")
 	says(bad(`{"genre":"Dev Tools"}`, "hello", all), "genre")
 	says(bad(`{"genre":["devtools"]}`, "hello", all), "genre")
@@ -192,6 +196,15 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	says(bad(`{"web":null,"daemon":null}`, "hello", all), "web・daemon・theme")
 	says(bad(`{"methods":{"go":{"kind":"maybe"}}}`, "hello", all), "kind")
 	says(bad(`{"permissions":["root"]}`, "hello", all), "permissions")
+	// The permission terminal is of the plugin API 1.22.
+	says(bad(`{"api":"1.21","permissions":["terminal"]}`, "hello", all), "api を 1.22 以上")
+	term, err := CheckManifest(with(t, manifest, `{"api":"1.22","permissions":["terminal","terminal"]}`), "hello", all)
+	if err != nil || !HasPermission(term, "terminal") || HasPermission(term, "session.input") || HasPermission(nil, "terminal") {
+		t.Errorf("terminal: %v", err)
+	}
+	if perms, _ := term.Get("permissions"); len(perms.([]any)) != 1 {
+		t.Errorf("terminal kept once: %v", perms)
+	}
 	says(bad(`{"settings":{"x":{"type":"select","scope":"server","label":"x","options":[]}}}`, "hello", all), "options")
 
 	// A theme alone is a plugin (API 1.6). Only Gasho's names, and values that stay one CSS value.
@@ -221,7 +234,7 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 }
 
 func TestDaemonsRunPluginsOfTheirAPI(t *testing.T) {
-	if !Supports("1.21", "1.0") || !Supports("1.2x", "1.2") || Supports("1.1", "1.2") || Supports("2.0", "2.0") || Supports("x", "1.0") {
+	if !Supports("1.22", "1.0") || !Supports("1.2x", "1.2") || Supports("1.1", "1.2") || Supports("2.0", "2.0") || Supports("x", "1.0") {
 		t.Error("Supports")
 	}
 	if got := FileURL("a", "0123456789abcdef", "assets/x y.js"); got != "/plugins/a/0123456789abcdef/assets/x%20y.js" {

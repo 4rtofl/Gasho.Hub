@@ -27,13 +27,22 @@ const (
 	maxQuestions  = 10
 	maxOptions    = 20
 	maxAnswer     = 4000
+	// An agent's list of models, and the effort levels of one of them.
+	maxAgentModels  = 50
+	maxAgentEfforts = 10
+	// The profiles a gasho-daemon launches sessions with, and the length of one.
+	maxProfiles = 20
+	maxProfile  = 40
 )
 
 var (
-	models          = []string{"default", "opus", "fable", "sonnet", "haiku"}
-	efforts         = []string{"low", "medium", "high", "xhigh", "max"}
-	features        = []string{"model", "effort", "ultracode", "files"}
-	agentKinds      = []string{"claude", "codex"}
+	models     = []string{"default", "opus", "fable", "sonnet", "haiku"}
+	efforts    = []string{"low", "medium", "high", "xhigh", "max"}
+	features   = []string{"model", "effort", "ultracode", "files"}
+	agentKinds = []string{"claude", "codex"}
+	// sessionProfiles are the settings a session can be launched with (session.launch's profile): "chat" for a chat that
+	// belongs to no folder (4rtofl/Gasho.Epic#176).
+	sessionProfiles = []string{"chat"}
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	agentOperations = []string{"model", "effort", "ultracode", "files", "fork", "background", "skills", "shell"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
@@ -96,6 +105,62 @@ func isAgentVersion(s string) bool {
 
 func isAlnum(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// isAgentModel is ^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$: the id of a model of an agent's list ("gpt-5.6-luna").
+func isAgentModel(v any) bool {
+	s, ok := str(v)
+	if !ok || len(s) < 1 || len(s) > 100 || !isAlnum(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if c := s[i]; !isAlnum(c) && !strings.ContainsRune("._:/@+-", rune(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// isAgentEffort is ^[a-z][a-z0-9_-]{0,31}$: an effort level as an agent names it ("xhigh").
+func isAgentEffort(v any) bool {
+	s, ok := str(v)
+	if !ok || len(s) < 1 || len(s) > 32 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if c := s[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// agentModelsOf is an agent's list of models, kept to the models that are as expected.
+func agentModelsOf(v any) any {
+	list, ok := array(v)
+	if !ok {
+		return undefined
+	}
+	kept := []any{}
+	for _, m := range list {
+		name, ok := str(get(m, "name"))
+		raw, isList := array(get(m, "efforts"))
+		if len(kept) == maxAgentModels || !isAgentModel(get(m, "id")) || !ok || jsLen(name) < 1 || jsLen(name) > 60 || !isList {
+			continue
+		}
+		efforts := []any{}
+		for _, e := range raw {
+			if isAgentEffort(e) && !slices.Contains(efforts, e) && len(efforts) < maxAgentEfforts {
+				efforts = append(efforts, e)
+			}
+		}
+		model := map[string]any{"id": get(m, "id"), "name": name, "efforts": efforts}
+		if d := get(m, "defaultEffort"); isAgentEffort(d) {
+			model["defaultEffort"] = d
+		}
+		kept = append(kept, model)
+	}
+	return kept
 }
 
 // isPluginID is ^[a-z][a-z0-9-]{1,31}$: a plugin's id (the plugin a command came from).
@@ -198,6 +263,9 @@ func agentsOf(u any) any {
 				}
 			}
 			info["operations"] = seen
+		}
+		if models := agentModelsOf(get(a, "models")); defined(models) {
+			info["models"] = models
 		}
 		agents[kind] = info
 	}
@@ -611,15 +679,73 @@ func isMemory(m any) bool {
 	return ok1 && ok2 && total > 0 && used >= 0 && used <= total
 }
 
-func isSessionList(v any) bool {
+// sessionsOf is a working server's sessions without those that lack what the browsers read of every session, and how
+// many it left out: a browser draws the whole sidebar from them, so one such session would stop it drawing anything
+// (4rtofl/Gasho.Epic#46). ok is false when they are not a list (kept is then empty).
+func sessionsOf(v any) (kept []any, leftOut int, ok bool) {
 	list, ok := array(v)
 	if !ok {
+		return []any{}, 0, false
+	}
+	kept = make([]any, 0, len(list))
+	for _, s := range list {
+		if isSession(s) {
+			kept = append(kept, s)
+		}
+	}
+	return kept, len(list) - len(kept), true
+}
+
+// isSession is a session with its id and folder and, when it is in a worktree, the worktree's folder and repository.
+// The other fields protocol requires are not checked: an older gasho-daemon may leave them out.
+func isSession(s any) bool {
+	_, ok1 := str(get(s, "sessionId"))
+	_, ok2 := str(get(s, "cwd"))
+	return isObject(s) && ok1 && ok2 && isSessionWorktree(get(s, "worktree"))
+}
+
+func isSessionWorktree(w any) bool {
+	if w == nil || !defined(w) {
+		return true
+	}
+	_, path := str(get(w, "path"))
+	_, repo := str(get(w, "repo"))
+	branch := get(w, "branch")
+	_, named := str(branch)
+	return isObject(w) && path && repo && (named || branch == nil || !defined(branch))
+}
+
+// transcriptEntriesOf is entries of a conversation without those that lack what the browsers read of every entry, and
+// how many it left out: a browser reads every entry loaded to draw any of them. What is not a list is kept as it is.
+func transcriptEntriesOf(v any) (any, int) {
+	list, ok := array(v)
+	if !ok {
+		return v, 0
+	}
+	kept := make([]any, 0, len(list))
+	for _, e := range list {
+		if isTranscriptEntry(e) {
+			kept = append(kept, e)
+		}
+	}
+	return kept, len(list) - len(kept)
+}
+
+// isTranscriptEntry is an entry with its uuid, its role and its blocks, each block of a type (a text block with its
+// text).
+func isTranscriptEntry(e any) bool {
+	_, uuid := str(get(e, "uuid"))
+	_, role := str(get(e, "role"))
+	blocks, ok := array(get(e, "blocks"))
+	if !isObject(e) || !uuid || !role || !ok {
 		return false
 	}
-	for _, s := range list {
-		_, ok1 := str(get(s, "sessionId"))
-		_, ok2 := str(get(s, "cwd"))
-		if !isObject(s) || !ok1 || !ok2 {
+	for _, b := range blocks {
+		t, ok := str(get(b, "type"))
+		if !isObject(b) || !ok {
+			return false
+		}
+		if _, text := str(get(b, "text")); t == "text" && !text {
 			return false
 		}
 	}
@@ -646,6 +772,34 @@ func featuresOf(v any) any {
 		}
 	}
 	return seen
+}
+
+// profilesOf is the profiles a gasho-daemon launches sessions with (capabilities' profiles), each once: the strings of
+// the list, those this Gasho server does not know too (a browser may), or undefined for what is not a list.
+func profilesOf(v any) any {
+	list, ok := array(v)
+	if !ok {
+		return undefined
+	}
+	seen := []any{}
+	for _, p := range list {
+		if s, ok := str(p); ok && s != "" && jsLen(s) <= maxProfile && len(seen) < maxProfiles && !slices.Contains(seen, p) {
+			seen = append(seen, s)
+		}
+	}
+	return seen
+}
+
+// stringsOf is the strings of a list.
+func stringsOf(v any) []string {
+	list, _ := array(v)
+	out := []string{}
+	for _, x := range list {
+		if s, ok := str(x); ok {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func viaError(cmd any) string {
@@ -714,6 +868,9 @@ func validateCommand(cmd any) string {
 	}
 	v := func(k string) any { return get(cmd, k) }
 	has := func(k string) bool { return defined(v(k)) }
+	if isAccountCommand(strOr(v("type"))) {
+		return validateAccountCommand(cmd)
+	}
 	switch strOr(v("type")) {
 	case "session.launch":
 		if !absolute(v("cwd"), 1024) {
@@ -735,6 +892,9 @@ func validateCommand(cmd any) string {
 		}
 		if has("model") && !isModel(v("model")) {
 			return "モデルの指定が正しくありません。"
+		}
+		if has("profile") && !oneOf(v("profile"), sessionProfiles) {
+			return "起動の設定の指定が正しくありません。"
 		}
 		return ""
 	case "folder.create":
@@ -906,6 +1066,12 @@ func validateInput(cmd any) string {
 	}
 	if has("ultracode") && !isBool(v("ultracode")) {
 		return "Ultracode の指定が正しくありません。"
+	}
+	if has("agentModel") && !isAgentModel(v("agentModel")) {
+		return "モデルの指定が正しくありません。"
+	}
+	if has("agentEffort") && !isAgentEffort(v("agentEffort")) {
+		return "Effort の指定が正しくありません。"
 	}
 	if has("via") {
 		if s, ok := str(v("via")); !ok || !isPluginID(s) {

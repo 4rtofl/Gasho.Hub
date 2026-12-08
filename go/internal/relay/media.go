@@ -96,8 +96,8 @@ func (h *Hub) failMedia(machine, e string) {
 	}
 }
 
-// mediaAnswerOf is what a working server answered for a part of a file, kept to what can be handed to a browser as an
-// image or a video.
+// mediaAnswerOf is what a working server answered for a part of a file: its type is any well-formed MIME type (an image,
+// a video, or application/octet-stream for any other file); /media/ decides how a browser is to take it.
 func mediaAnswerOf(msg map[string]any, offset, length int64) MediaAnswer {
 	wrong := mediaFailed(502, "working server の答えが正しくありません。")
 	p := get(msg, "media")
@@ -119,7 +119,7 @@ func mediaAnswerOf(msg map[string]any, offset, length int64) MediaAnswer {
 	mime, ok1 := str(get(p, "mime"))
 	size, ok2 := whole("size")
 	mtime, ok3 := whole("mtime")
-	if !ok1 || !isMediaMime(mime) || !ok2 || !ok3 {
+	if !ok1 || !isMime(mime) || !ok2 || !ok3 {
 		return wrong
 	}
 	if o, ok := safeInteger(get(p, "offset")); !ok || o != offset {
@@ -140,14 +140,18 @@ func mediaAnswerOf(msg map[string]any, offset, length int64) MediaAnswer {
 	return MediaAnswer{Mime: strings.ToLower(mime), Size: size, Mtime: mtime, Offset: offset, Bytes: bytes}
 }
 
-// isMediaMime is ^(?:image|video)\/[\w.+-]{1,100}$.
-func isMediaMime(m string) bool {
+// isMime is ^[\w.+-]{1,100}\/[\w.+-]{1,100}$: a type and a subtype, without parameters.
+func isMime(m string) bool {
 	kind, sub, ok := strings.Cut(m, "/")
-	if !ok || kind != "image" && kind != "video" || len(sub) < 1 || len(sub) > 100 {
+	return ok && isMimeToken(kind) && isMimeToken(sub)
+}
+
+func isMimeToken(s string) bool {
+	if len(s) < 1 || len(s) > 100 {
 		return false
 	}
-	for i := 0; i < len(sub); i++ {
-		c := sub[i]
+	for i := 0; i < len(s); i++ {
+		c := s[i]
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("_.+-", c) >= 0) {
 			return false
 		}

@@ -14,19 +14,25 @@ import (
 // ---- browsers ----
 
 func (h *Hub) onClientConnect(c *conn) error {
-	if err := store.TouchDevice(h.ctx, c.device, now()); err != nil {
-		return err
-	}
+	h.kept("devices", store.TouchDevice(h.ctx, c.device, now()))
 	notifications, err := store.RecentNotifications(h.ctx, 100)
 	if err != nil {
 		return err
 	}
-	events, err := store.RecentEvents(h.ctx, 200)
+	kept, err := store.RecentEvents(h.ctx, recentEvents)
 	if err != nil {
 		return err
 	}
-	operations, err := store.RecentOperations(h.ctx, now())
-	if err != nil {
+	var operations []any
+	var sentAt any = undefined
+	if c.latestOperations {
+		if operations, err = store.LatestOperations(h.ctx); err != nil {
+			return err
+		}
+		if sentAt, err = store.SentTimes(h.ctx, now()); err != nil {
+			return err
+		}
+	} else if operations, err = store.RecentOperations(h.ctx, now()); err != nil {
 		return err
 	}
 	plugins, err := h.pluginInfos()
@@ -45,8 +51,9 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"type", "snapshot",
 		"machines", h.machineList(),
 		"notifications", notifications,
-		"events", events,
+		"events", h.withToolHooks(kept),
 		"operations", operations,
+		"sentAt", sentAt,
 		"plugins", plugins,
 		"pluginEvents", h.pluginEvents(),
 		"catalog", h.catalog(),
@@ -113,6 +120,9 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	}
 	if model != "" {
 		info["defaultModel"] = model
+	}
+	if failed := h.writes.info(); failed != nil {
+		info["dbWriteFailed"] = failed
 	}
 	return info, nil
 }
@@ -184,7 +194,8 @@ var commandTypes = []string{
 	"session.launch", "session.input", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
 	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "file.write",
-	"worktree.remove", "daemon.update",
+	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
+	"account.logout", "account.default.set",
 }
 
 func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
@@ -206,6 +217,13 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		h.send(c, map[string]any{"type": "pong"})
 	case "presence":
 		h.presence[c] = &presence{visible: isTrue(msg["visible"]), at: now()}
+	case "features":
+		list, _ := array(get(msg, "features"))
+		c.sessionDiffs = slices.Contains(list, any("machine.sessions"))
+	case "machine.get":
+		if m := h.machines[strOr(get(msg, "machine"))]; m != nil {
+			h.send(c, map[string]any{"type": "machine", "machine": m})
+		}
 	case "push.subscribe", "push.unsubscribe":
 		var err error
 		if t == "push.subscribe" && h.src.PushSubscribe != nil {
@@ -227,6 +245,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 				h.sendBytes(x, out)
 			}
 		}
+	case "transcript.watch":
+		h.transcriptWatch(c, msg)
 	case "transcript.get":
 		h.transcriptGet(c, msg)
 	case "git.graph.get":
@@ -246,8 +266,9 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			}
 			ids = append(ids, s)
 		}
+		// Marking what was not kept changes nothing, and works on a full disk: only a failure tells how writes go.
 		if err := store.MarkRead(h.ctx, ids); err != nil {
-			return err
+			h.kept("notifications", err)
 		}
 		h.broadcast(map[string]any{"type": "notification.read", "ids": ids})
 	case "latest.check":
@@ -280,9 +301,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 				"machine": "", "sessionId": "", "event": "Gasho:hub.update", "at": now(),
 				"summary": fmt.Sprintf("Gasho サーバー %s → %s (by %s)", version.Version, to, c.device),
 			}
-			if err := store.AddEvent(h.ctx, event); err != nil {
-				return err
-			}
+			h.kept("events", store.AddEvent(h.ctx, event))
 			h.broadcast(map[string]any{"type": "event", "event": event})
 		}
 		h.serverResult(c, rid, result)
@@ -367,6 +386,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		if h.src.CatalogRead != nil {
 			go h.src.CatalogRead(isTrue(get(msg, "refresh")))
 		}
+	case "terminal.open", "terminal.input", "terminal.resize", "terminal.close", "terminal.end":
+		return h.onTerminalClientMessage(c, t, msg)
 	case "plugin.request", "plugin.enable", "plugin.setting", "plugin.shared", "plugin.install", "plugin.update", "plugin.remove":
 		return h.onPluginClientMessage(c, msg)
 	default:
@@ -496,6 +517,12 @@ func commandTimeout(t string) time.Duration {
 		return cloneTimeout
 	case "worktree.remove":
 		return worktreeRemoveTimeout
+	case "account.login.start", "account.login.cancel", "account.logout":
+		return accountTimeout
+	case "account.login.code":
+		return loginCodeTimeout
+	case "account.default.set":
+		return defaultAccountTimeout
 	}
 	return requestTimeout
 }
@@ -554,13 +581,11 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 			"machine": machineID, "sessionId": sessionID, "event": "Gasho:" + t, "at": now(),
 			"summary": h.summaryOf(machineID, cmd) + " (by " + c.device + ")",
 		}
-		if err := store.AddEvent(h.ctx, event); err != nil {
-			return err
-		}
+		h.kept("events", store.AddEvent(h.ctx, event))
 		h.broadcast(map[string]any{"type": "event", "event": event})
 	}
 	rid := newID()
-	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine}
+	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t}
 	h.commands[rid] = pc
 	h.after(commandTimeout(t), func() {
 		if h.commands[rid] == pc {
@@ -640,6 +665,9 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		}
 		return ""
 	}
+	if isAccountCommand(s("type")) {
+		return h.accountSummary(machine, cmd)
+	}
 	switch s("type") {
 	case "file.write":
 		kb := (len(s("content")) + 1023) / 1024
@@ -649,7 +677,10 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		}
 		return fmt.Sprintf("%s%s [%dKB]", jsSlice(s("path"), 300), created, kb)
 	case "session.input":
-		parts := []string{jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]")}
+		parts := []string{
+			jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]"),
+			tagged("agentModel", "[model: %s]"), tagged("agentEffort", "[effort: %s]"),
+		}
 		if u := v("ultracode"); defined(u) {
 			onOff := "off"
 			if truthy(u) {
@@ -676,7 +707,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		if s("model") != "default" {
 			model = tagged("model", "[model: %s]")
 		}
-		return join(s("cwd"), trust, codex, model, tagged("effort", "[effort: %s]"))
+		return join(s("cwd"), trust, codex, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"))
 	case "folder.create":
 		return posixJoin(s("parent"), s("name"))
 	case "repo.clone":
@@ -809,6 +840,13 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 		return updateTooOld
 	case "session.launch":
+		// A gasho-daemon that does not know a profile would start an ordinary session in its place.
+		if profile, ok := str(cmd["profile"]); ok && known && !slices.Contains(stringsOf(mf("profiles")), profile) {
+			if profile == "chat" {
+				return old("チャットを起動できません。gasho-daemon を更新してください。")
+			}
+			return old("この設定でセッションを起動できません。gasho-daemon を更新してください。")
+		}
 		if strOr(cmd["agent"]) == "codex" && known {
 			codex := get(mf("agents"), "codex")
 			if !truthy(codex) {
@@ -846,6 +884,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("スキルの候補を出せません。gasho-daemon を更新してください。")
+	case "account.login.start", "account.login.code", "account.login.cancel", "account.logout", "account.default.set":
+		if !known || truthy(mf("canManageAccounts")) {
+			return ""
+		}
+		return old(accountsTooOld)
 	case "session.history", "session.resume":
 		if !known || truthy(mf("canResume")) {
 			return ""
@@ -901,19 +944,33 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 	} else {
 		have = legacyFeatures(daemonVersion)
 	}
+	// A model of the agent's own list (agentModel, agentEffort) needs a gasho-daemon that lists the models of the
+	// session's agent, and switches them.
+	agentCan := func(op string) bool {
+		agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent"))
+		if agent == "" {
+			agent = "claude"
+		}
+		info := get(mf("agents"), agent)
+		ops, _ := array(get(info, "operations"))
+		_, listed := array(get(info, "models"))
+		return listed && slices.Contains(ops, any(op))
+	}
 	files, _ := array(get(cmd, "files"))
 	var missing []string
 	for _, x := range []struct {
-		asked   bool
-		feature string
-		name    string
+		asked bool
+		can   bool
+		name  string
 	}{
-		{defined(get(cmd, "model")), "model", "モデル"},
-		{defined(get(cmd, "effort")), "effort", "Effort"},
-		{defined(get(cmd, "ultracode")), "ultracode", "Ultracode"},
-		{len(files) > 0, "files", "ファイルの添付"},
+		{defined(get(cmd, "model")), slices.Contains(have, "model"), "モデル"},
+		{defined(get(cmd, "effort")), slices.Contains(have, "effort"), "Effort"},
+		{defined(get(cmd, "agentModel")), agentCan("model"), "モデル"},
+		{defined(get(cmd, "agentEffort")), agentCan("effort"), "Effort"},
+		{defined(get(cmd, "ultracode")), slices.Contains(have, "ultracode"), "Ultracode"},
+		{len(files) > 0, slices.Contains(have, "files"), "ファイルの添付"},
 	} {
-		if x.asked && !slices.Contains(have, x.feature) {
+		if x.asked && !x.can && !slices.Contains(missing, x.name) {
 			missing = append(missing, x.name)
 		}
 	}
@@ -926,6 +983,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 func (h *Hub) onClientClose(c *conn) {
 	h.removeClient(c)
 	delete(h.presence, c)
+	delete(h.watching, c)
 	for id, x := range h.commands {
 		if x.client == c {
 			delete(h.commands, id)
@@ -937,6 +995,7 @@ func (h *Hub) onClientClose(c *conn) {
 		}
 	}
 	h.onPluginClientClose(c)
+	h.onTerminalClientClose(c)
 }
 
 // ---- devices ----
@@ -965,6 +1024,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			if h.daemonConns[d] {
 				h.close(d, CloseInvalidCredentials, "registration revoked")
 			}
+			h.onTerminalDaemonClose(id, terminalRevoked)
 		}
 		for _, c := range slices.Clone(h.clients) {
 			if c.device != id {
@@ -973,7 +1033,9 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.removeClient(c)
 			h.close(c, CloseUnauthorized, "registration revoked")
 			delete(h.presence, c)
+			delete(h.watching, c)
 			h.onPluginClientClose(c)
+			h.onTerminalClientClose(c)
 		}
 		delete(h.memory, id)
 		delete(h.usageReads, id)

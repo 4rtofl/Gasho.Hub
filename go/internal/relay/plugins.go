@@ -137,6 +137,9 @@ func (h *Hub) pluginsChanged() error {
 	if err := h.forgetPluginEvents(); err != nil {
 		return err
 	}
+	if err := h.closeTerminalsNotAllowed(); err != nil {
+		return err
+	}
 	if err := h.pluginsToClients(); err != nil {
 		return err
 	}
@@ -223,12 +226,9 @@ func pluginResult(requestID, e string) map[string]any {
 }
 
 // audit records an operation (the operations log) and shows it to browsers.
-func (h *Hub) audit(event map[string]any) error {
-	if err := store.AddEvent(h.ctx, event); err != nil {
-		return err
-	}
+func (h *Hub) audit(event map[string]any) {
+	h.kept("events", store.AddEvent(h.ctx, event))
 	h.broadcast(map[string]any{"type": "event", "event": event})
-	return nil
 }
 
 // ---- gasho-daemons ----
@@ -464,9 +464,7 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 			"machine": machine, "sessionId": session, "event": "Gasho:plugin.call", "at": now(),
 			"summary": fmt.Sprintf("%s：%s (by %s via %s)", name, what, c.device, entry.ID),
 		}
-		if err := h.audit(event); err != nil {
-			return err
-		}
+		h.audit(event)
 	}
 	writeFlag := undefined
 	if write {
@@ -508,18 +506,14 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		if enabled {
 			state = "on"
 		}
-		if err := h.audit(plugins.ManageEvent("Gasho:plugin.enable", name+" ["+state+"]", device)); err != nil {
-			return "", err
-		}
+		h.audit(plugins.ManageEvent("Gasho:plugin.enable", name+" ["+state+"]", device))
 		if enabled && manifest.Has("theme") {
 			events, err := plugins.DisableOtherThemes(h.ctx, h.pluginEntries(), entry.ID, name, device)
 			if err != nil {
 				return "", err
 			}
 			for _, e := range events {
-				if err := h.audit(e); err != nil {
-					return "", err
-				}
+				h.audit(e)
 			}
 		}
 	case "plugin.setting":
@@ -553,9 +547,7 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		}
 		label, _ := child(spec, "label")
 		summary := fmt.Sprintf("%s：%s = %s", name, strOr(label), jsSlice(text, 100))
-		if err := h.audit(plugins.ManageEvent("Gasho:plugin.setting", summary, device)); err != nil {
-			return "", err
-		}
+		h.audit(plugins.ManageEvent("Gasho:plugin.setting", summary, device))
 	case "plugin.shared":
 		wrong, err := h.saveShared(entry.ID, get(cmd, "key"), get(cmd, "value"))
 		if err != nil || wrong != "" {
@@ -616,7 +608,12 @@ func (h *Hub) pluginManage(c *conn, rid string, cmd map[string]any) {
 	h.plugins.busy[id] = true
 	kind, device, manager := strOr(get(cmd, "type")), c.device, h.src.PluginManager
 	go func() {
-		audit := func(event map[string]any) { h.enqueue(func() error { return h.audit(event) }) }
+		audit := func(event map[string]any) {
+			h.enqueue(func() error {
+				h.audit(event)
+				return nil
+			})
+		}
 		answer := ""
 		if err := manager.Manage(h.ctx, kind, id, device, audit); err != nil {
 			answer = err.Error()

@@ -152,6 +152,9 @@ func TestWhatWorkingServersTellIsKeptToWhatIsExpected(t *testing.T) {
 	if got := string(encode(agents)); got != `{"claude":{"canLaunch":true,"operations":["model"],"status":"available","version":"2.1.0-beta.1"}}` {
 		t.Error(got)
 	}
+	if got := string(encode(agentModelsOf(js(t, `[{"id":"gpt-5.6-luna","name":"GPT-5.6-Luna","efforts":["low","x y"],"defaultEffort":"X"},{"id":"-a","name":"A","efforts":[]},{"id":"b","name":"","efforts":[]},{"id":"c","name":"C"}]`)))); got != `[{"efforts":["low"],"id":"gpt-5.6-luna","name":"GPT-5.6-Luna"}]` {
+		t.Error(got)
+	}
 	update := updateInfoFor("0.30.0", js(t, `{"canUpdate":true,"installed":["0.29.0","x"],"progress":{"version":"0.31.0","step":"wait","at":5},"trialMs":0}`))
 	if got := string(encode(update)); got != `{"canUpdate":true,"installed":["0.29.0"],"progress":{"at":5,"step":"wait","version":"0.31.0"}}` {
 		t.Error(got)

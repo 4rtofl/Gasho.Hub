@@ -24,13 +24,19 @@ npm ci && node --test scripts/*.test.ts scripts/*/*.test.ts   # リリースの 
 
 gasho-hub の版は `go/internal/version/version.go` の `var Version = "x.y.z"` の行です（`scripts/version.ts` が読み書きする）。1.x で、TS 版（npm の 0.x）の続きです。プルリクエストでは版を変えません。リリースのときに `scripts/release.ts` が書いて、main にコミットし、`hub-v<版>` の tag を付けます。
 
-前のリリースからマージされたプルリクエストに `enhancement` のラベルがあれば y を、無ければ z を上げます。tag がまだ無いときは、ソースの版（1.0.0）で出します。
+x.y は Gasho のアプリで揃えます（系列。4rtofl/Gasho.Epic#6）。系列は 4rtofl/Gasho.Epic の `versions.json`（`{"series": "1.3", "issue": 6}`：揃える x.y と、その系列にした Gasho.Epic の Issue）にあり、リリースの plan が `https://raw.githubusercontent.com/4rtofl/Gasho.Epic/main/versions.json` から読みます。環境変数 `GASHO_VERSIONS_URL` に URL かファイルを渡すと、そこから読みます（手元で plan を試すとき）。
+
+- 系列が、最後の tag（`hub-v<版>`）の x.y より新しい：`<系列>.0` を出す。このリポジトリに変更が無くても出す。x が上がるとき（1.x → 2.0）も同じ。リリースの文に、系列を上げた Gasho.Epic の Issue を書く
+- 同じ：前のリリースからリリースに入るものが変わったときだけ、z を上げる。プルリクエストのラベル（`enhancement` など）では y を上げない
+- 古い、または `versions.json` が読めない：plan が止まり、何も出さない
+
+tag がまだ無いときは、ソースの版で出します（x.y が系列と違えば止まる）。
 
 ## リリース
 
 `.github/workflows/release.yml`（workflow_dispatch で始める）が、main から出します。
 
-1. plan：前の tag からリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める
+1. plan：系列（上の「版」）と、前の tag からリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める
 2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64）の runner で gasho-hub を静的に（cgo を使わずに）ビルドする（`scripts/native.ts`）
 3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、版のコミットと tag を push し、artifact attestations を付けて GitHub Releases に出す
 

@@ -226,6 +226,11 @@ func TestAnEmptyDatabaseGetsTheTablesOfSchema7(t *testing.T) {
 
 func TestAHubDBOfTheTypeScriptGashoHubKeepsItsRowsAndItsVersion(t *testing.T) {
 	file := old(t, t.TempDir())
+	// A record of an operation, whose event the column event of events (schema 8) reads for its index.
+	on(t, file, func(ctx context.Context) (any, error) {
+		_, err := db.Exec(ctx, `INSERT INTO events (at, data) VALUES (2, '{"event":"Gasho:session.input","at":2}')`)
+		return nil, err
+	})
 	type state struct {
 		version int64
 		counts  map[string]int64
@@ -257,6 +262,12 @@ func TestAHubDBOfTheTypeScriptGashoHubKeepsItsRowsAndItsVersion(t *testing.T) {
 		if after.counts[table] != n {
 			t.Errorf("rows of %s: %d, then %d", table, n, after.counts[table])
 		}
+	}
+	event := on(t, file, func(ctx context.Context) (string, error) {
+		return db.SelectOne[string](ctx, "SELECT event FROM events WHERE at = 2")
+	})
+	if event != "Gasho:session.input" {
+		t.Errorf("event of the operation kept before: %q", event)
 	}
 }
 

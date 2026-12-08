@@ -6,6 +6,9 @@
 // is raised to 7 and never lowered: below 2, the TypeScript gasho-hub would drop the machines, the events and the
 // notifications. It is the same migration, with the same name, as the Rust gasho-hub's
 // (database/migrations/0001_01_01_000000_gasho_schema_7.rs).
+//
+// Those after it only add (Gasho.Hub#4, "版の決まり"): each raises user_version, and an earlier gasho-hub, the
+// TypeScript one included, still opens the file.
 package migrations
 
 import (
@@ -17,6 +20,7 @@ import (
 // All lists the migrations, as Laravel Go's Migrations option and db.Migrator take them.
 var All = []db.Migration{
 	{Name: "0001_01_01_000000_gasho_schema_7", Run: schema7},
+	{Name: "2026_12_08_000000_events_event", Run: eventsEvent},
 }
 
 const schema7SQL = `
@@ -54,6 +58,26 @@ func schema7(ctx context.Context) error {
 	}
 	if version < 7 {
 		_, err = db.Unprepared(ctx, "PRAGMA user_version = 7")
+	}
+	return err
+}
+
+// eventsEvent gives events the name of each event as a column, with an index on it and the time, so that the records
+// of operations (Gasho:...) are read without reading every event. The column is worked out from data rather than
+// stored, so that the rows an earlier gasho-hub writes (one gone back to after an update) have it too.
+func eventsEvent(ctx context.Context) error {
+	if _, err := db.Unprepared(ctx, `
+ALTER TABLE events ADD COLUMN event TEXT GENERATED ALWAYS AS (json_extract(data, '$.event')) VIRTUAL;
+CREATE INDEX events_event ON events(event, at);
+`); err != nil {
+		return err
+	}
+	version, err := db.SelectOne[int64](ctx, "PRAGMA user_version")
+	if err != nil {
+		return err
+	}
+	if version < 8 {
+		_, err = db.Unprepared(ctx, "PRAGMA user_version = 8")
 	}
 	return err
 }

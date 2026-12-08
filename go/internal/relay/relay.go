@@ -38,7 +38,7 @@ const (
 )
 
 // PluginAPI is the plugin API this Gasho server gives (plugins.ts).
-const PluginAPI = "1.21"
+const PluginAPI = plugins.API
 
 const (
 	// writeWait is how long the relay waits for one message to be written before it goes on to the next.
@@ -56,10 +56,18 @@ const (
 	worktreeRemoveTimeout = 150 * time.Second
 	cloneTimeout          = 630 * time.Second
 	stopTimeout           = 60 * time.Second
+	// gasho-daemon waits up to 10 seconds for the URL of a login, 30 for a login to finish with the code given, 60 for
+	// a change of the default account (Codex's app-server is started again), and 15 for the rest.
+	accountTimeout        = 20 * time.Second
+	loginCodeTimeout      = 40 * time.Second
+	defaultAccountTimeout = 70 * time.Second
 	// UsageWait is how long a read of a working server's plan usage is waited for.
 	UsageWait = 100 * time.Second
 	// presenceTTL is how long a page said to be on screen is taken to be, without hearing from it.
 	presenceTTL = 60_000
+	// recentEvents is how many of the latest events a browser is given as it connects (snapshot.events), and so how
+	// many hooks of tools are kept (toolHooks).
+	recentEvents = 200
 
 	defaultAgentKey  = "default_agent"
 	defaultEffortKey = "default_effort"
@@ -146,6 +154,8 @@ type pendingCommand struct {
 	client          *conn
 	clientRequestID any
 	machine         any
+	// kind is the command's type.
+	kind string
 }
 
 type presence struct {
@@ -174,6 +184,8 @@ type Hub struct {
 	usageReads    map[string]uint64
 	usageAnswered map[string]int64
 	tellTokenDays map[string]bool
+	// leftOutSessions is how many sessions each working server last told were left out (sessionsOf).
+	leftOutSessions map[string]int
 	// daemons are the connections of the working servers said hello, by machine id; daemonConns all daemons' open.
 	daemons     map[string]*conn
 	daemonConns map[*conn]bool
@@ -188,15 +200,23 @@ type Hub struct {
 	seq      uint64
 	holding  string
 	presence map[*conn]*presence
+	// watching is the conversations each page said it shows (transcript.watch), by watchKey; a page not here never
+	// said it, and is sent every transcript.append (watch.go).
+	watching map[*conn]map[string]bool
 	gate     *notificationGate
 	timers   uint64
 	plugins  pluginHub
 	outbox   []outgoing
+	writes   dbWrites
 
 	inFlight atomic.Int64
 
 	// mediaParts are the reads of parts of files for /media/ waiting for their working server's answer (media.go).
 	mediaParts map[string]*pendingMedia
+	// terminals are the terminals browsers opened, by their id (terminal.go).
+	terminals map[string]*terminal
+	// toolHooks are the latest hooks of tools, in the order they came: kept here, not in hub.db (daemon.go).
+	toolHooks []any
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -209,14 +229,23 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		ctx: ctx, src: src, wake: make(chan struct{}, 1),
 		machines: map[string]map[string]any{}, memory: map[string]any{}, usage: map[string]any{},
 		usageReads: map[string]uint64{}, usageAnswered: map[string]int64{}, tellTokenDays: map[string]bool{},
-		daemons: map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
+		leftOutSessions: map[string]int{},
+		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
-		presence: map[*conn]*presence{}, gate: newNotificationGate(),
+		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
 		plugins:    newPluginHub(),
 		mediaParts: map[string]*pendingMedia{},
+		terminals:  map[string]*terminal{},
 	}
 	for _, m := range machines {
 		id := m["id"].(string)
+		// What an earlier gasho-hub kept is told to browsers while the working server is offline.
+		sessions, leftOut, _ := sessionsOf(m["sessions"])
+		if leftOut > 0 {
+			hublog.Logf("%s: left out %d kept session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+		}
+		m["sessions"] = sessions
+		m["sessionsSeq"] = int64(0)
 		h.machines[id] = m
 		h.order = append(h.order, id)
 	}
@@ -389,7 +418,9 @@ func (h *Hub) flush() {
 	for _, x := range all {
 		written := make(chan struct{})
 		x.o.written = written
-		if x.c.push(x.o) {
+		// Terminal output, and what goes to a connection with terminal output still to write, is not waited for: a
+		// slow browser's terminal would hold up every other relay (terminal.go).
+		if x.c.push(x.o) && !x.o.terminal && x.c.terminalQueued.Load() == 0 {
 			waits = append(waits, written)
 		}
 	}
@@ -450,6 +481,7 @@ func (h *Hub) removeMachine(id string) bool {
 		return false
 	}
 	delete(h.machines, id)
+	delete(h.leftOutSessions, id)
 	h.order = slices.DeleteFunc(h.order, func(x string) bool { return x == id })
 	return true
 }
