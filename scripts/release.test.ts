@@ -147,6 +147,9 @@ function repo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-plan-"));
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   git("init", "--quiet", "--initial-branch=main");
+  // The release.ts of these rules (it reads GASHO_GITLINK_URL), on every commit after the first.
+  fs.mkdirSync(path.join(root, "scripts"));
+  fs.writeFileSync(path.join(root, "scripts/release.ts"), "process.env.GASHO_GITLINK_URL;\n");
   const write = (file: string, text: string) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), text);
@@ -242,4 +245,21 @@ test("a gitlink that cannot be read, or is not a commit here, stops the plan", a
     throw new Error("404 Not Found");
   }, [])), /gitlink of Gasho.Hub could not be read .*nothing is released: 404/);
   await assert.rejects(makePlan(deps(root, "0".repeat(40), [])), /is not a commit of this repository/);
+});
+
+test("a gitlink from before releases were made from it releases nothing, and the plan ends well", async () => {
+  const { root, git, commit } = repo();
+  const before = commit("scripts/release.ts", "// commits the version to main\n", "前のしくみ");
+  commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  git("tag", "hub-v1.3.0");
+  const changed = commit("go/internal/hub/hub.go", "package hub\n", "直す");
+  // The release.ts of before is still there: nothing, even with a change.
+  assert.deepEqual(await makePlan(deps(root, changed, ["1.3.0"])), { base: changed, ref: changed });
+  assert.deepEqual(await makePlan(deps(root, before, [])), { base: before, ref: before });
+  // None at all is not one of these rules either.
+  fs.rmSync(path.join(root, "scripts/release.ts"));
+  const none = commit("go/cmd/x.go", "package main\n", "消す");
+  assert.deepEqual(await makePlan(deps(root, none, ["1.3.0"])), { base: none, ref: none });
+  const now = commit("scripts/release.ts", "process.env.GASHO_GITLINK_URL;\n", "このしくみ");
+  assert.equal((await makePlan(deps(root, now, ["1.3.0"]))).release?.version, "1.3.1");
 });

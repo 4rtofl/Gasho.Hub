@@ -40,6 +40,7 @@ gitlink は `https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub` 
 
 - gitlink が読めない、またはこのリポジトリのコミットでない：plan が止まり、何も出さない
 - 前の tag が gitlink の祖先でない（gitlink が前の tag より古いとき。切り替えのときなど）：何も出さずに成功で終わり、次の起動でまた見る
+- gitlink のコミットがこの決まりより前（その `scripts/release.ts` が `GASHO_GITLINK_URL` を読まない）：plan のあとの job はそのコミットの scripts を動かし、古い scripts は版を main に push するので、何も出さずに成功で終わる
 - tag を push したのにリリースを出せなかった版があれば、gitlink より先に、その tag から出す
 
 1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める

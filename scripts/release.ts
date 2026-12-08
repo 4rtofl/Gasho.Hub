@@ -9,8 +9,9 @@
 // gasho-hub is released when what goes into it changed from its last tag (hub-v<version>) to the gitlink; without any
 // tag yet, it is released at the version in the gitlink's source (its first release, 1.0.0: a version with a release
 // already, or older than the newest release, stops the plan). When the last tag is not an ancestor of the gitlink (the
-// gitlink is behind it, as while moving to these rules), nothing is released and the plan ends well: the next run
-// looks again.
+// gitlink is behind it, as while moving to these rules), or when the gitlink's commit is from before these rules (its
+// release.ts does not read GASHO_GITLINK_URL: the jobs after plan run the scripts of that commit, which would push the
+// version to main), nothing is released and the plan ends well: the next run looks again.
 //
 // Versions are x.y.z. The apps of Gasho share x.y, the series: 4rtofl/Gasho.Epic keeps it in versions.json
 // ({"series": "1.3", "issue": 6}: the series, and the issue of Gasho.Epic that set it), and raises it when it merges a
@@ -56,6 +57,9 @@ export const VERSIONS_URL = "https://raw.githubusercontent.com/4rtofl/Gasho.Epic
 /** The repository whose main says which commit is released, and its submodule of this repository. */
 export const EPIC_REPO = "4rtofl/Gasho.Epic";
 export const SUBMODULE = "Gasho.Hub";
+/** The variable that overrides GITLINK_URL; a release.ts that reads it makes releases from the gitlink. */
+export const GITLINK_ENV = "GASHO_GITLINK_URL";
+const RELEASE_SCRIPT = "scripts/release.ts";
 /** Where the gitlink of Gasho.Hub on Gasho.Epic's main is read (its .sha); GASHO_GITLINK_URL overrides it. */
 export const GITLINK_URL = `https://api.github.com/repos/${EPIC_REPO}/contents/${SUBMODULE}`;
 /** What goes into a release: a change under these paths releases it. */
@@ -150,7 +154,7 @@ export async function readGitlink(source: string, get: (url: string, headers: Re
 
 /** The source of the gitlink: GASHO_GITLINK_URL, or GITLINK_URL. */
 export function gitlinkSource(): string {
-  return process.env.GASHO_GITLINK_URL || GITLINK_URL;
+  return process.env[GITLINK_ENV] || GITLINK_URL;
 }
 
 async function fetchText(url: string, headers: Record<string, string> = {}): Promise<string> {
@@ -295,6 +299,12 @@ function haveCommit(root: string, sha: string): void {
   if (!has()) fail(`the gitlink ${sha} is not a commit of this repository, so nothing is released`);
 }
 
+/** Whether the release.ts of `commit` makes releases from the gitlink: it reads GASHO_GITLINK_URL. */
+function fromGitlink(root: string, commit: string): boolean {
+  const show = spawnSync("git", ["show", `${commit}:${RELEASE_SCRIPT}`], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
+  return show.status === 0 && show.stdout.includes(GITLINK_ENV);
+}
+
 function isAncestor(root: string, a: string, b: string): boolean {
   return spawnSync("git", ["merge-base", "--is-ancestor", a, b], { cwd: root }).status === 0;
 }
@@ -304,6 +314,12 @@ export async function makePlan(deps: PlanDeps = defaultDeps()): Promise<Plan> {
   const git = (...args: string[]) => gitIn(root, ...args);
   const base = await gitlinkOrStop(deps.gitlink);
   haveCommit(root, base);
+  // The jobs after plan run the scripts of the commit they build. One from before these rules would push its version to
+  // main (its `commit`): nothing is released from it, and the plan ends well until the gitlink moves past it.
+  if (!fromGitlink(root, base)) {
+    console.log(`gasho-hub: the gitlink ${base.slice(0, 7)} is from before releases were made from the gitlink (its ${RELEASE_SCRIPT} does not read ${GITLINK_ENV}); nothing is released until it moves on`);
+    return { base, ref: base };
+  }
   const tags = git("tag", "--list").split("\n").filter(Boolean);
   const tag = latestTag(tags, TAG_PREFIX);
   const published = deps.published();

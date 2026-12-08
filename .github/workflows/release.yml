@@ -13,7 +13,8 @@
 # Actions variable HUB_PRERELEASE is true, it is a pre-release.
 #
 # The plan job reads the gitlink (it stops when it cannot be read, as when the series in 4rtofl/Gasho.Epic's
-# versions.json cannot be read, and ends with nothing to do when the last tag is not an ancestor of it) and decides what
+# versions.json cannot be read, and ends with nothing to do when the last tag is not an ancestor of it, or when its
+# commit is from before these rules: the jobs below run that commit's scripts, and older ones push to main) and decides what
 # to release, the native job builds gasho-hub on a runner of each machine (it carries the version, so after it is
 # written), and the release job packs, tags and publishes. All build from the commit the plan chose (ref): the gitlink's
 # commit, or the tag of an earlier run still to publish.
