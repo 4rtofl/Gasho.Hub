@@ -125,10 +125,57 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	if info["homeNotificationKinds"], err = h.homeKinds(); err != nil {
 		return nil, err
 	}
+	// Always there, so that a screen can tell a Gasho server that keeps them.
+	agentDefaults, err := h.agentDefaults()
+	if err != nil {
+		return nil, err
+	}
+	info["agentDefaults"] = agentDefaults
 	if failed := h.writes.info(); failed != nil {
 		info["dbWriteFailed"] = failed
 	}
 	return info, nil
+}
+
+// agentDefaults is what a new session of each agent that lists its models starts with (AgentDefaults); an agent with
+// none is left out.
+func (h *Hub) agentDefaults() (map[string]any, error) {
+	all := map[string]any{}
+	for agent, keys := range agentDefaultKeys {
+		d := map[string]any{}
+		for field, key := range keys {
+			v, _, err := store.GetMeta(h.ctx, key)
+			if err != nil {
+				return nil, err
+			}
+			if v != "" && validAgentDefault(field, v) {
+				d[field] = v
+			}
+		}
+		if len(d) > 0 {
+			all[agent] = d
+		}
+	}
+	return all, nil
+}
+
+func validAgentDefault(field string, v any) bool {
+	if field == "effort" {
+		return isAgentEffort(v)
+	}
+	return isAgentModel(v)
+}
+
+func (h *Hub) sendAgentDefaults() error {
+	defaults, err := h.agentDefaults()
+	if err != nil {
+		return err
+	}
+	msg := map[string]any{"type": "agent.defaults", "defaults": defaults}
+	for _, d := range h.daemonList() {
+		h.send(d, msg)
+	}
+	return nil
 }
 
 // defaultModel is the model every launch of Claude Code starts with; "" for Claude Code's own ("default" is not kept).
@@ -416,6 +463,43 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return err
 		}
 		if err := h.sendLaunchDefaults(); err != nil {
+			return err
+		}
+		h.serverResult(c, rid, succeeded())
+	case "agentDefault.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		agent, _ := str(get(msg, "agent"))
+		keys, known := agentDefaultKeys[agent]
+		if !known {
+			h.serverResult(c, rid, failed("エージェントの指定が正しくありません。"))
+			return nil
+		}
+		field, _ := str(get(msg, "field"))
+		key, known := keys[field]
+		if !known {
+			h.serverResult(c, rid, failed("既定の項目の指定が正しくありません。"))
+			return nil
+		}
+		// Any model or effort level the agent may name: which ones an agent offers differs between working servers.
+		value := get(msg, "value")
+		if defined(value) && !validAgentDefault(field, value) {
+			wrong := "モデルの指定が正しくありません。"
+			if field == "effort" {
+				wrong = "Effort の指定が正しくありません。"
+			}
+			h.serverResult(c, rid, failed(wrong))
+			return nil
+		}
+		if err := store.SetMeta(h.ctx, key, strOr(value)); err != nil {
+			return err
+		}
+		if err := h.broadcastServer(); err != nil {
+			return err
+		}
+		if err := h.sendAgentDefaults(); err != nil {
 			return err
 		}
 		h.serverResult(c, rid, succeeded())

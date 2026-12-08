@@ -218,6 +218,13 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	if effort != "" || model != "" {
 		h.send(c, launchDefaults(effort, model))
 	}
+	agentDefaults, err := h.agentDefaults()
+	if err != nil {
+		return err
+	}
+	if len(agentDefaults) > 0 {
+		h.send(c, map[string]any{"type": "agent.defaults", "defaults": agentDefaults})
+	}
 	h.broadcastMachine(device.ID)
 	// What the connection it replaces told: this gasho-daemon may be one that does not tell it.
 	h.forgetMemory(device.ID)
