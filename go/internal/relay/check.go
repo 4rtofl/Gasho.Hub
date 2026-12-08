@@ -36,10 +36,11 @@ const (
 )
 
 var (
-	models     = []string{"default", "opus", "fable", "sonnet", "haiku"}
-	efforts    = []string{"low", "medium", "high", "xhigh", "max"}
-	features   = []string{"model", "effort", "ultracode", "files"}
-	agentKinds = []string{"claude", "codex"}
+	models      = []string{"default", "opus", "fable", "sonnet", "haiku"}
+	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
+	features    = []string{"model", "effort", "ultracode", "files"}
+	agentKinds  = []string{"claude", "codex"}
+	notifyKinds = []string{"done", "permission", "idle", "error"}
 	// sessionProfiles are the settings a session can be launched with (session.launch's profile): "chat" for a chat that
 	// belongs to no folder (4rtofl/Gasho.Epic#176).
 	sessionProfiles = []string{"chat"}
