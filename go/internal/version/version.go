@@ -5,7 +5,7 @@ package version
 // /api/health answers it, and an update checks it. Pull requests do not touch it: the release writes it into this line
 // (scripts/version.ts) and tags the commit. It is a variable so that a build can set it otherwise (-ldflags "-X
 // github.com/4rtofl/Gasho.Hub/go/internal/version.Version=1.0.0-dev").
-var Version = "1.27.2"
+var Version = "1.27.3"
 
 // Protocol is the number of what gasho-hub offers the screens (its API and the messages of /ws/client), answered by
 // /api/health: a screen (gasho-web) holds the range it can use and compares it as it opens (4rtofl/Gasho.Epic#4). It
