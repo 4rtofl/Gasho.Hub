@@ -198,6 +198,10 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	if said := bad(`{"api":"1.26","permissions":["session.launch"]}`, "hello", all); said != "" {
 		t.Errorf("api 1.26: %s", said)
 	}
+	// 1.27 brought the plugin's copies of a body's images to the web part's Markdown (4rtofl/Gasho.Epic#240).
+	if said := bad(`{"api":"1.27"}`, "hello", all); said != "" {
+		t.Errorf("api 1.27: %s", said)
+	}
 	// 1.28 brought the checkboxes of task lists that the web part's Markdown lets be pressed (4rtofl/Gasho.Epic#245).
 	if said := bad(`{"api":"1.28"}`, "hello", all); said != "" {
 		t.Errorf("api 1.28: %s", said)
