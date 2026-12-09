@@ -86,6 +86,8 @@ func (f *features) sources() relay.Sources {
 		src.Latest = func() (any, bool) { return f.latest.Latest(), true }
 		// latest.check: looked up again now; the browsers hear of it as it changes (start).
 		src.LatestCheck = func() { f.latest.Check(f.appCtx, true) }
+		// Looked up again, of the channel set (server.channel.set).
+		src.ChannelChanged = func() { f.latest.ChannelChanged(f.appCtx) }
 	}
 	return src
 }

@@ -130,6 +130,11 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	if info["headings"], err = headings.List(h.ctx); err != nil {
 		return nil, err
 	}
+	ch, err := h.storedChannel()
+	if err != nil {
+		return nil, err
+	}
+	info["releaseChannel"] = string(ch)
 	// Always there, so that a screen can tell a Gasho server that keeps them.
 	agentDefaults, err := h.agentDefaults()
 	if err != nil {
@@ -391,6 +396,12 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			h.broadcast(map[string]any{"type": "event", "event": event})
 		}
 		h.serverResult(c, rid, result)
+	case "server.channel.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		return h.setReleaseChannel(c, rid, msg)
 	case "defaultAgent.set":
 		rid, ok := requestID()
 		if !ok {

@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/channel"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 )
@@ -146,5 +147,16 @@ func TestTheLinkInLocalBinAndTheLineForPath(t *testing.T) {
 	must(t, os.WriteFile(link, []byte("mine"), 0o755))
 	if _, taken, err := LinkBin(l, home); err != nil || !taken {
 		t.Error(taken, err)
+	}
+}
+
+func TestGashoHubChannelIsBetaStableOrNothing(t *testing.T) {
+	for value, want := range map[string]channel.Channel{"": "", "beta": channel.Beta, "stable": channel.Stable} {
+		if got, err := ChannelOf(value); got != want || err != nil {
+			t.Errorf("%q: %q %v", value, got, err)
+		}
+	}
+	if _, err := ChannelOf("Stable"); err == nil || err.Error() != "GASHO_HUB_CHANNEL is neither beta nor stable: Stable" {
+		t.Errorf("%v", err)
 	}
 }

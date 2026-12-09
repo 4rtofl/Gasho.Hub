@@ -26,6 +26,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
 	"github.com/4rtofl/Gasho.Hub/go/internal/catalog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/channel"
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
@@ -237,6 +238,12 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 		return err
 	}
 	appCtx := application.Context(context.Background())
+	// The channel `gasho-hub install` left (GASHO_HUB_CHANNEL, as /hub/stable/install.sh sets it).
+	if ch, err := channel.TakePending(appCtx, cfg.DBFile); err != nil {
+		hublog.Logf("release channel: %v", err)
+	} else if ch != "" {
+		hublog.Logf("release channel: %s, as gasho-hub install was told", ch)
+	}
 	// Old rows are forgotten as the server starts, and every hour after (Timers). They may wait: on a full disk, the
 	// Gasho server starts all the same.
 	if err := store.Prune(appCtx, auth.NowMs()); err != nil {

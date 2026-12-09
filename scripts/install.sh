@@ -21,6 +21,12 @@
 #
 #   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
 #
+# GASHO_HUB_CHANNEL=stable (https://gasho.4rtofl.org/hub/stable/install.sh puts it in after the first line) starts the
+# Gasho server on the Stable channel (`gasho-hub install` keeps it; Gasho.Epic#261), and installs gasho-web's Stable
+# release (<GASHO_WEB_RELEASES>/stable/install.sh). Until gasho-web's Worker answers that (Gasho.Web#130), it is 404,
+# and gasho-web's latest (Beta) release is installed in its place, said as such. Unset, or beta: the Beta channel, as
+# before (an installed Gasho server keeps the channel it has).
+#
 # Beside what POSIX sh has, it uses curl, tar, uname, mktemp and sha256sum (shasum -a 256 on macOS) only.
 set -eu
 
@@ -30,6 +36,7 @@ SHA256_LINUX_X64="@SHA256_LINUX_X64@"
 RELEASES="${GASHO_HUB_RELEASES:-https://gasho.4rtofl.org/hub}"
 WEB_RELEASES="${GASHO_WEB_RELEASES:-https://gasho.4rtofl.org/web}"
 WANTED="${GASHO_HUB_VERSION:-}"
+CHANNEL="${GASHO_HUB_CHANNEL:-}"
 
 say() {
   printf '%s\n' "$*"
@@ -90,12 +97,23 @@ other_version() {
   exit "$code"
 }
 
-# Installs gasho-web, the screen, with its own install.sh (into $tmp), once gasho-hub is installed.
+# Installs gasho-web, the screen, with its own install.sh (into $tmp), once gasho-hub is installed: its Stable release on
+# the Stable channel, while there is one.
 install_web() {
   web_url="${WEB_RELEASES%/}/install.sh"
+  if [ "$CHANNEL" = stable ]; then
+    stable_url="${WEB_RELEASES%/}/stable/install.sh"
+    if curl -fsSL -o "$tmp/web-install.sh" "$stable_url"; then
+      web_url=$stable_url
+    else
+      # Until gasho-web's Worker serves /web/stable/ (Gasho.Web#130).
+      say "gasho-web has no Stable release at $stable_url yet: installing its latest (Beta) release in its place"
+      rm -f "$tmp/web-install.sh"
+    fi
+  fi
   web_command="curl -fsSL $web_url | sh"
   say "installing gasho-web (the screen) with $web_url"
-  if curl -fsSL -o "$tmp/web-install.sh" "$web_url" && GASHO_WEB_RELEASES="$WEB_RELEASES" sh "$tmp/web-install.sh" </dev/null; then
+  if { [ -f "$tmp/web-install.sh" ] || curl -fsSL -o "$tmp/web-install.sh" "$web_url"; } && GASHO_WEB_RELEASES="$WEB_RELEASES" sh "$tmp/web-install.sh" </dev/null; then
     say "gasho-web serves the screen; gasho-hub listens on 7742 (docs/install.md)"
     return 0
   fi
@@ -104,6 +122,10 @@ install_web() {
 }
 
 main() {
+  case "$CHANNEL" in
+    "" | beta | stable) ;;
+    *) fail "GASHO_HUB_CHANNEL is neither beta nor stable: $CHANNEL" ;;
+  esac
   if [ -n "$WANTED" ] && [ "$WANTED" != "$VERSION" ]; then
     other_version "$@"
   fi
@@ -142,7 +164,7 @@ main() {
 
   # Not from this script's stdin (curl … | sh reads the script from it).
   code=0
-  "$tmp/release/gasho-hub" install "$@" </dev/null || code=$?
+  GASHO_HUB_CHANNEL="$CHANNEL" "$tmp/release/gasho-hub" install "$@" </dev/null || code=$?
   # gasho-hub not installed (or gone back to the version before, which serves the screen itself): gasho-web is not.
   [ "$code" = 0 ] || exit "$code"
   install_web

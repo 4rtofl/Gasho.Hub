@@ -208,6 +208,12 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	h.kept("machines", store.SaveMachine(h.ctx, m))
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
+	// Always, so that gasho-daemon need not take a channel for granted (one that does not know it passes it by).
+	ch, err := h.storedChannel()
+	if err != nil {
+		return err
+	}
+	h.send(c, releaseChannelMessage(ch))
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
 	if err != nil {
