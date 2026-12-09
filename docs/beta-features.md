@@ -43,7 +43,7 @@
 | `name`・`description` | 画面のカードに出す名前と説明 |
 | `epic` | 元の Epic の Issue（`owner/repo#番号`） |
 | `judge` | 判定の Issue（#263 の流れで、元の Issue が閉じたときに bot が作る）。それまでは書かない（無くてよい） |
-| `status` | `trial`（試用中）か `iterate`（改善中）。#263 のラベル `beta:trial`・`beta:iterate` と同じ名前 |
+| `status` | `trial`（試用中）か `iterate`（改善中）。#263 のラベルでは、試用中はラベル `beta`（Feature の Issue に付く）が、改善中は判定のラベル `beta:iterate` が表す |
 | `default` | 利用者が選んでいないときの On/Off。Beta 機能は既定で On。危ないものだけ `false` にする |
 | `requires` | 要る部品（`web`・`daemon`）と、その最低の版（`x.y.z`）。書かない部品は要らない |
 | `result` | 判定の結果。`ga`（正規版）・`plugin`（プラグイン）・`drop`（廃止）。#263 のラベル `beta:ga`・`beta:plugin`・`beta:drop` と同じ名前 |
