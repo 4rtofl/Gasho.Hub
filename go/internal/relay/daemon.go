@@ -94,6 +94,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	case "capabilities":
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
+		h.daemonBetaSaid(c, msg)
+		return h.betaChanged()
 	case "repos":
 		if repos, ok := array(get(msg, "repos")); ok {
 			m["repos"] = repos
@@ -228,6 +230,10 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	h.broadcastMachine(device.ID)
 	// What the connection it replaces told: this gasho-daemon may be one that does not tell it.
 	h.forgetMemory(device.ID)
+	// Its version may have changed; what it knows, it says again in its capabilities.
+	if err := h.betaChanged(); err != nil {
+		return err
+	}
 	return h.onPluginDaemonReady(c)
 }
 
@@ -479,5 +485,8 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
 	h.failMedia(id, gone)
 	h.onTerminalDaemonClose(id, gone)
+	if err := h.betaChanged(); err != nil {
+		return err
+	}
 	return h.onPluginDaemonClose(id)
 }

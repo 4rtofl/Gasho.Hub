@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
@@ -33,6 +34,12 @@ type conn struct {
 	latestOperations bool
 	// sessionDiffs: the browser said it takes machine.sessions (sessions.go).
 	sessionDiffs bool
+	// web is what a page said of itself for the Beta features (features: web, beta); nil until it says it. betaFeatures
+	// are the ids of the Beta features a gasho-daemon said it knows (capabilities); nil until it says them. betaSent
+	// is the beta it was sent last (beta.go).
+	web          *beta.Part
+	betaFeatures []string
+	betaSent     []byte
 
 	mu      sync.Mutex
 	queue   []out

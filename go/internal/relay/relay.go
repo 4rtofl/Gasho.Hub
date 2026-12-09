@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
@@ -135,6 +136,9 @@ type Sources struct {
 	PushSubscribe func(ctx context.Context, device string, subscription, kinds any) error
 	// PushUnsubscribe forgets one (push.unsubscribe). Default: nothing.
 	PushUnsubscribe func(ctx context.Context, device string, endpoint any) error
+	// Beta is the list of the Beta features (package beta). Default: beta.Defined, the list this Gasho server is built
+	// with.
+	Beta *beta.List
 	// Notify sends a notification by Web Push (label: the session's; badge: the app icon's; onScreen: the browsers
 	// with a page on screen, sent nothing). It is called in a goroutine of its own. Default: nothing.
 	Notify func(n map[string]any, label string, badge int, onScreen []string)
@@ -230,11 +234,21 @@ type Hub struct {
 	terminals map[string]*terminal
 	// toolHooks are the latest hooks of tools, in the order they came: kept here, not in hub.db (daemon.go).
 	toolHooks []any
+	// betaChoices are the On/Off chosen for the Beta features, as hub.db keeps them (beta.go).
+	betaChoices map[string]bool
+	// betaList is the list of the Beta features (Sources.Beta).
+	betaList *beta.List
+	// channelForTests is the channel the tests set, until it can be set (beta.go).
+	channelForTests string
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
 func New(ctx context.Context, src Sources) (*Hub, error) {
 	machines, err := store.LoadMachines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	choices, err := beta.Choices(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -246,9 +260,14 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
-		plugins:    newPluginHub(),
-		mediaParts: map[string]*pendingMedia{},
-		terminals:  map[string]*terminal{},
+		plugins:     newPluginHub(),
+		mediaParts:  map[string]*pendingMedia{},
+		terminals:   map[string]*terminal{},
+		betaChoices: choices,
+		betaList:    &beta.Defined,
+	}
+	if src.Beta != nil {
+		h.betaList = src.Beta
 	}
 	for _, m := range machines {
 		id := m["id"].(string)

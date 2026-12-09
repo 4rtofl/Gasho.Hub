@@ -24,6 +24,7 @@ var All = []db.Migration{
 	{Name: "0001_01_01_000000_gasho_schema_7", Run: schema7},
 	{Name: "2026_12_08_000000_events_event", Run: eventsEvent},
 	{Name: "2026_12_08_120000_worktree_headings", Run: worktreeHeadings},
+	{Name: "2026_12_09_000000_beta_features", Run: betaFeatures},
 }
 
 const schema7SQL = `
@@ -106,6 +107,23 @@ CREATE INDEX worktree_headings_heading ON worktree_headings(heading);
 	}
 	if version < 9 {
 		_, err = db.Unprepared(ctx, "PRAGMA user_version = 9")
+	}
+	return err
+}
+
+// betaFeatures adds the On/Off the person chose for each Beta feature (package beta, 4rtofl/Gasho.Epic#262): one row by
+// feature's id, choice 1 (On) or 0 (Off); a feature with no row follows its default. Rows of ids the list does not
+// have are never removed: another version of the Gasho server may have them.
+func betaFeatures(ctx context.Context) error {
+	if _, err := db.Unprepared(ctx, "CREATE TABLE beta_features (id TEXT PRIMARY KEY, choice INTEGER NOT NULL);"); err != nil {
+		return err
+	}
+	version, err := db.SelectOne[int64](ctx, "PRAGMA user_version")
+	if err != nil {
+		return err
+	}
+	if version < 10 {
+		_, err = db.Unprepared(ctx, "PRAGMA user_version = 10")
 	}
 	return err
 }
