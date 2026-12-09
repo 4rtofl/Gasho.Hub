@@ -32,8 +32,8 @@ const (
 // Parts are the parts, in the order the missing ones are told.
 var Parts = []string{Web, Daemon}
 
-// The states of a feature on trial, and the results of one concluded: the labels of 4rtofl/Gasho.Epic#263 (beta:trial,
-// beta:iterate; beta:ga, beta:plugin, beta:drop).
+// The states of a feature on trial, and the results of one concluded, as the labels of 4rtofl/Gasho.Epic#263 tell them:
+// trial is the label beta (on the Feature issue), iterate is beta:iterate; and beta:ga, beta:plugin, beta:drop.
 const (
 	Trial   = "trial"
 	Iterate = "iterate"
