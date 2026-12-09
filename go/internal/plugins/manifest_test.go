@@ -62,7 +62,7 @@ func TestAManifestIsChecked(t *testing.T) {
 		t.Errorf("%s %v", text(t, ok), err)
 	}
 	_, err = CheckManifest(value(t, `{"id":"hello","name":"x","version":"1.0.0","api":"1.99","web":{"js":"web.js"}}`), "", fs)
-	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.26 までです。" {
+	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.27 までです。" {
 		t.Errorf("%v", err)
 	}
 	if got := SettingProblem(value(t, `{"type":"number","min":1}`), value(t, `0`), true); got != "1 以上にしてください。" {
@@ -198,8 +198,12 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	if said := bad(`{"api":"1.26","permissions":["session.launch"]}`, "hello", all); said != "" {
 		t.Errorf("api 1.26: %s", said)
 	}
-	says(bad(`{"api":"1.27"}`, "hello", all), "API 1.27")
-	says(bad(`{"api":"1.27"}`, "hello", all), "この Gasho は 1.26 までです")
+	// 1.27 brought the plugin's copies of a body's images to the web part's Markdown (4rtofl/Gasho.Epic#240).
+	if said := bad(`{"api":"1.27"}`, "hello", all); said != "" {
+		t.Errorf("api 1.27: %s", said)
+	}
+	says(bad(`{"api":"1.28"}`, "hello", all), "API 1.28")
+	says(bad(`{"api":"1.28"}`, "hello", all), "この Gasho は 1.27 までです")
 	says(bad(`{"version":"1"}`, "hello", all), "version")
 	says(bad(`{"genre":"Dev Tools"}`, "hello", all), "genre")
 	says(bad(`{"genre":["devtools"]}`, "hello", all), "genre")
