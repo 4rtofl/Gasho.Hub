@@ -46,13 +46,14 @@ func versionOf(v any) string {
 	return ""
 }
 
-// releaseChannel is the channel the Gasho server is on (4rtofl/Gasho.Epic#261). Until the channel can be set
-// (4rtofl/Gasho.Hub#119), it is Beta, the default; the tests set it (export_test.go).
+// releaseChannel is the channel the Gasho server is on (4rtofl/Gasho.Epic#261, package channel): Beta when hub.db
+// cannot be read.
 func (h *Hub) releaseChannel() string {
-	if h.channelForTests != "" {
-		return h.channelForTests
+	c, err := h.storedChannel()
+	if err != nil {
+		return beta.ChannelBeta
 	}
-	return beta.ChannelBeta
+	return string(c)
 }
 
 // betaSituation is what decides the Beta features for a page (web), or for the gasho-daemons (web nil).

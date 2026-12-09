@@ -15,6 +15,7 @@ curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
   ```
 - 取り先は `GASHO_HUB_RELEASES` で変えられます（既定は `https://gasho.4rtofl.org/hub`）。tarball は `<取り先>/<版>/<ファイル>` です
+- Stable チャネルで入れるときは `curl -fsSL https://gasho.4rtofl.org/hub/stable/install.sh | sh` を使います。Stable の版（4rtofl/Gasho.Epic の `stable.json`）が入り、Gasho サーバーは Stable で始まります。くわしくは [release-channel.md](release-channel.md)
 - gasho-web の取り先は `GASHO_WEB_RELEASES` で変えられます（既定は `https://gasho.4rtofl.org/web`。gasho-web の install.sh と同じ）
 - 1.0.x・TS 版（npm の `@4rtofl/gasho-hub`、0.x）のマシンでは、先に 1.1.0 を入れます（[1.0.x・TS 版から](#10xts-版から)）
 

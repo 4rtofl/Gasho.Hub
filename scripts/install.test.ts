@@ -40,6 +40,8 @@ interface Made {
   log: string;
   /** What gasho-web's install.sh wrote when it ran. */
   webLog: string;
+  /** The GASHO_HUB_CHANNEL gasho-hub install was run with ("unset" without one). */
+  channelLog: string;
 }
 
 /** A release of `version` for this machine in <dir>/releases/<version>/, and its install.sh. */
@@ -49,8 +51,13 @@ function makeRelease(version: string, o: { exit?: number; badSha?: boolean; webE
   const log = path.join(dir, "ran.log");
   const unpacked = path.join(dir, "unpacked");
   fs.mkdirSync(unpacked, { recursive: true });
+  const channelLog = path.join(dir, "channel.log");
   // Says how it was run.
-  fs.writeFileSync(path.join(unpacked, "gasho-hub"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${log}"\nexit ${o.exit ?? 0}\n`, { mode: 0o755 });
+  fs.writeFileSync(
+    path.join(unpacked, "gasho-hub"),
+    `#!/bin/sh\nprintf '%s\\n' "$@" > "${log}"\nprintf '%s\\n' "\${GASHO_HUB_CHANNEL-unset}" > "${channelLog}"\nexit ${o.exit ?? 0}\n`,
+    { mode: 0o755 },
+  );
   const releases = path.join(dir, "releases");
   fs.mkdirSync(path.join(releases, version), { recursive: true });
   const file = `gasho-hub-${here}.tar.gz`;
@@ -63,7 +70,7 @@ function makeRelease(version: string, o: { exit?: number; badSha?: boolean; webE
   const webLog = path.join(dir, "web.log");
   fs.mkdirSync(path.join(dir, "web"));
   fs.writeFileSync(path.join(dir, "web", "install.sh"), `printf '%s\n' "$GASHO_WEB_RELEASES" > "${webLog}"\nexit ${o.webExit ?? 0}\n`);
-  return { dir, releases, script, log, webLog };
+  return { dir, releases, script, log, webLog, channelLog };
 }
 
 function runScript(m: Made, args: string[], env: Record<string, string> = {}) {
@@ -186,4 +193,41 @@ test("on another machine install.sh says which it runs on, and the template refu
   const t = runScript(m, []);
   assert.equal(t.status, 1);
   assert.match(t.stderr, /this is the template of install.sh/);
+});
+
+test("GASHO_HUB_CHANNEL=stable is passed to gasho-hub install, and gasho-web's Stable release is installed", { skip: !supported }, () => {
+  const m = makeRelease("1.0.0");
+  fs.mkdirSync(path.join(m.dir, "web", "stable"));
+  fs.writeFileSync(path.join(m.dir, "web", "stable", "install.sh"), `printf 'stable %s\\n' "$GASHO_WEB_RELEASES" > "${m.webLog}"\n`);
+  const r = runScript(m, [], { GASHO_HUB_CHANNEL: "stable" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(m.channelLog, "utf8"), "stable\n");
+  assert.equal(fs.readFileSync(m.webLog, "utf8"), `stable file://${m.dir}/web\n`);
+  assert.match(r.stdout, /installing gasho-web \(the screen\) with file:\/\/.*\/web\/stable\/install.sh/);
+  assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
+});
+
+test("on the Stable channel, gasho-web's latest (Beta) release is installed while it has no Stable one, said as such", { skip: !supported }, () => {
+  const m = makeRelease("1.0.0");
+  const r = runScript(m, [], { GASHO_HUB_CHANNEL: "stable" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(m.channelLog, "utf8"), "stable\n");
+  assert.match(r.stdout, /gasho-web has no Stable release at file:\/\/.*\/web\/stable\/install.sh yet: installing its latest \(Beta\) release in its place/);
+  assert.equal(fs.readFileSync(m.webLog, "utf8"), `file://${m.dir}/web\n`);
+  assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
+});
+
+test("without GASHO_HUB_CHANNEL gasho-hub install is given none (it keeps the channel it has); another value stops install.sh", { skip: !supported }, () => {
+  const m = makeRelease("1.0.0");
+  const r = runScript(m, []);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(m.channelLog, "utf8"), "\n");
+  const beta = runScript(m, [], { GASHO_HUB_CHANNEL: "beta" });
+  assert.equal(beta.status, 0, beta.stderr);
+  assert.equal(fs.readFileSync(m.channelLog, "utf8"), "beta\n");
+  fs.rmSync(m.log);
+  const bad = runScript(m, [], { GASHO_HUB_CHANNEL: "nightly" });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /GASHO_HUB_CHANNEL is neither beta nor stable: nightly/);
+  assert.equal(fs.existsSync(m.log), false);
 });

@@ -122,6 +122,9 @@ type Sources struct {
 	// LatestCheck looks the latest versions up again now (latest.check); browsers hear of them through LatestChanged.
 	// Default: nothing.
 	LatestCheck func()
+	// ChannelChanged is told that the release channel changed (server.channel.set): the latest versions are looked up
+	// again, of the new channel. Default: nothing.
+	ChannelChanged func()
 	// Server is the Gasho server itself: version, pluginApi, update (and web, the build of the screen of a version
 	// that serves one). The relay adds the
 	// default agent, effort and model. Default: this version, PluginAPI, and an update it cannot do.
@@ -238,8 +241,6 @@ type Hub struct {
 	betaChoices map[string]bool
 	// betaList is the list of the Beta features (Sources.Beta).
 	betaList *beta.List
-	// channelForTests is the channel the tests set, until it can be set (beta.go).
-	channelForTests string
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.

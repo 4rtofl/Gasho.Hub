@@ -12,6 +12,8 @@
 	},
 	"vars": {
 		// リリースの置き場。置き場を変えるときは、ここと src/index.ts だけを直す
-		"RELEASES": "https://github.com/4rtofl/Gasho.Hub/releases"
+		"RELEASES": "https://github.com/4rtofl/Gasho.Hub/releases",
+		// Stable の版の組（4rtofl/Gasho.Epic の main の stable.json）。/hub/stable/ は、ここに書いた hub の版を返す
+		"STABLE": "https://raw.githubusercontent.com/4rtofl/Gasho.Epic/main/stable.json"
 	}
 }

@@ -123,7 +123,7 @@ func TestTheBetaFeaturesAreChosenKeptAndToldToEveryPartThatSaysWhatItIs(t *testi
 	resultOf(t, pc, "b")
 
 	// On Stable, no Beta feature is enabled, and each keeps its choice; back on Beta, each follows it again.
-	h.hub.SetChannelForTests(beta.ChannelStable)
+	pc.send(map[string]any{"type": "server.channel.set", "requestId": "s", "channel": "stable"})
 	stable := phone.next("beta")
 	if stable["beta"].(map[string]any)["channel"] != "stable" {
 		t.Fatalf("stable: %v", stable)
@@ -134,13 +134,19 @@ func TestTheBetaFeaturesAreChosenKeptAndToldToEveryPartThatSaysWhatItIs(t *testi
 	if got := enabledOf(daemon.next("beta")); len(got) != 0 {
 		t.Fatalf("daemon, stable: %v", got)
 	}
-	h.hub.SetChannelForTests(beta.ChannelBeta)
+	if r := resultOf(t, pc, "s"); r["ok"] != true {
+		t.Fatalf("stable: %v", r)
+	}
+	pc.send(map[string]any{"type": "server.channel.set", "requestId": "t", "channel": "beta"})
 	back := phone.next("beta")
 	if featureIn(t, back, "both")["enabled"] != true || featureIn(t, back, "web-only")["enabled"] != false {
 		t.Fatalf("back on beta: %v", back)
 	}
 	if got := enabledOf(daemon.next("beta")); !reflect.DeepEqual(got, []any{"both"}) {
 		t.Fatalf("daemon, back on beta: %v", got)
+	}
+	if r := resultOf(t, pc, "t"); r["ok"] != true {
+		t.Fatalf("beta: %v", r)
 	}
 
 	// What cannot be chosen is refused, and changes nothing.
