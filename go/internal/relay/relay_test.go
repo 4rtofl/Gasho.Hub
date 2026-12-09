@@ -34,6 +34,7 @@ type hubT struct {
 	ctx context.Context
 	hub *relay.Hub
 	app *laravel.App
+	src relay.Sources
 }
 
 func start(t *testing.T) *hubT {
@@ -60,14 +61,15 @@ func startWith(t *testing.T, src relay.Sources) *hubT {
 	}
 	s := httptest.NewServer(serve.Handler(a, &ws.Relay{Serve: h.Serve}, &files.Files{WebPort: 7740}))
 	t.Cleanup(s.Close)
-	return &hubT{t, s.URL, ctx, h, a}
+	return &hubT{t, s.URL, ctx, h, a, src}
 }
 
-// restart is the relay started again on the same hub.db, as when gasho-hub restarts; the one before stops.
+// restart is the relay started again on the same hub.db, as when gasho-hub restarts; the one before stops. The list of
+// the Beta features stays.
 func (h *hubT) restart() {
 	h.t.Helper()
 	h.hub.Stop()
-	hub, err := relay.New(h.ctx, relay.Sources{})
+	hub, err := relay.New(h.ctx, relay.Sources{Beta: h.src.Beta})
 	if err != nil {
 		h.t.Fatal(err)
 	}

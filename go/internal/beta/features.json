@@ -1,0 +1,14 @@
+{
+  "features": [
+    {
+      "id": "hello",
+      "name": "Beta 機能の試し",
+      "description": "Beta 機能の仕組みを試すためのものです。On のあいだ、Beta 機能の画面の上に一言出します。",
+      "epic": "4rtofl/Gasho.Epic#262",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.43.0" }
+    }
+  ],
+  "concluded": []
+}

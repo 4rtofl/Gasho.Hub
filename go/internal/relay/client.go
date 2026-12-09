@@ -65,6 +65,7 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"heartbeat", true,
 		"memory", h.memory,
 		"usage", h.usage,
+		"beta", h.betaInfo(c),
 	))
 	h.clients = append(h.clients, c)
 	return nil
@@ -302,6 +303,9 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "features":
 		list, _ := array(get(msg, "features"))
 		c.sessionDiffs = slices.Contains(list, any("machine.sessions"))
+		h.betaSaid(c, msg)
+	case "beta.set":
+		return h.betaSet(c, msg)
 	case "machine.get":
 		if m := h.machines[strOr(get(msg, "machine"))]; m != nil {
 			h.send(c, map[string]any{"type": "machine", "machine": m})
