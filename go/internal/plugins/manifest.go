@@ -16,8 +16,8 @@ import (
 // The plugin API this Gasho server serves: plugins written for 1.0 ... 1.APIMinor.
 const (
 	APIMajor = 1
-	APIMinor = 26
-	API      = "1.26"
+	APIMinor = 28
+	API      = "1.28"
 )
 
 var permissions = []string{
