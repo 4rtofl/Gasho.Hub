@@ -19,10 +19,12 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 
 ## 手元で確かめる
 
-PR を出す前に、次を流します。Go は `go/go.mod` の版（1.27）、Node.js は 24 以上が要り、先に `npm ci` を流しておきます。
+PR を出す前に、次を流します。CI の `go` と `install-worker` の job と同じ形で、`.github/chusai.json` の `verify` も含みます。Go は `go/go.mod` の版（1.27）、Node.js は 24 以上が要り、先に `npm ci` を流しておきます。
 
 ```sh
+gofmt -l go                          # 何も出なければよい
 go -C go vet ./...
-go -C go test ./...
+go -C go test -count=1 -race ./...
 node --test scripts/*.test.ts scripts/*/*.test.ts
+(cd infra/install && npm test)       # install-worker の job と同じ
 ```
