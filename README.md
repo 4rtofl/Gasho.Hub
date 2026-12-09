@@ -20,12 +20,14 @@ Gasho の gasho-hub（Gasho サーバー）と、その protocol を置くリポ
 Go は `go/go.mod` の版（1.27）、Node.js は 24 以上を使います。PR を出す前に、[CONTRIBUTING.md](CONTRIBUTING.md) の次のコマンドを流します（先に `npm ci`）。
 
 ```sh
+gofmt -l go                          # 何も出なければよい
 go -C go vet ./...
-go -C go test ./...
+go -C go test -count=1 -race ./...
 node --test scripts/*.test.ts scripts/*/*.test.ts
+(cd infra/install && npm test)       # install-worker の job と同じ
 ```
 
-CI（`.github/workflows/ci.yml`）は、ほかに gofmt と `go test -race`、`infra/install` の Worker の試験（`cd infra/install && npm test`）を流し、リリースと同じ形で tarball を作って、runner の home に install.sh で入れることと、Gasho からの更新を確かめます。macOS で確かめることは `darwin-arm64` の job にまとめてあり、gasho-hub やリリースの scripts に触れない PR では飛ばします。必須のチェックの一覧は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+CI（`.github/workflows/ci.yml`）は、ほかに、リリースと同じ形で tarball を作って、runner の home に install.sh で入れることと、Gasho からの更新を確かめます。macOS で確かめることは `darwin-arm64` の job にまとめてあり、gasho-hub やリリースの scripts に触れない PR では飛ばします。必須のチェックの一覧は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## リリース
 
