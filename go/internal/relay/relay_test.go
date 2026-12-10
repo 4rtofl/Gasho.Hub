@@ -1358,20 +1358,22 @@ func TestSessionsAndEntriesWithoutTheirFieldsAreLeftOut(t *testing.T) {
 	}
 
 	said := map[string]any{"uuid": "u1", "role": "assistant", "blocks": []any{map[string]any{"type": "text", "text": "<b>済み</b>"}}}
+	// Where a Stop hook kept Claude going (session-paging): an entry with no blocks, which goes as it came.
+	stopped := map[string]any{"uuid": "h1", "role": "system", "blocks": []any{}, "stopBlocked": true}
 	broken := []any{
 		map[string]any{"uuid": "u2", "role": "assistant"},
 		map[string]any{"uuid": "u3", "role": "user", "blocks": []any{map[string]any{"text": "型がない"}}},
 		map[string]any{"uuid": "u4", "role": "user", "blocks": []any{map[string]any{"type": "text"}}},
 		"u5",
 	}
-	daemon.send(map[string]any{"type": "transcript.append", "sessionId": "s1", "entries": append([]any{said}, broken...)})
-	if got := browser.next("transcript.append")["entries"].([]any); len(got) != 1 || got[0].(map[string]any)["uuid"] != "u1" {
+	daemon.send(map[string]any{"type": "transcript.append", "sessionId": "s1", "entries": append([]any{said, stopped}, broken...)})
+	if got := browser.next("transcript.append")["entries"].([]any); len(got) != 2 || got[0].(map[string]any)["uuid"] != "u1" || got[1].(map[string]any)["stopBlocked"] != true {
 		t.Fatalf("transcript.append: %v", got)
 	}
 	browser.send(map[string]any{"type": "transcript.get", "machine": machine, "sessionId": "s1", "limit": 50})
 	get := daemon.next("transcript.get")
-	daemon.send(map[string]any{"type": "transcript.page", "requestId": get["requestId"], "sessionId": "s1", "entries": append(broken, said), "start": 0, "total": 5})
-	if got := browser.next("transcript.page")["entries"].([]any); len(got) != 1 || got[0].(map[string]any)["blocks"].([]any)[0].(map[string]any)["text"] != "<b>済み</b>" {
+	daemon.send(map[string]any{"type": "transcript.page", "requestId": get["requestId"], "sessionId": "s1", "entries": append(broken, said, stopped), "start": 0, "total": 6})
+	if got := browser.next("transcript.page")["entries"].([]any); len(got) != 2 || got[0].(map[string]any)["blocks"].([]any)[0].(map[string]any)["text"] != "<b>済み</b>" || got[1].(map[string]any)["stopBlocked"] != true {
 		t.Fatalf("transcript.page: %v", got)
 	}
 
