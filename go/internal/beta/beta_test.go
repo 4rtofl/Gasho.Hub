@@ -1,6 +1,7 @@
 package beta_test
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -8,11 +9,23 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
 )
 
-// The list this Gasho server is built with is right, and has the feature to try the Beta features with.
-func TestTheListIsRightAndHasTheFeatureToTryWith(t *testing.T) {
-	hello, ok := beta.Defined.Find("hello")
-	if !ok || hello.Status != beta.Trial || !hello.Default || hello.Judge != "" || hello.Requires[beta.Web] == "" {
-		t.Fatalf("hello: %+v", hello)
+// The list this Gasho server is built with is right (Defined would not be read otherwise), and an empty list is told
+// as empty lists, not as null (4rtofl/Gasho.Hub#126).
+func TestTheListIsRightAndAnEmptyOneIsToldAsEmptyLists(t *testing.T) {
+	if beta.Defined.Features == nil || beta.Defined.Concluded == nil {
+		t.Fatalf("defined: %+v", beta.Defined)
+	}
+	empty, err := beta.Parse([]byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := beta.Situation{Channel: beta.ChannelBeta, Choices: map[string]bool{"gone": true}, Web: &beta.Part{Version: "1.43.0", Features: []string{"gone"}}}
+	text, err := json.Marshal(empty.States(s))
+	if err != nil || string(text) != `{"channel":"beta","features":[],"concluded":[]}` {
+		t.Fatalf("%s %v", text, err)
+	}
+	if got := empty.Enabled(s); got == nil || len(got) != 0 {
+		t.Fatalf("enabled: %#v", got)
 	}
 }
 
