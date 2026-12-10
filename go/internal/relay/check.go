@@ -967,6 +967,8 @@ func validateCommand(cmd any) string {
 			return "中のフォルダーの指定が正しくありません。"
 		}
 		return ""
+	case "repo.cloneable":
+		return ""
 	case "repo.register", "repo.unregister":
 		if absolute(v("path"), 1024) {
 			return ""

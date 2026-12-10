@@ -1537,6 +1537,40 @@ func TestTheMessagesOfTheSessionPagingAreRelayed(t *testing.T) {
 	browser.notSent("transcript.turn")
 }
 
+// The Beta feature clone-palette (docs/clone-palette.md): the repositories a working server's gh can clone are asked
+// of a gasho-daemon that says it can, and not of an older one; the list is not recorded as an operation.
+func TestTheRepositoriesGhCanCloneAreAskedOfTheWorkingServer(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.52.0")
+
+	// An older gasho-daemon, which does not say it can, is not sent it: it would not answer.
+	ask := map[string]any{"type": "repo.cloneable", "requestId": "a", "machine": machine}
+	browser.send(ask)
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、GitHub のリポジトリの一覧を出せません。gasho-daemon を更新してください。" {
+		t.Fatalf("older: %v", r)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canListCloneable": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canListCloneable"] != true {
+		t.Fatalf("capabilities: %v", m)
+	}
+
+	// Had the first been relayed, it would come first, and its answer would go back as "a".
+	ask["requestId"] = "b"
+	browser.send(ask)
+	relayed := daemon.next("repo.cloneable")
+	if relayed["requestId"] == "b" || relayed["machine"] != nil {
+		t.Fatalf("relayed: %v", relayed)
+	}
+	repos := []any{map[string]any{"owner": "4rtofl", "name": "Gasho.Web", "language": "TypeScript"}}
+	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": true, "cloneable": repos}})
+	r := browser.next("command.result")
+	if r["requestId"] != "b" || r["machine"] != machine || len(r["result"].(map[string]any)["cloneable"].([]any)) != 1 {
+		t.Fatalf("result: %v", r)
+	}
+	// Only a read: no operation is recorded.
+	browser.notSent("event")
+}
+
 func TestTranscriptAppendsGoToThePagesThatShowTheConversation(t *testing.T) {
 	h := start(t)
 	machine, daemon, a, cookie := h.registered("1.0.0")

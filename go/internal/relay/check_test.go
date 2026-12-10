@@ -92,6 +92,9 @@ func TestCommands(t *testing.T) {
 			t.Error(wrong, got)
 		}
 	}
+	if got := validateCommand(js(t, `{"type":"repo.cloneable"}`)); got != "" {
+		t.Error(got)
+	}
 }
 
 // src/relay/check.rs: base64.
