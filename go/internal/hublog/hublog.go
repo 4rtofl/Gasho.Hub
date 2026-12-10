@@ -12,9 +12,30 @@ import (
 	"sync"
 )
 
+var (
+	outMu sync.Mutex
+	out   io.Writer = os.Stderr
+)
+
 // Log writes a line of the log.
 func Log(line string) {
-	fmt.Fprintf(os.Stderr, "[gasho-hub] %s\n", line)
+	outMu.Lock()
+	defer outMu.Unlock()
+	fmt.Fprintf(out, "[gasho-hub] %s\n", line)
+}
+
+// WriteTo writes the lines of Log and Logf to w instead of standard error, until restore is called: a test reads what
+// gasho-hub logged.
+func WriteTo(w io.Writer) (restore func()) {
+	outMu.Lock()
+	defer outMu.Unlock()
+	before := out
+	out = w
+	return func() {
+		outMu.Lock()
+		defer outMu.Unlock()
+		out = before
+	}
 }
 
 // Logf writes a line of the log, formatted as fmt.Sprintf formats it.
