@@ -107,6 +107,9 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			m["repos"] = []any{}
 		}
 		h.broadcastMachine(id)
+	case "automations":
+		m["automations"] = automationsOf(get(msg, "automations"))
+		h.broadcastMachine(id)
 	case "command.result":
 		rid, ok := str(get(msg, "requestId"))
 		cmd := h.commands[rid]
@@ -287,7 +290,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canListCloneable"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canListCloneable"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true

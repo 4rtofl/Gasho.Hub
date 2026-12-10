@@ -1738,3 +1738,86 @@ func TestASessionAtWorkIsToldWhenItsWorkStartedAndItsTokensThen(t *testing.T) {
 		t.Fatalf("the next work: %v", work["s1"])
 	}
 }
+
+// The automations of a working server (4rtofl/Gasho.Hub#114, docs/automations.md): its gasho-daemon's list reaches the
+// browsers in MachineInfo, a browser pauses one and reads what they started through the gasho-daemon that has them,
+// and a gasho-daemon that does not say it answers them is not asked.
+func TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("1.51.0")
+
+	browser.send(map[string]any{"type": "automation.set", "requestId": "a", "machine": machine, "id": "a1", "enabled": false})
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、自動処理を扱えません。gasho-daemon を更新してください。" {
+		t.Fatalf("too old: %v", r)
+	}
+
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canAutomations": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canAutomations"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+	review := map[string]any{"id": "a1", "name": "triage", "enabled": true, "createdAt": 1, "activeSince": 1, "prompt": "/auto-review-triage {number}",
+		"trigger": map[string]any{"type": "review", "repo": "o/r", "body": "判定: ❌ Reject"}, "folder": map[string]any{"type": "worktree"}}
+	daemon.send(map[string]any{"type": "automations", "automations": []any{review, "not one", map[string]any{"name": "no id"}}})
+	got, _ := json.Marshal(browser.next("machine")["machine"].(map[string]any)["automations"])
+	want, _ := json.Marshal([]any{review})
+	if string(got) != string(want) {
+		t.Fatalf("automations: %s", got)
+	}
+	// A browser that connects later has them in its snapshot.
+	later, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := later.next("snapshot")["machines"].([]any)
+	if got, _ := json.Marshal(ms[0].(map[string]any)["automations"]); string(got) != string(want) {
+		t.Fatalf("snapshot: %s", got)
+	}
+
+	// Pausing is checked, recorded with the automation's name, relayed and answered; the new list follows.
+	browser.send(map[string]any{"type": "automation.set", "requestId": "b", "machine": machine, "id": "a1"})
+	if r := browser.next("command.result"); r["requestId"] != "b" || r["result"].(map[string]any)["error"] != "止めるか再開するかの指定が正しくありません。" {
+		t.Fatalf("wrong: %v", r)
+	}
+	browser.send(map[string]any{"type": "automation.set", "requestId": "c", "machine": machine, "id": "a1", "enabled": false})
+	if e := browser.next("event")["event"].(map[string]any); e["event"] != "Gasho:automation.set" || !strings.HasPrefix(e["summary"].(string), "[pause] triage (a1) (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	set := daemon.next("automation.set")
+	if set["id"] != "a1" || set["enabled"] != false || set["requestId"] == "c" {
+		t.Fatalf("relayed: %v", set)
+	}
+	paused := map[string]any{}
+	for k, v := range review {
+		paused[k] = v
+	}
+	paused["enabled"] = false
+	daemon.send(map[string]any{"type": "automations", "automations": []any{paused}})
+	if a := browser.next("machine")["machine"].(map[string]any)["automations"].([]any)[0].(map[string]any); a["enabled"] != false {
+		t.Fatalf("paused: %v", a)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": set["requestId"], "result": map[string]any{"ok": true}})
+	if r := browser.next("command.result"); r["requestId"] != "c" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("result: %v", r)
+	}
+
+	// The runs are read through the gasho-daemon, and not written in the operations log.
+	browser.send(map[string]any{"type": "automation.runs", "requestId": "d", "machine": machine, "id": "a1", "limit": 501})
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "記録の数の指定が正しくありません。" {
+		t.Fatalf("limit: %v", r)
+	}
+	browser.send(map[string]any{"type": "automation.runs", "requestId": "e", "machine": machine, "id": "a1", "limit": 20})
+	runs := daemon.next("automation.runs")
+	if runs["id"] != "a1" || runs["limit"] != float64(20) {
+		t.Fatalf("relayed: %v", runs)
+	}
+	run := map[string]any{"id": "r1", "automationId": "a1", "name": "triage", "at": 5, "sessionId": "s1",
+		"event": map[string]any{"kind": "review", "at": 4, "repo": "o/r", "number": 12, "state": "commented"}}
+	daemon.send(map[string]any{"type": "command.result", "requestId": runs["requestId"], "result": map[string]any{"ok": true, "automationRuns": []any{run}}})
+	r := browser.next("command.result")
+	got, _ = json.Marshal(r["result"].(map[string]any)["automationRuns"])
+	want, _ = json.Marshal([]any{run})
+	if r["requestId"] != "e" || string(got) != string(want) {
+		t.Fatalf("runs: %v", r)
+	}
+	browser.notSent("event")
+}

@@ -92,8 +92,19 @@ func TestCommands(t *testing.T) {
 			t.Error(wrong, got)
 		}
 	}
-	if got := validateCommand(js(t, `{"type":"repo.cloneable"}`)); got != "" {
-		t.Error(got)
+	for c, want := range map[string]string{
+		`{"type":"repo.cloneable"}`:                          "",
+		`{"type":"automation.set","id":"a1","enabled":true}`: "",
+		`{"type":"automation.set","id":"","enabled":true}`:   "自動処理の指定が正しくありません。",
+		`{"type":"automation.set","id":"a1"}`:                "止めるか再開するかの指定が正しくありません。",
+		`{"type":"automation.runs"}`:                         "",
+		`{"type":"automation.runs","id":"a1","limit":500}`:   "",
+		`{"type":"automation.runs","limit":0}`:               "記録の数の指定が正しくありません。",
+		`{"type":"automation.runs","limit":1.5}`:             "記録の数の指定が正しくありません。",
+	} {
+		if got := validateCommand(js(t, c)); got != want {
+			t.Errorf("%s: %q", c, got)
+		}
 	}
 }
 
