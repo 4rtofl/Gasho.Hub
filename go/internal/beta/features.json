@@ -8,6 +8,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.51.0", "daemon": "1.51.0" }
+    },
+    {
+      "id": "plugin-page-popout",
+      "name": "プラグインのページを別ウィンドウで開く",
+      "description": "プラグインのページの上に「別ウィンドウで開く」を出します。押すと、そのページだけを、サイドバーの無いウィンドウで開きます。そのウィンドウからセッションなどを開くと、元の Gasho のウィンドウで開きます。",
+      "epic": "4rtofl/Gasho.Epic#316",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.51.0" }
     }
   ],
   "concluded": []
