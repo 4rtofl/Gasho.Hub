@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -20,6 +21,16 @@ func TestCommandsAboutAccountsAreChecked(t *testing.T) {
 		{`{"type":"account.logout","agent":"codex"}`, "アカウントの指定が正しくありません。"},
 		{`{"type":"account.default.set","agent":"claude","account":"home"}`, ""},
 		{`{"type":"account.default.set","agent":"x","account":"home"}`, "エージェントの指定が正しくありません。"},
+		{`{"type":"account.logout","agent":"claude","account":"u2","force":true}`, ""},
+		{`{"type":"account.logout","agent":"claude","account":"u2","force":"yes"}`, "force の指定が正しくありません。"},
+		{`{"type":"session.launch","cwd":"/home/rg","account":"u2"}`, ""},
+		{`{"type":"session.launch","cwd":"/home/rg","account":""}`, "アカウントの指定が正しくありません。"},
+		{`{"type":"session.launch","cwd":"/home/rg","account":"a\nb"}`, "アカウントの指定が正しくありません。"},
+		{`{"type":"session.launch","cwd":"/home/rg","account":null}`, "アカウントの指定が正しくありません。"},
+		{`{"type":"session.fork","sessionId":"s1","account":"home"}`, ""},
+		{`{"type":"session.fork","sessionId":"s1","account":7}`, "アカウントの指定が正しくありません。"},
+		{`{"type":"session.resume","sessionId":"s1","account":"home"}`, ""},
+		{`{"type":"session.resume","sessionId":"s1","account":"` + strings.Repeat("a", 101) + `"}`, "アカウントの指定が正しくありません。"},
 	} {
 		if got := validateCommand(js(t, c.cmd)); got != c.want {
 			t.Errorf("%s: %q", c.cmd, got)
@@ -66,6 +77,10 @@ func TestAccountsAreKeptToWhatIsExpected(t *testing.T) {
 		t.Error(got)
 	}
 	if got := string(encode(accountResultOf(js(t, `{"ok":false,"error":"だめ","stoppedTurns":-1}`)))); got != `{"error":"だめ","ok":false}` {
+		t.Error(got)
+	}
+	// A logout refused for the sessions that use the account: their ids are kept, what is not one is left out.
+	if got := string(encode(accountResultOf(js(t, `{"ok":false,"error":"使っています。","inUse":["s1","",7,"s2"]}`)))); got != `{"error":"使っています。","inUse":["s1","s2"],"ok":false}` {
 		t.Error(got)
 	}
 }

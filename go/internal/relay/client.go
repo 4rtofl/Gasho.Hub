@@ -876,7 +876,8 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		if s("model") != "default" {
 			model = tagged("model", "[model: %s]")
 		}
-		return join(s("cwd"), trust, agent, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"))
+		return join(s("cwd"), trust, agent, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"),
+			h.sessionAccountSummary(machine, s("agent"), cmd))
 	case "folder.create":
 		return posixJoin(s("parent"), s("name"))
 	case "repo.clone":
@@ -890,7 +891,8 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 	case "session.rename":
 		return jsTrim(s("name"))
 	case "session.fork":
-		return jsTrim(s("name"))
+		agent := strOr(get(h.session(machine, v("sessionId")), "agent"))
+		return join(jsTrim(s("name")), h.sessionAccountSummary(machine, agent, cmd))
 	case "session.remove":
 		session := h.session(machine, v("sessionId"))
 		name := ""
@@ -906,7 +908,9 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		return join(name, tagged("via", "[via: %s]"))
 	case "permission.answer":
 		return answerSummary(cmd, h.permissionRequest(machine, v("sessionId"), v("permissionId")))
-	case "session.resume", "session.wake":
+	case "session.resume":
+		return join(s("sessionId"), h.sessionAccountSummary(machine, "", cmd))
+	case "session.wake":
 		return s("sessionId")
 	case "session.end":
 		sessions := h.sessions(machine)
@@ -1012,6 +1016,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 	daemonVersion := strOr(mf("daemonVersion"))
 	t := strOr(cmd["type"])
 	old := func(what string) string { return "この working server の gasho-daemon は古いため、" + what }
+	if known {
+		if e := h.cannotPickAccount(machine, cmd); e != "" {
+			return e
+		}
+	}
 	switch t {
 	case "daemon.update":
 		update := mf("update")

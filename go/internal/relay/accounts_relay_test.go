@@ -118,3 +118,124 @@ func TestTheCodeOfALoginReachesNeitherTheLogNorTheOperationsLog(t *testing.T) {
 		t.Fatalf("log: %s", log.String())
 	}
 }
+
+// A session asked to run with an account reaches only a gasho-daemon that can choose one for its agent; one that
+// cannot is not sent it, since it would start the session with the default account (4rtofl/Gasho.Epic#498).
+func TestASessionWithAnAccountIsLaunchedOnlyOnAGashoDaemonThatCanPickIt(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	result := func(requestID string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("command.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+	agents := map[string]any{
+		"claude": map[string]any{"status": "available", "canLaunch": true},
+		"codex":  map[string]any{"status": "available", "canLaunch": true},
+	}
+	accounts := map[string]any{"claude": map[string]any{"accounts": []any{
+		map[string]any{"id": "home", "status": "available", "email": "a@example.com", "default": true},
+		map[string]any{"id": "u2", "status": "available", "email": "b@example.com", "default": false},
+	}}}
+	capabilities := func(more map[string]any) map[string]any {
+		t.Helper()
+		c := map[string]any{"type": "capabilities", "canLaunch": true, "canResume": true, "canManageAccounts": true, "agents": agents, "accounts": accounts}
+		for k, v := range more {
+			c[k] = v
+		}
+		daemon.send(c)
+		return browser.next("machine")["machine"].(map[string]any)
+	}
+	claudeRefused := "この working server では、Claude Code のセッションのアカウントを選べません。gasho-daemon を更新し、Beta 機能「セッションごとに Claude Code のアカウントを選ぶ」を On にしてください。"
+	codexRefused := "この working server では、Codex のセッションのアカウントを選べません。gasho-daemon を更新し、Beta 機能「Codex のセッションごとにアカウントを選ぶ」を On にしてください。"
+
+	// Without canPickAccount, a launch, fork or resume with an account is refused; without one, it goes as before.
+	capabilities(nil)
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{
+		map[string]any{"sessionId": "s1", "cwd": "/home/rg", "status": "idle"},
+		map[string]any{"sessionId": "x1", "cwd": "/home/rg", "status": "idle", "agent": "codex"},
+	}})
+	browser.next("machine")
+	for id, cmd := range map[string]map[string]any{
+		"a": {"type": "session.launch", "cwd": "/home/rg", "account": "u2"},
+		"b": {"type": "session.fork", "sessionId": "s1", "account": "u2"},
+		"c": {"type": "session.resume", "sessionId": "p1", "account": "u2"},
+	} {
+		cmd["requestId"], cmd["machine"] = id, machine
+		browser.send(cmd)
+		if r := result(id); r["error"] != claudeRefused {
+			t.Fatalf("%s: %v", cmd["type"], r)
+		}
+	}
+	browser.send(map[string]any{"type": "session.launch", "requestId": "d", "machine": machine, "cwd": "/home/rg"})
+	if launch := daemon.next("session.launch"); launch["account"] != nil {
+		t.Fatalf("launch: %v", launch)
+	}
+
+	// With it, the account reaches gasho-daemon as it was asked, and the operations log names it by its e-mail address.
+	capabilities(map[string]any{"canPickAccount": true})
+	browser.send(map[string]any{"type": "session.launch", "requestId": "e", "machine": machine, "cwd": "/home/rg", "account": "u2"})
+	if e := browser.next("event")["event"].(map[string]any); !strings.Contains(e["summary"].(string), "[account: b@example.com (u2)]") {
+		t.Fatalf("audit: %v", e)
+	}
+	if launch := daemon.next("session.launch"); launch["account"] != "u2" {
+		t.Fatalf("launch: %v", launch)
+	}
+	browser.send(map[string]any{"type": "session.fork", "requestId": "f", "machine": machine, "sessionId": "s1", "name": "copy", "account": "home"})
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "copy [account: a@example.com (home)] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	if fork := daemon.next("session.fork"); fork["account"] != "home" {
+		t.Fatalf("fork: %v", fork)
+	}
+	browser.send(map[string]any{"type": "session.resume", "requestId": "g", "machine": machine, "sessionId": "p1", "account": "u3"})
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "p1 [account: u3] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	if resume := daemon.next("session.resume"); resume["account"] != "u3" {
+		t.Fatalf("resume: %v", resume)
+	}
+
+	// Codex's sessions need canPickCodexAccount: a launch of Codex, and a fork of a session of Codex.
+	for id, cmd := range map[string]map[string]any{
+		"h": {"type": "session.launch", "cwd": "/home/rg", "agent": "codex", "account": "home"},
+		"i": {"type": "session.fork", "sessionId": "x1", "account": "home"},
+	} {
+		cmd["requestId"], cmd["machine"] = id, machine
+		browser.send(cmd)
+		if r := result(id); r["error"] != codexRefused {
+			t.Fatalf("%s: %v", cmd["type"], r)
+		}
+	}
+	if m := capabilities(map[string]any{"canPickAccount": true, "canPickCodexAccount": true}); m["canPickAccount"] != true || m["canPickCodexAccount"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+	browser.send(map[string]any{"type": "session.fork", "requestId": "j", "machine": machine, "sessionId": "x1", "account": "home"})
+	if fork := daemon.next("session.fork"); fork["account"] != "home" {
+		t.Fatalf("fork: %v", fork)
+	}
+
+	// The account of an agent that has none to choose (Antigravity) is refused.
+	browser.send(map[string]any{"type": "session.launch", "requestId": "k", "machine": machine, "cwd": "/home/rg", "agent": "antigravity", "account": "home"})
+	if r := result("k"); r["error"] != "Antigravity のセッションでは、アカウントを選べません。" {
+		t.Fatalf("antigravity: %v", r)
+	}
+
+	// A logout goes with force, and the sessions that keep one without it reach the browser.
+	browser.send(map[string]any{"type": "account.logout", "requestId": "l", "machine": machine, "agent": "claude", "account": "u2", "force": true})
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "[claude] b@example.com (u2) [force] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	if logout := daemon.next("account.logout"); logout["force"] != true {
+		t.Fatalf("logout: %v", logout)
+	}
+	browser.send(map[string]any{"type": "account.logout", "requestId": "m", "machine": machine, "agent": "claude", "account": "u2"})
+	logout := daemon.next("account.logout")
+	daemon.send(map[string]any{"type": "command.result", "requestId": logout["requestId"], "result": map[string]any{"ok": false, "error": "使っています。", "inUse": []any{"s1"}}})
+	if r := result("m"); r["inUse"] == nil || r["inUse"].([]any)[0] != "s1" {
+		t.Fatalf("in use: %v", r)
+	}
+}

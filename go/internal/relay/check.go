@@ -911,7 +911,7 @@ func validateCommand(cmd any) string {
 		if has("profile") && !oneOf(v("profile"), sessionProfiles) {
 			return "起動の設定の指定が正しくありません。"
 		}
-		return ""
+		return sessionAccountError(cmd)
 	case "folder.create":
 		if e := folderError(v("parent")); e != "" {
 			return e
@@ -936,7 +936,9 @@ func validateCommand(cmd any) string {
 		return validateInput(cmd)
 	case "session.remove":
 		return viaError(cmd)
-	case "session.interrupt", "session.resume", "session.wake", "session.skills":
+	case "session.resume":
+		return sessionAccountError(cmd)
+	case "session.interrupt", "session.wake", "session.skills":
 		return ""
 	case "session.cancelInput":
 		if id, ok := str(v("inputId")); !ok || id == "" || jsLen(id) > maxInputID {
@@ -980,7 +982,10 @@ func validateCommand(cmd any) string {
 	case "session.rename":
 		return nameError(v("name"), true)
 	case "session.fork":
-		return nameError(v("name"), false)
+		if e := nameError(v("name"), false); e != "" {
+			return e
+		}
+		return sessionAccountError(cmd)
 	case "permission.answer":
 		if p, ok := str(v("permissionId")); !ok || p == "" || jsLen(p) > 100 {
 			return "確認の指定が正しくありません。"
