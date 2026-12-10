@@ -57,6 +57,8 @@ const (
 	worktreeRemoveTimeout = 150 * time.Second
 	cloneTimeout          = 630 * time.Second
 	stopTimeout           = 60 * time.Second
+	// gasho-daemon reads up to 3 pages of repositories, each in 20 seconds at most (repo.cloneable).
+	cloneableTimeout = 65 * time.Second
 	// gasho-daemon waits up to 10 seconds for the URL of a login, 30 for a login to finish with the code given, 60 for
 	// a change of the default account (Codex's app-server is started again), and 15 for the rest.
 	accountTimeout        = 20 * time.Second

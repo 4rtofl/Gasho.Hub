@@ -93,6 +93,7 @@ func TestCommands(t *testing.T) {
 		}
 	}
 	for c, want := range map[string]string{
+		`{"type":"repo.cloneable"}`:                          "",
 		`{"type":"automation.set","id":"a1","enabled":true}`: "",
 		`{"type":"automation.set","id":"","enabled":true}`:   "自動処理の指定が正しくありません。",
 		`{"type":"automation.set","id":"a1"}`:                "止めるか再開するかの指定が正しくありません。",
