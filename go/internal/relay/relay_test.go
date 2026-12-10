@@ -722,6 +722,51 @@ func TestTheKindsOfNotificationOnTheHomeAreToldToEveryBrowserAndKept(t *testing.
 	}
 }
 
+// The home's button that reads all its notifications at once (4rtofl/Gasho.Epic#342) sends their ids in one
+// notification.read: every browser is told, they are kept read, and the ones it left out (of kinds the home does not
+// show) stay unread.
+func TestNotificationsReadTogetherAreToldToEveryBrowserAndTheOthersStayUnread(t *testing.T) {
+	h := start(t)
+	_, daemon, pc, cookie := h.registered("1.24.0")
+	sessions := []any{}
+	for _, id := range []string{"s1", "s2", "s3"} {
+		sessions = append(sessions, map[string]any{"sessionId": id, "cwd": "/x/" + id, "title": id, "status": "idle", "managed": true})
+	}
+	daemon.send(map[string]any{"type": "sessions", "sessions": sessions})
+	pc.next("machine")
+	phone, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone.next("snapshot")
+
+	ids := map[string]any{}
+	for _, hook := range []struct{ session, event string }{{"s1", "Stop"}, {"s2", "Stop"}, {"s3", "StopFailure"}} {
+		daemon.send(map[string]any{"type": "hook", "event": map[string]any{"sessionId": hook.session, "event": hook.event, "at": 1000, "summary": "x"}})
+		ids[hook.session] = pc.next("notification")["notification"].(map[string]any)["id"]
+		phone.next("notification")
+	}
+
+	read := []any{ids["s1"], ids["s2"]}
+	pc.send(map[string]any{"type": "notification.read", "ids": read})
+	for _, p := range []*peer{pc, phone} {
+		if m := p.next("notification.read"); !reflect.DeepEqual(m["ids"], read) {
+			t.Fatalf("told: %v", m)
+		}
+	}
+	later, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unread := map[any]bool{}
+	for _, n := range later.next("snapshot")["notifications"].([]any) {
+		unread[n.(map[string]any)["id"]] = n.(map[string]any)["read"] == false
+	}
+	if unread[ids["s1"]] || unread[ids["s2"]] || !unread[ids["s3"]] || len(unread) != 3 {
+		t.Fatalf("kept: %v", unread)
+	}
+}
+
 func TestAChatIsLaunchedOnlyByAGashoDaemonThatKnowsItsProfileAndIsMarkedForTheBrowsers(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, cookie := h.registered("1.24.0")
