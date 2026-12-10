@@ -46,6 +46,15 @@
       "requires": { "web": "1.51.0" }
     },
     {
+      "id": "plugins-card-grid",
+      "name": "プラグインの画面をカードの格子と詳細にする",
+      "description": "プラグインの画面を、タブ（入れているもの・探す・更新）とジャンルと検索欄で絞り込めるカードの格子にします。カードから「入れる」「更新」ができ、カードを押すと詳細が開いて、Gasho に頼む操作と working server ごとの状態を見て、更新・無効にする・外すができます。外したあと数秒は「元に戻す」で取り消せます。",
+      "epic": "4rtofl/Gasho.Epic#331",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.52.0" }
+    },
+    {
       "id": "github-automations",
       "name": "GitHub の出来事で起動する自動処理",
       "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",
