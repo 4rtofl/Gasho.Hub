@@ -134,6 +134,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.63.0", "daemon": "1.63.0" }
+    },
+    {
+      "id": "activity-while-working",
+      "name": "作業中は Activity だけを出し、完了したら AI Response だけを出す",
+      "description": "セッション画面で、Claude が作業しているあいだは AI Response のカードを出さず、作業の流れを Activity として会話に直接並べます。Activity を閉じていても、実行中の作業と 1 つ前の作業が見えます。ターンが終わると Activity を消し、AI Response に回答だけを出します。エージェントが gasho-daemon session wait で待ちを知らせたターンは完了にせず、待っている内容を Activity の「いまの様子」に出します。",
+      "epic": "4rtofl/Gasho.Epic#548",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.68.0", "daemon": "1.68.0" }
     }
   ],
   "concluded": []
