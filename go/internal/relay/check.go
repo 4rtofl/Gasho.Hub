@@ -672,6 +672,11 @@ func isPlanUsage(u any) bool {
 			return false
 		}
 	}
+	if a := get(u, "account"); defined(a) {
+		if _, ok := idOf(a, maxAccountID); !ok {
+			return false
+		}
+	}
 	list, ok := array(get(u, "models"))
 	if !ok || len(list) > 20 {
 		return false

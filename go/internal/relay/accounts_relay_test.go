@@ -3,6 +3,7 @@ package relay_test
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -237,5 +238,94 @@ func TestASessionWithAnAccountIsLaunchedOnlyOnAGashoDaemonThatCanPickIt(t *testi
 	daemon.send(map[string]any{"type": "command.result", "requestId": logout["requestId"], "result": map[string]any{"ok": false, "error": "使っています。", "inUse": []any{"s1"}}})
 	if r := result("m"); r["inUse"] == nil || r["inUse"].([]any)[0] != "s1" {
 		t.Fatalf("in use: %v", r)
+	}
+}
+
+// The usage of each account is read when asked for and kept apart, by working server, agent and account; the usage of
+// the default account of Claude Code goes as before (4rtofl/Gasho.Epic#500).
+func TestTheUsageOfEachAccountIsReadAndKeptApart(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("1.24.0")
+	usage := func(p *peer) (map[string]any, map[string]any) {
+		t.Helper()
+		m := p.next("machine.usage")
+		return m, m["usage"].(map[string]any)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canReadUsage": true})
+	browser.next("machine")
+
+	// A gasho-daemon that cannot read an account's usage is not asked to: the browser is told why.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "claude", "account": "u2"})
+	if m, u := usage(browser); m["agent"] != "claude" || m["account"] != "u2" || u["error"] != "この working server では、アカウントごとの使用量を読めません。gasho-daemon を更新し、Beta 機能「アカウントごとの使用量」を On にしてください。" {
+		t.Fatalf("too old: %v", m)
+	}
+
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canReadUsage": true, "canReadAccountUsage": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canReadAccountUsage"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+	// A browser that never asked for an account's usage is told only the default account's.
+	older, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	older.next("snapshot")
+
+	// Claude Code's account: asked for with the agent and the account, answered with the account the limits were read with.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "claude", "account": "u2"})
+	if m, u := usage(browser); m["account"] != "u2" || u["reading"] != true {
+		t.Fatalf("reading: %v", m)
+	}
+	get := daemon.next("usage.get")
+	if get["agent"] != "claude" || get["account"] != "u2" {
+		t.Fatalf("usage.get: %v", get)
+	}
+	limits := map[string]any{"at": 5, "available": true, "fiveHour": map[string]any{"percent": 30}, "models": []any{}, "account": "u2"}
+	daemon.send(map[string]any{"type": "usage", "agent": "claude", "account": "u2", "usage": limits})
+	if m, u := usage(browser); m["account"] != "u2" || u["reading"] != nil || u["usage"].(map[string]any)["account"] != "u2" {
+		t.Fatalf("usage: %v", m)
+	}
+
+	// Codex's default account: its limits are in codex.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "codex"})
+	usage(browser)
+	if get := daemon.next("usage.get"); get["agent"] != "codex" || get["account"] != nil {
+		t.Fatalf("usage.get: %v", get)
+	}
+	daemon.send(map[string]any{"type": "usage", "agent": "codex", "codex": map[string]any{"at": 6, "primary": map[string]any{"percent": 40, "minutes": 300}}})
+	if m, u := usage(browser); m["agent"] != "codex" || m["account"] != nil || u["codex"].(map[string]any)["primary"].(map[string]any)["percent"] != float64(40) {
+		t.Fatalf("codex: %v", m)
+	}
+
+	// Without agent and account, as before: to every browser, in the old shape.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0})
+	usage(browser)
+	if get := daemon.next("usage.get"); len(get) != 1 {
+		t.Fatalf("usage.get: %v", get)
+	}
+	daemon.send(map[string]any{"type": "usage", "usage": map[string]any{"at": 7, "available": true, "models": []any{}}})
+	if m, u := usage(older); m["agent"] != nil || u["reading"] != true {
+		t.Fatalf("older: %v", m)
+	}
+	for _, p := range []*peer{browser, older} {
+		if m, u := usage(p); m["agent"] != nil || u["reading"] != nil || u["usage"].(map[string]any)["at"] != float64(7) {
+			t.Fatalf("default: %v", m)
+		}
+	}
+
+	// What is known and young enough is told to the browser that asks, without reading it again; the default account
+	// of Claude Code stays apart from u2.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 60_000, "agent": "claude", "account": "u2"})
+	if m, u := usage(browser); m["account"] != "u2" || u["usage"].(map[string]any)["at"] != float64(5) {
+		t.Fatalf("known: %v", m)
+	}
+	later, _ := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	snapshot := later.next("snapshot")
+	if got, _ := json.Marshal(snapshot["usage"]); string(got) != `{"`+machine+`":{"usage":{"at":7,"available":true,"models":[]}}}` {
+		t.Fatalf("snapshot: %s", got)
+	}
+
+	// An agent without accounts to read is not asked for.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity"})
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "codex", "account": "x1"})
+	if get := daemon.next("usage.get"); get["account"] != "x1" {
+		t.Fatalf("usage.get: %v", get)
 	}
 }
