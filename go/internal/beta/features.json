@@ -8,6 +8,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.51.0", "daemon": "1.51.0" }
+    },
+    {
+      "id": "skill-tags",
+      "name": "使ったスキルを名前の札で出す",
+      "description": "めくる形のセッション画面で、/ で打ったスキルと Claude が使ったスキルを、紫の小さな枠の名前の札で出します。作業中はいま使っているスキルを、終わったページは使ったスキルを順に並べ、札を押すと説明・使った時刻・渡した引数・その間のツールの回数が出ます。「やりとりを 1 件ずつめくるセッション画面」も On のときだけ出ます。",
+      "epic": "4rtofl/Gasho.Epic#322",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.52.0" }
     }
   ],
   "concluded": []
