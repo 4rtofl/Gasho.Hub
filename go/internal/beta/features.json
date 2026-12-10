@@ -8,6 +8,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.51.0", "daemon": "1.51.0" }
+    },
+    {
+      "id": "settings-sidebar",
+      "name": "分類の一覧と中身に分けた設定画面",
+      "description": "「設定」を押すと、サイドバーが設定の分類（表示・通知・Claude Code・Codex・サイドバー・バージョン）の一覧に変わり、選んだ分類の中身だけを右に出します。各分類の行に今の値を出し、上の欄で設定を探せます。中身の見出しの横に、このブラウザだけの設定か、どのブラウザでも同じ設定かを出します。プラグインの設定は「プラグイン」の画面で変えます。",
+      "epic": "4rtofl/Gasho.Epic#320",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.51.0" }
     }
   ],
   "concluded": []
