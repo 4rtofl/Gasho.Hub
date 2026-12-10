@@ -52,7 +52,7 @@
 
 一覧が正しくない（知らない項目・重なった ID・知らない値・形の違う版や Issue）と、試験（`TestTheListIsRightAndAnEmptyOneIsToldAsEmptyLists`）が落ち、gasho-hub は起動しません。
 
-今の一覧には、機能がありません（`features` も `concluded` も空）。仕組みを試すために置いた `hello`（「Beta 機能の試し」）は、4rtofl/Gasho.Epic#307 で外しました。機能が無くても、gasho-hub は `features: []` を配ります。試験は、試験の中で作る一覧を使います（`go/internal/relay/beta_test.go` の `testList`。gasho-hub には `relay.Sources.Beta` で渡す）。利用者に試験用の機能は配りません。
+今の一覧にある機能は、`plugin-page-popout`（プラグインのページを別ウィンドウで開く。4rtofl/Gasho.Epic#316）だけです。`concluded` は空です。仕組みを試すために置いた `hello`（「Beta 機能の試し」）は、4rtofl/Gasho.Epic#307 で外しました。機能が無くても、gasho-hub は `features: []` を配ります。試験は、試験の中で作る一覧を使います（`go/internal/relay/beta_test.go` の `testList`。gasho-hub には `relay.Sources.Beta` で渡す）。利用者に試験用の機能は配りません。
 
 ## 有効か
 
