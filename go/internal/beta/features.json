@@ -80,6 +80,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.54.0" }
+    },
+    {
+      "id": "devices-cards",
+      "name": "端末画面を全体の状態とカードで見せる",
+      "description": "端末画面の一番上に、更新があるか・更新の途中か・すべて最新かを 1 文で出し、その下に Gasho サーバー・working server・ブラウザをカードで並べます。前のバージョンに戻す・名前を変更・登録を取り消すは各カードの「…」から行い、登録コードは各欄の見出しの右の「＋」から出します。文とコマンドは、失敗したときやつながらないときなど、手を入れるカードにだけ出します。",
+      "epic": "4rtofl/Gasho.Epic#337",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.54.0" }
     }
   ],
   "concluded": []
