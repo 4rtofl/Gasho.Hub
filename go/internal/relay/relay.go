@@ -202,9 +202,9 @@ type Hub struct {
 	machines      map[string]map[string]any
 	order         []string
 	memory        map[string]any
-	usage         map[string]any
-	usageReads    map[string]uint64
-	usageAnswered map[string]int64
+	usage         map[usageKey]any
+	usageReads    map[usageKey]uint64
+	usageAnswered map[usageKey]int64
 	tellTokenDays map[string]bool
 	// leftOutSessions is how many sessions each working server last told were left out (sessionsOf).
 	leftOutSessions map[string]int
@@ -257,8 +257,8 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 	}
 	h := &Hub{
 		ctx: ctx, src: src, wake: make(chan struct{}, 1),
-		machines: map[string]map[string]any{}, memory: map[string]any{}, usage: map[string]any{},
-		usageReads: map[string]uint64{}, usageAnswered: map[string]int64{}, tellTokenDays: map[string]bool{},
+		machines: map[string]map[string]any{}, memory: map[string]any{}, usage: map[usageKey]any{},
+		usageReads: map[usageKey]uint64{}, usageAnswered: map[usageKey]int64{}, tellTokenDays: map[string]bool{},
 		leftOutSessions: map[string]int{},
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},

@@ -125,6 +125,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.63.0", "daemon": "1.63.0" }
+    },
+    {
+      "id": "account-usage",
+      "name": "アカウントごとの使用量",
+      "description": "Claude Code と Codex の保存したアカウントごとに、プランの使用量と上限を読んで出します。アカウントの画面の各行と、起動の画面のアカウントの選択肢に使用率を出し、セッションのフッターには、そのセッションのアカウントの上限を出します。使用量は、画面を開いたときに、gasho-daemon が各アカウントの CLI で読みます。",
+      "epic": "4rtofl/Gasho.Epic#500",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.63.0", "daemon": "1.63.0" }
     }
   ],
   "concluded": []

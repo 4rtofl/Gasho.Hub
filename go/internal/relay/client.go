@@ -3,7 +3,6 @@ package relay
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -64,7 +63,7 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"push", push,
 		"heartbeat", true,
 		"memory", h.memory,
-		"usage", h.usage,
+		"usage", h.defaultUsage(),
 		"beta", h.betaInfo(c),
 	))
 	h.clients = append(h.clients, c)
@@ -369,8 +368,12 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "usage.get":
 		machine, ok1 := str(get(msg, "machine"))
 		maxAge, ok2 := number(get(msg, "maxAgeMs"))
-		if ok1 && ok2 {
-			h.readUsage(machine, maxAge)
+		k, ok3 := usageKeyOf(machine, get(msg, "agent"), get(msg, "account"))
+		if ok1 && ok2 && ok3 {
+			if !k.isDefault() {
+				c.accountUsage = true
+			}
+			h.readUsage(c, k, maxAge)
 		}
 	case "token.days.get":
 		days, err := store.TokenDays(h.ctx, now())
@@ -1251,9 +1254,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.onTerminalClientClose(c)
 		}
 		delete(h.memory, id)
-		delete(h.usageReads, id)
-		delete(h.usage, id)
-		delete(h.usageAnswered, id)
+		h.forgetUsage(id)
 		delete(h.tellTokenDays, id)
 		if h.removeMachine(id) {
 			const gone = "working server の登録が外されました。"
@@ -1296,59 +1297,6 @@ func (h *Hub) nameWorktree(machine string, dir, name any) (map[string]any, error
 	}
 	h.broadcastMachine(machine)
 	return succeeded(), nil
-}
-
-// readUsage asks a working server to read its plan usage again, unless what is known is younger than maxAgeMs or a
-// read is under way.
-func (h *Hub) readUsage(id string, maxAgeMs float64) {
-	daemon := h.daemons[id]
-	if daemon == nil {
-		return
-	}
-	if _, reading := h.usageReads[id]; reading || !truthy(get(h.machines[id], "canReadUsage")) {
-		return
-	}
-	known, has := h.usage[id]
-	maxAge := maxAgeMs
-	if has && truthy(get(known, "error")) {
-		maxAge = math.Min(maxAgeMs, 60_000)
-	}
-	if answered, ok := h.usageAnswered[id]; ok && float64(now()-answered) < math.Max(maxAge, 0) {
-		return
-	}
-	h.timers++
-	generation := h.timers
-	h.after(UsageWait, func() { h.usageTimedOut(id, generation) })
-	h.usageReads[id] = generation
-	reading := map[string]any{}
-	if k, ok := known.(map[string]any); ok {
-		reading = clone(k)
-	}
-	reading["reading"] = true
-	h.usage[id] = reading
-	h.broadcast(map[string]any{"type": "machine.usage", "machine": id, "usage": reading})
-	h.send(daemon, map[string]any{"type": "usage.get"})
-}
-
-func (h *Hub) usageTimedOut(id string, generation uint64) {
-	if g, ok := h.usageReads[id]; !ok || g != generation {
-		return
-	}
-	delete(h.usageReads, id)
-	h.usageAnswered[id] = now()
-	known := undefined
-	if u := get(h.usage[id], "usage"); truthy(u) {
-		known = u
-	}
-	h.setUsage(id, obj("usage", known, "error", "使用量の上限を、時間内に読めませんでした。"))
-}
-
-// setUsage tells every browser what is known of a working server's plan usage; a read under way is over.
-func (h *Hub) setUsage(id string, usage map[string]any) {
-	delete(h.usageReads, id)
-	delete(usage, "reading")
-	h.usage[id] = usage
-	h.broadcast(map[string]any{"type": "machine.usage", "machine": id, "usage": usage})
 }
 
 // forgetMemory stops telling a working server's memory, to the browsers too, when it was known.

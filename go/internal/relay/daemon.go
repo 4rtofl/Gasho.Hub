@@ -52,23 +52,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			h.forgetMemory(id)
 		}
 	case "usage":
-		before, known := h.usage[id]
-		h.usageAnswered[id] = now()
-		if usage := get(msg, "usage"); isPlanUsage(usage) {
-			h.setUsage(id, map[string]any{"usage": usage})
-			return nil
-		}
-		message := "使用量の上限を読めませんでした。"
-		if e, ok := str(get(msg, "error")); ok {
-			message = jsSlice(e, 300)
-		}
-		usage := undefined
-		if known {
-			if u := get(before, "usage"); truthy(u) {
-				usage = u
-			}
-		}
-		h.setUsage(id, obj("usage", usage, "error", message))
+		h.usageRead(id, msg)
 	case "token.days":
 		days := tokenDaysOf(get(msg, "days"))
 		h.tellTokenDays[id] = true
@@ -290,7 +274,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canListCloneable", "canPickAccount", "canPickCodexAccount"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -486,12 +470,14 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	}
 	h.forgetMemory(id)
 	// A read under way will not be answered; what was read stays, shown as of its time.
-	if _, reading := h.usageReads[id]; reading {
-		known := map[string]any{}
-		if u, ok := h.usage[id].(map[string]any); ok {
-			known = clone(u)
+	for k := range h.usageReads {
+		if k.machine == id {
+			known := map[string]any{}
+			if u, ok := h.usage[k].(map[string]any); ok {
+				known = clone(u)
+			}
+			h.setUsage(k, known)
 		}
-		h.setUsage(id, known)
 	}
 	const gone = "working server との接続が切れました。"
 	h.failPending(func(r *pendingRequest) bool { return jsEq(r.machine, id) }, gone)

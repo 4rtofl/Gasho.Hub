@@ -34,6 +34,9 @@ type conn struct {
 	latestOperations bool
 	// sessionDiffs: the browser said it takes machine.sessions (sessions.go).
 	sessionDiffs bool
+	// accountUsage: the browser asked for the usage of an account (usage.get with agent or account), so it reads
+	// machine.usage's agent and account: it is told the usage of every account (usage.go).
+	accountUsage bool
 	// web is what a page said of itself for the Beta features (features: web, beta); nil until it says it. betaFeatures
 	// are the ids of the Beta features a gasho-daemon said it knows (capabilities); nil until it says them. betaSent
 	// is the beta it was sent last (beta.go).
