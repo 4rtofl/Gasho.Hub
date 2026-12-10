@@ -279,7 +279,7 @@ func succeeded() map[string]any { return map[string]any{"ok": true} }
 
 // commandTypes are the commands relayed to working servers.
 var commandTypes = []string{
-	"session.launch", "session.input", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
+	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
 	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
@@ -584,8 +584,13 @@ func (h *Hub) transcriptGet(c *conn, msg map[string]any) {
 		return
 	}
 	rid := h.request(&pendingRequest{kind: transcriptRequest, client: c, machine: orNull(machine), sessionID: orNull(sessionID), repo: undefined, path: undefined})
+	// turns: the page carries the list of the conversation's turns (the Beta feature session-paging).
+	turns := undefined
+	if isTrue(get(msg, "turns")) {
+		turns = true
+	}
 	h.send(daemon, obj("type", "transcript.get", "requestId", rid, "sessionId", sessionID, "before", before,
-		"limit", min(max(limit, 1), 500)))
+		"limit", min(max(limit, 1), 500), "turns", turns))
 }
 
 func (h *Hub) gitGraphGet(c *conn, msg map[string]any) {
@@ -964,6 +969,20 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			sessions = "[sessions: " + jsSlice(strings.Join(inside, ", "), 300) + "]"
 		}
 		return join(jsSlice(path, 300), branch, force, sessions, tagged("via", "[via: %s]"))
+	case "session.cancelInput":
+		// What was taken back, as the session listed it waiting.
+		for _, x := range h.sessions(machine) {
+			if !jsEq(get(x, "sessionId"), v("sessionId")) {
+				continue
+			}
+			inputs, _ := array(get(x, "queuedInputs"))
+			for _, q := range inputs {
+				if jsEq(get(q, "id"), v("inputId")) {
+					return jsSlice(pick(q, "text"), 300)
+				}
+			}
+		}
+		return ""
 	case "daemon.update":
 		from := "?"
 		if d, ok := str(get(h.machines[machine], "daemonVersion")); ok {
@@ -1039,6 +1058,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("Gasho の外で開いている会話を終了できません。gasho-daemon を更新してください。")
+	case "session.cancelInput":
+		if !known || truthy(mf("canCancelInput")) {
+			return ""
+		}
+		return old("送った指示を取り消せません。gasho-daemon を更新してください。")
 	case "session.skills":
 		if !known || truthy(mf("canListSkills")) {
 			return ""

@@ -91,6 +91,10 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			msg["entries"] = entries
 		}
 		h.transcriptAppend(id, msg)
+	case "transcript.turn":
+		if isObject(get(msg, "turn")) {
+			h.transcriptTurn(id, msg)
+		}
 	case "capabilities":
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
@@ -283,7 +287,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
