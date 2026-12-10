@@ -55,7 +55,7 @@ interface TurnTitle {
 | `SessionInfo`（gasho-daemon → gasho-hub → ブラウザー） | `queuedInputs?: WaitingInput[]` | 待たせている入力。古い順。`pendingInputs` が数えるもののうち、名前の変更で gasho-daemon が打つ `/rename` を除いたもの。Gasho から起動したセッションだけが持ち、Beta 機能が有効でない gasho-daemon と古い gasho-daemon は送らない |
 | `capabilities`（gasho-daemon → gasho-hub）と `MachineInfo` | `canCancelInput?: boolean` | `session.cancelInput` を受け付けるか |
 | `TranscriptEntry` | `queued?: boolean` | 作業中に送った文で、Claude がその作業の途中で受け取ったもの（Claude Code の queued_command）。新しいやりとりにならない |
-| `TranscriptEntry` | `stopBlocked?: boolean` | Stop の hook が Claude の終了を止め、Claude が続けた所（Claude Code の会話の記録の、`hookEvent` が `Stop` の `hook_blocking_error`）。`role: "system"`・`blocks: []` の entry に付く。ページは、この直前の Claude の発言も回答として全文で出す。中身が空なので、この項目を知らない画面は何も描かない。古い gasho-daemon は送らない（4rtofl/Gasho.Epic#469） |
+| `TranscriptEntry` | `stopBlocked?: boolean` | Stop の hook が Claude の終了を止め、Claude が続けた所（Claude Code が会話の記録に書く、本文が `Stop hook feedback:` で始まる isMeta の user の行。hook が exit 2 で止めても、`decision: "block"` で止めても書かれる）。`role: "system"`・`blocks: []` の entry に付く。ページは、この直前の Claude の発言も回答として全文で出す。中身が空なので、この項目を知らない画面は何も描かない。古い gasho-daemon は送らない（4rtofl/Gasho.Epic#469） |
 | `transcript.get`（ブラウザー → gasho-hub → gasho-daemon） | `turns?: boolean` | `true` で、ページに会話の全部のやりとりを付けてもらう |
 | `TranscriptPage`（`transcript.page`） | `turns?: TranscriptTurn[]` | 会話の全部のやりとり、古い順。`turns: true` で頼まれ、Beta 機能が有効なときだけ付く |
 
