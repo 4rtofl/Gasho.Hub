@@ -286,7 +286,6 @@ func TestAChoiceOfAFeatureTakenOutOfTheListIsIgnored(t *testing.T) {
 		t.Fatalf("beta: %v", got)
 	}
 	daemon.send(map[string]any{"type": "capabilities", "betaFeatures": []any{"hello"}})
-	// A feature of the list that needs no gasho-daemon is enabled for it too: only hello must not be.
 	if got := enabledOf(daemon.next("beta")); slices.Contains(got, any("hello")) {
 		t.Fatalf("daemon: %v", got)
 	}
