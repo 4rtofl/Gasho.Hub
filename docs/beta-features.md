@@ -6,14 +6,14 @@
 
 ## 一覧
 
-一覧は `go/internal/beta/features.json` の 1 か所だけで定義し、gasho-hub に埋め込みます。画面と gasho-daemon は一覧を持たず、gasho-hub が配るものを読みます。Beta 機能を足す・状態を変える・判定を終えるときは、この JSON を書き換える PR を Gasho.Hub に出します。
+一覧は `go/internal/beta/features.json` の 1 か所だけで定義し、gasho-hub に埋め込みます。画面と gasho-daemon は一覧を持たず、gasho-hub が配るものを読みます。Beta 機能を足す・状態を変える・判定を終えるときは、この JSON を書き換える PR を Gasho.Hub に出します。次は、架空の機能を 1 つずつ置いた例です。
 
 ```json
 {
   "features": [
     {
-      "id": "hello",
-      "name": "Beta 機能の試し",
+      "id": "new-feature",
+      "name": "…",
       "description": "…",
       "epic": "4rtofl/Gasho.Epic#262",
       "judge": "4rtofl/Gasho.Epic#300",
@@ -50,9 +50,9 @@
 | `reason` | 判定の理由 |
 | `plugin` | `result` が `plugin` のときだけ、そのプラグインの ID |
 
-一覧が正しくない（知らない項目・重なった ID・知らない値・形の違う版や Issue）と、試験（`TestTheListIsRightAndHasTheFeatureToTryWith`）が落ち、gasho-hub は起動しません。
+一覧が正しくない（知らない項目・重なった ID・知らない値・形の違う版や Issue）と、試験（`TestTheListIsRightAndAnEmptyOneIsToldAsEmptyLists`）が落ち、gasho-hub は起動しません。
 
-試し用に `hello` を置きます。画面（`web` 1.43.0 以上）だけが要り、On のあいだ「Beta 機能」の画面の上に一言出すだけのものです（Gasho.Web#129 が作る）。Gasho.Web#129 が入る版が 1.43.0 より後になっても、画面が `hello` を申告するまでは有効にならないので、そのままでよい。
+今の一覧には、機能がありません（`features` も `concluded` も空）。仕組みを試すために置いた `hello`（「Beta 機能の試し」）は、4rtofl/Gasho.Epic#307 で外しました。機能が無くても、gasho-hub は `features: []` を配ります。試験は、試験の中で作る一覧を使います（`go/internal/relay/beta_test.go` の `testList`。gasho-hub には `relay.Sources.Beta` で渡す）。利用者に試験用の機能は配りません。
 
 ## 有効か
 
@@ -167,9 +167,9 @@ interface BetaInfo {
 CREATE TABLE beta_features (id TEXT PRIMARY KEY, choice INTEGER NOT NULL);
 ```
 
-migration `2026_12_09_000000_beta_features`（schema 10）が足します。足すだけの変更です。`choice` は `1`（On）か `0`（Off）。行の無い機能は既定に従います。On/Off は全端末で共通です。一覧に無い ID の行（ほかの版の gasho-hub が書いたもの、判定を終えた機能のもの）は消しません。版の違う gasho-hub を行き来しても、選んだ値は残ります。
+migration `2026_12_09_000000_beta_features`（schema 10）が足します。足すだけの変更です。`choice` は `1`（On）か `0`（Off）。行の無い機能は既定に従います。On/Off は全端末で共通です。一覧に無い ID の行（ほかの版の gasho-hub が書いたもの、判定を終えた機能のもの、一覧から外した `hello` のもの）は消しません。版の違う gasho-hub を行き来しても、選んだ値は残ります。そうした行は無視され、起動・`snapshot`・`beta` は一覧にある機能だけで決まります。その ID への `beta.set` は断ります（`TestAChoiceOfAFeatureTakenOutOfTheListIsIgnored`）。
 
 ## 部品の作り方
 
-- gasho-web（Gasho.Web#129）：画面が開いたら、今の `features` に `web`（`pageWebVersion()`）と `beta`（その画面が対応する ID）を足して送る。`snapshot` と `beta` の `BetaInfo` を持ち、`useBetaFeature(id)` は、その ID の `enabled` を返す（無ければ `false`）。「Beta 機能」の画面は `features` をカードに、`concluded` を「判定を終えた機能」に並べ、スイッチで `beta.set` を送る。サイドバーの「Beta 機能」は `channel` が `beta` のときだけ出す
+- gasho-web（Gasho.Web#129）：画面が開いたら、今の `features` に `web`（`pageWebVersion()`）と `beta`（その画面が対応する ID）を足して送る。`snapshot` と `beta` の `BetaInfo` を持ち、`useBetaFeature(id)` は、その ID の `enabled` を返す（無ければ `false`）。「Beta 機能」の画面は `features` をカードに並べ（無ければ「今は、機能はありません。」と出す。`concluded` は受けるが画面には出さない。4rtofl/Gasho.Epic#307）、スイッチで `beta.set` を送る。サイドバーの「Beta 機能」は `channel` が `beta` のときだけ出す
 - gasho-daemon（Gasho.Daemon#160）：`capabilities` に `betaFeatures` を足し、`beta` の `enabled` を持つ。機能が有効かを読む口は、その ID が `enabled` にあるかを返す（受けるまでは `false`）

@@ -245,3 +245,43 @@ func TestPartsThatDoNotSayWhatTheyAreAreSentNoBeta(t *testing.T) {
 		}
 	}
 }
+
+// With the list this Gasho server is built with, which has no feature, and the On/Off of a feature taken out of it
+// (hello) left in hub.db, gasho-hub starts, tells the screens and the gasho-daemons an empty list, and refuses to choose
+// the feature; the row is left as it is (4rtofl/Gasho.Hub#126).
+func TestAChoiceOfAFeatureTakenOutOfTheListIsIgnored(t *testing.T) {
+	h := start(t)
+	if err := beta.Choose(h.ctx, "hello", new(true)); err != nil {
+		t.Fatal(err)
+	}
+	h.restart()
+	_, daemon, pc, cookie := h.registered("1.30.0")
+	empty := map[string]any{"channel": "beta", "features": []any{}, "concluded": []any{}}
+
+	p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.next("snapshot")["beta"]; !reflect.DeepEqual(got, empty) {
+		t.Fatalf("snapshot: %v", got)
+	}
+	pc.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}, "web": "1.43.0", "beta": []any{"hello"}})
+	if got := pc.next("beta")["beta"]; !reflect.DeepEqual(got, empty) {
+		t.Fatalf("beta: %v", got)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "betaFeatures": []any{"hello"}})
+	if got := enabledOf(daemon.next("beta")); len(got) != 0 {
+		t.Fatalf("daemon: %v", got)
+	}
+
+	for rid, on := range map[string]any{"a": false, "b": nil} {
+		pc.send(map[string]any{"type": "beta.set", "requestId": rid, "id": "hello", "on": on})
+		if r := resultOf(t, pc, rid); r["ok"] != false || r["error"] == "" {
+			t.Fatalf("%s: %v", rid, r)
+		}
+	}
+	pc.notSent("beta")
+	if choices, err := beta.Choices(h.ctx); err != nil || !reflect.DeepEqual(choices, map[string]bool{"hello": true}) {
+		t.Fatalf("choices: %v %v", choices, err)
+	}
+}
