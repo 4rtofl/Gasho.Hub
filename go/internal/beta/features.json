@@ -37,6 +37,15 @@
       "requires": { "web": "1.52.0" }
     },
     {
+      "id": "github-automations",
+      "name": "GitHub の出来事で起動する自動処理",
+      "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",
+      "epic": "4rtofl/Gasho.Epic#251",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.51.0", "daemon": "1.51.0" }
+    },
+    {
       "id": "devices-cards",
       "name": "端末画面を全体の状態とカードで見せる",
       "description": "端末画面の一番上に、更新があるか・更新の途中か・すべて最新かを 1 文で出し、その下に Gasho サーバー・working server・ブラウザをカードで並べます。前のバージョンに戻す・名前を変更・登録を取り消すは各カードの「…」から行い、登録コードは各欄の見出しの右の「＋」から出します。文とコマンドは、失敗したときやつながらないときなど、手を入れるカードにだけ出します。",
