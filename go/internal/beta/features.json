@@ -26,6 +26,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.51.0" }
+    },
+    {
+      "id": "attachment-thumbnails",
+      "name": "発言に添付した画像を縮小して出す",
+      "description": "会話で添付した画像を、ファイル名の札の代わりに、発言の中に縮小した画像で出します。押すと、拡大・縮小して見られる画面が開きます。working server がオフラインのときや、画像を読めないときは、今までどおりファイル名の札を出します。",
+      "epic": "4rtofl/Gasho.Epic#328",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.52.0" }
     }
   ],
   "concluded": []
