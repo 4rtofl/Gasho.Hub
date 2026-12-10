@@ -19,15 +19,6 @@
       "requires": { "web": "1.51.0" }
     },
     {
-      "id": "github-automations",
-      "name": "GitHub の出来事で起動する自動処理",
-      "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",
-      "epic": "4rtofl/Gasho.Epic#251",
-      "status": "trial",
-      "default": true,
-      "requires": { "web": "1.51.0", "daemon": "1.51.0" }
-    },
-    {
       "id": "skill-tags",
       "name": "使ったスキルを名前の札で出す",
       "description": "めくる形のセッション画面で、/ で打ったスキルと Claude が使ったスキルを、紫の小さな枠の名前の札で出します。作業中はいま使っているスキルを、終わったページは使ったスキルを順に並べ、札を押すと説明・使った時刻・渡した引数・その間のツールの回数が出ます。「やりとりを 1 件ずつめくるセッション画面」も On のときだけ出ます。",
@@ -43,7 +34,17 @@
       "epic": "4rtofl/Gasho.Epic#328",
       "status": "trial",
       "default": true,
-      "requires": { "web": "1.52.0" }    }
+      "requires": { "web": "1.52.0" }
+    },
+    {
+      "id": "github-automations",
+      "name": "GitHub の出来事で起動する自動処理",
+      "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",
+      "epic": "4rtofl/Gasho.Epic#251",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.51.0", "daemon": "1.51.0" }
+    }
   ],
   "concluded": []
 }
