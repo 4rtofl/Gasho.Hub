@@ -55,6 +55,15 @@
       "requires": { "web": "1.52.0" }
     },
     {
+      "id": "ai-response-cards",
+      "name": "セッション画面の返答を AI Response のカードで出す",
+      "description": "セッション画面の Claude の返答を、AI Response のカードで出します。縦の会話では 1 回のやりとりの返答を 1 枚のカードにまとめ、めくる形ではそのページの最終回答をカードにします。カードのヘッダーにモデル名と状態（生成中・完了など）を出し、返答のコピーと、最後のやりとりで生成中でないときは再生成のボタンを出します。",
+      "epic": "4rtofl/Gasho.Epic#361",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.57.0" }
+    },
+    {
       "id": "github-automations",
       "name": "GitHub の出来事で起動する自動処理",
       "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",
