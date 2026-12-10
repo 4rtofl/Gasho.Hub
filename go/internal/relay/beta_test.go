@@ -246,9 +246,9 @@ func TestPartsThatDoNotSayWhatTheyAreAreSentNoBeta(t *testing.T) {
 	}
 }
 
-// With the list this Gasho server is built with, which has no feature, and the On/Off of a feature taken out of it
-// (hello) left in hub.db, gasho-hub starts, tells the screens and the gasho-daemons an empty list, and refuses to choose
-// the feature; the row is left as it is (4rtofl/Gasho.Hub#126).
+// With the list this Gasho server is built with, which does not have hello, and the On/Off of hello (taken out of the
+// list) left in hub.db, gasho-hub starts, tells the screens and the gasho-daemons the list without it, and refuses to
+// choose it; the row is left as it is (4rtofl/Gasho.Hub#126).
 func TestAChoiceOfAFeatureTakenOutOfTheListIsIgnored(t *testing.T) {
 	h := start(t)
 	if err := beta.Choose(h.ctx, "hello", new(true)); err != nil {
@@ -256,17 +256,32 @@ func TestAChoiceOfAFeatureTakenOutOfTheListIsIgnored(t *testing.T) {
 	}
 	h.restart()
 	_, daemon, pc, cookie := h.registered("1.30.0")
-	empty := map[string]any{"channel": "beta", "features": []any{}, "concluded": []any{}}
+	ids := make([]any, 0, len(beta.Defined.Features))
+	for _, f := range beta.Defined.Features {
+		ids = append(ids, f.ID)
+	}
+	idsOf := func(b any) []any {
+		t.Helper()
+		m := b.(map[string]any)
+		got := []any{}
+		for _, f := range m["features"].([]any) {
+			got = append(got, f.(map[string]any)["id"])
+		}
+		if m["channel"] != "beta" || len(m["concluded"].([]any)) != len(beta.Defined.Concluded) {
+			t.Fatalf("beta: %v", b)
+		}
+		return got
+	}
 
 	p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := p.next("snapshot")["beta"]; !reflect.DeepEqual(got, empty) {
+	if got := idsOf(p.next("snapshot")["beta"]); !reflect.DeepEqual(got, ids) {
 		t.Fatalf("snapshot: %v", got)
 	}
 	pc.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}, "web": "1.43.0", "beta": []any{"hello"}})
-	if got := pc.next("beta")["beta"]; !reflect.DeepEqual(got, empty) {
+	if got := idsOf(pc.next("beta")["beta"]); !reflect.DeepEqual(got, ids) {
 		t.Fatalf("beta: %v", got)
 	}
 	daemon.send(map[string]any{"type": "capabilities", "betaFeatures": []any{"hello"}})

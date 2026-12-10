@@ -283,7 +283,7 @@ var commandTypes = []string{
 	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
-	"account.logout", "account.default.set",
+	"account.logout", "account.default.set", "automation.set", "automation.runs",
 }
 
 func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
@@ -692,7 +692,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	}
 	t := strOr(cmd["type"])
 	// A listing changes nothing: it goes on while an update waits.
-	listing := t == "session.history" || t == "session.skills"
+	listing := t == "session.history" || t == "session.skills" || t == "automation.runs"
 	if h.holding != "" && !listing {
 		reply(failed(h.holding))
 		return nil
@@ -826,6 +826,9 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 	}
 	if isAccountCommand(s("type")) {
 		return h.accountSummary(machine, cmd)
+	}
+	if isAutomationCommand(s("type")) {
+		return h.automationSummary(machine, cmd)
 	}
 	switch s("type") {
 	case "file.write":
@@ -1049,6 +1052,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old(accountsTooOld)
+	case "automation.set", "automation.runs":
+		if !known || truthy(mf("canAutomations")) {
+			return ""
+		}
+		return old(automationsTooOld)
 	case "session.history", "session.resume":
 		if !known || truthy(mf("canResume")) {
 			return ""

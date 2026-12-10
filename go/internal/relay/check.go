@@ -882,6 +882,9 @@ func validateCommand(cmd any) string {
 	if isAccountCommand(strOr(v("type"))) {
 		return validateAccountCommand(cmd)
 	}
+	if isAutomationCommand(strOr(v("type"))) {
+		return validateAutomationCommand(cmd)
+	}
 	switch strOr(v("type")) {
 	case "session.launch":
 		if !absolute(v("cwd"), 1024) {
