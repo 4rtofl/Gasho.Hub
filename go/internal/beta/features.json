@@ -64,6 +64,15 @@
       "requires": { "web": "1.51.0", "daemon": "1.51.0" }
     },
     {
+      "id": "notification-read-all",
+      "name": "通知をまとめて既読にする",
+      "description": "ホームの通知のタイルの見出しに「すべて既読」を出します。押すと、ホームの一覧に出ている未読の通知をすべて既読にし、ほかのブラウザでも既読になります。設定でホームに出さない種類の通知は、未読のまま残ります。",
+      "epic": "4rtofl/Gasho.Epic#342",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.54.0" }
+    },
+    {
       "id": "clone-palette",
       "name": "1 本の入力欄で順に選ぶ clone の画面",
       "description": "「リポジトリを clone」を、1 本の入力欄で、リポジトリ・置き場所・名前の順に選ぶ形にします。リポジトリは、working server の GitHub CLI（gh）で取った一覧から選ぶか、owner/name や URL を打ちます。置き場所は、登録したリポジトリのあるフォルダーから並びます。終わったら、そのフォルダーでセッションを始められます。",
