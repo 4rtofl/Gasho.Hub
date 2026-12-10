@@ -1465,6 +1465,78 @@ func TestNothingIsSentOnceTheRelayStops(t *testing.T) {
 // A page that says which conversations it shows (transcript.watch) is sent what is added to those only; one that never
 // says it (an older screen) is sent everything, and so is a page connected again (after gasho-hub restarted) until it
 // says it again (4rtofl/Gasho.Hub#56).
+// The Beta feature session-paging (docs/session-paging.md): a waiting input taken back is relayed to a gasho-daemon
+// that says it can, and recorded with its text; the list of turns is asked for with a page and comes back in it; a
+// turn that began or changed reaches the pages that show its conversation.
+func TestTheMessagesOfTheSessionPagingAreRelayed(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, cookie := h.registered("1.51.0")
+	waiting := map[string]any{"id": "r7", "text": "/compact", "next": true}
+	session := map[string]any{"sessionId": "s1", "cwd": "/x", "status": "busy", "managed": true, "pendingInputs": 1, "queuedInputs": []any{waiting}}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session}})
+	if got := browser.next("machine")["machine"].(map[string]any); got["sessions"].([]any)[0].(map[string]any)["queuedInputs"] == nil {
+		t.Fatalf("the waiting inputs reach the browser: %v", got)
+	}
+
+	// An older gasho-daemon, which does not say it can, is not sent it.
+	cancel := map[string]any{"type": "session.cancelInput", "requestId": "a", "machine": machine, "sessionId": "s1", "inputId": "r7"}
+	browser.send(cancel)
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、送った指示を取り消せません。gasho-daemon を更新してください。" {
+		t.Fatalf("older: %v", r)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canCancelInput": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canCancelInput"] != true {
+		t.Fatalf("capabilities: %v", m)
+	}
+	cancel["requestId"] = "b"
+	browser.send(cancel)
+	event := browser.next("event")["event"].(map[string]any)
+	if event["event"] != "Gasho:session.cancelInput" || !strings.HasPrefix(event["summary"].(string), "/compact (by ") {
+		t.Fatalf("audit: %v", event)
+	}
+	relayed := daemon.next("session.cancelInput")
+	if relayed["inputId"] != "r7" || relayed["sessionId"] != "s1" || relayed["requestId"] == "b" {
+		t.Fatalf("relayed: %v", relayed)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": true}})
+	if r := browser.next("command.result"); r["requestId"] != "b" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("result: %v", r)
+	}
+
+	// The turns are asked for only by a page that wants them, and come back with the page.
+	browser.send(map[string]any{"type": "transcript.get", "machine": machine, "sessionId": "s1", "limit": 80})
+	plain := daemon.next("transcript.get")
+	if plain["turns"] != nil {
+		t.Fatalf("not asked: %v", plain)
+	}
+	daemon.send(map[string]any{"type": "transcript.page", "requestId": plain["requestId"], "sessionId": "s1", "entries": []any{}, "start": 0, "total": 0})
+	browser.next("transcript.page")
+	browser.send(map[string]any{"type": "transcript.get", "machine": machine, "sessionId": "s1", "limit": 80, "turns": true})
+	get := daemon.next("transcript.get")
+	if get["turns"] != true {
+		t.Fatalf("asked: %v", get)
+	}
+	turn := map[string]any{"index": 0, "uuid": "u1", "prompt": "直して", "title": map[string]any{"text": "直して commit", "state": "done", "by": "haiku"}}
+	daemon.send(map[string]any{"type": "transcript.page", "requestId": get["requestId"], "sessionId": "s1", "entries": []any{}, "start": 0, "total": 0, "turns": []any{turn}})
+	if page := browser.next("transcript.page"); len(page["turns"].([]any)) != 1 {
+		t.Fatalf("page: %v", page)
+	}
+
+	// A turn goes where the conversation's appends go: to the pages that show it.
+	other := h.browserOf(cookie)
+	browser.send(map[string]any{"type": "transcript.watch", "sessions": []any{map[string]any{"machine": machine, "sessionId": "s1"}}})
+	other.send(map[string]any{"type": "transcript.watch", "sessions": []any{}})
+	browser.notSent("transcript.turn")
+	daemon.send(map[string]any{"type": "transcript.turn", "sessionId": "s1", "turn": turn})
+	if m := browser.next("transcript.turn"); m["machine"] != machine || m["sessionId"] != "s1" || m["turn"].(map[string]any)["uuid"] != "u1" {
+		t.Fatalf("transcript.turn: %v", m)
+	}
+	other.notSent("transcript.turn")
+	// One without its turn is not relayed.
+	daemon.send(map[string]any{"type": "transcript.turn", "sessionId": "s1"})
+	browser.notSent("transcript.turn")
+}
+
 func TestTranscriptAppendsGoToThePagesThatShowTheConversation(t *testing.T) {
 	h := start(t)
 	machine, daemon, a, cookie := h.registered("1.0.0")

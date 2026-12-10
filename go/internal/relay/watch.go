@@ -31,14 +31,32 @@ func (h *Hub) transcriptWatch(c *conn, msg map[string]any) {
 // that never said what it shows (an older screen).
 func (h *Hub) transcriptAppend(machine string, msg map[string]any) {
 	sessionID := get(msg, "sessionId")
-	key := watchKey(machine, strOr(sessionID))
+	h.toWatchers(machine, strOr(sessionID), func() []byte {
+		return encode(obj("type", "transcript.append", "machine", machine, "sessionId", sessionID, "entries", get(msg, "entries")))
+	})
+}
+
+// transcriptTurn sends a turn of a conversation that began or changed (its title made: the Beta feature
+// session-paging, docs/session-paging.md) to the pages that show the conversation, as transcriptAppend does. A page that
+// opens the conversation later reads the turns with its page (transcript.get's turns).
+func (h *Hub) transcriptTurn(machine string, msg map[string]any) {
+	sessionID := get(msg, "sessionId")
+	h.toWatchers(machine, strOr(sessionID), func() []byte {
+		return encode(obj("type", "transcript.turn", "machine", machine, "sessionId", sessionID, "turn", get(msg, "turn")))
+	})
+}
+
+// toWatchers sends a message of a conversation (made once, when a page is to have it) to the pages that show it, and
+// to every page that never said what it shows.
+func (h *Hub) toWatchers(machine, sessionID string, message func() []byte) {
+	key := watchKey(machine, sessionID)
 	var text []byte
 	for _, c := range h.clients {
 		if shown, told := h.watching[c]; told && !shown[key] {
 			continue
 		}
 		if text == nil {
-			text = encode(obj("type", "transcript.append", "machine", machine, "sessionId", sessionID, "entries", get(msg, "entries")))
+			text = message()
 		}
 		h.sendBytes(c, text)
 	}
