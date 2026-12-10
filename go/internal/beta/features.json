@@ -1,6 +1,24 @@
 {
   "features": [
     {
+      "id": "session-paging",
+      "name": "やりとりを 1 件ずつめくるセッション画面",
+      "description": "セッション画面を、1 回の指示とその最終回答を 1 ページにし、入力欄の上の縦線と一覧でめくる形にします。作業中に送った指示は届くまで入力欄に並べて取り消せ、確認は入力欄のカードで答えます。作業が終わると、gasho-daemon が Claude Code の Haiku で回答の見出しを作るので、プランの使用量を少し使います。",
+      "epic": "4rtofl/Gasho.Epic#312",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.51.0", "daemon": "1.51.0" }
+    },
+    {
+      "id": "plugin-page-popout",
+      "name": "プラグインのページを別ウィンドウで開く",
+      "description": "プラグインのページの上に「別ウィンドウで開く」を出します。押すと、そのページだけを、サイドバーの無いウィンドウで開きます。そのウィンドウからセッションなどを開くと、元の Gasho のウィンドウで開きます。",
+      "epic": "4rtofl/Gasho.Epic#316",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.51.0" }
+    },
+    {
       "id": "github-automations",
       "name": "GitHub の出来事で起動する自動処理",
       "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",

@@ -19,6 +19,7 @@ const (
 	maxSessionID  = 100
 	maxEnds       = 100
 	maxTaskID     = 100
+	maxInputID    = 100
 	maxPushed     = 100
 	maxFilePath   = 4096
 	maxWriteBytes = 1024 * 1024
@@ -936,6 +937,11 @@ func validateCommand(cmd any) string {
 	case "session.remove":
 		return viaError(cmd)
 	case "session.interrupt", "session.resume", "session.wake", "session.skills":
+		return ""
+	case "session.cancelInput":
+		if id, ok := str(v("inputId")); !ok || id == "" || jsLen(id) > maxInputID {
+			return "取り消す指示の指定が正しくありません。"
+		}
 		return ""
 	case "session.end":
 		ids, ok := array(v("sessionIds"))

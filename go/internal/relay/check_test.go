@@ -84,6 +84,14 @@ func TestCommands(t *testing.T) {
 	if got := validateCommand(js(t, `{"type":"session.interrupt","sessionId":"s"}`)); got != "" {
 		t.Error(got)
 	}
+	if got := validateCommand(js(t, `{"type":"session.cancelInput","sessionId":"s","inputId":"r1"}`)); got != "" {
+		t.Error(got)
+	}
+	for _, wrong := range []string{`{"type":"session.cancelInput","sessionId":"s"}`, `{"type":"session.cancelInput","sessionId":"s","inputId":""}`, `{"type":"session.cancelInput","sessionId":"s","inputId":1}`} {
+		if got := validateCommand(js(t, wrong)); got != "取り消す指示の指定が正しくありません。" {
+			t.Error(wrong, got)
+		}
+	}
 	for c, want := range map[string]string{
 		`{"type":"automation.set","id":"a1","enabled":true}`: "",
 		`{"type":"automation.set","id":"","enabled":true}`:   "自動処理の指定が正しくありません。",
