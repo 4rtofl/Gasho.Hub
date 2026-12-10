@@ -84,9 +84,52 @@ func validateAccountCommand(cmd any) string {
 		if e := agent(); e != "" {
 			return e
 		}
+		if v("type") == "account.logout" && defined(v("force")) && !isBool(v("force")) {
+			return "force の指定が正しくありません。"
+		}
 		return account()
 	}
 	return ""
+}
+
+// sessionAccountError checks the account a session is to run with (session.launch, session.fork, session.resume): an
+// error message, or "". Without one, the session runs with its agent's default account, as before.
+func sessionAccountError(cmd any) string {
+	if a := get(cmd, "account"); defined(a) {
+		if _, ok := idOf(a, maxAccountID); !ok {
+			return "アカウントの指定が正しくありません。"
+		}
+	}
+	return ""
+}
+
+// cannotPickAccount is the error for a session asked to run with an account on a working server whose gasho-daemon
+// cannot choose one for the session's agent, or "". Such a gasho-daemon would start the session with the default
+// account. A conversation opened again (session.resume) is taken as Claude Code's: the command does not say its agent,
+// and gasho-daemon refuses an account it cannot choose for Codex's.
+func (h *Hub) cannotPickAccount(machine string, cmd map[string]any) string {
+	t := strOr(cmd["type"])
+	if !defined(get(cmd, "account")) || (t != "session.launch" && t != "session.fork" && t != "session.resume") {
+		return ""
+	}
+	agent := strOr(cmd["agent"])
+	if t == "session.fork" {
+		agent = strOr(get(h.session(machine, cmd["sessionId"]), "agent"))
+	}
+	can := func(k string) bool { return truthy(get(h.machines[machine], k)) }
+	switch agent {
+	case "", "claude":
+		if can("canPickAccount") {
+			return ""
+		}
+		return "この working server では、Claude Code のセッションのアカウントを選べません。gasho-daemon を更新し、Beta 機能「セッションごとに Claude Code のアカウントを選ぶ」を On にしてください。"
+	case "codex":
+		if can("canPickCodexAccount") {
+			return ""
+		}
+		return "この working server では、Codex のセッションのアカウントを選べません。gasho-daemon を更新し、Beta 機能「Codex のセッションごとにアカウントを選ぶ」を On にしてください。"
+	}
+	return agentNames[agent] + " のセッションでは、アカウントを選べません。"
 }
 
 // accountSummary is what the audit trail says of a command about accounts. The code a browser sends to finish a login
@@ -99,13 +142,34 @@ func (h *Hub) accountSummary(machine string, cmd map[string]any) string {
 	case "account.login.code", "account.login.cancel":
 		return "[login: " + jsSlice(strOr(cmd["loginId"]), maxLoginID) + "]"
 	case "account.logout", "account.default.set":
-		id := jsSlice(strOr(cmd["account"]), maxAccountID)
-		if email := h.accountEmail(machine, agent, id); email != "" {
-			return fmt.Sprintf("[%s] %s (%s)", agent, email, id)
+		force := ""
+		if strOr(cmd["type"]) == "account.logout" && truthy(cmd["force"]) {
+			force = " [force]"
 		}
-		return fmt.Sprintf("[%s] %s", agent, id)
+		return fmt.Sprintf("[%s] %s%s", agent, h.accountName(machine, agent, strOr(cmd["account"])), force)
 	}
 	return ""
+}
+
+// accountName is how the audit trail names an account: its e-mail address and id, or its id alone.
+func (h *Hub) accountName(machine, agent, id string) string {
+	id = jsSlice(id, maxAccountID)
+	if email := h.accountEmail(machine, agent, id); email != "" {
+		return fmt.Sprintf("%s (%s)", email, id)
+	}
+	return id
+}
+
+// sessionAccountSummary is what the audit trail says of the account a session is to run with, or "".
+func (h *Hub) sessionAccountSummary(machine, agent string, cmd map[string]any) string {
+	id, ok := str(cmd["account"])
+	if !ok || id == "" {
+		return ""
+	}
+	if agent == "" {
+		agent = "claude"
+	}
+	return "[account: " + h.accountName(machine, agent, id) + "]"
 }
 
 // accountEmail is the e-mail address of an account the working server told, or "".
@@ -202,6 +266,15 @@ func accountResultOf(r any) any {
 	}
 	if n, ok := safeInteger(get(r, "stoppedTurns")); ok && n >= 0 {
 		kept["stoppedTurns"] = n
+	}
+	if list, ok := array(get(r, "inUse")); ok {
+		inUse := []any{}
+		for _, id := range list {
+			if s, ok := idOf(id, maxSessionID); ok {
+				inUse = append(inUse, s)
+			}
+		}
+		kept["inUse"] = inUse
 	}
 	return kept
 }

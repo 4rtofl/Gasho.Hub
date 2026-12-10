@@ -107,6 +107,24 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.54.0" }
+    },
+    {
+      "id": "session-accounts",
+      "name": "セッションごとに Claude Code のアカウントを選ぶ",
+      "description": "セッションを始めるときに、working server にログインした Claude Code のアカウントから 1 つを選べます。違うアカウントのセッションを並べて動かせ、フォークと開き直しも同じアカウントで始めます。選ばなければ、今までどおり既定のアカウントで始めます。アカウントを使っているセッションがあると、そのアカウントのログアウトの前に確かめます。",
+      "epic": "4rtofl/Gasho.Epic#498",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.63.0", "daemon": "1.63.0" }
+    },
+    {
+      "id": "codex-account-servers",
+      "name": "Codex のセッションごとにアカウントを選ぶ",
+      "description": "gasho-daemon が、Codex のアカウントごとに app-server を分けて動かします。Codex のセッションを始めるときにアカウントを選べ、違うアカウントのセッションを並べて動かせます。既定のアカウントを替えても、動いているセッションの作業は止まりません。",
+      "epic": "4rtofl/Gasho.Epic#499",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.63.0", "daemon": "1.63.0" }
     }
   ],
   "concluded": []
