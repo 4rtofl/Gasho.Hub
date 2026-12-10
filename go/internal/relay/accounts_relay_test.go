@@ -1,9 +1,13 @@
 package relay_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
 
 func TestCommandsAboutAccountsAreRelayedAndTheirAccountsReachBrowsers(t *testing.T) {
@@ -68,5 +72,49 @@ func TestCommandsAboutAccountsAreRelayedAndTheirAccountsReachBrowsers(t *testing
 	daemon.send(map[string]any{"type": "command.result", "requestId": set["requestId"], "result": map[string]any{"ok": true, "stoppedTurns": 0}})
 	if r := browser.next("command.result"); r["requestId"] != "e" || r["result"].(map[string]any)["stoppedTurns"] != float64(0) {
 		t.Fatalf("result: %v", r)
+	}
+}
+
+// The code a browser sends to finish a login is relayed to the working server only: it is written neither in gasho-hub's
+// log nor in the operations log, also when hub.db cannot be written and that is logged (4rtofl/Gasho.Epic#497).
+func TestTheCodeOfALoginReachesNeitherTheLogNorTheOperationsLog(t *testing.T) {
+	var log bytes.Buffer
+	restore := hublog.WriteTo(&log)
+	t.Cleanup(restore)
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canManageAccounts": true})
+	browser.next("machine")
+
+	const code = "Zq7-login-code#K3"
+	login := func(requestID string) {
+		t.Helper()
+		browser.send(map[string]any{"type": "account.login.code", "requestId": requestID, "machine": machine, "loginId": "l1", "code": code})
+		relayed := daemon.next("account.login.code")
+		if relayed["code"] != code {
+			t.Fatalf("relayed: %v", relayed)
+		}
+		daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": false, "error": "コードが違います。"}})
+		if r := browser.next("command.result"); r["requestId"] != requestID {
+			t.Fatalf("result: %v", r)
+		}
+	}
+	login("a")
+	h.failWrites(true)
+	login("b")
+	h.failWrites(false)
+	login("c")
+
+	events, err := store.RecentEvents(h.ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := json.Marshal(events)
+	if !strings.Contains(string(kept), "Gasho:account.login.code") || strings.Contains(string(kept), code) {
+		t.Fatalf("operations log: %s", kept)
+	}
+	restore()
+	if !strings.Contains(log.String(), "hub.db: cannot write events") || strings.Contains(log.String(), code) {
+		t.Fatalf("log: %s", log.String())
 	}
 }
