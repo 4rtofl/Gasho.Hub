@@ -36,6 +36,9 @@ type Config struct {
 	// Origins is which pages may use gasho-hub from a browser: gasho-web's port (GASHO_WEB_PORT) and the origins
 	// added (GASHO_HUB_ALLOW_ORIGINS), beside gasho-hub's own.
 	Origins origins.Policy
+	// Staging is GASHO_STAGING=1: this Gasho server runs in the staging stage of an Epic's PR (4rtofl/Gasho.Epic#614),
+	// and answers GET /staging/idle (docs/staging.md).
+	Staging bool
 }
 
 // FromEnv reads the settings from the environment. It fails when GASHO_HUB_PORT or GASHO_WEB_PORT is not a port, or
@@ -75,6 +78,7 @@ func FromEnv() (Config, error) {
 		PluginsDir:     PluginsDir(),
 		PluginCacheDir: PluginCacheDir(),
 		Origins:        policy,
+		Staging:        os.Getenv("GASHO_STAGING") == "1",
 	}, nil
 }
 

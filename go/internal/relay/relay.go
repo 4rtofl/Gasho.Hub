@@ -232,6 +232,9 @@ type Hub struct {
 	writes   dbWrites
 
 	inFlight atomic.Int64
+	// lastUserInput is when a person last did something on a screen (Unix ms; 0: not since the start), for the
+	// staging stage (staging.go).
+	lastUserInput atomic.Int64
 
 	// mediaParts are the reads of parts of files for /media/ waiting for their working server's answer (media.go).
 	mediaParts map[string]*pendingMedia

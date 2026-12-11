@@ -293,6 +293,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		p.at = now()
 	}
 	t := strOr(msg["type"])
+	h.noteInput(t)
 	requestID := func() (any, bool) {
 		if r, ok := str(msg["requestId"]); ok && r != "" && jsLen(r) <= 100 {
 			return r, true

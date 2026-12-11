@@ -111,3 +111,17 @@ func TestTheScreensAllowedAreReadOfTheEnvironment(t *testing.T) {
 		})
 	}
 }
+
+// GASHO_STAGING=1, and only 1, says this Gasho server runs in the staging stage (4rtofl/Gasho.Epic#614).
+func TestTheStagingStageIsGashoStagingOne(t *testing.T) {
+	for v, want := range map[string]bool{"1": true, "": false, "0": false, "true": false} {
+		t.Setenv("GASHO_STAGING", v)
+		if c, err := FromEnv(); err != nil || c.Staging != want {
+			t.Errorf("GASHO_STAGING=%q: %v %v", v, c.Staging, err)
+		}
+	}
+	os.Unsetenv("GASHO_STAGING")
+	if c, _ := FromEnv(); c.Staging {
+		t.Error("not set: on")
+	}
+}
