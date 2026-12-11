@@ -62,7 +62,7 @@ func TestAManifestIsChecked(t *testing.T) {
 		t.Errorf("%s %v", text(t, ok), err)
 	}
 	_, err = CheckManifest(value(t, `{"id":"hello","name":"x","version":"1.0.0","api":"1.99","web":{"js":"web.js"}}`), "", fs)
-	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.28 までです。" {
+	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.30 までです。" {
 		t.Errorf("%v", err)
 	}
 	if got := SettingProblem(value(t, `{"type":"number","min":1}`), value(t, `0`), true); got != "1 以上にしてください。" {
@@ -206,8 +206,15 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	if said := bad(`{"api":"1.28"}`, "hello", all); said != "" {
 		t.Errorf("api 1.28: %s", said)
 	}
-	says(bad(`{"api":"1.29"}`, "hello", all), "API 1.29")
-	says(bad(`{"api":"1.29"}`, "hello", all), "この Gasho は 1.28 までです")
+	// 1.29 brought the place at the foot of an AI Response card (replyCardEnd, 4rtofl/Gasho.Epic#471), and 1.30 the
+	// model and effort buttons of MessageInput (4rtofl/Gasho.Epic#649).
+	for _, api := range []string{"1.29", "1.30"} {
+		if said := bad(`{"api":"`+api+`"}`, "hello", all); said != "" {
+			t.Errorf("api %s: %s", api, said)
+		}
+	}
+	says(bad(`{"api":"1.31"}`, "hello", all), "API 1.31")
+	says(bad(`{"api":"1.31"}`, "hello", all), "この Gasho は 1.30 までです")
 	says(bad(`{"version":"1"}`, "hello", all), "version")
 	says(bad(`{"genre":"Dev Tools"}`, "hello", all), "genre")
 	says(bad(`{"genre":["devtools"]}`, "hello", all), "genre")

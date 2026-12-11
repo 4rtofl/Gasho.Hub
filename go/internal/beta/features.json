@@ -152,6 +152,14 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.71.0", "daemon": "1.71.0" }
+    },
+    {
+      "id": "just-chat-pickers",
+      "name": "プラグインの入力欄でモデルと effort を選ぶ",
+      "description": "Just Chat などプラグインの入力欄（MessageInput）で、モデルと effort（横のスライダー）を選べるようにし、Antigravity をチャットとして起動できるようにする",
+      "epic": "4rtofl/Gasho.Epic#649",
+      "status": "trial",
+      "default": true
     }
   ],
   "concluded": []

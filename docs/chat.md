@@ -41,7 +41,7 @@ protocol の型の正は、今も Gasho.Daemon の `protocol/schema/protocol.ts`
 
 ## プラグインからの再開と起こし（プラグイン API 1.24）
 
-記録の消えたチャットをプラグインが続きから開けるよう、plugin-sdk に `useResumeSession` を足し、プラグイン API を 1.24 にしました（4rtofl/Gasho.Epic#209、4rtofl/Gasho.Hub#96）。gasho-hub が受け付けるプラグインの `api` は 1.24 まででした（今は 1.28 まで。1.25 は 4rtofl/Gasho.Epic#162 の添付の Viewer、1.26 は下の「プラグインからの Antigravity の起動」、1.27 は 4rtofl/Gasho.Epic#240 の、プラグインが `Markdown` に渡す本文の画像の写し、1.28 は 4rtofl/Gasho.Epic#245 の、`Markdown` のタスクリストのチェックボックスを押したときに呼ぶ `onTaskToggle`）。
+記録の消えたチャットをプラグインが続きから開けるよう、plugin-sdk に `useResumeSession` を足し、プラグイン API を 1.24 にしました（4rtofl/Gasho.Epic#209、4rtofl/Gasho.Hub#96）。gasho-hub が受け付けるプラグインの `api` は 1.24 まででした（今は 1.30 まで。1.25 は 4rtofl/Gasho.Epic#162 の添付の Viewer、1.26 は下の「プラグインからの Antigravity の起動」、1.27 は 4rtofl/Gasho.Epic#240 の、プラグインが `Markdown` に渡す本文の画像の写し、1.28 は 4rtofl/Gasho.Epic#245 の、`Markdown` のタスクリストのチェックボックスを押したときに呼ぶ `onTaskToggle`、1.29 は 4rtofl/Gasho.Epic#471 の、AI Response のカードの下端に置けるプラグインの場所 `replyCardEnd`、1.30 は 4rtofl/Gasho.Epic#649 の、`MessageInput` のモデルと effort のボタンと、送るときの `agentModel`・`agentEffort`）。
 
 - `useResumeSession` は `session.resume` を、休止したセッションを起こす口は `session.wake` を送ります。形は Gasho の本体の画面が送るものと同じ（`{ type, machine, sessionId }`）で、`via` は付きません
 - 新しい権限はありません。送れるのは権限 `session.launch` を持つプラグインだけで、それを確かめるのは `useLaunchSession` と同じくブラウザー（Gasho.Web の plugin-sdk）です。gasho-hub はプラグインから来たかを区別せず、本体の画面からの `session.resume`・`session.wake` と同じに検証し、gasho-daemon へ送ります
@@ -50,7 +50,7 @@ protocol の型の正は、今も Gasho.Daemon の `protocol/schema/protocol.ts`
 
 ## プラグインからの Antigravity の起動（プラグイン API 1.26）
 
-plugin-sdk の `useLaunchSession` で、エージェントに `antigravity` を頼めるようにし、プラグイン API を 1.26 にしました（4rtofl/Gasho.Epic#79、4rtofl/Gasho.Hub#71、4rtofl/Gasho.Web#62、4rtofl/Gasho.Web#102）。1.25 は、先に添付の Viewer（4rtofl/Gasho.Epic#162、4rtofl/Gasho.Web#85）が使ったので、Antigravity は 1.26 です。`antigravity` を頼めるのは `api` が 1.26 以上のプラグインです。gasho-hub が受け付けるプラグインの `api` は 1.26 まででした（今は 1.28 まで。`go/internal/plugins/manifest.go` の `API`）。
+plugin-sdk の `useLaunchSession` で、エージェントに `antigravity` を頼めるようにし、プラグイン API を 1.26 にしました（4rtofl/Gasho.Epic#79、4rtofl/Gasho.Hub#71、4rtofl/Gasho.Web#62、4rtofl/Gasho.Web#102）。1.25 は、先に添付の Viewer（4rtofl/Gasho.Epic#162、4rtofl/Gasho.Web#85）が使ったので、Antigravity は 1.26 です。`antigravity` を頼めるのは `api` が 1.26 以上のプラグインです。gasho-hub が受け付けるプラグインの `api` は 1.26 まででした（今は 1.30 まで。`go/internal/plugins/manifest.go` の `API`）。
 
 - 新しい権限はありません。送れるのは権限 `session.launch` を持つプラグインだけで、それを確かめるのはブラウザー（Gasho.Web の plugin-sdk）です
 - gasho-hub はプラグインから来たかを区別せず、本体の画面からの `session.launch` と同じに検証して送ります。`agent: "antigravity"` は、`capabilities` の `agents.antigravity` に `canLaunch` を言わない gasho-daemon には送らずに断ります（知らないエージェントを Claude Code として起動させないため）。Claude Code の既定の `model`・`effort` は付けません

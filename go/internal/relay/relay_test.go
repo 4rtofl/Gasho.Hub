@@ -1008,14 +1008,15 @@ func TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt(t *testing.
 
 	// One that launches it is sent the launch as the browser asked, without Claude Code's default model and effort.
 	antigravity["canLaunch"] = true
-	antigravity["operations"] = []any{"model", "effort", "files", "skills", "fork"}
+	// "chat" says it launches Antigravity as a chat too (4rtofl/Gasho.Epic#649): the screen is told it as it is.
+	antigravity["operations"] = []any{"model", "effort", "files", "skills", "fork", "chat"}
 	antigravity["models"] = []any{
 		map[string]any{"id": "gemini-4-neon", "name": "Gemini 4 Neon", "efforts": []any{"low", "medium", "high", "xhigh"}, "defaultEffort": "high"},
 		map[string]any{"id": "gemini-pro-orchestrator", "name": "Gemini Pro Orchestrator", "efforts": []any{}},
 	}
 	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "agents": agents})
 	m := browser.next("machine")["machine"].(map[string]any)
-	if got := asJSON(m["agents"]); got != `{"antigravity":{"canLaunch":true,"models":[{"defaultEffort":"high","efforts":["low","medium","high","xhigh"],"id":"gemini-4-neon","name":"Gemini 4 Neon"},{"efforts":[],"id":"gemini-pro-orchestrator","name":"Gemini Pro Orchestrator"}],"operations":["model","effort","files","skills","fork"],"status":"available","version":"1.5.26"}}` {
+	if got := asJSON(m["agents"]); got != `{"antigravity":{"canLaunch":true,"models":[{"defaultEffort":"high","efforts":["low","medium","high","xhigh"],"id":"gemini-4-neon","name":"Gemini 4 Neon"},{"efforts":[],"id":"gemini-pro-orchestrator","name":"Gemini Pro Orchestrator"}],"operations":["model","effort","files","skills","fork","chat"],"status":"available","version":"1.5.26"}}` {
 		t.Fatalf("agents: %s", got)
 	}
 	launch["requestId"] = "e"
