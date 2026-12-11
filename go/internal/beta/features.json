@@ -143,6 +143,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.68.0", "daemon": "1.68.0" }
+    },
+    {
+      "id": "reply-images",
+      "name": "会話の本文の画像をその場に出す",
+      "description": "Claude の本文に Markdown で書いた画像（手元のファイルと Web の画像）を、リンクでなく画像としてその場に出します。手元のファイルは、gasho-daemon からセッションのファイルとして読みます。Web の画像は、会話を開くだけで外のサーバーから読み込みます。読めないときは、今までどおり「画像：…」のリンクを出します。",
+      "epic": "4rtofl/Gasho.Epic#576",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.71.0", "daemon": "1.71.0" }
     }
   ],
   "concluded": []
