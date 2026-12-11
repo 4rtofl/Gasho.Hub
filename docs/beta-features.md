@@ -150,7 +150,7 @@ interface BetaInfo {
 
 - `{ type: "beta", enabled: string[] }`：その gasho-daemon に有効な Beta 機能の ID。`capabilities` で `betaFeatures` を言った gasho-daemon に、言ったあとと、中身が変わるたびに送る。画面の条件（`requires.web`）は見ずに決める（画面ごとに違うため）。つながり直したら、`capabilities` を言うまでは送らない。受けるまでは、すべて有効でないとして扱う
 
-`betaFeatures` を言わない gasho-daemon（古いもの）と、`features` で `beta` を送らない画面（古い画面・Gasho.Mobile・Gasho.GPUI）には、`beta` を送りません（`snapshot` の `beta` だけは付く）。
+`betaFeatures` を言わない gasho-daemon（古いもの）と、`features` で `beta` を送らない画面（古い画面・Gasho.Mobile）には、`beta` を送りません（`snapshot` の `beta` だけは付く）。Gasho.GPUI は接続時に `features` で `beta` を送り、gasho-hub から `beta` メッセージを受け取ります。
 
 ## 配り直すとき
 
