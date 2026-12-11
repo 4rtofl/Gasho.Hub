@@ -17,7 +17,7 @@
 # commit is from before these rules: the jobs below run that commit's scripts, and older ones push to main) and decides what
 # to release, the native job builds gasho-hub on a runner of each machine (it carries the version, so after it is
 # written), and the release job packs, tags and publishes. All build from the commit the plan chose (ref): the gitlink's
-# commit, or the tag of an earlier run still to publish.
+# commit, or the tag of an earlier run still to publish, with its version written into the source in both cases.
 name: Release
 
 on:
@@ -80,8 +80,23 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - if: needs.plan.outputs.release == 'true'
-        run: node scripts/release.ts apply
+      # The version this run builds, also for a tag still to publish: its commit has main's older version in its source.
+      - run: node scripts/release.ts apply
+      # A tag still to publish from before Gasho.Hub#165: its release.ts apply writes only a new release's version. Its
+      # version is written with the tag's scripts/version.ts (hubVersion and writeVersion are in every tag's), unless
+      # apply wrote it already.
+      - if: needs.plan.outputs.pending != ''
+        run: |
+          node --input-type=module -e '
+            const { hubVersion, writeVersion } = await import("./scripts/version.ts");
+            const version = process.argv[1];
+            if (hubVersion(".") !== version) {
+              writeVersion(".", version);
+              console.log(`gasho-hub: wrote ${version} (the tag still to publish)`);
+            }
+          ' "${PENDING#hub-v}"
+        env:
+          PENDING: ${{ needs.plan.outputs.pending }}
       # Static (CGO_ENABLED=0), on a runner of the machine, which also checks that it says its version.
       - run: node scripts/native.ts ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4
@@ -120,8 +135,20 @@ jobs:
           pattern: native-*
           path: native
           merge-multiple: true
-      - if: needs.plan.outputs.release == 'true'
-        run: node scripts/release.ts apply
+      # The version, as in the native job (also for a tag still to publish).
+      - run: node scripts/release.ts apply
+      - if: needs.plan.outputs.pending != ''
+        run: |
+          node --input-type=module -e '
+            const { hubVersion, writeVersion } = await import("./scripts/version.ts");
+            const version = process.argv[1];
+            if (hubVersion(".") !== version) {
+              writeVersion(".", version);
+              console.log(`gasho-hub: wrote ${version} (the tag still to publish)`);
+            }
+          ' "${PENDING#hub-v}"
+        env:
+          PENDING: ${{ needs.plan.outputs.pending }}
       # The tests of gasho-hub with the version written (go/internal/hubdb runs Node 24 with the TypeScript side).
       - if: needs.plan.outputs.release == 'true'
         run: npm ci
