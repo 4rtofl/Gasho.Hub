@@ -170,8 +170,8 @@ func TestAnswerSummaryAndPosixJoin(t *testing.T) {
 }
 
 func TestWhatWorkingServersTellIsKeptToWhatIsExpected(t *testing.T) {
-	agents := agentsOf(js(t, `{"claude":{"status":"available","version":"2.1.0-beta.1","canLaunch":true,"operations":["model","x","model"]},"codex":{"status":"nope"},"antigravity":{"status":"loginRequired","version":"1.5.26","canLaunch":true,"operations":["effort","files","skills","ultracode"]},"gemini":{"status":"available"}}`))
-	if got := string(encode(agents)); got != `{"antigravity":{"canLaunch":true,"operations":["effort","files","skills","ultracode"],"status":"loginRequired","version":"1.5.26"},"claude":{"canLaunch":true,"operations":["model"],"status":"available","version":"2.1.0-beta.1"}}` {
+	agents := agentsOf(js(t, `{"claude":{"status":"available","version":"2.1.0-beta.1","canLaunch":true,"operations":["model","x","model"]},"codex":{"status":"nope"},"antigravity":{"status":"loginRequired","version":"1.5.26","canLaunch":true,"operations":["effort","files","skills","ultracode","chat","talk","chat"]},"gemini":{"status":"available"}}`))
+	if got := string(encode(agents)); got != `{"antigravity":{"canLaunch":true,"operations":["effort","files","skills","ultracode","chat"],"status":"loginRequired","version":"1.5.26"},"claude":{"canLaunch":true,"operations":["model"],"status":"available","version":"2.1.0-beta.1"}}` {
 		t.Error(got)
 	}
 	if got := string(encode(agentModelsOf(js(t, `[{"id":"gpt-5.6-luna","name":"GPT-5.6-Luna","efforts":["low","x y"],"defaultEffort":"X"},{"id":"-a","name":"A","efforts":[]},{"id":"b","name":"","efforts":[]},{"id":"c","name":"C"}]`)))); got != `[{"efforts":["low"],"id":"gpt-5.6-luna","name":"GPT-5.6-Luna"}]` {
