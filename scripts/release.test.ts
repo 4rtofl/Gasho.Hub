@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { gitlinkSource, GITLINK_URL, makePlan, nextVersion, notesSection, parseGitlink, parseSeries, readGitlink, readSeries, releaseNotes, type PlanDeps } from "./release.ts";
+import { buildVersion, gitlinkSource, GITLINK_URL, makePlan, nextVersion, notesSection, parseGitlink, parseSeries, readGitlink, readSeries, releaseNotes, type PlanDeps } from "./release.ts";
 
 test("the section under ## リリースの文 of a pull request's description is read up to the next heading", () => {
   assert.equal(notesSection(null), "");
@@ -262,4 +262,76 @@ test("a gitlink from before releases were made from it releases nothing, and the
   assert.deepEqual(await makePlan(deps(root, none, ["1.3.0"])), { base: none, ref: none });
   const now = commit("scripts/release.ts", "process.env.GASHO_GITLINK_URL;\n", "このしくみ");
   assert.equal((await makePlan(deps(root, now, ["1.3.0"]))).release?.version, "1.3.1");
+});
+
+test("a run builds the new release's version, or the version of the tag still to publish", () => {
+  const series = { series: "1.64", issue: 6 };
+  const release = { from: "1.63.0", version: "1.64.0", tag: "hub-v1.64.0", bump: "series" as const, why: "", pulls: [], series };
+  assert.equal(buildVersion({ base: "b", ref: "b", release }), "1.64.0");
+  assert.equal(buildVersion({ base: "b", ref: "hub-v1.64.0", pending: "hub-v1.64.0" }), "1.64.0");
+  assert.equal(buildVersion({ base: "b", ref: "b" }), undefined);
+});
+
+interface Step {
+  if?: string;
+  run?: string;
+}
+
+/** The steps of a job of release.yml, with their `if` and `run` (a block `run: |` as its lines). */
+function jobSteps(job: string): Step[] {
+  const lines = fs.readFileSync(path.join(import.meta.dirname, "../.github/workflows/release.yml"), "utf8").split("\n");
+  const start = lines.indexOf(`  ${job}:`);
+  assert.notEqual(start, -1, `the job ${job} is in release.yml`);
+  const end = lines.findIndex((l, i) => i > start && /^  \S/.test(l));
+  const steps: Step[] = [];
+  let step: Step | undefined;
+  let block: string[] | undefined;
+  for (const line of lines.slice(start + 1, end === -1 ? undefined : end)) {
+    if (block && (line.startsWith("          ") || line === "")) {
+      block.push(line.slice(10));
+      continue;
+    }
+    if (block && step) step.run = block.join("\n").trim();
+    block = undefined;
+    const m = /^      (?:- |  )(if|run): (.*)$/.exec(line);
+    if (line.startsWith("      - ")) steps.push((step = {}));
+    if (!m || !step) continue;
+    if (m[2] === "|") block = [];
+    else step[m[1] as "if" | "run"] = m[2];
+  }
+  if (block && step) step.run = block.join("\n").trim();
+  return steps;
+}
+
+test("a run that publishes a tag still to publish writes its version before building, in the native and release jobs", () => {
+  for (const [job, build] of [["native", "node scripts/native.ts"], ["release", "node scripts/release.ts pack"]]) {
+    const steps = jobSteps(job);
+    const at = steps.findIndex((s) => s.run?.startsWith(build));
+    assert.notEqual(at, -1, `${job} builds with ${build}`);
+    const before = steps.slice(0, at);
+    // apply, whatever the plan: the release.ts of these rules writes the pending tag's version too.
+    const apply = before.find((s) => s.run === "node scripts/release.ts apply");
+    assert.ok(apply && apply.if === undefined, `${job} runs release.ts apply for every plan`);
+    // And for a tag from before them (its release.ts apply writes only a new release's version), with its version.ts.
+    const pending = before.find((s) => s.if === "needs.plan.outputs.pending != ''");
+    assert.ok(pending?.run, `${job} writes the version of a tag still to publish`);
+
+    // Only what the version.ts of every tag has (hubVersion and writeVersion, as at hub-v1.64.0).
+    const imported = /const \{ ([^}]*) \} = await import\("\.\/scripts\/version\.ts"\)/.exec(pending.run)?.[1];
+    assert.deepEqual(imported?.split(",").map((s) => s.trim()).sort(), ["hubVersion", "writeVersion"]);
+
+    // Run as GitHub Actions does (bash), on the source of a tag that says main's older version.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-pending-"));
+    fs.mkdirSync(path.join(root, "scripts"));
+    fs.copyFileSync(path.join(import.meta.dirname, "version.ts"), path.join(root, "scripts/version.ts"));
+    const file = path.join(root, "go/internal/version/version.go");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'package version\n\nvar Version = "1.27.4"\n');
+    const run = () => execFileSync("bash", ["-e", "-c", pending.run!], { cwd: root, encoding: "utf8", env: { ...process.env, PENDING: "hub-v1.64.0" } });
+    assert.match(run(), /wrote 1\.64\.0/);
+    assert.equal(fs.readFileSync(file, "utf8"), 'package version\n\nvar Version = "1.64.0"\n');
+    // Written already (by apply): nothing more.
+    assert.equal(run(), "");
+    assert.equal(fs.readFileSync(file, "utf8"), 'package version\n\nvar Version = "1.64.0"\n');
+  }
 });

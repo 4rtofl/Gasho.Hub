@@ -27,10 +27,10 @@
 //
 // A release is made as a draft, given all its files, and then published: a version counts as released when its release
 // is published (not a draft). A tag pushed without a published release (a run that failed after the push) is published
-// by the next run, alone, built from the tag; a draft left by a failed run is deleted and made again.
+// by the next run, alone, built from the tag with its version written; a draft left by a failed run is deleted and made again.
 //
 //   node scripts/release.ts plan          what to release, or the tag still to publish (also fine to run by hand)
-//   node scripts/release.ts apply         writes the new version into the source (not committed)
+//   node scripts/release.ts apply         writes the version to build (the new one, or the pending tag's) into the source (not committed)
 //   node scripts/release.ts pack          builds the files of the release (pack.ts) and checks their version
 //   node scripts/release.ts tag           tags the gitlink's commit with the new version and pushes the tag alone
 //   node scripts/release.ts publish       makes the release of $TAG with the files in dist/release and publishes it
@@ -95,6 +95,15 @@ export interface Plan {
   release?: { from: string; version: string; tag: string; bump: Bump; why: string; pulls: number[]; series: Series; epic?: EpicPull };
   /** A tag without a published release (a run that failed after the tag was pushed): this run publishes only it. */
   pending?: string;
+}
+
+/**
+ * The version this run builds, which apply writes into the source and pack checks: the new release's, or the pending
+ * tag's (its commit says the version of main as it was, not the tag's: the version is never committed). None when there
+ * is nothing to build.
+ */
+export function buildVersion(plan: Plan): string | undefined {
+  return plan.release?.version ?? plan.pending?.slice(TAG_PREFIX.length);
 }
 
 export function parseVersion(version: string): [number, number, number] {
@@ -569,14 +578,13 @@ if (import.meta.main) {
       base: plan.base,
     });
   } else if (step === "apply") {
-    const r = planFromEnv().release;
-    if (r) {
-      writeVersion(r.version);
-      console.log(`gasho-hub: wrote ${r.version}`);
+    const version = buildVersion(planFromEnv());
+    if (version) {
+      writeVersion(version);
+      console.log(`gasho-hub: wrote ${version}`);
     }
   } else if (step === "pack") {
-    const plan = planFromEnv();
-    const version = plan.release?.version ?? plan.pending?.slice(TAG_PREFIX.length);
+    const version = buildVersion(planFromEnv());
     if (version) build(version);
   } else if (step === "tag") {
     output({ tag: tagRelease(planFromEnv()) });
