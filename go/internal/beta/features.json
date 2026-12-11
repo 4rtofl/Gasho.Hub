@@ -152,6 +152,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.71.0", "daemon": "1.71.0" }
+    },
+    {
+      "id": "reply-visuals",
+      "name": "返答の中の図",
+      "description": "エージェントが返答の文中に置いた gasho-ui のブロックを、Web ではグラフや Stat Card などの図で出し、Mobile と GPUI では題と表で出します。On のあいだ、gasho-daemon がエージェントの決まりの文に短い段落を足し、図の形を調べて確かめる MCP の道具（visual_guide・visual_check）をつなぎます。",
+      "epic": "4rtofl/Gasho.Epic#647",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.79.0", "daemon": "1.79.0" }
     }
   ],
   "concluded": []
