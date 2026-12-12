@@ -169,6 +169,15 @@
       "epic": "4rtofl/Gasho.Epic#649",
       "status": "trial",
       "default": true
+    },
+    {
+      "id": "beta-screen-columns",
+      "name": "一覧と詳細に分けた Beta 機能の画面",
+      "description": "Beta 機能の画面を、左に機能の名前とスイッチを 1 行ずつ並べた一覧、右に選んだ機能の詳細（状態・説明・ID・要る部品・既定・元の Issue・判定の Issue）を出す形にします。一覧の上の欄で、名前か ID で絞り込めます。部品が足りない機能は一覧の行に黄色の三角を付け、「改善中」の機能にだけ印を付けます。スマホでは一覧を先に出し、行を押すと詳細に移ります。",
+      "epic": "4rtofl/Gasho.Epic#659",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.80.0" }
     }
   ],
   "concluded": []
