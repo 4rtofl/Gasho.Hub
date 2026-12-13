@@ -151,7 +151,7 @@
       "epic": "4rtofl/Gasho.Epic#576",
       "status": "trial",
       "default": true,
-      "requires": { "web": "1.71.0", "daemon": "1.71.0" }
+      "requires": { "web": "1.71.0" }
     },
     {
       "id": "reply-visuals",

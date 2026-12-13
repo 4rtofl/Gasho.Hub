@@ -3,6 +3,7 @@ package beta_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,5 +122,33 @@ func TestAFeatureIsEnabledOnBetaWhenOnAndEveryPartItRequiresIsThere(t *testing.T
 	s.Daemons = []beta.DaemonPart{daemon("a", "1.30.0", "both")}
 	if got := l.Enabled(s); !reflect.DeepEqual(got, []string{"both"}) {
 		t.Fatalf("for the gasho-daemons: %v", got)
+	}
+}
+
+// reply-images is a feature of the screen only: in the list this Gasho server is built with, it is enabled by a page
+// of gasho-web 1.71.0 or later that declares it, whether or not a gasho-daemon is connected or declares it
+// (4rtofl/Gasho.Hub#189).
+func TestReplyImagesIsEnabledByTheScreenAloneInTheList(t *testing.T) {
+	f, ok := beta.Defined.Find("reply-images")
+	if !ok || !reflect.DeepEqual(f.Requires, map[string]string{"web": "1.71.0"}) {
+		t.Fatalf("reply-images: %+v %v", f, ok)
+	}
+	enabled := func(s beta.Situation) bool { return slices.Contains(beta.Defined.Enabled(s), "reply-images") }
+	web := &beta.Part{Version: "1.71.0", Features: []string{"reply-images"}}
+	old := beta.DaemonPart{Part: beta.Part{Version: "1.0.0"}, Machine: "a", Name: "name-a"}
+	for name, daemons := range map[string][]beta.DaemonPart{"no gasho-daemon": nil, "one that does not declare it": {old}} {
+		if !enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemons}) {
+			t.Errorf("%s: not enabled", name)
+		}
+	}
+	for name, s := range map[string]beta.Situation{
+		"a page too old":           {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.70.9", Features: []string{"reply-images"}}},
+		"a page that does not ask": {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.71.0"}},
+		"stable":                   {Channel: beta.ChannelStable, Web: web},
+		"off":                      {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"reply-images": false}},
+	} {
+		if enabled(s) {
+			t.Errorf("%s: enabled", name)
+		}
 	}
 }
