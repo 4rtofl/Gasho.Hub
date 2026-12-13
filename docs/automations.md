@@ -1,8 +1,8 @@
 # GitHub の出来事で起動する自動処理（protocol）
 
-PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して文を送る「自動処理」を足しました（4rtofl/Gasho.Epic#251、4rtofl/Gasho.Hub#114）。自動処理は gasho-daemon が持ち、会話から gasho-daemon の CLI（`gasho-daemon automation`）で作ります。画面は、その一覧と起動の記録を見て、止める・再開するだけです。
+PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して文を送る「自動処理」を足しました（4rtofl/Gasho.Epic#251、4rtofl/Gasho.Hub#114）。PR にレビューを頼まれたときの出来事 `reviewRequest`（CLI では `--on review-request`）と、セッションを Claude in Chrome つきで起動する `chrome` は、あとから足しました（4rtofl/Gasho.Epic#730）。自動処理は gasho-daemon が持ち、会話から gasho-daemon の CLI（`gasho-daemon automation`）で作ります。画面は、その一覧と起動の記録を見て、止める・再開するだけです。
 
-どれも Beta 機能 `github-automations`（[beta-features.md](beta-features.md)）のもので、gasho-daemon は、その機能が有効なときだけ GitHub を読んで起動し、一覧を送り、止める・再開と記録の要求に答えます。
+どれも Beta 機能 `github-automations`（[beta-features.md](beta-features.md)）のもので、gasho-daemon は、その機能が有効なときだけ GitHub を読んで起動し、一覧を送り、止める・再開と記録の要求に答えます。出来事 `reviewRequest` の自動処理は、さらに Beta 機能 `review-request-automations` も有効なときだけ起動します。有効でないあいだは起動せず、gasho-daemon の `automation.list` の答えの `reviewRequestActive`（`false`）と `gasho-daemon automation list` に、そうと出ます（一覧には残り、画面にも送ります）。
 
 この文書と gasho-hub の実装（`go/internal/relay/automations.go`・`check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead`、`check_test.go` の `TestCommands`）が、gasho-hub の中継の正です。型は Gasho.Daemon の `protocol/schema/protocol.ts` にあり、Gasho.Web の `packages/protocol` は同じ形を写します。
 
@@ -17,6 +17,8 @@ type AutomationTrigger =
   | { type: "checks"; repo: string; conclusion?: "success" | "failure" }
   /** Issue か PR の会話にコメントが付いた（レビューの中のコメントは含まない）。on はそちらのものだけ。 */
   | { type: "comment"; repo: string; on?: "issue" | "pr"; author?: string; body?: string }
+  /** PR にレビューを頼まれた（頼み直されたときも、別の出来事として）。reviewer は頼まれた人の login のものだけ（チームへの依頼は含まない）。"@me" は解決せずに持ち、gasho-daemon が見回りのたびに gh でログインしている人に解決する。author は PR を立てた人。Beta 機能 review-request-automations が有効なときだけ起動する。 */
+  | { type: "reviewRequest"; repo: string; reviewer?: string; author?: string }
   /** 毎日 at（"HH:MM"、working server の時刻）に。days があれば、その曜日だけ。 */
   | { type: "schedule"; at: string; days?: ("sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat")[] };
 
@@ -33,6 +35,8 @@ interface Automation {
   prompt: string;
   /** false なら止めている。 */
   enabled: boolean;
+  /** true なら、セッションを Claude in Chrome つきで起動する（session launch の --chrome と同じ）。無ければ付けない。 */
+  chrome?: boolean;
   createdAt: Int;
   /** この時刻より後の出来事だけで起動する。作った・変えた・再開した時刻。 */
   activeSince: Int;
@@ -43,8 +47,8 @@ interface Automation {
 }
 
 interface AutomationEvent {
-  kind: "review" | "checks" | "comment" | "schedule";
-  /** レビュー・コメントを付けた時刻、最後のチェックが終わった時刻、決まった時刻。 */
+  kind: "review" | "checks" | "comment" | "schedule" | "reviewRequest";
+  /** レビュー・コメントを付けた時刻、最後のチェックが終わった時刻、決まった時刻、レビューを頼んだ時刻。 */
   at: Int;
   repo?: string;
   /** PR の番号（コメントでは Issue の番号のこともある）。 */
@@ -52,8 +56,10 @@ interface AutomationEvent {
   title?: string;
   /** レビュー・コメント・PR の GitHub のページ。 */
   url?: string;
-  /** レビュー・コメントを付けた人。 */
+  /** レビュー・コメントを付けた人。レビューの依頼では PR を立てた人。 */
   author?: string;
+  /** レビューの依頼で、頼まれた人。 */
+  reviewer?: string;
   /** レビューの判定か、チェックの結果。 */
   state?: string;
   /** PR のブランチ。 */
@@ -120,3 +126,20 @@ gasho-daemon は、Beta 機能が有効でないときは、どちらも「自�
 - フォルダーが worktree のときは、登録したリポジトリ（`MachineInfo.repos`）のうち GitHub のリポジトリが同じものの worktree から、PR のブランチを checkout しているものを探す。無ければ worktree を作らずに見送り（`noWorktree`）、記録に残す。fork の PR も見送る
 - 1 日（working server の時刻の 0 時から）に起動するセッションは、すべての自動処理で 20 まで。超えた出来事は見送り（`dailyLimit`）、記録に残す
 - 起動したセッションの名前は `<自動処理の名前> #<番号>`（番号の無い出来事では自動処理の名前）。文は `gasho-daemon session launch` と同じく、セッションが入力を受けられるようになってから送る
+- レビューの依頼（`reviewRequest`）は、ほかの PR の出来事と同じ 1 分おきの見回りで、PR にレビューを頼んだ出来事を読む。同じ人に頼み直したものは、別の出来事として数え、もう一度起動する。チームへの依頼では起動しない。`{author}` は PR を立てた人で埋める
+- `chrome` の付いた自動処理は、セッションを Claude in Chrome つきで起動する（`gasho-daemon session launch`・`session fork` の `--chrome` と同じ）。付いていないものは、今までどおり Chrome を付けない
+
+## CLI
+
+自動処理は、会話から `gasho-daemon automation` で作ります。レビューの依頼の出来事は `--on review-request` で、条件は次のとおりです。置き換え・`--worktree`・`--cwd` は、ほかの PR の出来事と同じに使えます。
+
+| オプション | 意味 |
+|---|---|
+| `--reviewer LOGIN` | 頼まれた人。`@me` は `gh` でログインしている人（見回りのたびに解決する）。無ければ、だれへの依頼でも |
+| `--author LOGIN` | PR を立てた人（bot の PR だけに絞るときなど）。無ければ、だれの PR でも |
+| `--chrome` | セッションを Claude in Chrome つきで起動する。どの出来事の自動処理にも付けられ、`edit` で付け外しできる（`--chrome=false` で外す） |
+
+```sh
+gasho-daemon automation add --name epic-review --on review-request --repo 4rtofl/Gasho.Epic \
+  --reviewer @me --cwd ~/repos/Gasho.Epic --chrome --prompt '/epic-review {number}'
+```

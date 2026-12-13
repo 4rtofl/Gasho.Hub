@@ -196,6 +196,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.82.0", "daemon": "1.82.0" }
+    },
+    {
+      "id": "review-request-automations",
+      "name": "レビューの依頼で起動する自動処理",
+      "description": "自動処理の出来事に「レビューの依頼」を足します。PR にレビューを頼まれたとき（頼み直されたときも）に、gasho-daemon がセッションを起動して決めた文を送ります。だれへの依頼か（--reviewer、@me は gh でログインしている人）と、だれの PR か（--author）で絞れます。チームへの依頼では起動しません。自動処理に --chrome を付けると、起動するセッションに Claude in Chrome が付きます。サイドバーの「自動処理」に、出来事「レビューの依頼」と条件、Chrome つきかを出します。「GitHub の出来事で起動する自動処理」も On のときだけ効きます。",
+      "epic": "4rtofl/Gasho.Epic#730",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.83.0", "daemon": "1.83.0" }
     }
   ],
   "concluded": []
