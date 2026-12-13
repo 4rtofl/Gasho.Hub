@@ -187,6 +187,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.81.0", "daemon": "1.81.0" }
+    },
+    {
+      "id": "api-accounts",
+      "name": "API 接続を Claude Code のアカウントとして選ぶ",
+      "description": "Anthropic 互換の API（自分のマシンで動かすモデルなど）への接続を、Claude Code のアカウントとして登録し、セッションを始めるときに、いつものアカウントと並べて選べます。登録と削除は、working server で gasho-daemon account add-api・gasho-daemon account remove のコマンドで行います。起動の画面とセッションのヘッダーには、登録した表示名とモデル名を出します。接続先の URL と API キーは working server の外に出しません。API 接続は既定のアカウントにできません。「セッションごとに Claude Code のアカウントを選ぶ」も On のときだけ効きます。",
+      "epic": "4rtofl/Gasho.Epic#715",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.82.0", "daemon": "1.82.0" }
     }
   ],
   "concluded": []

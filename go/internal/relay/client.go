@@ -1024,6 +1024,9 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		if e := h.cannotPickAccount(machine, cmd); e != "" {
 			return e
 		}
+		if e := h.cannotSetDefault(machine, cmd); e != "" {
+			return e
+		}
 	}
 	switch t {
 	case "daemon.update":
