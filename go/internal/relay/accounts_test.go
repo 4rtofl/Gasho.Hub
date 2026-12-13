@@ -85,6 +85,35 @@ func TestAccountsAreKeptToWhatIsExpected(t *testing.T) {
 	}
 }
 
+// An API connection reaches a browser with its name and model only, never as the default account; one whose api is not
+// as expected is left out, and the other accounts are kept as before (4rtofl/Gasho.Epic#715).
+func TestAnAPIConnectionIsKeptToItsNameAndModel(t *testing.T) {
+	long := func(n int) string { return strings.Repeat("a", n) }
+	accounts := machineAccountsOf(js(t, `{"claude": {"accounts": [
+		{"id": "home", "status": "available", "email": "a@example.com", "plan": "max", "default": true},
+		{"id": "local", "status": "available", "default": true, "email": "x@example.com", "plan": "max",
+			"api": {"name": "手元のモデル", "model": "qwen3-coder", "url": "https://api.example.com", "apiKey": "sk-fake", "key": "sk-fake"}},
+		{"id": "edge", "status": "available", "default": false, "api": {"name": "`+long(64)+`", "model": "`+long(200)+`"}},
+		{"id": "n0", "status": "available", "default": false, "api": {"name": "", "model": "m"}},
+		{"id": "n1", "status": "available", "default": false, "api": {"name": "`+long(65)+`", "model": "m"}},
+		{"id": "n2", "status": "available", "default": false, "api": {"name": "a\nb", "model": "m"}},
+		{"id": "n3", "status": "available", "default": false, "api": {"name": "n", "model": "`+long(201)+`"}},
+		{"id": "n4", "status": "available", "default": false, "api": {"name": "n", "model": "a\u0007b"}},
+		{"id": "n5", "status": "available", "default": false, "api": {"name": "n"}},
+		{"id": "n6", "status": "available", "default": false, "api": null},
+		{"id": "n7", "status": "available", "default": false, "api": "https://api.example.com"},
+		{"id": "u2", "status": "available", "email": "b@example.com", "default": false}
+	]}}`))
+	want := `{"claude":{"accounts":[` +
+		`{"default":true,"email":"a@example.com","id":"home","plan":"max","status":"available"},` +
+		`{"api":{"model":"qwen3-coder","name":"手元のモデル"},"default":false,"id":"local","status":"available"},` +
+		`{"api":{"model":"` + long(200) + `","name":"` + long(64) + `"},"default":false,"id":"edge","status":"available"},` +
+		`{"default":false,"email":"b@example.com","id":"u2","status":"available"}]}}`
+	if got := string(encode(accounts)); got != want {
+		t.Error(got)
+	}
+}
+
 func TestTheUsageOfAnAccountIsKeptToWhatIsExpected(t *testing.T) {
 	for text, want := range map[string]bool{
 		`{"at":1}`: true,

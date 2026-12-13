@@ -19,6 +19,8 @@ const (
 	maxUserCode    = 100
 	maxLoginError  = 1000
 	maxLoginCode   = 1000
+	maxAPIName     = 64
+	maxAPIModel    = 200
 	accountsTooOld = "アカウントを扱えません。gasho-daemon を更新してください。"
 )
 
@@ -92,6 +94,15 @@ func validateAccountCommand(cmd any) string {
 	return ""
 }
 
+// cannotSetDefault is the error for a command that makes an API connection the default account, or "": the default
+// account is what Gasho reads the plan's usage and Claude Code's state with (4rtofl/Gasho.Epic#715).
+func (h *Hub) cannotSetDefault(machine string, cmd map[string]any) string {
+	if strOr(cmd["type"]) != "account.default.set" || !defined(h.apiOf(machine, strOr(cmd["agent"]), strOr(cmd["account"]))) {
+		return ""
+	}
+	return "API 接続は、既定のアカウントにできません。"
+}
+
 // sessionAccountError checks the account a session is to run with (session.launch, session.fork, session.resume): an
 // error message, or "". Without one, the session runs with its agent's default account, as before.
 func sessionAccountError(cmd any) string {
@@ -151,11 +162,15 @@ func (h *Hub) accountSummary(machine string, cmd map[string]any) string {
 	return ""
 }
 
-// accountName is how the audit trail names an account: its e-mail address and id, or its id alone.
+// accountName is how the audit trail names an account: its e-mail address, or the name of its API connection, and
+// its id; or its id alone.
 func (h *Hub) accountName(machine, agent, id string) string {
 	id = jsSlice(id, maxAccountID)
 	if email := h.accountEmail(machine, agent, id); email != "" {
 		return fmt.Sprintf("%s (%s)", email, id)
+	}
+	if name := strOr(get(h.apiOf(machine, agent, id), "name")); name != "" {
+		return fmt.Sprintf("%s (%s)", name, id)
 	}
 	return id
 }
@@ -174,13 +189,23 @@ func (h *Hub) sessionAccountSummary(machine, agent string, cmd map[string]any) s
 
 // accountEmail is the e-mail address of an account the working server told, or "".
 func (h *Hub) accountEmail(machine, agent, id string) string {
+	return strOr(get(h.account(machine, agent, id), "email"))
+}
+
+// apiOf is the API connection (AgentAccount's api) of an account the working server told, or undefined.
+func (h *Hub) apiOf(machine, agent, id string) any {
+	return get(h.account(machine, agent, id), "api")
+}
+
+// account is an account the working server told, as it was kept, or undefined.
+func (h *Hub) account(machine, agent, id string) any {
 	list, _ := array(get(get(get(h.machines[machine], "accounts"), agent), "accounts"))
 	for _, a := range list {
 		if get(a, "id") == id {
-			return strOr(get(a, "email"))
+			return a
 		}
 	}
-	return ""
+	return undefined
 }
 
 // machineAccountsOf is a working server's accounts (MachineAccounts), kept to what is expected.
@@ -211,14 +236,24 @@ func agentAccountsOf(v any) any {
 		if !ok || seen[id] || !oneOf(status, agentStatuses) || len(accounts) >= maxAccounts {
 			continue
 		}
-		seen[id] = true
 		account := map[string]any{"id": id, "status": status, "default": isTrue(get(a, "default"))}
-		if email, ok := idOf(get(a, "email"), maxEmail); ok {
-			account["email"] = email
+		if api := get(a, "api"); defined(api) {
+			// An API connection whose api is not as expected is left out, not kept as an account of Claude: it could
+			// then be made the default one.
+			kept, ok := accountAPIOf(api)
+			if !ok {
+				continue
+			}
+			account["api"], account["default"] = kept, false
+		} else {
+			if email, ok := idOf(get(a, "email"), maxEmail); ok {
+				account["email"] = email
+			}
+			if plan, ok := str(get(a, "plan")); ok && isSubscriptionType(plan) {
+				account["plan"] = plan
+			}
 		}
-		if plan, ok := str(get(a, "plan")); ok && isSubscriptionType(plan) {
-			account["plan"] = plan
-		}
+		seen[id] = true
 		accounts = append(accounts, account)
 	}
 	kept := map[string]any{"accounts": accounts}
@@ -226,6 +261,20 @@ func agentAccountsOf(v any) any {
 		kept["login"] = login
 	}
 	return kept
+}
+
+// accountAPIOf is an account's API connection (AgentAccount's api): its name and model only, so that its URL and key do
+// not get to a browser even if a gasho-daemon sends them.
+func accountAPIOf(v any) (map[string]any, bool) {
+	name, ok := idOf(get(v, "name"), maxAPIName)
+	if !ok {
+		return nil, false
+	}
+	model, ok := idOf(get(v, "model"), maxAPIModel)
+	if !ok {
+		return nil, false
+	}
+	return map[string]any{"name": name, "model": model}, true
 }
 
 // accountLoginOf is a login under way (AccountLogin), kept to what is expected; undefined when it is not as expected.

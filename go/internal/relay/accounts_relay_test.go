@@ -76,6 +76,48 @@ func TestCommandsAboutAccountsAreRelayedAndTheirAccountsReachBrowsers(t *testing
 	}
 }
 
+// An API connection reaches browsers with its name and model only, cannot be made the default account, and is named by
+// its name in the operations log; a session is launched with it as with any account (4rtofl/Gasho.Epic#715).
+func TestAnAPIConnectionReachesBrowsersByItsNameAndIsNeverTheDefault(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canManageAccounts": true, "canPickAccount": true,
+		"accounts": map[string]any{"claude": map[string]any{"accounts": []any{
+			map[string]any{"id": "home", "status": "available", "email": "a@example.com", "default": true},
+			map[string]any{"id": "local", "status": "available", "default": false,
+				"api": map[string]any{"name": "手元のモデル", "model": "qwen3-coder", "url": "https://api.example.com", "apiKey": "sk-fake"}},
+		}}}})
+	m := browser.next("machine")["machine"].(map[string]any)
+	got, _ := json.Marshal(m["accounts"])
+	if string(got) != `{"claude":{"accounts":[{"default":true,"email":"a@example.com","id":"home","status":"available"},{"api":{"model":"qwen3-coder","name":"手元のモデル"},"default":false,"id":"local","status":"available"}]}}` {
+		t.Fatalf("accounts: %s", got)
+	}
+
+	browser.send(map[string]any{"type": "account.default.set", "requestId": "a", "machine": machine, "agent": "claude", "account": "local"})
+	if r := browser.next("command.result"); r["requestId"] != "a" || r["result"].(map[string]any)["error"] != "API 接続は、既定のアカウントにできません。" {
+		t.Fatalf("default: %v", r)
+	}
+
+	browser.send(map[string]any{"type": "session.launch", "requestId": "b", "machine": machine, "cwd": "/home/rg", "account": "local"})
+	if e := browser.next("event")["event"].(map[string]any); !strings.Contains(e["summary"].(string), "[account: 手元のモデル (local)]") {
+		t.Fatalf("audit: %v", e)
+	}
+	if launch := daemon.next("session.launch"); launch["account"] != "local" {
+		t.Fatalf("launch: %v", launch)
+	}
+	browser.send(map[string]any{"type": "account.logout", "requestId": "c", "machine": machine, "agent": "claude", "account": "local"})
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "[claude] 手元のモデル (local) (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	daemon.next("account.logout")
+
+	// The default account is set as before.
+	browser.send(map[string]any{"type": "account.default.set", "requestId": "d", "machine": machine, "agent": "claude", "account": "home"})
+	if set := daemon.next("account.default.set"); set["account"] != "home" {
+		t.Fatalf("set: %v", set)
+	}
+}
+
 // The code a browser sends to finish a login is relayed to the working server only: it is written neither in gasho-hub's
 // log nor in the operations log, also when hub.db cannot be written and that is logged (4rtofl/Gasho.Epic#497).
 func TestTheCodeOfALoginReachesNeitherTheLogNorTheOperationsLog(t *testing.T) {
