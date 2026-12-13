@@ -178,6 +178,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.80.0" }
+    },
+    {
+      "id": "work-steps",
+      "name": "作業中の流れを工程ごとに出す",
+      "description": "作業中の Activity を、エージェントが書いた工程の Stepper で出します。工程ごとに、その間に使ったツールの一覧を開いて閉じられます。On のあいだ、gasho-daemon がエージェントの決まりの文に短い段落を足し、工程を書く MCP の道具（set_steps）をつなぎます。「作業中は Activity だけを出し、完了したら AI Response だけを出す」も On のときだけ効きます。",
+      "epic": "4rtofl/Gasho.Epic#702",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.81.0", "daemon": "1.81.0" }
     }
   ],
   "concluded": []
