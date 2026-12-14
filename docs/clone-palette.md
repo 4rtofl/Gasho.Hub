@@ -1,6 +1,6 @@
 # 1 本の入力欄で順に選ぶ clone の画面（protocol）
 
-「リポジトリを clone」を、1 本の入力欄でリポジトリ・置き場所・名前の順に選ぶ形にするため（4rtofl/Gasho.Epic#335、4rtofl/Gasho.Hub#138）、working server の GitHub CLI（gh）で clone できるリポジトリの一覧を返すコマンドを protocol に足しました。Beta 機能 `clone-palette`（[beta-features.md](beta-features.md)）のもので、gasho-daemon は、その機能が有効なときだけ答えます。clone そのものは、今の `repo.clone` と `repo.register` で行います。
+「リポジトリを clone」を、1 本の入力欄でリポジトリ・置き場所・名前の順に選ぶ形にするため（4rtofl/Gasho.Epic#335、4rtofl/Gasho.Hub#138）、working server の GitHub CLI（gh）で clone できるリポジトリの一覧を返すコマンドを protocol に足しました。Beta 機能 `clone-palette`（[beta-features.md](beta-features.md)）として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。clone そのものは、今の `repo.clone` と `repo.register` で行います。
 
 この文書と gasho-hub の実装（`go/internal/relay/check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestTheRepositoriesGhCanCloneAreAskedOfTheWorkingServer`、`check_test.go` の `TestCommands`）が、gasho-hub の中継の正です。
 
@@ -28,7 +28,7 @@ interface CloneableRepo {
 
 | type | フィールド | 意味 |
 |---|---|---|
-| `repo.cloneable` | `requestId`・`machine` | その working server の gh のログインで clone できるリポジトリ（自分の・共同作業者になっている・所属する組織の）を、最後に push された順に最大 300 件。答えは `command.result`（`{ ok: true, cloneable }`、または `{ ok: false, error }`）。gh が無い、ログインしていない、GitHub につなげない、Beta 機能が有効でないときは、理由を書いた `error` で答える |
+| `repo.cloneable` | `requestId`・`machine` | その working server の gh のログインで clone できるリポジトリ（自分の・共同作業者になっている・所属する組織の）を、最後に push された順に最大 300 件。答えは `command.result`（`{ ok: true, cloneable }`、または `{ ok: false, error }`）。gh が無い、ログインしていない、GitHub につなげないときは、理由を書いた `error` で答える |
 
 gasho-daemon は、GitHub の GraphQL API（`gh api graphql` の `viewer.repositories`）を 100 件ずつ、3 ページまで読みます。`gh repo list` は 1 回に 1 つの owner しか出さないため、組織のリポジトリまで 1 つの一覧にするのに GraphQL を使います。
 

@@ -55,3 +55,7 @@ plugin-sdk の `useLaunchSession` で、エージェントに `antigravity` を�
 - 新しい権限はありません。送れるのは権限 `session.launch` を持つプラグインだけで、それを確かめるのはブラウザー（Gasho.Web の plugin-sdk）です
 - gasho-hub はプラグインから来たかを区別せず、本体の画面からの `session.launch` と同じに検証して送ります。`agent: "antigravity"` は、`capabilities` の `agents.antigravity` に `canLaunch` を言わない gasho-daemon には送らずに断ります（知らないエージェントを Claude Code として起動させないため）。Claude Code の既定の `model`・`effort` は付けません
 - 試験は `relay_test.go` の `TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt` と、`manifest_test.go` の api 1.26 の受け付けです
+
+## Antigravity のチャット（`operations` の `chat`）
+
+プラグインの入力欄でモデルと effort を選べるようにするため（4rtofl/Gasho.Epic#649）、gasho-daemon は Antigravity のチャット（`profile: "chat"`）を起動し、`AgentInfo.operations` の Antigravity に `chat` を出します。gasho-hub は `operations` の `chat` を通し、ほかの項目と同じく手を加えずに画面へ流します。Beta 機能 `just-chat-pickers` として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。

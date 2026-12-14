@@ -588,7 +588,7 @@ func (h *Hub) transcriptGet(c *conn, msg map[string]any) {
 		return
 	}
 	rid := h.request(&pendingRequest{kind: transcriptRequest, client: c, machine: orNull(machine), sessionID: orNull(sessionID), repo: undefined, path: undefined})
-	// turns: the page carries the list of the conversation's turns (the Beta feature session-paging).
+	// turns: the page carries the list of the conversation's turns (the paged session screen, docs/session-paging.md).
 	turns := undefined
 	if isTrue(get(msg, "turns")) {
 		turns = true
