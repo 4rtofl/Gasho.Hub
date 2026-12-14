@@ -192,8 +192,8 @@ func TestASessionWithAnAccountIsLaunchedOnlyOnAGashoDaemonThatCanPickIt(t *testi
 		daemon.send(c)
 		return browser.next("machine")["machine"].(map[string]any)
 	}
-	claudeRefused := "この working server では、Claude Code のセッションのアカウントを選べません。gasho-daemon を更新し、Beta 機能「セッションごとに Claude Code のアカウントを選ぶ」を On にしてください。"
-	codexRefused := "この working server では、Codex のセッションのアカウントを選べません。gasho-daemon を更新し、Beta 機能「Codex のセッションごとにアカウントを選ぶ」を On にしてください。"
+	claudeRefused := "この working server では、Claude Code のセッションのアカウントを選べません。gasho-daemon を更新してください。"
+	codexRefused := "この working server では、Codex のセッションのアカウントを選べません。gasho-daemon を更新してください。"
 
 	// Without canPickAccount, a launch, fork or resume with an account is refused; without one, it goes as before.
 	capabilities(nil)
@@ -298,7 +298,7 @@ func TestTheUsageOfEachAccountIsReadAndKeptApart(t *testing.T) {
 
 	// A gasho-daemon that cannot read an account's usage is not asked to: the browser is told why.
 	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "claude", "account": "u2"})
-	if m, u := usage(browser); m["agent"] != "claude" || m["account"] != "u2" || u["error"] != "この working server では、アカウントごとの使用量を読めません。gasho-daemon を更新し、Beta 機能「アカウントごとの使用量」を On にしてください。" {
+	if m, u := usage(browser); m["agent"] != "claude" || m["account"] != "u2" || u["error"] != "この working server では、アカウントごとの使用量を読めません。gasho-daemon を更新してください。" {
 		t.Fatalf("too old: %v", m)
 	}
 

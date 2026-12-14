@@ -2,7 +2,7 @@
 
 PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して文を送る「自動処理」を足しました（4rtofl/Gasho.Epic#251、4rtofl/Gasho.Hub#114）。PR にレビューを頼まれたときの出来事 `reviewRequest`（CLI では `--on review-request`）と、セッションを Claude in Chrome つきで起動する `chrome` は、あとから足しました（4rtofl/Gasho.Epic#730）。自動処理は gasho-daemon が持ち、会話から gasho-daemon の CLI（`gasho-daemon automation`）で作ります。画面は、その一覧と起動の記録を見て、止める・再開するだけです。
 
-どれも Beta 機能 `github-automations`（[beta-features.md](beta-features.md)）のもので、gasho-daemon は、その機能が有効なときだけ GitHub を読んで起動し、一覧を送り、止める・再開と記録の要求に答えます。出来事 `reviewRequest` の自動処理は、さらに Beta 機能 `review-request-automations` も有効なときだけ起動します。有効でないあいだは起動せず、gasho-daemon の `automation.list` の答えの `reviewRequestActive`（`false`）と `gasho-daemon automation list` に、そうと出ます（一覧には残り、画面にも送ります）。
+自動処理は Beta 機能 `github-automations`、出来事 `reviewRequest` と `chrome` は Beta 機能 `review-request-automations`（[beta-features.md](beta-features.md)）として足し、どちらも 2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。
 
 この文書と gasho-hub の実装（`go/internal/relay/automations.go`・`check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead`、`check_test.go` の `TestCommands`）が、gasho-hub の中継の正です。型は Gasho.Daemon の `protocol/schema/protocol.ts` にあり、Gasho.Web の `packages/protocol` は同じ形を写します。
 
@@ -17,7 +17,7 @@ type AutomationTrigger =
   | { type: "checks"; repo: string; conclusion?: "success" | "failure" }
   /** Issue か PR の会話にコメントが付いた（レビューの中のコメントは含まない）。on はそちらのものだけ。 */
   | { type: "comment"; repo: string; on?: "issue" | "pr"; author?: string; body?: string }
-  /** PR にレビューを頼まれた（頼み直されたときも、別の出来事として）。reviewer は頼まれた人の login のものだけ（チームへの依頼は含まない）。"@me" は解決せずに持ち、gasho-daemon が見回りのたびに gh でログインしている人に解決する。author は PR を立てた人。Beta 機能 review-request-automations が有効なときだけ起動する。 */
+  /** PR にレビューを頼まれた（頼み直されたときも、別の出来事として）。reviewer は頼まれた人の login のものだけ（チームへの依頼は含まない）。"@me" は解決せずに持ち、gasho-daemon が見回りのたびに gh でログインしている人に解決する。author は PR を立てた人。 */
   | { type: "reviewRequest"; repo: string; reviewer?: string; author?: string }
   /** 毎日 at（"HH:MM"、working server の時刻）に。days があれば、その曜日だけ。 */
   | { type: "schedule"; at: string; days?: ("sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat")[] };
@@ -102,7 +102,7 @@ interface CommandResult {
 ### gasho-daemon → gasho-hub
 
 - `capabilities` に `canAutomations: true` を足す
-- `{ type: "automations", automations: Automation[] }`：Beta 機能が有効になったとき（つながり直して有効と知らされたときも）と、有効なあいだに一覧が変わるたびに送る（作った・変えた・止めた・消した・起動や見送りをした・GitHub を読めなかった）
+- `{ type: "automations", automations: Automation[] }`：つながったときと、一覧が変わるたびに送る（作った・変えた・止めた・消した・起動や見送りをした・GitHub を読めなかった）
 
 gasho-hub は、受けた一覧を `MachineInfo.automations` に入れ、すべての画面に `machine` を送ります。オブジェクトでないものと、`id`（1〜100 文字）の無いものは外し、ほかはそのまま渡します（`repos` と同じ）。hub.db には書かず、gasho-hub を起動し直すと、gasho-daemon がもう一度送るまでは無くなります。gasho-daemon が外れても、一覧は残します。
 
@@ -115,14 +115,14 @@ gasho-hub は、受けた一覧を `MachineInfo.automations` に入れ、すべ�
 | `automation.set` | `id`（1〜100 文字）・`enabled`（真偽） | 止める（`false`）・再開する（`true`）。gasho-daemon は保存して一覧を送り直してから答える。再開すると、`activeSince` がその時刻になり、止めていた間の出来事では起動しない。操作の記録に、自動処理の名前を残す（`[pause] <名前> (<id>)`、`[resume] …`） |
 | `automation.runs` | `id`（無ければすべて）・`limit`（1〜500 の整数。無ければ 100） | 起動の記録を新しい順に返す（`automationRuns`）。読むだけなので、操作の記録に残さず、gasho-hub の更新を待つあいだも通す |
 
-gasho-daemon は、Beta 機能が有効でないときは、どちらも「自動処理は、Beta 機能「GitHub の出来事で起動する自動処理」が有効なときだけ使えます。」で断ります。知らない `id` も断ります。
+gasho-daemon は、知らない `id` を断ります。
 
 ## gasho-daemon の動き
 
 - 自動処理は state のフォルダーの `automations.json` に、起動の記録は `automation-runs.json`（新しい 500 件）に、処理した出来事とリポジトリごとの読んだ時刻は `automation-events.json` に持つ
-- GitHub は、Beta 機能が有効なあいだ、1 分おきに、自動処理のあるリポジトリごとに `gh api graphql` で読む。読むのは、前に読んだ時刻（無ければ自動処理を作った時刻）の 5 分前から後に更新された Issue と PR（レビュー・コメント）と、開いている PR の head のコミットのチェック。決まった時刻は、同じ 1 分おきに見る
+- GitHub は、1 分おきに、自動処理のあるリポジトリごとに `gh api graphql` で読む。読むのは、前に読んだ時刻（無ければ自動処理を作った時刻）の 5 分前から後に更新された Issue と PR（レビュー・コメント）と、開いている PR の head のコミットのチェック。決まった時刻は、同じ 1 分おきに見る
 - 同じ出来事では、自動処理ごとに 1 度だけ起動する。起動する前に、処理したことを保存する。gasho-daemon を起動し直しても、同じ出来事では起動しない
-- gasho-daemon が止まっていた間（Beta 機能が有効でなかった間も）の出来事は、次に読んだときに処理する。決まった時刻は、過ぎた分のうち最後の 1 回だけ起動する
+- gasho-daemon が止まっていた間の出来事は、次に読んだときに処理する。決まった時刻は、過ぎた分のうち最後の 1 回だけ起動する
 - フォルダーが worktree のときは、登録したリポジトリ（`MachineInfo.repos`）のうち GitHub のリポジトリが同じものの worktree から、PR のブランチを checkout しているものを探す。無ければ worktree を作らずに見送り（`noWorktree`）、記録に残す。fork の PR も見送る
 - 1 日（working server の時刻の 0 時から）に起動するセッションは、すべての自動処理で 20 まで。超えた出来事は見送り（`dailyLimit`）、記録に残す
 - 起動したセッションの名前は `<自動処理の名前> #<番号>`（番号の無い出来事では自動処理の名前）。文は `gasho-daemon session launch` と同じく、セッションが入力を受けられるようになってから送る

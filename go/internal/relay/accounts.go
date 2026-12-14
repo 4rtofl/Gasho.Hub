@@ -133,12 +133,12 @@ func (h *Hub) cannotPickAccount(machine string, cmd map[string]any) string {
 		if can("canPickAccount") {
 			return ""
 		}
-		return "この working server では、Claude Code のセッションのアカウントを選べません。gasho-daemon を更新し、Beta 機能「セッションごとに Claude Code のアカウントを選ぶ」を On にしてください。"
+		return "この working server では、Claude Code のセッションのアカウントを選べません。gasho-daemon を更新してください。"
 	case "codex":
 		if can("canPickCodexAccount") {
 			return ""
 		}
-		return "この working server では、Codex のセッションのアカウントを選べません。gasho-daemon を更新し、Beta 機能「Codex のセッションごとにアカウントを選ぶ」を On にしてください。"
+		return "この working server では、Codex のセッションのアカウントを選べません。gasho-daemon を更新してください。"
 	}
 	return agentNames[agent] + " のセッションでは、アカウントを選べません。"
 }

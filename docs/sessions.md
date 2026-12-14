@@ -52,3 +52,13 @@ gasho-daemon は、セッションのどれかが変わるたびに、一覧を�
 - `work` は一覧の一部として hub.db（`machines.sessions`）にも書かれ、gasho-hub を起動し直しても、gasho-daemon がつなぎ直しても、作業が続いていれば同じ値を送ります。gasho-daemon が切れているあいだに作業が終わって次が始まったときは、前の作業の値が続きます
 - `work` だけを見て送り分けることはありません。`work` が付くのも消えるのも `status` が変わったときなので、`machine.sessions` の差分にも、`machine` の全体にも載ります
 - 前の版の gasho-hub は `work` を送りません。Web 版と GPUI は、`work` が無くても、フックや会話履歴から作業の開始時刻が取れれば経過時間を出します。作業を始めてから書いたトークン数は、`work.outputTokens` が無ければ出しません
+
+## 待ちの知らせ（`awaiting`）
+
+エージェントが `gasho-daemon session wait --for … --then …` で待ちを知らせたターンを、画面が完了にせず、待っている内容を Activity の「いまの様子」に出すため（4rtofl/Gasho.Epic#548）、gasho-daemon は `SessionInfo` に次を載せ、次のターンが始まると消します。Beta 機能 `activity-while-working` として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。
+
+```ts
+awaiting?: { for: string; then: string; at: number }; // 何を待つか・終わったら何をするか・知らせた時刻のミリ秒
+```
+
+gasho-hub は `awaiting` を確かめず、ほかの項目と同じく手を加えずに `machine` と `machine.sessions` で流します。

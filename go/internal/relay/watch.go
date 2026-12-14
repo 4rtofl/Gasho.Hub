@@ -36,8 +36,8 @@ func (h *Hub) transcriptAppend(machine string, msg map[string]any) {
 	})
 }
 
-// transcriptTurn sends a turn of a conversation that began or changed (its title made: the Beta feature
-// session-paging, docs/session-paging.md) to the pages that show the conversation, as transcriptAppend does. A page that
+// transcriptTurn sends a turn of a conversation that began or changed (its title made: the
+// paged session screen, docs/session-paging.md) to the pages that show the conversation, as transcriptAppend does. A page that
 // opens the conversation later reads the turns with its page (transcript.get's turns).
 func (h *Hub) transcriptTurn(machine string, msg map[string]any) {
 	sessionID := get(msg, "sessionId")

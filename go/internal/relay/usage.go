@@ -7,7 +7,7 @@ package relay
 
 import "math"
 
-const accountUsageTooOld = "この working server では、アカウントごとの使用量を読めません。gasho-daemon を更新し、Beta 機能「アカウントごとの使用量」を On にしてください。"
+const accountUsageTooOld = "この working server では、アカウントごとの使用量を読めません。gasho-daemon を更新してください。"
 
 // usageKey is whose usage: an account of an agent of a working server; account "" is the agent's default account.
 type usageKey struct{ machine, agent, account string }

@@ -1513,7 +1513,7 @@ func TestNothingIsSentOnceTheRelayStops(t *testing.T) {
 // A page that says which conversations it shows (transcript.watch) is sent what is added to those only; one that never
 // says it (an older screen) is sent everything, and so is a page connected again (after gasho-hub restarted) until it
 // says it again (4rtofl/Gasho.Hub#56).
-// The Beta feature session-paging (docs/session-paging.md): a waiting input taken back is relayed to a gasho-daemon
+// The paged session screen (docs/session-paging.md): a waiting input taken back is relayed to a gasho-daemon
 // that says it can, and recorded with its text; the list of turns is asked for with a page and comes back in it; a
 // turn that began or changed reaches the pages that show its conversation.
 func TestTheMessagesOfTheSessionPagingAreRelayed(t *testing.T) {
@@ -1585,7 +1585,7 @@ func TestTheMessagesOfTheSessionPagingAreRelayed(t *testing.T) {
 	browser.notSent("transcript.turn")
 }
 
-// The Beta feature clone-palette (docs/clone-palette.md): the repositories a working server's gh can clone are asked
+// The clone palette (docs/clone-palette.md): the repositories a working server's gh can clone are asked
 // of a gasho-daemon that says it can, and not of an older one; the list is not recorded as an operation.
 func TestTheRepositoriesGhCanCloneAreAskedOfTheWorkingServer(t *testing.T) {
 	h := start(t)
