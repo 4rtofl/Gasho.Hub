@@ -1060,6 +1060,20 @@ public static partial class relay
         }
         switch (strOr(v("type")))
         {
+            case "screen.grant" or "screen.revoke":
+                if (!has("sessionId"))
+                {
+                    return "セッションの指定が正しくありません。";
+                }
+                if (str(v("device")) is not string device || device == "" || jsLen(device) > 100)
+                {
+                    return "Senju の指定が正しくありません。";
+                }
+                if (strOr(v("type")) == "screen.grant" && !oneOf(v("level"), screenLevels))
+                {
+                    return "段の指定が正しくありません（view か operate）。";
+                }
+                return "";
             case "session.launch":
                 if (!absolute(v("cwd"), 1024))
                 {

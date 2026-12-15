@@ -43,6 +43,9 @@ public static partial class relay
     /// <summary>The close code of the protocol for a connection that is not allowed.</summary>
     public const websocket.StatusCode CloseUnauthorized = (websocket.StatusCode)4401;
 
+    /// <summary>Closes a gasho-senju's connection while the Beta feature senju is not enabled (docs/senju.md).</summary>
+    public const websocket.StatusCode CloseSenjuDisabled = (websocket.StatusCode)4003;
+
     /// <summary>The plugin API this Gasho server gives (plugins.ts).</summary>
     public const string PluginAPI = plugins.API;
 
@@ -241,6 +244,7 @@ public static partial class relay
             var kept = store.LoadMachines(ctx);
             var h = new Hub(ctx, src);
             h.startBeta();
+            h.startSenju();
             foreach (var m in kept)
             {
                 string id = (string)m["id"]!;
@@ -277,6 +281,7 @@ public static partial class relay
                 m["name"] = name;
                 broadcastMachine(id);
             }
+            senjuRenamed(id, name);
         });
 
         /// <summary>Tells the browsers of the plugin catalog read again.</summary>
@@ -498,6 +503,9 @@ public static partial class relay
         /// <summary>New: the On/Off chosen for the Beta features, read from hub.db (beta.go, 4rtofl/Gasho.Hub#215).
         /// </summary>
         partial void startBeta();
+
+        /// <summary>New: the Senjus hub.db knows, and whether they are taken (senju.go).</summary>
+        partial void startSenju();
 
         /// <summary>New: a working server hub.db keeps, as it is told to browsers while it is offline: its sessions
         /// checked (sessionsOf, sessions.go, 4rtofl/Gasho.Hub#208).</summary>

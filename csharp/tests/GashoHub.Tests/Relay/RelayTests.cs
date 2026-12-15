@@ -81,6 +81,12 @@ sealed class hubT : IAsyncDisposable
         return (d.ID, $"gasho_device={d.ID}.{token}");
     }
 
+    /// <summary>http://127.0.0.1:port of the server.</summary>
+    internal string URL => server.URL;
+
+    /// <summary>A pairing code, issued as the command line issues one.</summary>
+    internal string code() => store.CreatePairingCode(App.DB, "cli", relay.now()).Code;
+
     internal async Task<peer> dial(string path, string? cookie = null)
     {
         var c = TestServer.Client();

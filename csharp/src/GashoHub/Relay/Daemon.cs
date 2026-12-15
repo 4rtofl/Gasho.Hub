@@ -379,6 +379,8 @@ public static partial class relay
             }
             c.machine = d.ID;
             daemons[d.ID] = c;
+            // What was recorded of the person's leave for the screens of Senjus lasts while one connection does.
+            forgetScreenMachine(d.ID);
             // Said again by its capabilities.
             forgetFollowsHub(d.ID);
             if (!machines.TryGetValue(d.ID, out var m))
@@ -423,6 +425,7 @@ public static partial class relay
             }
             daemons.Remove(id);
             forgetFollowsHub(id);
+            forgetScreenMachine(id);
             if (machines.TryGetValue(id, out var m))
             {
                 m["connected"] = false;

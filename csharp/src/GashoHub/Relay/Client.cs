@@ -36,6 +36,7 @@ public static partial class relay
         "worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
         "account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs", "automation.create",
         "automation.edit", "automation.remove", "automation.run", "automation.chat",
+        "screen.grant", "screen.revoke",
     ];
 
     internal enum requestKind
@@ -194,7 +195,8 @@ public static partial class relay
                 ("heartbeat", true),
                 ("memory", memory),
                 ("usage", usage),
-                ("beta", beta)));
+                ("beta", beta),
+                ("senju", senjuSnapshot())));
             clients.Add(c);
         }
 
@@ -820,6 +822,7 @@ public static partial class relay
                 kept("events", () => store.AddEvent(ctx, @event));
                 broadcast(new Dictionary<string, object?> { ["type"] = "event", ["event"] = @event });
             }
+            recordScreenOperation(daemon, machineID, cmd);
             string rid = newID();
             var pc = new pendingCommand { seq = nextSeq(), client = c, clientRequestID = clientRequestID, machine = machine, kind = t };
             var @out = clone(cmd);
@@ -984,6 +987,15 @@ public static partial class relay
                 }
                 case "permission.answer":
                     return answerSummary(cmd, permissionRequest(machine, v("sessionId"), v("permissionId")));
+                case "screen.grant" or "screen.revoke":
+                {
+                    string device = s("device");
+                    if (senjus.TryGetValue(device, out var x))
+                    {
+                        device = x.name;
+                    }
+                    return join(s("sessionId"), device, s("level"));
+                }
                 case "session.resume":
                     return join(s("sessionId"), sessionAccountSummary(machine, "", cmd));
                 case "session.wake":
@@ -1108,6 +1120,16 @@ public static partial class relay
             }
             switch (t)
             {
+                case "screen.grant" or "screen.revoke":
+                    if (!senjus.ContainsKey(strOr(cmd.GetValueOrDefault("device"))))
+                    {
+                        return "この Senju は登録されていません。";
+                    }
+                    if (known && daemons.TryGetValue(machine, out var told) && !told.senjuTold)
+                    {
+                        return "この working server の gasho-daemon は、Senju の画面の許可を扱えません。Beta 機能「Senju」を On にして、gasho-daemon を更新してください。";
+                    }
+                    return "";
                 case "daemon.update":
                 {
                     var update = mf("update");
@@ -1320,7 +1342,7 @@ public static partial class relay
         /// browsers.</summary>
         void checkRevocations()
         {
-            var ids = new List<string>(order);
+            var ids = new List<string>(order.Concat(senjuOrder));
             foreach (var c in clients)
             {
                 if (!ids.Contains(c.device))
@@ -1338,9 +1360,11 @@ public static partial class relay
         {
             foreach (string id in ids)
             {
+                senjuRevoked(id);
                 if (daemons.Remove(id, out var d))
                 {
                     forgetFollowsHub(id);
+                    forgetScreenMachine(id);
                     if (daemonConns.Contains(d))
                     {
                         close(d, CloseInvalidCredentials, "registration revoked");

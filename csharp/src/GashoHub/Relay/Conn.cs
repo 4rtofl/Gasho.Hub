@@ -21,9 +21,9 @@ using Microsoft.AspNetCore.Http;
 
 public static partial class relay
 {
-    /// <summary>One connection: a working server's gasho-daemon or a browser. What a feature keeps of a connection it
-    /// declares in its own file (conn is partial). Its machine is the event loop's; its queue is shared with its writer.
-    /// </summary>
+    /// <summary>One connection: a working server's gasho-daemon, a browser or a gasho-senju. What a feature keeps of a
+    /// connection it declares in its own file (conn is partial). Its machine is the event loop's; its queue is shared
+    /// with its writer.</summary>
     internal sealed partial class conn(Hub h, websocket.Conn ws, bool daemon)
     {
         internal readonly Hub h = h;
@@ -181,7 +181,7 @@ public static partial class relay
         /// <summary>Runs a connection that package ws took (ws.Serve).</summary>
         public async Task Serve(websocket.Conn socket, ws.Kind kind, HttpRequest r, CancellationToken ct)
         {
-            var c = new conn(this, socket, kind == ws.Daemon);
+            var c = new conn(this, socket, kind == ws.Daemon) { senju = kind == ws.Senju };
             if (kind == ws.Client)
             {
                 store.Device? device = null;
@@ -215,6 +215,10 @@ public static partial class relay
             {
                 enqueue(() => daemonConns.Add(c));
             }
+            else if (c.senju)
+            {
+                enqueue(() => senjuConns.Add(c));
+            }
             else
             {
                 enqueue(() => onClientConnect(c));
@@ -240,6 +244,10 @@ public static partial class relay
                 {
                     enqueue(() => onDaemonMessage(c, msg, raw));
                 }
+                else if (c.senju)
+                {
+                    enqueue(() => onSenjuMessage(c, msg));
+                }
                 else
                 {
                     enqueue(() => onClientMessage(c, msg));
@@ -248,6 +256,10 @@ public static partial class relay
             if (c.daemon)
             {
                 enqueue(() => onDaemonClose(c));
+            }
+            else if (c.senju)
+            {
+                enqueue(() => onSenjuClose(c));
             }
             else
             {
