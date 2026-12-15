@@ -17,6 +17,10 @@ public static partial class relay
 {
     internal const string noAnswer = "working server から応答がありません。";
 
+    internal static Dictionary<string, object?> failed(string e) => new() { ["ok"] = false, ["error"] = e };
+
+    internal static Dictionary<string, object?> succeeded() => new() { ["ok"] = true };
+
     /// <summary>How long a command waits for its working server's result.</summary>
     internal static TimeSpan commandTimeout(string t) => t switch
     {
@@ -185,6 +189,9 @@ public static partial class relay
 
         // ---- helpers ----
 
+        internal void serverResult(conn c, object? requestID, object? result) =>
+            send(c, new Dictionary<string, object?> { ["type"] = "server.result", ["requestId"] = requestID, ["result"] = result });
+
         /// <summary>A session of a working server, as it last told it; undefined when there is none.</summary>
         internal object? session(string machine, object? sessionID)
         {
@@ -236,6 +243,10 @@ public static partial class relay
 
         /// <summary>serverInfo: the release channel (channel.go, 4rtofl/Gasho.Hub#215).</summary>
         partial void serverInfoChannel(Dictionary<string, object?> info);
+
+        /// <summary>features: what a page says of itself for the Beta features (betaSaid, beta.go, 4rtofl/Gasho.Hub#215).
+        /// </summary>
+        partial void betaSaid(conn c, Dictionary<string, object?> msg);
 
         /// <summary>serverInfo: the writes to hub.db that fail (dbWriteFailed, writes.go, 4rtofl/Gasho.Hub#208).
         /// </summary>
