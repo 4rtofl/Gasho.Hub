@@ -106,9 +106,7 @@ scenario("cli.test.ts:107", "pair issues a code the Gasho server takes once; dev
 scenario("cli.test.ts:127", "version prints the version alone (an update compares it), and an unknown command the usage", async (s) => {
   const hub = await s.hub({ start: false });
   s.cli(hub, ["version"]);
-  const unknown = hub.cli(["sart"]);
-  // What the usage says differs between the two (differences.md): its form is compared.
-  s.fact("unknown command", { code: unknown.status, stdout: unknown.stdout, usage: unknown.stderr.startsWith("usage:") });
+  s.cli(hub, ["sart"]);
 });
 
 scenario("cli.test.ts:190", "start serves on its port until SIGTERM, which ends it with 0", async (s) => {

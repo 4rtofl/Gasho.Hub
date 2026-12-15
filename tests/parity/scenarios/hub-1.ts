@@ -6,7 +6,7 @@
 // file drives the Hub class in its process; these drive a running Gasho server from outside, with the same messages.
 // What it did with the store or the Hub directly is done the way a person does it: HTTP (/api/devices), the command
 // line (revoke), or starting the server again.
-import { machineUpdate, result, serverResult, session, setup, sleep, within } from "../lib/fixtures.ts";
+import { machineUpdate, result, serverResult, session, setup, within } from "../lib/fixtures.ts";
 import { scenario } from "../lib/scenario.ts";
 
 scenario("hub.test.ts:53", "a daemon with a wrong token, or with a browser's id, is closed", async (s) => {
@@ -449,9 +449,9 @@ async function launching(s: Parameters<Parameters<typeof scenario>[2]>[0]) {
   const { hub, m, b } = await setup(s);
   const connect = async (n: number) => {
     const d = await s.daemon(hub, m, { version: "0.36.4", name: `daemon-${n}` });
-    d.send({ type: "capabilities", canLaunch: true, folders: [], agents: { codex: { status: "available", version: "0.170.0", canLaunch: true } } });
     const c = await s.client(hub, b, { name: `browser-${n}` });
-    await sleep(100);
+    d.send({ type: "capabilities", canLaunch: true, folders: [], agents: { codex: { status: "available", version: "0.170.0", canLaunch: true } } });
+    await c.next((x) => x.type === "machine" && (x.machine as { agents?: unknown }).agents !== undefined);
     const launched = async (requestId: string, extra: Record<string, unknown> = {}) => {
       c.send({ type: "session.launch", requestId, machine: m.id, cwd: "/w", ...extra });
       await d.next("session.launch");

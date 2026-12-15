@@ -62,7 +62,7 @@ scenario("relay/staging_test.go:24", "the staging stage is told when a person la
 
   // The sessions of a working server gone are not at work here.
   d.close();
-  await c.next("machine");
+  await c.next((x) => x.type === "machine" && (x.machine as { connected?: boolean }).connected === false);
   await idle(s, hub);
   await s.http(hub, "HEAD", "/staging/idle");
 });

@@ -103,6 +103,7 @@ scenario("hub.test.ts:881", "a gasho-daemon that does not list its features gets
     await s.settle(300);
     older.close();
     await older.closed;
+    await machineUpdate(c, (x) => x.connected === false);
   }
 });
 
@@ -158,10 +159,10 @@ scenario("hub.test.ts:953", "a turn Claude Code began by itself is notified only
   hook("UserPromptSubmit", 20_000, task);
   hook("Stop", 21_000, { summary: "finished" });
   hook("Notification", 81_000, { notificationType: "idle_prompt" });
-  await s.settle(300);
+  await c.next((x) => x.type === "event" && (x.event as { at?: number }).at === 81_000);
   // Once it is read, the next turn of its own is.
   c.send({ type: "notification.read", ids: [(first.notification as { id: string }).id] });
-  await s.settle(300);
+  await c.next("notification.read");
   hook("UserPromptSubmit", 100_000, task);
   hook("Stop", 101_000, { summary: "finished again" });
   await c.next("notification");

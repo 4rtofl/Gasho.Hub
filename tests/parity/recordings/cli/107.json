@@ -1,0 +1,130 @@
+{
+  "parties": {
+    "cli": [
+      {
+        "args": [
+          "devices"
+        ],
+        "code": 0,
+        "stderr": "",
+        "stdout": "<uuid-1>  machine  ubuntu  (last seen: never)\n<uuid-2>  machine  mac  (last seen: never)\n"
+      },
+      {
+        "args": [
+          "revoke",
+          "<uuid-2>"
+        ],
+        "code": 0,
+        "stderr": "",
+        "stdout": "revoked <uuid-2>\n"
+      },
+      {
+        "args": [
+          "revoke",
+          "<uuid-2>"
+        ],
+        "code": 0,
+        "stderr": "",
+        "stdout": "no active device <uuid-2>\n"
+      },
+      {
+        "args": [
+          "revoke"
+        ],
+        "code": 2,
+        "stderr": "usage:\n  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user\n                             service on Linux, a launchd agent on macOS), taking over from the version installed;\n                             install.sh runs it\n  gasho-hub start            start the Gasho server\n  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)\n  gasho-hub devices          list registered browsers and working servers\n  gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)\n  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id\n  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)\n  gasho-hub plugin list                  list the installed plugins\n  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it\n  gasho-hub service install  write the file that keeps the installed version running again, and restart it\n  gasho-hub service print    print the file that keeps the Gasho server running\n  gasho-hub service use <version>   switch to another version, on trial as an update is\n  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok\n  gasho-hub version          print the version\nThe running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of\nGashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in\nhub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).\n",
+        "stdout": ""
+      }
+    ],
+    "facts": [
+      {
+        "pair": {
+          "lines": [
+            "registration code: <code>",
+            "valid until <time> (single use)",
+            "- browser: open the screen (gasho-web, http://<this server>:7740) and enter the code",
+            "- working server: curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh -s -- --server http://<this server>:7742 --code <code>",
+            ""
+          ],
+          "stderr": ""
+        }
+      }
+    ],
+    "http": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-cli>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<token-1>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-cli>",
+            "kind": "machine",
+            "name": "again"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "error": "the code is wrong, used or expired"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 400
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "mac"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "mac",
+            "token": "<machine-token:mac>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "cli.test.ts:107",
+  "title": "pair issues a code the Gasho server takes once; devices lists the registrations, and revoke takes one off"
+}

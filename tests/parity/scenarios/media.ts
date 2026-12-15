@@ -57,6 +57,8 @@ async function start(s: Scene) {
   const { hub, m, b } = await setup(s);
   const d = await s.daemon(hub, m, { version: "0.18.0", ignore: ["plugins"] });
   const w = workingServer(d);
+  // A scenario that fails before it stops the working server still lets the test's process end.
+  s.onDispose(w.stop);
   const url = (file = FILE, session = "s1") => `/media/${m.id}/${session}?path=${encodeURIComponent(file)}`;
   const get = (headers: Record<string, string> = {}, file?: string) => s.http(hub, "GET", url(file), { headers: { cookie: b.cookie, ...headers } });
   return { hub, m, b, w, url, get };
@@ -135,11 +137,48 @@ scenario("media.test.ts:147", "what the working server cannot give is answered w
   await s.http(hub, "GET", `/media/other-machine/s1?path=${encodeURIComponent(FILE)}`, { headers: { cookie: b.cookie } });
   await get({}, "relative.png");
   await get({}, "");
-  w.answer((m) => ({ type: "media", requestId: m.requestId, media: { mime: "text/html", size: 4, mtime: 1, offset: m.offset, data: "" } }));
+  // Any well-formed type is taken (media.test.ts:108); one that is not is a wrong answer.
+  w.answer((m) => ({ type: "media", requestId: m.requestId, media: { mime: "application", size: 4, mtime: 1, offset: m.offset, data: "UE5HIQ==" } }));
   await get();
   w.answer((m) => ({ type: "media", requestId: m.requestId, error: "読めません。" }));
   await get();
   w.answer(undefined);
+  await w.stop();
+});
+
+// From go/internal/media/media_test.go (4rtofl/Gasho.Epic#73): the files Claude sent that are not images or videos.
+scenario("media/media_test.go:108", "an image or a video is shown, and saved with download=1; any other file is always saved, HTML too", async (s) => {
+  const { hub, b, w, url } = await start(s);
+  let typed: [string, Buffer] = ["image/png", Buffer.from("png")];
+  w.answer((m) => {
+    const [mime, bytes] = typed;
+    const data = bytes.subarray(m.offset, m.offset + m.length).toString("base64");
+    return { type: "media", requestId: m.requestId, media: { mime, size: bytes.length, mtime: 1_700_000_000_000, offset: m.offset, data } };
+  });
+  const big = Buffer.alloc(MAX_MEDIA_PART * 2 + 48);
+  for (let i = 0; i < big.length; i++) big[i] = "0123456789abcdef".charCodeAt(i % 16);
+  const files: [string, string, string, Buffer][] = [
+    ["/tmp/a.png", "image/png", "", Buffer.from("png")],
+    ["/tmp/v.mp4", "video/mp4", "", Buffer.from("mp4")],
+    ["/tmp/a.png", "image/png", "1", Buffer.from("png")],
+    ["/tmp/v.mp4", "video/mp4", "1", Buffer.from("mp4")],
+    ["/tmp/写真 1.png", "image/png", "1", Buffer.from("png")],
+    ["/tmp/a.png", "image/png", "0", Buffer.from("png")],
+    ["/tmp/資料 一覧.zip", "application/octet-stream", "", big],
+    ["/tmp/report.pdf", "application/octet-stream", "", Buffer.from("%PDF-1.7")],
+    ["/tmp/a b.csv", "application/octet-stream", "", Buffer.from("a,b\n1,2\n")],
+    // A working server that still gives a type of its own: HTML is saved, not run.
+    ["/tmp/x.html", "text/html", "", Buffer.from("<script>alert(1)</script>")],
+    ["/tmp/x.html", "application/octet-stream", "1", Buffer.from("<p>")],
+    // An SVG keeps its own policy, shown or saved.
+    ["/tmp/a.svg", "image/svg+xml", "", Buffer.from("<svg/>")],
+    ["/tmp/a.svg", "image/svg+xml", "1", Buffer.from("<svg/>")],
+  ];
+  for (const [file, mime, download, bytes] of files) {
+    typed = [mime, bytes];
+    const res = await s.http(hub, "GET", `${url(file)}${download ? `&download=${download}` : ""}`, { headers: { cookie: b.cookie } });
+    if (bytes.length > 2000) s.fact(`${file}: as many bytes as the file`, (res.body as { bytes?: number }).bytes === bytes.length);
+  }
   await w.stop();
 });
 

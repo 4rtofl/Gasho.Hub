@@ -119,6 +119,7 @@ scenario("plugins.test.ts:119", "the registry reads plugin folders, copies each 
   // A link is a plugin being developed.
   fs.rmSync(folder, { recursive: true });
   const devDir = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-parity-dev-"));
+  s.onDispose(async () => fs.rmSync(devDir, { recursive: true, force: true }));
   s.secret(devDir, "<dev-dir>");
   const dev = writePlugin(devDir);
   fs.symlinkSync(dev, path.join(pluginsDir(hub), "hello"));
@@ -126,7 +127,6 @@ scenario("plugins.test.ts:119", "the registry reads plugin folders, copies each 
   // A broken link is shown, so that it can be removed.
   fs.symlinkSync(path.join(hub.dir, "nowhere"), path.join(pluginsDir(hub), "gone"));
   await pluginsMsg(c, (p) => p.length === 2);
-  fs.rmSync(devDir, { recursive: true });
 });
 
 scenario("plugins.test.ts:184", "a method's timeoutSeconds with a fraction goes to gasho-daemon as whole milliseconds", async (s) => {

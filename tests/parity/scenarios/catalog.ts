@@ -263,6 +263,7 @@ scenario("catalog.test.ts:374", "a release that is not what the catalog says, or
 scenario("catalog.test.ts:394", "a plugin being developed (a link) is not updated from the catalog, and removing it removes only the link", async (s) => {
   const two = release("2.0.0");
   const src = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-parity-dev-"));
+  s.onDispose(async () => fs.rmSync(src, { recursive: true, force: true }));
   s.secret(src, "<dev-dir>");
   fs.writeFileSync(path.join(src, "web.js"), 'export default { v: "1.0.0" }');
   fs.writeFileSync(path.join(src, "daemon.js"), "export default { methods: {} }");
@@ -275,5 +276,4 @@ scenario("catalog.test.ts:394", "a plugin being developed (a link) is not update
   await result(c, "r1");
   s.fact("plugins folder", fs.readdirSync(w.pluginsDir));
   s.fact("the developed folder stays", fs.readdirSync(src).sort());
-  fs.rmSync(src, { recursive: true });
 });

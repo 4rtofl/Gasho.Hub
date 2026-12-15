@@ -64,6 +64,8 @@ scenario("relay/headings_test.go:57", "the headings of the worktrees are told to
 scenario("relay/headings_test.go:147", "a worktree of a heading removed is in none, and none is kept as none", async (s) => {
   const { hub, m, b } = await setup(s);
   const pc = await s.client(hub, b, { name: "browser:pc" });
+  const d = await s.daemon(hub, m, { version: "1.24.0" });
+  await pc.next("machine");
   const phone = await s.client(hub, b, { name: "browser:phone" });
   for (const [path, into] of [["/w/a", "in-progress"], ["/w/b", "in-progress"], ["/w/c", "in-review"]]) {
     pc.send({ type: "worktree.place", requestId: path, machine: m.id, path, heading: into });
@@ -78,6 +80,8 @@ scenario("relay/headings_test.go:147", "a worktree of a heading removed is in no
   await serverResult(pc, "s");
   await phone.next((x) => x.type === "machine" && !(x.machine as { worktreeHeadings?: object }).worktreeHeadings);
   await s.settle();
+  d.close();
+  await d.closed;
 
   // None is kept as none, not taken for never changed.
   await hub.restart();
@@ -94,6 +98,8 @@ scenario("relay/headings_test.go:229", "what the plugin Worktree Status writes i
   const m = await s.machine(hub, "ubuntu");
   const b = await s.browser(hub, "iPhone");
   const pc = await s.client(hub, b, { name: "browser:pc" });
+  await s.daemon(hub, m, { version: "1.24.0" });
+  await pc.next("machine");
   const phone = await s.client(hub, b, { name: "browser:phone" });
   const shared = async (rid: string, key: string, value: unknown) => {
     pc.send({ type: "plugin.shared", requestId: rid, plugin: "worktree-status", key, value });
