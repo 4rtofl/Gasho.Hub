@@ -100,6 +100,7 @@ interface TurnTitle {
 形は同じで、中身が agent の作りで変わるのは次の所です。gasho-hub はどれも区別せずに流します。
 
 - 作業の終わり：Claude Code は Stop の hook で、Codex と Antigravity は gasho-daemon がその作業の終わりを受けたときに、見出しを作る
+- 見出し：Codex と Antigravity のやりとりも、Claude Code と同じく、回答の 1 行目の ✅・⏳・❓ か、Claude Code の Haiku で作る（`by` は `mark` か `haiku`）。Claude Code が無いマシンでは、印の無いやりとりに見出しが付かない
 - `queuedInputs`：Claude Code は、作業中に打ち込めない入力を待たせる。Codex は、作業中に送った入力をすべて待たせ、作業が終わってから新しい指示として送る（`next: true`）。Antigravity は作業中でも送れるので、待たせるのは、エージェントが起き上がるまでとモデルの切り替えのあいだに送ったものだけ。どれも、まだ送り始めていない入力は `session.cancelInput` で取り消せる
 - `queued`：Claude Code と Antigravity の、作業中に送って作業の途中で受け取った指示に付く。Codex は作業中に送った指示を作業のあとに送るので、付かない
 - `stopBlocked`：Claude Code の Stop の hook だけ
