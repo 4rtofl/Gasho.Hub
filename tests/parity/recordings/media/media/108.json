@@ -1,0 +1,1000 @@
+{
+  "parties": {
+    "daemon:ubuntu": [
+      {
+        "out": {
+          "daemonVersion": "0.18.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/a.png",
+          "requestId": "<uuid-2>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-2>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 3,
+          "offset": 0,
+          "path": "/tmp/a.png",
+          "requestId": "<uuid-3>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<3 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-3>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/v.mp4",
+          "requestId": "<uuid-4>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "video/mp4",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-4>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 3,
+          "offset": 0,
+          "path": "/tmp/v.mp4",
+          "requestId": "<uuid-5>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<3 bytes>",
+            "mime": "video/mp4",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-5>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/a.png",
+          "requestId": "<uuid-6>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-6>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 3,
+          "offset": 0,
+          "path": "/tmp/a.png",
+          "requestId": "<uuid-7>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<3 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-7>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/v.mp4",
+          "requestId": "<uuid-8>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "video/mp4",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-8>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 3,
+          "offset": 0,
+          "path": "/tmp/v.mp4",
+          "requestId": "<uuid-9>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<3 bytes>",
+            "mime": "video/mp4",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-9>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/写真 1.png",
+          "requestId": "<uuid-10>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-10>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 3,
+          "offset": 0,
+          "path": "/tmp/写真 1.png",
+          "requestId": "<uuid-11>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<3 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-11>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/a.png",
+          "requestId": "<uuid-12>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-12>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 3,
+          "offset": 0,
+          "path": "/tmp/a.png",
+          "requestId": "<uuid-13>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<3 bytes>",
+            "mime": "image/png",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-13>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/資料 一覧.zip",
+          "requestId": "<uuid-14>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 2097200
+          },
+          "requestId": "<uuid-14>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 1048576,
+          "offset": 0,
+          "path": "/tmp/資料 一覧.zip",
+          "requestId": "<uuid-15>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<1048576 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 2097200
+          },
+          "requestId": "<uuid-15>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 1048576,
+          "offset": 1048576,
+          "path": "/tmp/資料 一覧.zip",
+          "requestId": "<uuid-16>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<1048576 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 1048576,
+            "size": 2097200
+          },
+          "requestId": "<uuid-16>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 48,
+          "offset": 2097152,
+          "path": "/tmp/資料 一覧.zip",
+          "requestId": "<uuid-17>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<48 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 2097152,
+            "size": 2097200
+          },
+          "requestId": "<uuid-17>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/report.pdf",
+          "requestId": "<uuid-18>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 8
+          },
+          "requestId": "<uuid-18>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 8,
+          "offset": 0,
+          "path": "/tmp/report.pdf",
+          "requestId": "<uuid-19>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<8 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 8
+          },
+          "requestId": "<uuid-19>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/a b.csv",
+          "requestId": "<uuid-20>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 8
+          },
+          "requestId": "<uuid-20>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 8,
+          "offset": 0,
+          "path": "/tmp/a b.csv",
+          "requestId": "<uuid-21>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<8 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 8
+          },
+          "requestId": "<uuid-21>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/x.html",
+          "requestId": "<uuid-22>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "text/html",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 25
+          },
+          "requestId": "<uuid-22>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 25,
+          "offset": 0,
+          "path": "/tmp/x.html",
+          "requestId": "<uuid-23>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<25 bytes>",
+            "mime": "text/html",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 25
+          },
+          "requestId": "<uuid-23>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/x.html",
+          "requestId": "<uuid-24>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-24>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 3,
+          "offset": 0,
+          "path": "/tmp/x.html",
+          "requestId": "<uuid-25>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<3 bytes>",
+            "mime": "application/octet-stream",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 3
+          },
+          "requestId": "<uuid-25>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/a.svg",
+          "requestId": "<uuid-26>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/svg+xml",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 6
+          },
+          "requestId": "<uuid-26>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 6,
+          "offset": 0,
+          "path": "/tmp/a.svg",
+          "requestId": "<uuid-27>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<6 bytes>",
+            "mime": "image/svg+xml",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 6
+          },
+          "requestId": "<uuid-27>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 0,
+          "offset": 0,
+          "path": "/tmp/a.svg",
+          "requestId": "<uuid-28>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<0 bytes>",
+            "mime": "image/svg+xml",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 6
+          },
+          "requestId": "<uuid-28>",
+          "type": "media"
+        }
+      },
+      {
+        "in": {
+          "length": 6,
+          "offset": 0,
+          "path": "/tmp/a.svg",
+          "requestId": "<uuid-29>",
+          "sessionId": "s1",
+          "type": "media.get"
+        }
+      },
+      {
+        "out": {
+          "media": {
+            "data": "<6 bytes>",
+            "mime": "image/svg+xml",
+            "mtime": "<time>",
+            "offset": 0,
+            "size": 6
+          },
+          "requestId": "<uuid-29>",
+          "type": "media"
+        }
+      }
+    ],
+    "facts": [
+      {
+        "/tmp/資料 一覧.zip: as many bytes as the file": true
+      }
+    ],
+    "http": [
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fa.png"
+        },
+        "res": {
+          "body": "png",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "inline; filename*=UTF-8''a.png",
+            "content-type": "image/png",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fv.mp4"
+        },
+        "res": {
+          "body": "mp4",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "inline; filename*=UTF-8''v.mp4",
+            "content-type": "video/mp4",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fa.png&download=1"
+        },
+        "res": {
+          "body": "png",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''a.png",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "content-type": "application/octet-stream",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fv.mp4&download=1"
+        },
+        "res": {
+          "body": "mp4",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''v.mp4",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "content-type": "application/octet-stream",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2F%E5%86%99%E7%9C%9F%201.png&download=1"
+        },
+        "res": {
+          "body": "png",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''%E5%86%99%E7%9C%9F%201.png",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "content-type": "application/octet-stream",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fa.png&download=0"
+        },
+        "res": {
+          "body": "png",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "inline; filename*=UTF-8''a.png",
+            "content-type": "image/png",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2F%E8%B3%87%E6%96%99%20%E4%B8%80%E8%A6%A7.zip"
+        },
+        "res": {
+          "body": {
+            "bytes": 2097200
+          },
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''%E8%B3%87%E6%96%99%20%E4%B8%80%E8%A6%A7.zip",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "content-type": "application/octet-stream",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Freport.pdf"
+        },
+        "res": {
+          "body": "%PDF-1.7",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''report.pdf",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "content-type": "application/octet-stream",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fa%20b.csv"
+        },
+        "res": {
+          "body": "a,b\n1,2\n",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''a%20b.csv",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "content-type": "application/octet-stream",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fx.html"
+        },
+        "res": {
+          "body": "<script>alert(1)</script>",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''x.html",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "content-type": "text/html",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fx.html&download=1"
+        },
+        "res": {
+          "body": "<p>",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''x.html",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "content-type": "application/octet-stream",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fa.svg"
+        },
+        "res": {
+          "body": "<svg/>",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "inline; filename*=UTF-8''a.svg",
+            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            "content-type": "image/svg+xml",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/media/<uuid-1>/s1?path=%2Ftmp%2Fa.svg&download=1"
+        },
+        "res": {
+          "body": "<svg/>",
+          "headers": {
+            "accept-ranges": "bytes",
+            "cache-control": "private, no-cache",
+            "content-disposition": "attachment; filename*=UTF-8''a.svg",
+            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            "content-type": "application/octet-stream",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 200
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-30>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-30>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "media/media_test.go:108",
+  "title": "an image or a video is shown, and saved with download=1; any other file is always saved, HTML too"
+}

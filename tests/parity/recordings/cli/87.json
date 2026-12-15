@@ -1,0 +1,118 @@
+{
+  "parties": {
+    "cli": [
+      {
+        "args": [
+          "plugin",
+          "add",
+          "<dir-1>/empty"
+        ],
+        "code": 1,
+        "stderr": "<dir-1>/empty: gasho-plugin.json がありません。\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "add"
+        ],
+        "code": 1,
+        "stderr": "usage:\n  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user\n                             service on Linux, a launchd agent on macOS), taking over from the version installed;\n                             install.sh runs it\n  gasho-hub start            start the Gasho server\n  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)\n  gasho-hub devices          list registered browsers and working servers\n  gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)\n  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id\n  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)\n  gasho-hub plugin list                  list the installed plugins\n  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it\n  gasho-hub service install  write the file that keeps the installed version running again, and restart it\n  gasho-hub service print    print the file that keeps the Gasho server running\n  gasho-hub service use <version>   switch to another version, on trial as an update is\n  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok\n  gasho-hub version          print the version\nThe running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of\nGashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in\nhub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "add",
+          "--link"
+        ],
+        "code": 1,
+        "stderr": "usage:\n  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user\n                             service on Linux, a launchd agent on macOS), taking over from the version installed;\n                             install.sh runs it\n  gasho-hub start            start the Gasho server\n  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)\n  gasho-hub devices          list registered browsers and working servers\n  gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)\n  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id\n  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)\n  gasho-hub plugin list                  list the installed plugins\n  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it\n  gasho-hub service install  write the file that keeps the installed version running again, and restart it\n  gasho-hub service print    print the file that keeps the Gasho server running\n  gasho-hub service use <version>   switch to another version, on trial as an update is\n  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok\n  gasho-hub version          print the version\nThe running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of\nGashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in\nhub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "add",
+          "<dir-1>/nowhere"
+        ],
+        "code": 1,
+        "stderr": "<dir-1>/nowhere: ENOENT: no such file or directory, scandir '<dir-1>/nowhere'\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "add",
+          "<dir-1>/wrong"
+        ],
+        "code": 1,
+        "stderr": "<dir-1>/wrong: version は 1.2.0 の形で書いてください。\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "remove",
+          "../hub.db"
+        ],
+        "code": 1,
+        "stderr": "usage:\n  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user\n                             service on Linux, a launchd agent on macOS), taking over from the version installed;\n                             install.sh runs it\n  gasho-hub start            start the Gasho server\n  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)\n  gasho-hub devices          list registered browsers and working servers\n  gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)\n  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id\n  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)\n  gasho-hub plugin list                  list the installed plugins\n  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it\n  gasho-hub service install  write the file that keeps the installed version running again, and restart it\n  gasho-hub service print    print the file that keeps the Gasho server running\n  gasho-hub service use <version>   switch to another version, on trial as an update is\n  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok\n  gasho-hub version          print the version\nThe running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of\nGashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in\nhub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "remove",
+          ".hidden"
+        ],
+        "code": 1,
+        "stderr": "usage:\n  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user\n                             service on Linux, a launchd agent on macOS), taking over from the version installed;\n                             install.sh runs it\n  gasho-hub start            start the Gasho server\n  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)\n  gasho-hub devices          list registered browsers and working servers\n  gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)\n  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id\n  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)\n  gasho-hub plugin list                  list the installed plugins\n  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it\n  gasho-hub service install  write the file that keeps the installed version running again, and restart it\n  gasho-hub service print    print the file that keeps the Gasho server running\n  gasho-hub service use <version>   switch to another version, on trial as an update is\n  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok\n  gasho-hub version          print the version\nThe running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of\nGashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in\nhub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "remove"
+        ],
+        "code": 1,
+        "stderr": "usage:\n  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user\n                             service on Linux, a launchd agent on macOS), taking over from the version installed;\n                             install.sh runs it\n  gasho-hub start            start the Gasho server\n  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)\n  gasho-hub devices          list registered browsers and working servers\n  gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)\n  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id\n  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)\n  gasho-hub plugin list                  list the installed plugins\n  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it\n  gasho-hub service install  write the file that keeps the installed version running again, and restart it\n  gasho-hub service print    print the file that keeps the Gasho server running\n  gasho-hub service use <version>   switch to another version, on trial as an update is\n  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok\n  gasho-hub version          print the version\nThe running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of\nGashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in\nhub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "remove",
+          "nothing"
+        ],
+        "code": 1,
+        "stderr": "no plugin nothing in <dir-1>/plugins\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin"
+        ],
+        "code": 1,
+        "stderr": "usage:\n  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user\n                             service on Linux, a launchd agent on macOS), taking over from the version installed;\n                             install.sh runs it\n  gasho-hub start            start the Gasho server\n  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)\n  gasho-hub devices          list registered browsers and working servers\n  gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)\n  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id\n  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)\n  gasho-hub plugin list                  list the installed plugins\n  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it\n  gasho-hub service install  write the file that keeps the installed version running again, and restart it\n  gasho-hub service print    print the file that keeps the Gasho server running\n  gasho-hub service use <version>   switch to another version, on trial as an update is\n  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok\n  gasho-hub version          print the version\nThe running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of\nGashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in\nhub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).\n",
+        "stdout": ""
+      },
+      {
+        "args": [
+          "plugin",
+          "nope"
+        ],
+        "code": 1,
+        "stderr": "usage:\n  gasho-hub install          install this release in a folder of its own and keep it running (a systemd user\n                             service on Linux, a launchd agent on macOS), taking over from the version installed;\n                             install.sh runs it\n  gasho-hub start            start the Gasho server\n  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)\n  gasho-hub devices          list registered browsers and working servers\n  gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)\n  gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id\n  gasho-hub plugin add --link <folder>   install it as a link, for a plugin being developed (hot reload)\n  gasho-hub plugin list                  list the installed plugins\n  gasho-hub plugin remove <id>           remove a plugin, and the settings the Gasho server keeps for it\n  gasho-hub service install  write the file that keeps the installed version running again, and restart it\n  gasho-hub service print    print the file that keeps the Gasho server running\n  gasho-hub service use <version>   switch to another version, on trial as an update is\n  gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok\n  gasho-hub version          print the version\nThe running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of\nGashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in\nhub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).\n",
+        "stdout": ""
+      }
+    ],
+    "facts": [
+      {
+        "hub.db made": false
+      }
+    ]
+  },
+  "source": "cli.test.ts:87",
+  "title": "plugin add and remove refuse what is not a plugin, a path for an id, and an id not installed"
+}

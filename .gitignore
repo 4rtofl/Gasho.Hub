@@ -12,3 +12,5 @@ tests/perf/.out/
 /native/
 /dist/
 /go/bin/
+# The C# gasho-hub the parity tests play back (npm run parity:build-csharp, docs/development.md).
+/csharp/bin/parity/
