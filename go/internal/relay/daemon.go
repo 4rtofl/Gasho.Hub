@@ -47,7 +47,10 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			}
 			h.leftOutSessions[id] = leftOut
 		}
-		return h.takeSessions(id, m, sessions)
+		if err := h.takeSessions(id, m, sessions); err != nil {
+			return err
+		}
+		h.forgetEndedScreenSessions(id)
 	case "memory":
 		if memory := get(msg, "memory"); isMemory(memory) {
 			h.memory[id] = memory
@@ -166,6 +169,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		h.send(c, map[string]any{"type": "worktree.name.result", "requestId": rid, "result": result})
 	case "hook":
 		return h.onHook(id, msg)
+	case "screen.request":
+		h.onScreenRequest(c, id, msg)
 	}
 	return nil
 }
@@ -189,6 +194,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	}
 	c.machine = device.ID
 	h.daemons[device.ID] = c
+	// What was recorded of the person's leave for the screens of Senjus lasts while one connection does.
+	h.forgetScreenMachine(device.ID)
 	// Said again by its capabilities.
 	delete(h.followsHub, device.ID)
 	m := h.machines[device.ID]
@@ -468,6 +475,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	}
 	delete(h.daemons, id)
 	delete(h.followsHub, id)
+	h.forgetScreenMachine(id)
 	if m := h.machines[id]; m != nil {
 		m["connected"] = false
 		m["lastSeen"] = now()

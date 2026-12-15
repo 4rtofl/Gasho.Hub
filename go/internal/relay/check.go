@@ -127,14 +127,15 @@ func isAlnum(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// isAgentModel is ^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$: the id of a model of an agent's list ("gpt-5.6-luna").
+// isAgentModel is ^[A-Za-z0-9][A-Za-z0-9._:/@+()-]{0,99}$: the id of a model of an agent's list ("gpt-5.6-luna";
+// Qwen Code's end in its auth type in parentheses, "qwen3-coder(openai)").
 func isAgentModel(v any) bool {
 	s, ok := str(v)
 	if !ok || len(s) < 1 || len(s) > 100 || !isAlnum(s[0]) {
 		return false
 	}
 	for i := 1; i < len(s); i++ {
-		if c := s[i]; !isAlnum(c) && !strings.ContainsRune("._:/@+-", rune(c)) {
+		if c := s[i]; !isAlnum(c) && !strings.ContainsRune("._:/@+()-", rune(c)) {
 			return false
 		}
 	}
@@ -900,6 +901,17 @@ func validateCommand(cmd any) string {
 		return validateAutomationCommand(cmd)
 	}
 	switch strOr(v("type")) {
+	case "screen.grant", "screen.revoke":
+		if !has("sessionId") {
+			return "セッションの指定が正しくありません。"
+		}
+		if d, ok := str(v("device")); !ok || d == "" || jsLen(d) > 100 {
+			return "Senju の指定が正しくありません。"
+		}
+		if v("type") == "screen.grant" && !oneOf(v("level"), screenLevels) {
+			return "段の指定が正しくありません（view か operate）。"
+		}
+		return ""
 	case "session.launch":
 		if !absolute(v("cwd"), 1024) {
 			return "フォルダーを絶対パスで指定してください。"

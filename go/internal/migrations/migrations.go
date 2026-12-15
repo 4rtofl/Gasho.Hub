@@ -30,6 +30,7 @@ var All = []db.Migration{
 	{Name: "2026_12_08_120000_worktree_headings", Run: worktreeHeadings},
 	{Name: "2026_12_09_000000_beta_features", Run: betaFeatures},
 	{Name: "2026_12_15_000000_sidebar_items", Run: sidebarItems},
+	{Name: "2026_12_15_120000_senju_policies", Run: senjuPolicies},
 }
 
 const schema7SQL = `
@@ -145,6 +146,22 @@ func sidebarItems(ctx context.Context) error {
 	}
 	if version < 11 {
 		_, err = db.Unprepared(ctx, "PRAGMA user_version = 11")
+	}
+	return err
+}
+
+// senjuPolicies adds what each Senju lets sessions do without asking (the Beta feature senju, docs/senju.md): one row by
+// device, policy off, ask, view or operate. A Senju with no row is "ask". Its row goes when its device is revoked.
+func senjuPolicies(ctx context.Context) error {
+	if _, err := db.Unprepared(ctx, "CREATE TABLE senju_policies (device_id TEXT PRIMARY KEY, policy TEXT NOT NULL);"); err != nil {
+		return err
+	}
+	version, err := db.SelectOne[int64](ctx, "PRAGMA user_version")
+	if err != nil {
+		return err
+	}
+	if version < 12 {
+		_, err = db.Unprepared(ctx, "PRAGMA user_version = 12")
 	}
 	return err
 }

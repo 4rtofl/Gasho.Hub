@@ -290,3 +290,14 @@ func TestWhatWorkingServersTellIsKeptToWhatIsExpected(t *testing.T) {
 		t.Error("isMemory")
 	}
 }
+
+// Qwen Code names a model with its auth type in parentheses (4rtofl/Gasho.Epic#837).
+func TestAQwenCodeModelWithItsAuthTypeInParenthesesIsKept(t *testing.T) {
+	got := string(encode(agentModelsOf(js(t, `[{"id":"qwen4-35b(openai)","name":"Qwen4","efforts":["none","low","high"],"defaultEffort":"high"}]`))))
+	if got != `[{"defaultEffort":"high","efforts":["none","low","high"],"id":"qwen4-35b(openai)","name":"Qwen4"}]` {
+		t.Error(got)
+	}
+	if isAgentModel("(openai)") {
+		t.Error("an id starts with a letter or a digit")
+	}
+}

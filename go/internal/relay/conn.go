@@ -24,11 +24,16 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
 )
 
-// conn is one connection: a working server's gasho-daemon or a browser. Its machine is the event loop's; its queue
-// is shared with its writer.
+// conn is one connection: a working server's gasho-daemon, a browser or a gasho-senju. Its machine is the event loop's;
+// its queue is shared with its writer.
 type conn struct {
 	ws     *websocket.Conn
 	daemon bool
+	// senju is a gasho-senju's connection; senjuDevice its device once it said hello. senjuTold: a gasho-daemon was told
+	// the Senjus, as the Beta feature senju is enabled for it (senju.go).
+	senju       bool
+	senjuDevice string
+	senjuTold   bool
 	// machine is the working server's id once it said hello; device is the browser's.
 	machine string
 	device  string
@@ -166,7 +171,7 @@ func (c *conn) terminalWritten(n int64) {
 
 // Serve runs a connection that package ws took (ws.Serve).
 func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r *http.Request) {
-	c := &conn{ws: socket, daemon: kind == ws.Daemon, wake: make(chan struct{}, 1)}
+	c := &conn{ws: socket, daemon: kind == ws.Daemon, senju: kind == ws.Senju, wake: make(chan struct{}, 1)}
 	c.drained = func() { h.enqueue(func() error { return h.onTerminalDrained(c) }) }
 	if kind == ws.Client {
 		device, err := h.browser(r)
@@ -188,12 +193,18 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 		c.write(ctx)
 	}()
 	go pings(ctx, socket)
-	if c.daemon {
+	switch {
+	case c.daemon:
 		h.enqueue(func() error {
 			h.daemonConns[c] = true
 			return nil
 		})
-	} else {
+	case c.senju:
+		h.enqueue(func() error {
+			h.senjuConns[c] = true
+			return nil
+		})
+	default:
 		h.enqueue(func() error { return h.onClientConnect(c) })
 	}
 	for {
@@ -207,6 +218,8 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 			who := "browser"
 			if c.daemon {
 				who = "daemon"
+			} else if c.senju {
+				who = "senju"
 			}
 			hublog.Logf("%s connection error: text that is not UTF-8", who)
 			_ = socket.Close(websocket.StatusInvalidFramePayloadData, "")
@@ -216,15 +229,21 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 		if !ok {
 			continue
 		}
-		if c.daemon {
+		switch {
+		case c.daemon:
 			h.enqueue(func() error { return h.onDaemonMessage(c, msg, raw) })
-		} else {
+		case c.senju:
+			h.enqueue(func() error { return h.onSenjuMessage(c, msg) })
+		default:
 			h.enqueue(func() error { return h.onClientMessage(c, msg) })
 		}
 	}
-	if c.daemon {
+	switch {
+	case c.daemon:
 		h.enqueue(func() error { return h.onDaemonClose(c) })
-	} else {
+	case c.senju:
+		h.enqueue(func() error { return h.onSenjuClose(c) })
+	default:
 		h.enqueue(func() error {
 			h.onClientClose(c)
 			return nil

@@ -116,6 +116,7 @@ func (h *Hub) betaChanged() error {
 			h.sendBeta(d)
 		}
 	}
+	h.senjuBetaChanged()
 	return nil
 }
 

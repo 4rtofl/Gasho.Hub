@@ -150,7 +150,8 @@ public static partial class relay
 
     static bool isAlnum(char c) => c is >= '0' and <= '9' or >= 'a' and <= 'z' or >= 'A' and <= 'Z';
 
-    /// <summary>^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$: the id of a model of an agent's list ("gpt-5.6-luna").</summary>
+    /// <summary>^[A-Za-z0-9][A-Za-z0-9._:/@+()-]{0,99}$: the id of a model of an agent's list ("gpt-5.6-luna"; Qwen Code's
+    /// end in its auth type in parentheses, "qwen3-coder(openai)").</summary>
     internal static bool isAgentModel(object? v)
     {
         if (str(v) is not string s || s.Length is < 1 or > 100 || !isAlnum(s[0]))
@@ -159,7 +160,7 @@ public static partial class relay
         }
         for (int i = 1; i < s.Length; i++)
         {
-            if (!isAlnum(s[i]) && !"._:/@+-".Contains(s[i]))
+            if (!isAlnum(s[i]) && !"._:/@+()-".Contains(s[i]))
             {
                 return false;
             }
