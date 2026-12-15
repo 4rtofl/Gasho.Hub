@@ -101,11 +101,14 @@ public static void Set(db.DB ctx, Channel c) => throw new NotImplementedExceptio
 - `Client.cs`：ブラウザーのメッセージの受け口、snapshot、閉じたとき、取り消した端末。
 - `Table.cs`：登録の表。
 
+中継の芯（4rtofl/Gasho.Hub#208）は、骨組みの `Daemon.cs`・`Client.cs` に Go の daemon.go・client.go の残りを足したものと、`Sessions.cs`・`Follow.cs`・`Watch.cs`・`Notify.cs`・`Writes.cs`（Go の同じ名前のファイル）です。登録の表に無いブラウザーのメッセージは、Go の `default` と同じく、`Client.cs` の `clientCommand` がコマンドとして確かめ、gasho-daemon へ中継します。
+
 機能を足すときの決まりは、次のとおりです。書き方の例は `Table.cs` の頭のコメントにあります。
 
 - **メッセージの種類**は、登録の表に足します。自分のファイルで `internal static readonly bool <名前>Taken = Daemon(static (h, d) => ..., "<種類>");`（ブラウザーからのものは `Client`）と書きます。同じ種類を 2 度登録すると、Hub を最初に使うときに例外になります。
 - **骨組みの決まった段**（New・hello・snapshot・接続が閉じたとき・端末を取り消したとき）でする処理は、骨組みが Go と同じ順に呼ぶ部分メソッド（`partial void helloChannel(conn c);` など）の中身として、自分のファイルに書きます。書かないうちは何もしません。どの部分メソッドも、doc コメントに、Go のどの関数か、どの作業が書くかがあります。
 - 機能が持つ状態（Go の Hub や conn のフィールド）は、自分のファイルの `partial class Hub`・`partial class conn` に置きます。
+- Go の関数・定数・フィールドは、Go でそれがあるファイルを写した C# のファイルに、1 か所だけ書きます。
 
 ## 試験
 
