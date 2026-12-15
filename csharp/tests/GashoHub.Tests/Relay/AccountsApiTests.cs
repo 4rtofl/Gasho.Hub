@@ -63,7 +63,7 @@ public sealed class AccountsApiTests
     // says it can add one, with its key; the key is kept nowhere by the Gasho server: neither in its log, nor in hub.db,
     // nor in what reaches any browser (the operations log, the machine, the answer), also when hub.db cannot be written
     // and when gasho-daemon tells the key back.
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestTheKeyOfAnAPIConnectionAddedReachesTheWorkingServerOnly()
     {
         var log = new StringWriter();
@@ -169,7 +169,7 @@ public sealed class AccountsApiTests
 
     // Antigravity's accounts (4rtofl/Gasho.Epic#777) are handled only by a gasho-daemon that says
     // canManageAntigravityAccounts: its accounts reach the browsers, and its commands go to it as Claude's and Codex's do.
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestAntigravitysAccountsReachOnlyAGashoDaemonThatHandlesThem()
     {
         await using var h = await hubT.start();

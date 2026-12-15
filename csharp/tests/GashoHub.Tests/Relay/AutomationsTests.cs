@@ -17,7 +17,7 @@ public sealed class AutomationsTests
 
     static string asJSON(object? v) => peer.asJSON(v);
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead()
     {
         await using var h = await hubT.start();

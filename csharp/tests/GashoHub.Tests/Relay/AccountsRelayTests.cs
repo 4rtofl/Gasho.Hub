@@ -27,7 +27,7 @@ public sealed class AccountsRelayTests
 
     static string asJSON(object? v) => peer.asJSON(v);
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestCommandsAboutAccountsAreRelayedAndTheirAccountsReachBrowsers()
     {
         await using var h = await hubT.start();
@@ -83,7 +83,7 @@ public sealed class AccountsRelayTests
 
     // An API connection reaches browsers with its name and model only, cannot be made the default account, and is named
     // by its name in the operations log; a session is launched with it as with any account (4rtofl/Gasho.Epic#715).
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestAnAPIConnectionReachesBrowsersByItsNameAndIsNeverTheDefault()
     {
         await using var h = await hubT.start();
@@ -120,7 +120,7 @@ public sealed class AccountsRelayTests
     // The code a browser sends to finish a login is relayed to the working server only: it is written neither in
     // gasho-hub's log nor in the operations log, also when hub.db cannot be written and that is logged
     // (4rtofl/Gasho.Epic#497).
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestTheCodeOfALoginReachesNeitherTheLogNorTheOperationsLog()
     {
         var log = new StringWriter();
@@ -163,7 +163,7 @@ public sealed class AccountsRelayTests
 
     // A session asked to run with an account reaches only a gasho-daemon that can choose one for its agent; one that
     // cannot is not sent it, since it would start the session with the default account (4rtofl/Gasho.Epic#498).
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestASessionWithAnAccountIsLaunchedOnlyOnAGashoDaemonThatCanPickIt()
     {
         await using var h = await hubT.start();
@@ -297,7 +297,7 @@ public sealed class AccountsRelayTests
 
     // The usage of each account is read when asked for and kept apart, by working server, agent and account; the usage
     // of the default account of Claude Code goes as before (4rtofl/Gasho.Epic#500).
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestTheUsageOfEachAccountIsReadAndKeptApart()
     {
         await using var h = await hubT.start();

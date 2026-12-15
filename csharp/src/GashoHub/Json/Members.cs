@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// json.Unmarshal into map[string]json.RawMessage: an object's members, each value kept as it was read (its bytes,
-// unchanged), as the relay reads a message whose large parts it hands on without decoding them. A name said twice keeps
-// its last value, as encoding/json does.
+// json.Unmarshal into map[string]json.RawMessage (an object's members) and into []json.RawMessage (an array's elements),
+// each value kept as it was read (its bytes, unchanged), as the relay reads a message whose large parts it hands on
+// without decoding them. A name said twice keeps its last value, as encoding/json does.
 
 namespace Gasho.Hub.Json;
 
@@ -42,6 +42,39 @@ public static partial class json
             if (data[i] == '}')
             {
                 return members;
+            }
+            // ','
+            i = skipSpace(data, i + 1);
+        }
+    }
+
+    /// <summary>The elements of the JSON array data, as they were read; null when data is not JSON or not an array.
+    /// </summary>
+    public static List<RawMessage>? Elements(ReadOnlySpan<byte> data)
+    {
+        if (!Valid(data))
+        {
+            return null;
+        }
+        int i = skipSpace(data, 0);
+        if (data[i] != '[')
+        {
+            return null;
+        }
+        var elements = new List<RawMessage>();
+        i = skipSpace(data, i + 1);
+        if (data[i] == ']')
+        {
+            return elements;
+        }
+        while (true)
+        {
+            int end = skipValue(data, i);
+            elements.Add(new RawMessage(data[i..end].ToArray()));
+            i = skipSpace(data, end);
+            if (data[i] == ']')
+            {
+                return elements;
             }
             // ','
             i = skipSpace(data, i + 1);

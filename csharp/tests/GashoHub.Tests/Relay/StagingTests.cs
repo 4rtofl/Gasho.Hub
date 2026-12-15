@@ -20,7 +20,7 @@ public sealed class StagingTests
 
     // The staging stage is told when a person last did something on a screen, and how many sessions an agent is taking
     // a turn in (4rtofl/Gasho.Epic#614). A page left open, with what it sends by itself, does not count as a person.
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#208")]
+    [Fact]
     public async Task TestTheStagingStageIsToldWhenAPersonLastDidSomethingAndHowManySessionsAreAtWork()
     {
         await using var h = await hubT.start();
