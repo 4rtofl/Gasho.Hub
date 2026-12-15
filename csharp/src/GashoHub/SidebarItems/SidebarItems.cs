@@ -10,10 +10,13 @@
 // server does not read them, and keeps the ids it does not know (a plugin removed since, an item of another screen
 // only). Both lists are kept in sidebar_items (list, position, id). With no row, nobody has changed the sidebar: the
 // screens show their default order, and ServerInfo has no sidebarItems.
+//
+// go/internal/sidebaritems/sidebaritems.go. Items writes itself as JSON (json.Marshaler) as Go's struct tags write it.
 
 namespace Gasho.Hub.SidebarItems;
 
 using Gasho.Hub.Db;
+using Gasho.Hub.Json;
 
 public static partial class sidebaritems
 {
@@ -26,20 +29,65 @@ public static partial class sidebaritems
     /// <summary>How the ids that may be hidden begin: only an item a plugin added may be hidden.</summary>
     public const string HiddenPrefix = "plugin:";
 
+    const string listOrder = "order";
+    const string listHidden = "hidden";
+
     /// <summary>The arrangement of the sidebar's items.</summary>
-    public record struct Items
+    public record struct Items : json.Marshaler
     {
         /// <summary>The items' ids, in the order the person put them in (json: order).</summary>
         public List<string> Order { get; set; }
 
         /// <summary>The ids of the items a plugin added that the person hid (json: hidden).</summary>
         public List<string> Hidden { get; set; }
+
+        public readonly byte[] MarshalJSON()
+        {
+            var w = new ByteWriter(64);
+            w.Write("{\"order\":"u8);
+            w.Write(json.Stringify(Order));
+            w.Write(",\"hidden\":"u8);
+            w.Write(json.Stringify(Hidden));
+            w.Write((byte)'}');
+            return w.ToArray();
+        }
     }
 
     /// <summary>The arrangement kept; null when nobody has changed it (the default).</summary>
-    public static Items? Get(db.DB ctx) => throw new NotImplementedException("4rtofl/Gasho.Hub#209");
+    public static Items? Get(db.DB ctx)
+    {
+        var rows = db.Select(ctx, "SELECT list, id FROM sidebar_items ORDER BY list, position", r => (List: r.Str("list"), ID: r.Str("id")));
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+        var items = new Items { Order = [], Hidden = [] };
+        foreach (var (list, id) in rows)
+        {
+            switch (list)
+            {
+                case listOrder:
+                    items.Order.Add(id);
+                    break;
+                case listHidden:
+                    items.Hidden.Add(id);
+                    break;
+            }
+        }
+        return items;
+    }
 
     /// <summary>Keeps the arrangement as it is (the relay checks it: each id once in each list, within the limits); both
     /// lists empty go back to the default.</summary>
-    public static void Set(db.DB ctx, Items items) => throw new NotImplementedException("4rtofl/Gasho.Hub#209");
+    public static void Set(db.DB ctx, Items items) => db.Transaction(ctx, ctx =>
+    {
+        db.Exec(ctx, "DELETE FROM sidebar_items");
+        foreach (var (list, ids) in new[] { (listOrder, items.Order), (listHidden, items.Hidden) })
+        {
+            for (int k = 0; k < (ids?.Count ?? 0); k++)
+            {
+                db.Exec(ctx, "INSERT INTO sidebar_items (list, position, id) VALUES (?, ?, ?)", list, (long)k, ids![k]);
+            }
+        }
+    });
 }

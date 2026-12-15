@@ -277,4 +277,55 @@ public static partial class relay
         /// 4rtofl/Gasho.Hub#208).</summary>
         partial void machineRevoked(string id);
     }
+
+    /// <summary>path.posix.join(a, b) of Node.js.</summary>
+    internal static string posixJoin(string a, string b)
+    {
+        string joined = b;
+        if (a == "")
+        {
+        }
+        else if (b == "")
+        {
+            joined = a;
+        }
+        else
+        {
+            joined = a + "/" + b;
+        }
+        bool absolute = joined.StartsWith('/');
+        var parts = new List<string>();
+        foreach (string p in joined.Split('/'))
+        {
+            switch (p)
+            {
+                case "" or ".":
+                    break;
+                case "..":
+                    if (parts.Count > 0 && parts[^1] != "..")
+                    {
+                        parts.RemoveAt(parts.Count - 1);
+                    }
+                    else if (!absolute)
+                    {
+                        parts.Add("..");
+                    }
+                    break;
+                default:
+                    parts.Add(p);
+                    break;
+            }
+        }
+        string body = string.Join("/", parts);
+        string trailing = joined.EndsWith('/') && body != "" ? "/" : "";
+        if (absolute)
+        {
+            return "/" + body + trailing;
+        }
+        if (body == "")
+        {
+            return ".";
+        }
+        return body + trailing;
+    }
 }
