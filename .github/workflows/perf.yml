@@ -57,9 +57,11 @@ jobs:
           CGO_ENABLED: "0"
       - run: node tests/perf/run.ts --a go/bin/perf/gasho-hub --b go/bin/perf/gasho-hub --a-label go --b-label go --out tests/perf/.out/${{ matrix.machine }}.json
       - run: node tests/perf/compare.ts tests/perf/.out/${{ matrix.machine }}.json >>"$GITHUB_STEP_SUMMARY"
+      # .out is a hidden folder, which upload-artifact leaves out unless told otherwise.
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: perf-${{ matrix.machine }}
           path: tests/perf/.out/
-          if-no-files-found: ignore
+          include-hidden-files: true
+          if-no-files-found: warn
