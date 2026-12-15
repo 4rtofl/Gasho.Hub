@@ -24,6 +24,12 @@ SPDX-License-Identifier: MPL-2.0
     <AssemblyMetadata Include="GoVersion" Value="$(GoVersion)" />
   </ItemGroup>
 
+  <!-- The list of Beta features is the Go gasho-hub's (go:embed in go/internal/beta), put in the binary as it is: no copy
+       of it here. beta.Defined reads it as a resource (Beta/Beta.cs). -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../../go/internal/beta/features.json" LogicalName="Gasho.Hub.Beta.features.json" />
+  </ItemGroup>
+
   <!-- e_sqlite3 in the binary: its calls are bound at link time (DirectPInvoke) to a static library, so the binary needs
        no libe_sqlite3 beside it. Linux's is SQLitePCLRaw.lib.e_sqlite3's; for a machine whose package has none (macOS),
        SqliteStaticLibrary names one built from SQLite's amalgamation (.github/workflows/ci.yml). -->
