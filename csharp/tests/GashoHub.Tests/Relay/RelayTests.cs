@@ -1325,6 +1325,152 @@ public sealed class RelayTests
         await browser.notSent("event");
     }
 
+    [Fact]
+    public async Task TestTranscriptAppendsGoToThePagesThatShowTheConversation()
+    {
+        await using var h = await hubT.start();
+        var (machine, daemon, a, cookie) = await h.registered("1.0.0");
+        async Task<peer> browserOf()
+        {
+            var p = await h.dial("/ws/client", cookie);
+            await p.next("snapshot");
+            return p;
+        }
+        var b = await browserOf();
+        var old = await browserOf();
+        Task watch(peer p, params string[] sessions) =>
+            p.send(m(("type", "transcript.watch"), ("sessions", sessions.Select(s => (object?)m(("machine", machine), ("sessionId", s))).ToList())));
+        Task added(string session) => daemon.send(m(("type", "transcript.append"), ("sessionId", session),
+            ("entries", new List<object?> { m(("uuid", "u"), ("role", "assistant"), ("blocks", new List<object?>())) })));
+        async Task got(peer p, string session)
+        {
+            var mm = await p.next("transcript.append");
+            Assert.True((string?)mm["machine"] == machine && (string?)mm["sessionId"] == session && l(mm["entries"]).Count == 1, peer.asJSON(mm));
+        }
+
+        // A shows x, B the home screen.
+        await watch(a, "x");
+        await watch(b);
+        await a.notSent("transcript.append");
+        await b.notSent("transcript.append");
+        await added("x");
+        await got(a, "x");
+        await got(old, "x");
+        await b.notSent("transcript.append");
+        // What no page shows reaches the older screen only.
+        await added("y");
+        await got(old, "y");
+        await a.notSent("transcript.append");
+        await b.notSent("transcript.append");
+
+        // A list that is not one is not taken.
+        await a.send(m(("type", "transcript.watch"), ("sessions", "x")));
+        await a.send(m(("type", "transcript.watch"), ("sessions", new List<object?> { m(("machine", machine)) })));
+        await a.notSent("transcript.append");
+        await added("x");
+        await got(a, "x");
+        await got(old, "x");
+
+        // A closed x.
+        await watch(a);
+        await a.notSent("transcript.append");
+        await added("x");
+        await got(old, "x");
+        await a.notSent("transcript.append");
+
+        // Connected again, as after gasho-hub restarted: everything, until the page says again what it shows.
+        a.c.Abort();
+        var again = await browserOf();
+        await added("y");
+        await got(again, "y");
+        await got(old, "y");
+        await watch(again, "x");
+        await again.notSent("transcript.append");
+        await added("y");
+        await got(old, "y");
+        await again.notSent("transcript.append");
+        await added("x");
+        await got(again, "x");
+    }
+
+    // A session at work is told with when its work started and the tokens it had written then (work), the same to every
+    // browser and through waiting for an answer and a restart of gasho-hub, until its work ends. docs/sessions.md.
+    [Fact]
+    public async Task TestASessionAtWorkIsToldWhenItsWorkStartedAndItsTokensThen()
+    {
+        await using var h = await hubT.start();
+        var (machine, token) = h.machine("ubuntu");
+        var (_, cookie) = h.browser("iPhone");
+        peer daemon = null!, browser = null!;
+        async Task connect()
+        {
+            browser = await h.dial("/ws/client", cookie);
+            await browser.next("snapshot");
+            daemon = await h.dial("/ws/daemon");
+            await daemon.send(m(("type", "hello"), ("machineId", machine), ("token", token), ("daemonVersion", "1.10.0")));
+            await daemon.next("welcome");
+            await browser.next("machine");
+        }
+        await connect();
+        static Dictionary<string, object?> session(string id, string status, object? output, params object?[] more)
+        {
+            var s = m(("sessionId", id), ("cwd", "/x"), ("status", status));
+            if (output is not null)
+            {
+                s["tokens"] = m(("input", 1), ("output", output), ("cacheWrite", 0), ("cacheRead", 0));
+            }
+            for (int i = 0; i + 1 < more.Length; i += 2)
+            {
+                s[(string)more[i]!] = more[i + 1];
+            }
+            return s;
+        }
+        static Dictionary<string, Dictionary<string, object?>?> told(Dictionary<string, object?> mm) =>
+            l(mm["sessions"]).Select(d).ToDictionary(s => (string)s["sessionId"]!, s => s.GetValueOrDefault("work") as Dictionary<string, object?>);
+        async Task<Dictionary<string, Dictionary<string, object?>?>> send(params object?[] list)
+        {
+            await daemon.send(m(("type", "sessions"), ("sessions", list.ToList())));
+            return told(d((await browser.next("machine"))["machine"]));
+        }
+        object?[] codex = ["agent", "codex"];
+
+        // Out of work: no work. Into it: from now, with the tokens written so far; without tokens (Claude Code's not
+        // counted yet) none, and Codex's (none reported yet) from none.
+        var work = await send(session("s1", "idle", 100), session("s2", "idle", null), session("s3", "idle", null, codex));
+        Assert.True(work["s1"] is null && work["s2"] is null && work["s3"] is null, $"idle: {peer.asJSON(work)}");
+        double before = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        work = await send(session("s1", "busy", 100), session("s2", "busy", null), session("s3", "busy", null, codex));
+        var started = work["s1"]!["startedAt"];
+        Assert.True(started is double f && f >= before && work["s1"]!["outputTokens"] is 100.0, $"busy: {peer.asJSON(work["s1"])}");
+        Assert.True(!work["s2"]!.ContainsKey("outputTokens") && work["s2"]!["startedAt"] is not null, $"busy without tokens: {peer.asJSON(work["s2"])}");
+        Assert.True(work["s3"]!["outputTokens"] is 0.0, $"busy, Codex: {peer.asJSON(work["s3"])}");
+
+        // The tokens and the waiting are the same work; tokens that come later are not its count's start. A browser that
+        // connects then is told the same.
+        await Task.Delay(5, TestContext.Current.CancellationToken);
+        await send(session("s1", "busy", 180), session("s2", "busy", 20), session("s3", "busy", 7, codex));
+        work = await send(session("s1", "waiting", 200), session("s2", "busy", 30), session("s3", "busy", 9, codex));
+        Assert.True(Equals(work["s1"]!["startedAt"], started) && work["s1"]!["outputTokens"] is 100.0 && work["s3"]!["outputTokens"] is 0.0, $"waiting: {peer.asJSON(work)}");
+        Assert.False(work["s2"]!.ContainsKey("outputTokens"), $"tokens that came later: {peer.asJSON(work["s2"])}");
+        var later = await h.dial("/ws/client", cookie);
+        var got = told(d(l((await later.next("snapshot"))["machines"])[0]));
+        Assert.True(Equals(got["s1"]!["startedAt"], started) && got["s1"]!["outputTokens"] is 100.0, $"snapshot: {peer.asJSON(got)}");
+
+        // Through a restart of gasho-hub, from the list kept in hub.db, and on as the working server tells it again.
+        await h.restart();
+        await connect();
+        work = await send(session("s1", "busy", 250), session("s2", "idle", 40), session("s3", "busy", 12, codex));
+        Assert.True(Equals(work["s1"]!["startedAt"], started) && work["s1"]!["outputTokens"] is 100.0, $"after a restart: {peer.asJSON(work["s1"])}");
+
+        // Its end takes it away; the next work starts anew.
+        Assert.Null(work["s2"]);
+        work = await send(session("s1", "idle", 260), session("s2", "busy", 40), session("s3", "busy", 12, codex));
+        Assert.True(work["s1"] is null && work["s2"]!["outputTokens"] is 40.0, $"ended, and started: {peer.asJSON(work)}");
+        await Task.Delay(5, TestContext.Current.CancellationToken);
+        work = await send(session("s1", "busy", 260), session("s2", "busy", 40), session("s3", "busy", 12, codex));
+        Assert.True(!Equals(work["s1"]!["startedAt"], started) && work["s1"]!["outputTokens"] is 260.0, $"the next work: {peer.asJSON(work["s1"])}");
+    }
+
     // relay_test.go's TestNothingIsSentOnceTheRelayStops, without the plugins told after the hello (plugins.go,
     // 4rtofl/Gasho.Hub#215).
     [Fact]
