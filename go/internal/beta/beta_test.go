@@ -282,3 +282,35 @@ func TestRemovingAWorktreeInTheBackgroundIsAFeatureOfTheScreen(t *testing.T) {
 		}
 	}
 }
+
+// The Reactions (4rtofl/Gasho.Epic#823, 4rtofl/Gasho.Hub#248) are a feature on trial of the screens and gasho-daemon:
+// enabled on the Beta channel only for a page and every gasho-daemon of 1.91.0 or later that know it; never on Stable.
+// The relay passes their messages whether it is enabled or not (docs/automations.md).
+func TestTheReactionsAreAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
+	f, ok := beta.Defined.Find("reactions")
+	if !ok || f.Name != "Reactions" || f.Epic != "4rtofl/Gasho.Epic#823" || f.Status != beta.Trial || !f.Default ||
+		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.91.0", beta.Daemon: "1.91.0"}) {
+		t.Fatalf("reactions: %+v (%v)", f, ok)
+	}
+	web := &beta.Part{Version: "1.91.0", Features: []string{"reactions"}}
+	daemon := func(version string, ids ...string) []beta.DaemonPart {
+		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
+	}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.91.0", "reactions")}
+	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{"reactions"}) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.91.0", "reactions")},
+		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.90.0", Features: []string{"reactions"}}, Daemons: daemon("1.91.0", "reactions")},
+		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.91.0", Features: []string{}}, Daemons: daemon("1.91.0", "reactions")},
+		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.90.0", "reactions")},
+		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.91.0")},
+		"with no daemon connected": {Channel: beta.ChannelBeta, Web: web},
+		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.91.0", "reactions"), Choices: map[string]bool{"reactions": false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "reactions") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

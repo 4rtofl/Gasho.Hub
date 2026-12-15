@@ -1006,6 +1006,14 @@ func validateCommand(cmd any) string {
 		return "フォルダーを絶対パスで指定してください。"
 	case "session.rename":
 		return nameError(v("name"), true)
+	case "session.pin":
+		if !has("sessionId") {
+			return "セッションの指定が正しくありません。"
+		}
+		if !isBool(v("pinned")) {
+			return "固定の指定が正しくありません。"
+		}
+		return ""
 	case "session.fork":
 		if e := nameError(v("name"), false); e != "" {
 			return e
