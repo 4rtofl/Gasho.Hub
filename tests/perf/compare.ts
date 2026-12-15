@@ -45,7 +45,7 @@ export interface Driver {
   ms: number;
   /** Its CPU time meanwhile (every thread of it). */
   cpuMs: number;
-  /** Its event loop's utilization meanwhile: near 1, it was never waiting for the Gasho server. */
+  /** The utilization of its busiest thread's event loop meanwhile: near 1, that thread never waited for the Gasho server. */
   elu: number;
 }
 
@@ -169,7 +169,7 @@ export function compare(result: Result): string {
     "|---|---|---:|---:|---:|---:|",
     ...driverRows,
     "",
-    `event loop は、その負荷のあいだ Node の event loop が働いていた割合（${pct(DRIVER_BUSY)} を超えると、Gasho サーバーを待たずに詰まっている）。CPU は、Node のすべての thread の CPU 時間を、かかった時間で割ったもの。`,
+    `event loop は、その負荷のあいだ、Node のいちばん忙しかった thread（events と api は worker thread も）の event loop が働いていた割合（${pct(DRIVER_BUSY)} を超えると、Gasho サーバーを待たずに詰まっている）。CPU は、Node のすべての thread の CPU 時間を、かかった時間で割ったもの。`,
     ...(busy.length
       ? ["", `**負荷をかける側が詰まっていた回がある**：${busy.map((p) => `${p}（${PHASE_MEASURES[p].join("・")}）`).join("、")}。この数は、Gasho サーバーではなく負荷をかける側の限りかもしれない。`]
       : []),

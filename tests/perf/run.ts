@@ -13,10 +13,11 @@
 // - rttP50Ms      a browser's transcript.get through the Gasho server to the working server, and its transcript.page
 //   rttP99Ms      back (3000 in a row after 300 to warm up, small pages): the median and the 99th percentile
 // - eventsPerSec  2000 hooks of the working server to 10 browsers (each gets every one as an `event`, and the Gasho
-//                 server writes each to hub.db): deliveries per second, until the last browser has the last one
+//                 server writes each to hub.db): deliveries per second, until the last browser has the last one. 9 of
+//                 the browsers are in 2 worker threads of the measuring side (worker.ts)
 // - connectP99Ms  100 more browsers connecting at once, each until it has its snapshot: the 99th percentile
 // - apiReqPerSec  5000 GETs of /api/health and of a browser's /api/me in turn, 10 at a time on connections kept alive
-//                 (after 200 to warm up): requests per second
+//                 (after 200 to warm up), from 2 worker threads: requests per second
 // - bigP50Ms      a transcript.page of 15 MB (the largest message is 16 MB) through the same round trip, 30 in a row
 // - peakRssKb     its largest memory over the run, which the 15 MB pages raise (30 of them: with 10, when the garbage
 //                 collector ran moved it by 20 % from run to run)
@@ -29,25 +30,27 @@
 // machine's other processes kept busy over the load (otherCores: the machine's busy time less the Gasho server's and
 // this process's), on Linux the share of the run's time some task waited for I/O (ioWait: hub.db is written, and
 // startMs waits for its migrations), and how this process, the measuring side, spent each part of the load (its CPU
-// time, and its event loop's utilization: near 1, the measuring side and not the Gasho server may be what limits the
-// number). Before the runs each gasho-hub is started once, so that no first run reads it from the disk.
+// time, and the utilization of its busiest thread's event loop: near 1, the measuring side and not the Gasho server
+// may be what limits the number). Before the runs each gasho-hub is started once, so that no first run reads it from the disk.
 //
 // It prints each run, writes them to --out (by default tests/perf/.out/<time>.json), and prints compare.ts's table.
 // Linux and macOS: memory and CPU time are read from /proc on Linux, and from ps on macOS, where the largest memory is
 // the largest of samples every 100 ms (proc.ts).
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
-import http from "node:http";
+import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
-import { performance } from "node:perf_hooks";
+import { performance, type EventLoopUtilization } from "node:perf_hooks";
 import { parseArgs } from "node:util";
-import { WebSocket } from "ws";
+import { Worker } from "node:worker_threads";
 import { BINARY } from "../../scripts/native.ts";
 import { Hub } from "../parity/lib/hub.ts";
 import { Scene } from "../parity/lib/scenario.ts";
 import { compare, format, MEASURES, median, medians, percentile, type Driver, type Measures, type Phase, type Result, type Run, type Side } from "./compare.ts";
+import { Client, countEvents, page, sleep } from "./client.ts";
 import { ioStallUs, machineBusyMs, Proc, SUPPORTED } from "./proc.ts";
+import type { Job } from "./worker.ts";
 
 const RTT_WARM = 300;
 const RTT_COUNT = 3000;
@@ -59,75 +62,49 @@ const API_COUNT = 5000;
 const API_AT_ONCE = 10;
 const BIG_COUNT = 30;
 const BIG_BYTES = 15 * 1024 * 1024;
+/** The worker threads the browsers of the events and the requests of the API are split over (worker.ts). */
+const THREADS = 2;
 
-type Message = Record<string, unknown> & { type?: string };
+/** A worker thread of the measuring side, doing one job of worker.ts. */
+class Thread {
+  private worker: Worker;
+  private readonly exited: Promise<void>;
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** A WebSocket peer that keeps nothing (unlike the parity tests' Peer, which records every message). */
-class Client {
-  private ws: WebSocket;
-  private waiters: { want: (m: Message) => boolean; resolve: (m: Message) => void }[] = [];
-  /** Called with every message no waiter took. */
-  onMessage: (m: Message) => void = () => undefined;
-  /** Called first with every message as it came: when it says true, the message is not read any further. */
-  onRaw?: (data: Buffer) => boolean;
-  readonly opened: Promise<void>;
-  private readonly closed: Promise<void>;
-
-  constructor(url: string, headers: Record<string, string> = {}) {
-    // The measuring side's own work per message is kept small, so that it is not what limits the numbers: no check
-    // that a text is UTF-8 (the parity tests check what the Gasho servers send).
-    this.ws = new WebSocket(url, { headers, maxPayload: 64 * 1024 * 1024, skipUTF8Validation: true });
-    // Listening from the start: a Gasho server sends a browser its snapshot as soon as it is open.
-    this.ws.on("message", (data: Buffer) => {
-      if (this.onRaw?.(data)) return;
-      const m = JSON.parse(String(data)) as Message;
-      const i = this.waiters.findIndex((w) => w.want(m));
-      if (i >= 0) this.waiters.splice(i, 1)[0]?.resolve(m);
-      else this.onMessage(m);
-    });
-    this.opened = new Promise((resolve, reject) => this.ws.once("open", () => resolve()).once("error", reject));
-    // Once open, an error ends the connection, which is all that is wanted of it.
-    this.ws.on("error", () => undefined);
-    this.closed = new Promise((resolve) => this.ws.once("close", () => resolve()));
+  constructor(job: Job) {
+    this.worker = new Worker(new URL("./worker.ts", import.meta.url), { workerData: job });
+    this.exited = new Promise((resolve) => this.worker.once("exit", () => resolve()));
   }
 
-  static async open(url: string, headers: Record<string, string> = {}): Promise<Client> {
-    const c = new Client(url, headers);
-    await c.opened;
-    return c;
+  /** Waits until it says `want`; an error it says, or its ending first, throws. */
+  async said(want: "ready" | "done"): Promise<void> {
+    const stop = new AbortController();
+    try {
+      const [m] = (await Promise.race([
+        once(this.worker, "message", { signal: stop.signal }),
+        this.exited.then(() => {
+          throw new Error(`a thread of the measuring side ended before it said ${want}`);
+        }),
+      ])) as [string | { error: string }];
+      if (m !== want) throw new Error(`a thread of the measuring side: ${typeof m === "string" ? m : m.error}`);
+    } finally {
+      stop.abort();
+    }
   }
 
-  send(m: unknown): void {
-    this.ws.send(JSON.stringify(m));
+  post(m: string): void {
+    this.worker.postMessage(m);
   }
 
-  next(type: string, ms = 30_000): Promise<Message> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`no ${type} in ${ms} ms`)), ms);
-      timer.unref();
-      this.waiters.push({ want: (m) => m.type === type, resolve: (m) => (clearTimeout(timer), resolve(m)) });
-    });
+  /** Its event loop's utilization, since `from` when given. */
+  elu(from?: EventLoopUtilization): EventLoopUtilization {
+    return this.worker.performance.eventLoopUtilization(from);
   }
 
-  /** Closes it as a page that is closed does, and waits until it is closed (or, after `ms`, drops it). */
-  async end(ms = 5000): Promise<void> {
-    this.ws.close();
-    await Promise.race([this.closed, sleep(ms)]);
-    this.ws.terminate();
+  /** Waits until it has ended (when it has done its job it ends by itself), or stops it after `ms`. */
+  async end(ms = 10_000): Promise<void> {
+    await Promise.race([this.exited, sleep(ms)]);
+    await this.worker.terminate();
   }
-
-  close(): void {
-    this.ws.terminate();
-  }
-}
-
-/** A browser's page of `cookie`, connected and given its snapshot. */
-async function page(hub: Hub, cookie: string): Promise<Client> {
-  const c = new Client(`${hub.wsUrl}/ws/client`, { cookie });
-  await Promise.all([c.opened, c.next("snapshot")]);
-  return c;
 }
 
 /** Round trips of transcript.get and transcript.page; the working server answers each with `entries`. */
@@ -147,35 +124,33 @@ async function roundTrips(browser: Client, daemon: Client, machine: string, coun
   return took;
 }
 
-/** What only an `event` has, whichever order a Gasho server writes its keys in. */
-const EVENT = Buffer.from('"type":"event"');
-
 /**
- * HOOKS hooks of the working server to `browsers`, until each has had every one: deliveries per second. The browsers
- * count the events without reading them, as there are ten times as many as the Gasho server reads.
+ * HOOKS hooks of the working server to BROWSERS browsers, until each has had every one: deliveries per second. One is
+ * `browser`; the others are split over THREADS worker threads. `threads` is given each one's event loop utilization.
  */
-async function events(daemon: Client, browsers: Client[]): Promise<number> {
-  const all = Promise.all(
-    browsers.map(
-      (c) =>
-        new Promise<void>((resolve) => {
-          let n = 0;
-          c.onRaw = (data) => {
-            if (!data.includes(EVENT)) return false;
-            if (++n === HOOKS) resolve();
-            return true;
-          };
-        }),
-    ),
+async function events(hub: Hub, cookie: string, daemon: Client, browser: Client, threads: number[]): Promise<number> {
+  const others = BROWSERS - 1;
+  const workers = Array.from(
+    { length: THREADS },
+    (_, i) => new Thread({ job: "events", wsUrl: hub.wsUrl, cookie, pages: Math.floor(others / THREADS) + (i < others % THREADS ? 1 : 0), hooks: HOOKS }),
   );
-  const t = performance.now();
-  for (let i = 0; i < HOOKS; i++) daemon.send({ type: "hook", event: { sessionId: "s1", event: i % 2 ? "PostToolUse" : "PreToolUse", at: Date.now(), toolName: "Bash" } });
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`not every browser had ${HOOKS} events in 60 s`)), 60_000)));
-  await Promise.race([all, late]).finally(() => clearTimeout(timer));
-  const perSec = (HOOKS * browsers.length) / ((performance.now() - t) / 1000);
-  for (const c of browsers) c.onRaw = undefined;
-  return perSec;
+  try {
+    await Promise.all(workers.map((w) => w.said("ready")));
+    const mine = countEvents(browser, HOOKS);
+    const elu = workers.map((w) => w.elu());
+    const t = performance.now();
+    const done = Promise.all([mine, ...workers.map((w) => w.said("done"))]);
+    for (let i = 0; i < HOOKS; i++) daemon.send({ type: "hook", event: { sessionId: "s1", event: i % 2 ? "PostToolUse" : "PreToolUse", at: Date.now(), toolName: "Bash" } });
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`not every browser had ${HOOKS} events in 60 s`)), 60_000)));
+    await Promise.race([done, late]).finally(() => clearTimeout(timer));
+    const perSec = (HOOKS * BROWSERS) / ((performance.now() - t) / 1000);
+    threads.push(...workers.map((w, i) => w.elu(elu[i]).utilization));
+    return perSec;
+  } finally {
+    browser.onRaw = undefined;
+    await Promise.all(workers.map((w) => w.end()));
+  }
 }
 
 /** CONNECTS pages of `cookie` opened at once: how long each took until it had its snapshot. They are closed after. */
@@ -196,39 +171,35 @@ async function connects(hub: Hub, cookie: string): Promise<number[]> {
   }
 }
 
-/** GETs of /api/health and /api/me in turn, API_AT_ONCE at a time on connections kept alive: requests per second. */
-async function api(hub: Hub, cookie: string): Promise<number> {
-  const agent = new http.Agent({ keepAlive: true, maxSockets: API_AT_ONCE });
-  const get = (p: string) =>
-    new Promise<void>((resolve, reject) => {
-      const req = http.get({ host: "127.0.0.1", port: hub.port, path: p, agent, headers: p === "/api/me" ? { cookie } : {} }, (res) => {
-        res.resume();
-        if (res.statusCode !== 200) reject(new Error(`${p} answered ${res.statusCode}`));
-        res.once("end", resolve).once("error", reject);
-      });
-      req.once("error", reject);
-    });
-  const many = async (count: number) => {
-    let next = 0;
-    const one = async () => {
-      while (next < count) await get(next++ % 2 ? "/api/me" : "/api/health");
-    };
-    await Promise.all(Array.from({ length: API_AT_ONCE }, one));
-  };
+/**
+ * API_COUNT GETs of /api/health and /api/me in turn, API_AT_ONCE at a time on connections kept alive, split over
+ * THREADS worker threads (after API_WARM to warm up): requests per second. `threads` is given each one's event loop
+ * utilization.
+ */
+async function api(hub: Hub, cookie: string, threads: number[]): Promise<number> {
+  const workers = Array.from(
+    { length: THREADS },
+    () => new Thread({ job: "api", port: hub.port, cookie, warm: API_WARM / THREADS, count: API_COUNT / THREADS, atOnce: API_AT_ONCE / THREADS }),
+  );
   try {
-    await many(API_WARM);
+    await Promise.all(workers.map((w) => w.said("ready")));
+    const elu = workers.map((w) => w.elu());
     const t = performance.now();
-    await many(API_COUNT);
-    return API_COUNT / ((performance.now() - t) / 1000);
+    const done = Promise.all(workers.map((w) => w.said("done")));
+    for (const w of workers) w.post("go");
+    await done;
+    const perSec = API_COUNT / ((performance.now() - t) / 1000);
+    threads.push(...workers.map((w, i) => w.elu(elu[i]).utilization));
+    return perSec;
   } finally {
-    agent.destroy();
+    await Promise.all(workers.map((w) => w.end()));
   }
 }
 
 const cpuOf = (u: NodeJS.CpuUsage) => (u.user + u.system) / 1000;
 
 /** One run of the gasho-hub at `bin`; `sizes` are its own, measured once. */
-async function once(bin: string, sizes: Pick<Measures, "binaryKb" | "tarballKb">): Promise<Run> {
+async function measure(bin: string, sizes: Pick<Measures, "binaryKb" | "tarballKb">): Promise<Run> {
   const loadavg = os.loadavg();
   const began = performance.now();
   const io0 = ioStallUs();
@@ -250,18 +221,21 @@ async function once(bin: string, sizes: Pick<Measures, "binaryKb" | "tarballKb">
     daemon.send({ type: "hello", machineId: m.id, token: m.token, daemonVersion: "0.41.0" });
     await daemon.next("welcome");
     daemon.send({ type: "sessions", sessions: [{ sessionId: "s1", cwd: "/home/rg/repos/Bobert", title: "測る", status: "idle", rcMode: "server", prLinks: [], managed: true }] });
-    const browser = await page(hub, b.cookie);
+    const browser = await page(hub.wsUrl, b.cookie);
     clients.push(browser);
     await sleep(2000);
     const idleRssKb = proc.rssKb();
 
     const driver = {} as Record<Phase, Driver>;
-    const part = async <T>(phase: Phase, fn: () => Promise<T>): Promise<T> => {
+    /** A part of the load; `fn` is given where to put the event loop utilization of the worker threads it uses. */
+    const part = async <T>(phase: Phase, fn: (threads: number[]) => Promise<T>): Promise<T> => {
       const t = performance.now();
       const cpu = process.cpuUsage();
       const elu = performance.eventLoopUtilization();
-      const r = await fn();
-      driver[phase] = { ms: performance.now() - t, cpuMs: cpuOf(process.cpuUsage(cpu)), elu: performance.eventLoopUtilization(elu).utilization };
+      const threads: number[] = [];
+      const r = await fn(threads);
+      const ms = performance.now() - t;
+      driver[phase] = { ms, cpuMs: cpuOf(process.cpuUsage(cpu)), elu: Math.min(1, Math.max(performance.eventLoopUtilization(elu).utilization, ...threads)) };
       return r;
     };
     const t0 = performance.now();
@@ -274,15 +248,9 @@ async function once(bin: string, sizes: Pick<Measures, "binaryKb" | "tarballKb">
       await roundTrips(browser, daemon, m.id, RTT_WARM, small);
       return (await roundTrips(browser, daemon, m.id, RTT_COUNT, small)).sort((x, y) => x - y);
     });
-    const browsers = [browser];
-    for (let i = 1; i < BROWSERS; i++) {
-      const c = await page(hub, b.cookie);
-      clients.push(c);
-      browsers.push(c);
-    }
-    const eventsPerSec = await part("events", () => events(daemon, browsers));
+    const eventsPerSec = await part("events", (threads) => events(hub, b.cookie, daemon, browser, threads));
     const connect = (await part("connect", () => connects(hub, b.cookie))).sort((x, y) => x - y);
-    const apiReqPerSec = await part("api", () => api(hub, b.cookie));
+    const apiReqPerSec = await part("api", (threads) => api(hub, b.cookie, threads));
     const big = [{ uuid: "u1", role: "assistant", blocks: [{ type: "text", text: "a".repeat(BIG_BYTES) }] }];
     const bigTook = await part("big", () => roundTrips(browser, daemon, m.id, BIG_COUNT, big));
 
@@ -389,7 +357,7 @@ if (import.meta.main) {
   }
   for (let i = 1; i <= count; i++) {
     for (const [j, s] of sides.entries()) {
-      const r = await once(s.bin, sizes[j] as Pick<Measures, "binaryKb" | "tarballKb">);
+      const r = await measure(s.bin, sizes[j] as Pick<Measures, "binaryKb" | "tarballKb">);
       s.runs.push(r);
       console.log(line(s.label, i, count, r));
     }

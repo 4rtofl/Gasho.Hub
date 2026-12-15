@@ -34,15 +34,15 @@ node --test tests/parity/lib/*.test.ts   # 起動して /api/health が答え、
 - `startMs`：`start` から `/api/health` が答えるまで
 - `idleRssKb`：作業サーバーとブラウザーがつながり、落ち着いたときのメモリ
 - `rttP50Ms`・`rttP99Ms`：ブラウザーの `transcript.get` が作業サーバーに届き、`transcript.page` が戻るまで（3000 回、中央値と 99 パーセンタイル）
-- `eventsPerSec`：作業サーバーの `hook` 2000 件を 10 のブラウザーへ配る量（1 秒あたり）
+- `eventsPerSec`：作業サーバーの `hook` 2000 件を 10 のブラウザーへ配る量（1 秒あたり。9 のブラウザーは、負荷をかける側の 2 つの worker thread に置く）
 - `connectP99Ms`：100 のブラウザーが同時につなぎ、snapshot を受け取るまで（99 パーセンタイル）
-- `apiReqPerSec`：`/api/health` とブラウザーの `/api/me` を交互に 5000 回、10 ずつ並べて（1 秒あたり）
+- `apiReqPerSec`：`/api/health` とブラウザーの `/api/me` を交互に 5000 回、10 ずつ並べて（1 秒あたり。2 つの worker thread から）
 - `bigP50Ms`：15 MB の `transcript.page` の往復（30 回の中央値）
 - `peakRssKb`：その回のいちばん大きいメモリ
 - `cpuMs`：最初の往復から最後の 15 MB までに、Gasho サーバーが使った CPU 時間（負荷の量は決まっているので、同じ仕事に要る CPU）
 - `binaryKb`・`tarballKb`：バイナリと、リリースの形（`scripts/pack.ts` と同じ）の tarball の大きさ
 
-各回には、測っているあいだの load average、ほかのプロセスが使っていた CPU（コアの数）、Linux では I/O を待っていた時間の割合（PSI）と、負荷をかける側（Node）の CPU と event loop の使い方も残します。event loop が 90 % を超えた負荷は、その数が Gasho サーバーではなく負荷をかける側の限りかもしれないので、表に出します。Linux はメモリと CPU 時間を `/proc` から、macOS は `ps` から読みます（macOS にはいちばん大きいメモリが無いので、100 ms ごとに読んだうちのいちばん大きいもの）。
+各回には、測っているあいだの load average、ほかのプロセスが使っていた CPU（コアの数）、Linux では I/O を待っていた時間の割合（PSI）と、負荷をかける側（Node）の CPU と、いちばん忙しかった thread の event loop の使い方も残します。event loop が 90 % を超えた負荷は、その数が Gasho サーバーではなく負荷をかける側の限りかもしれないので、表に出します。Linux はメモリと CPU 時間を `/proc` から、macOS は `ps` から読みます（macOS にはいちばん大きいメモリが無いので、100 ms ごとに読んだうちのいちばん大きいもの）。
 
 ```sh
 go -C go build -trimpath -ldflags '-s -w' -o bin/perf/gasho-hub ./cmd/gasho-hub   # リリースと同じ形
