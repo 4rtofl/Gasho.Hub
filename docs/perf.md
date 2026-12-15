@@ -6,15 +6,18 @@ SPDX-License-Identifier: MPL-2.0
 
 # 性能の測定の結果
 
-Go 版と C# 版の gasho-hub を、`tests/perf` で同じマシンで測った結果です（4rtofl/Gasho.Epic#788、4rtofl/Gasho.Hub#219）。測り方と 12 の項目は [development.md](development.md) の「性能の測定」にあります。移すかどうかは、この結果を見て別の Issue で決めます。
+2026-12-15 に、Go 版と C# 版の gasho-hub を `tests/perf` で測った結果です（4rtofl/Gasho.Epic#788、4rtofl/Gasho.Hub#219）。これを見て、利用者は C# 版へ移さないと決め、C# 版は 4rtofl/Gasho.Hub#259 で消しました。ここに書く C# 版のビルドの手順やファイルは、測ったときに使ったものの記録で、今のリポジトリにはありません。測り方と 12 の項目は [development.md](development.md) の「性能の測定」にあります。
+
+手元のマシンでは測りませんでした。ほかの作業で混んでいて 4 度止め、そのあと移さないと決めたためです。止めたときは、ほかの作業のヘッドレスの Chromium、Rust のビルド、試験が重なっていました。ほかのプロセスが使っていた CPU は 3.1〜7.5 コアで、止める線を超えていました。そのため、値はすべて CI の runner のものです。
 
 ## 測ったもの
 
 - コミット：4rtofl/Gasho.Hub#257 の `c7bfc3e`。`go/` と `csharp/src/` は main の `4168f9e`（4rtofl/Gasho.Hub#218 で、C# 版が Go 版の `8e8b50c` に追いついたところ）と同じ
+- 測った形：そのコミットの `perf.yml` は、runner ごとに Go 版を `--a`、C# 版を `--b` にして、交互に 5 回ずつ測った。main の `perf.yml` は Go 版どうしを測る形のままで、C# 版を測る形は main に入れなかった
 - Go 版：リリースと同じ形（`CGO_ENABLED=0 -trimpath -ldflags '-s -w'`）。版は `-X` で `1.0.0-dev`
-- C# 版：NativeAOT（`dotnet publish -c Release`、.NET 11）。版は `-p:GoVersion=1.0.0-dev`。Beta 機能の一覧は、どちらもそのコミットの `go/internal/beta/features.json`
-  - glibc の版（`csharp`）：`scripts/native.ts` と同じ。linux-x64 は glibc にリンクし（glibc 2.38 以上が要る）、osx-arm64 は `csharp/scripts/sqlite-static.sh` の SQLite を静的にリンクする
-  - musl の版（`csharp-musl`）：linux-musl-x64 の静的なバイナリ（`-p:StaticExecutable=true -p:StaticOpenSslLinking=true`、OpenSSL も中に入れる）。ci.yml の `csharp (probe)` と同じく、.NET の Alpine の SDK のイメージの中でビルドする。4rtofl/Gasho.Hub#205 が、C# 版のリリースの形として出した案
+- C# 版：NativeAOT（`dotnet publish csharp/src/GashoHub -c Release -r <rid>`、.NET 11）。版は `-p:GoVersion=1.0.0-dev`。Beta 機能の一覧は、Go 版と同じくそのコミットの `go/internal/beta/features.json`
+  - glibc の版（`csharp`）：そのときの `scripts/native.ts` と同じ形。linux-x64 は glibc にリンクし（glibc 2.38 以上が要る）、osx-arm64 は `csharp/scripts/sqlite-static.sh` で SQLite のソースから作った静的なライブラリをリンクした
+  - musl の版（`csharp-musl`）：linux-musl-x64 の静的なバイナリ（`-p:StaticExecutable=true -p:StaticOpenSslLinking=true`、OpenSSL も中に入れる）。ci.yml の `csharp (probe)` と同じく、.NET の Alpine の SDK のイメージ（`mcr.microsoft.com/dotnet/sdk:11.0-alpine`）の中で `csharp/scripts/publish-in.sh` を使ってビルドした。4rtofl/Gasho.Hub#205 が、C# 版のリリースの形として出した案
 - 表の「揺れを越える差」は、`compare.ts` の印（片方のいちばん悪い回が、もう片方のいちばん良い回より良い）。差は go の中央値に対する割合。`eventsPerSec`・`apiReqPerSec` は多いほど、ほかは少ないほど良い
 
 ## CI の runner（2026-12-15）
@@ -83,16 +86,15 @@ Apple M1 の仮想マシン（3 コア）、7 GB。load average は 9.62〜20.38
 - C# 版が良い：`idleRssKb`（3 組とも。glibc −2 %、musl −12 %、darwin −18 %）、`eventsPerSec`（linux の 2 組。glibc +83 %、musl +128 %）、`apiReqPerSec`（linux の 2 組。glibc +45 %、musl +29 %）、`binaryKb`・`tarballKb`（3 組とも。C# 版のバイナリは Go 版の、glibc で 43 %、musl で 58 %、darwin で 43 %）
 - Go 版が良い：`peakRssKb`（3 組とも。中央値で、glibc は 923408 KB と 122756 KB で 7.5 倍、musl は 760952 KB と 132536 KB で 5.7 倍、darwin は 861184 KB と 131536 KB で 6.5 倍）、`cpuMs`（3 組とも。glibc +34 %、musl +43 %、darwin +78 %）、`bigP50Ms`（3 組とも。+18〜31 %）、`startMs`（linux の 2 組。glibc +69 %、musl +54 %）、`connectP99Ms`（linux の 2 組。glibc +43 %、musl +80 %）、`rttP50Ms`（glibc だけ。+25 %）
 - 揺れの中：`rttP99Ms`（3 組とも）、`rttP50Ms`（musl・darwin）。darwin-arm64 の `startMs`・`eventsPerSec`・`connectP99Ms`・`apiReqPerSec`
-- C# 版の glibc と musl の差は、別の runner で測ったので、この表からは比べられません。手元では同じマシンで並べて測ります
+- C# 版の glibc と musl の差は、別の runner で測ったので、この表からは比べられません
 
 ### musl と古い glibc のビルド（`csharp (probe)`）
 
-同じ PR の CI の run 49496888065 の `csharp (probe)` で、Linux の C# 版の 2 つの形（4rtofl/Gasho.Hub#205 で試したもの）をビルドし直しました。この PR の前は、どちらも `csharp/scripts/publish-in.sh` がコンテナーに Beta 機能の一覧（`go/internal/beta/features.json`）を写さなかったので、`CS1566` でビルドの前に落ちていました（手順が `continue-on-error` なので、job は通って見えていた）。
+同じコミットの CI の run 49496888065 の `csharp (probe)` で、Linux の C# 版の 2 つの形（4rtofl/Gasho.Hub#205 で試したもの）をビルドし直しました。そのときの main では、どちらも `csharp/scripts/publish-in.sh` がコンテナーに Beta 機能の一覧（`go/internal/beta/features.json`）を写さなかったので、`CS1566` でビルドの前に落ちていました（手順が `continue-on-error` なので、job は通って見えていた）。そのコミットでは、これを直して試しました。C# 版を消すので、直したものは main に入れていません。
 
 - musl の静的なビルド（linux-musl-x64）：ビルドが通った。22.0 MB、trim と AOT の警告は 0（.NET の OpenSSL の部品 `pal_ssl.c` を C でコンパイルするときの警告だけが出る）。glibc の記号に頼らず、ubuntu:24.04・22.04・20.04、debian:bookworm-slim・bullseye-slim、centos:7、busybox の 7 つで起動した
 - 古い glibc に向けたリンク（linux-x64、`azurelinux-3.0-net11.0-cross-amd64` の rootfs）：`CS1566` は消えたが、4rtofl/Gasho.Hub#205 のときと同じく `ld.lld : error : undefined symbol: fcntl64` でリンクが通らず、バイナリはできない。SQLitePCLRaw の `libe_sqlite3.a` が、glibc 2.28 からの `fcntl64` を求めるため
 
-<!-- 手元（linux-x64）の結果は、測ってから足す。 -->
 
 ## これまでの値
 
