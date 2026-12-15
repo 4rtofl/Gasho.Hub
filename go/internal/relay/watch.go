@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package relay
 
 // What a browser's page says it shows of the conversations (transcript.watch), and the transcript.append of a working

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package channel is the release channel of Gasho (4rtofl/Gasho.Epic#261, Gasho.Hub#119): Beta, the releases as they
 // come out (the default), or Stable, the set of versions people raised to it in Gasho.Epic's stable.json. The Gasho
 // server keeps it, for every device alike, in hub.db's meta (release_channel), and the updates of the Gasho server,

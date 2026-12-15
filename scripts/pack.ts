@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Builds the files of a release of gasho-hub (GitHub Releases of 4rtofl/Gasho.Hub) in dist/release, as Gasho.Daemon's
 // scripts/pack.ts does for gasho-daemon:
 //

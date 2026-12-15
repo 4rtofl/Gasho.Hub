@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # チャット用の起動の設定とセッションの印（protocol）
 
 Just Chat（4rtofl/Gasho.Epic#176）のチャットは、どのフォルダーにも属さないセッションです。ツールを絞って起動し、ふつうのセッションと分けて扱うため、`session.launch` に起動の設定を、セッションの情報にその印を足しました（4rtofl/Gasho.Hub#93）。

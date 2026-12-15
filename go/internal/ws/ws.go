@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package ws is the WebSocket relay of gasho-hub (/ws/daemon for the working servers, /ws/client for the browsers),
 // put in front of the Laravel Go application as plain net/http: Laravel Go offers WebSockets only as Reverb (the
 // Pusher protocol), and its own WebSocket code is internal. This package does not depend on Laravel Go. The library

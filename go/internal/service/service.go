@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package service keeps the Gasho server running: a systemd user service on Linux
 // (~/.config/systemd/user/gasho-hub.service), a launchd agent on macOS (~/Library/LaunchAgents/local.gasho.hub.plist),
 // the same files as the TypeScript gasho-hub's (service.ts of 4rtofl/Gasho 3cbef57) and the Rust one's (src/service.rs).

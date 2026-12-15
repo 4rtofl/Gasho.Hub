@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package origins says which pages (by their Origin) may use gasho-hub from a browser: its own, the screen served by
 // gasho-web on another port of the same host name (GASHO_WEB_PORT), and the origins added in hub.env
 // (GASHO_HUB_ALLOW_ORIGINS). The API (/api/, package app), the relay's /ws/client (package ws), and the plugins' files

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package relay is the WebSocket relay of gasho-hub (the Hub class of hub.ts of the TypeScript gasho-hub, 4rtofl/Gasho
 // 3cbef57; src/relay/ of the Rust one): working servers' gasho-daemons on /ws/daemon, browsers on /ws/client. It runs
 // on the connections package ws takes, and reaches hub.db through the application's context (package store).

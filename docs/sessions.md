@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # セッションの一覧の差分（protocol）
 
 gasho-daemon は、セッションのどれかが変わるたびに、一覧を丸ごと送ります（`sessions`）。Claude が作業しているあいだは、変化のほとんどがトークンの数です。gasho-hub は前の一覧と比べ、差分を受けると伝えた画面には、変わったセッションだけを送ります（4rtofl/Gasho.Epic#42）。

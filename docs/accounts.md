@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # セッションのアカウントと使用量（protocol）
 
 セッションごとにアカウントを選ぶこと、アカウントごとの使用量、API 接続のアカウントについて、gasho-hub が確かめて中継することを書きます。どれも Beta 機能（[beta-features.md](beta-features.md)）として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。

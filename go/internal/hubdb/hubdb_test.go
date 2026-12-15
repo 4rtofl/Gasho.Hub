@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Gasho.Hub#4, "hub.db の版を守るテスト（CI）", for the Laravel Go gasho-hub (Gasho.Hub#13). The migrations of this
 // gasho-hub must keep the two rules of "版の決まり" (hubdb.go), so that an earlier gasho-hub still opens hub.db after
 // it.

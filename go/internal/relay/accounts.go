@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package relay
 
 // The accounts of Claude and Codex on a working server (4rtofl/Gasho.Epic#161): the commands that log in, log out and

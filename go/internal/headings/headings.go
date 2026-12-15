@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package headings is 「手で決めた状態」 of the sidebar's worktrees (4rtofl/Gasho.Epic#221): the headings the person
 // makes (進行中, レビュー待ち…), in their order, and the heading each worktree was put in, kept in hub.db for every
 // browser. It was the plugin Worktree Status (worktree-status 1.0.0), which kept both in its shared values

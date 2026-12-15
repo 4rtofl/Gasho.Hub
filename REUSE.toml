@@ -1,0 +1,11 @@
+version = 1
+
+# Files that cannot hold a comment. tests/gasho-web/COMMIT is read as the commit of gasho-web the checks build.
+[[annotations]]
+path = [
+  "**/*.json",
+  "go/go.sum",
+  "tests/gasho-web/COMMIT",
+]
+SPDX-FileCopyrightText = "2026 4rtofl"
+SPDX-License-Identifier = "MPL-2.0"

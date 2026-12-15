@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 node_modules/
 # What the scripts fetch and build for themselves (scripts/gasho-web.ts, next-release.ts).
 /target/

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package relay
 
 // The relay's checks of what browsers and gasho-daemons send (hub.ts of the TypeScript gasho-hub, 4rtofl/Gasho

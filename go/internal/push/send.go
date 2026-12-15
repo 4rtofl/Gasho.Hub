@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package push
 
 // The write side of Web Push: subscribing and unsubscribing (push.subscribe, push.unsubscribe), the VAPID header

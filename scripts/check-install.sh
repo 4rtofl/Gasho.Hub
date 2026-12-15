@@ -1,4 +1,9 @@
 #!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 # Runs the install.sh of a release that pack.ts built (dist/release) as a machine would, from a folder laid out as
 # gasho.4rtofl.org/hub/ is (<version>/<tarball>, GASHO_HUB_RELEASES=file://…), with gasho-web's releases laid out as
 # gasho.4rtofl.org/web/ is (GASHO_WEB_RELEASES=file://…, from what scripts/gasho-web.ts builds), and checks what it did.
