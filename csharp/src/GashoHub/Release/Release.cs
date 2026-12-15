@@ -132,8 +132,23 @@ public static partial class release
     }
 
     /// <summary>What a request that failed says (%v of Go's error): a deadline of its own is Go's "context deadline
-    /// exceeded"; anything else is .NET's message (a connection refused, a name not found).</summary>
-    internal static string NetError(Exception e) => e is OperationCanceledException ? "context deadline exceeded" : e.Message;
+    /// exceeded"; a connection that could not be made says what its system said, as the end of Go's does ("connection
+    /// refused"); anything else is .NET's message.</summary>
+    internal static string NetError(Exception e)
+    {
+        if (e is OperationCanceledException)
+        {
+            return "context deadline exceeded";
+        }
+        for (Exception? x = e; x is not null; x = x.InnerException)
+        {
+            if (x is System.Net.Sockets.SocketException { Message.Length: > 0 } s)
+            {
+                return char.ToLowerInvariant(s.Message[0]) + s.Message[1..];
+            }
+        }
+        return e.Message;
+    }
 
     /// <summary>json.Unmarshal into a map[string]any: null for JSON's null; an error for what is no object.</summary>
     internal static Dictionary<string, object?>? UnmarshalObject(string text)
