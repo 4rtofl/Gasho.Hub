@@ -20,7 +20,7 @@ cd ..
 npm ci && node --test scripts/*.test.ts scripts/*/*.test.ts   # リリースの scripts
 ```
 
-リリースと同じ形（cgo を使わない静的なバイナリ）は `scripts/native.ts` がビルドします（`native/<マシン>/`。`node scripts/native.ts linux-x64` のように、ほかのマシン向けにもビルドできる）。`go/bin/` と `native/` は .gitignore に入れてあります。
+リリースと同じ形（cgo を使わない静的なバイナリ）は `scripts/native.ts` がビルドします（`native/<マシン>/`。`node scripts/native.ts linux-x64` のように、ほかのマシン向けにもビルドできる）。`GASHO_HUB_IMPL=csharp` を付けると、C# 版をビルドします（リリースには入れない。[csharp/README.md](../csharp/README.md) の「リリースの形」）。`go/bin/` と `native/` は .gitignore に入れてあります。
 
 `hub.db` の版を守るテスト（`go/internal/hubdb`）は、TypeScript 版 0.28.1 の表（`tests/schema/0.28.1.json`）で作った hub.db を開き、行と `user_version` が残るかを確かめます。Node は要りません。
 
@@ -39,14 +39,14 @@ npm run parity:check    # 録音と比べる（PARITY_HUB_BIN を変えれば、
 
 場面（`tests/parity/scenarios/*.ts`）は、1 つの試験から 1 つずつ作ります。元は、Go 版の `go/internal` の試験（`e6c6433` の時点）か、消した TypeScript 版の `apps/hub/test` の試験です。`scenario("relay/staging_test.go:24", …)` のように、元の試験のファイルと行で名前を付けます。録音は `recordings/<ファイル>/<行>.json` に置きます。場面のファイルを読み込むと、その場面が流れます。場面を読み込むだけの確かめはできません。node:test が読み込みと同時に流すからです。
 
-Go 版の変わった答えを録音に入れるときは、`COMMIT` をそのコミットに進め、録り直して、録音と一緒にコミットします（Go 版の変更は 4rtofl/Gasho.Hub#218 でまとめて追う）。CI の `parity`（`.github/workflows/parity.yml`）は、まず `COMMIT` の Go 版を、コミットした録音と比べます。そのあと同じ Go 版で録り直して、どの場面も 2 回の録音が同じになるかを確かめます。録り直したファイルは、コミットしたものとは比べません。録音は、受け取ったものと送ったものを見えた順に混ぜて残しますが、その順は走らせるたびに変わるからです。比べるときは、相手ごとに、受け取ったものと送ったものを分けて順を比べます。必須のチェックではありません。流れるのは、手で起動したときと、`csharp/`・`tests/parity/`・`scripts/parity-go.ts`・`package.json`・`package-lock.json`・`parity.yml` を変える PR と main への push です。`go/` だけを変える PR では流しません。流しても、同じ `COMMIT` の Go 版を確かめるだけになるからです（4rtofl/Gasho.Hub#206）。比べる前にそろえるもの（時刻・ID・ポートなど）と、Go 版と C# 版のわざとの違いは、`tests/parity/differences.md` に書きます。落ちた場面が出したものは `tests/parity/.out/` に残ります。CI では artifact に上げます。
+Go 版の変わった答えを録音に入れるときは、`COMMIT` をそのコミットに進め、録り直して、録音と一緒にコミットします（Go 版の変更は 4rtofl/Gasho.Hub#218 でまとめて追う）。CI の `parity`（`.github/workflows/parity.yml`）は、まず `COMMIT` の Go 版を、コミットした録音と比べます。そのあと同じ Go 版で録り直して、どの場面も 2 回の録音が同じになるかを確かめます。録り直したファイルは、コミットしたものとは比べません。録音は、受け取ったものと送ったものを見えた順に混ぜて残しますが、その順は走らせるたびに変わるからです。比べるときは、相手ごとに、受け取ったものと送ったものを分けて順を比べます。必須のチェックではありません。流れるのは、手で起動したときと、`csharp/`・`tests/parity/`・`scripts/parity-go.ts`・`scripts/parity-csharp.ts`・`scripts/native.ts`・`global.json`・`package.json`・`package-lock.json`・`parity.yml` を変える PR と main への push です。`go/` だけを変える PR では流しません。流しても、同じ `COMMIT` の Go 版を確かめるだけになるからです（4rtofl/Gasho.Hub#206）。比べる前にそろえるもの（時刻・ID・ポートなど）と、Go 版と C# 版のわざとの違いは、`tests/parity/differences.md` に書きます。落ちた場面が出したものは `tests/parity/.out/` に残ります。CI では artifact に上げます。
 
-C# 版を比べる job（`parity (csharp)`）は、npm の script `parity:build-csharp` で C# 版をビルドして流します。`csharp/` かこの script が無いうちは、飛ばして成功で終えます。script は、次の形でビルドします（4rtofl/Gasho.Hub#216 で足す）。
+C# 版を比べる job（`parity (csharp)`）は、npm の script `parity:build-csharp`（`scripts/parity-csharp.ts`）で C# 版をビルドして流します。`csharp/` かこの script が無いときは、飛ばして成功で終えます。script は、次の形でビルドします。
 
 - リリースと同じ NativeAOT の publish（`dotnet publish -c Release -r linux-x64`、`PublishAot`）にする。trim や AOT でふるまいが変わるところも、突き合わせで見つけるため
 - 版は、Go 版と同じく `1.0.0-dev` にする（`tests/perf` は、2 つの版がそろっていないと測らない）
 - できたバイナリは `csharp/bin/parity/gasho-hub` に置く（git には入れない）
-- ビルドのときに Go 版から読むもの（Beta 機能の一覧 `go/internal/beta/features.json`）は、main の `go/` ではなく、`tests/parity/recordings/COMMIT` のコミットのものを渡す（`git show <コミット>:go/internal/beta/features.json`。`scripts/parity-go.ts` の `parityCommit()` がコミットを読み、`haveCommit()` が手元に無いコミットを取ってくる）。録音を作った Go 版と同じ一覧で比べるため
+- ビルドのときに Go 版から読むもの（Beta 機能の一覧 `go/internal/beta/features.json`）は、main の `go/` ではなく、`tests/parity/recordings/COMMIT` のコミットのものを渡す（`git show <コミット>:go/internal/beta/features.json` を `target/parity-csharp/` に書き、`-p:BetaFeaturesFile` で渡す。`scripts/parity-go.ts` の `parityCommit()` がコミットを読み、`haveCommit()` が手元に無いコミットを取ってくる）。録音を作った Go 版と同じ一覧で比べるため
 
 ```sh
 npm run parity:build-csharp
@@ -77,7 +77,7 @@ node tests/perf/compare.ts tests/perf/.out/<時刻>.json   # 表を出し直す
 
 `run.ts` は結果を `tests/perf/.out/<時刻>.json`（`--out` で替えられる）に書き、`compare.ts` の表を出します。表は、2 つの中央値と 5 回の幅（いちばん小さい回〜大きい回）を並べ、片方のいちばん悪い回がもう片方のいちばん良い回より良いとき（幅が重ならないとき）だけ、揺れを越える差として印を付けます。比べる値は、ほかの重い処理を止めた同じマシンで測ったものを使います。CI（`perf.yml`）は、手で起動したときと測定を変えるプルリクエストで、linux-x64 と darwin-arm64 の runner で測って表を出しますが、runner は揺れが大きいので落としません。
 
-C# 版の gasho-hub（4rtofl/Gasho.Epic#788）は `csharp/` にあり、まだリリースに入れていません。ビルドと試験、決まり（フォルダーと名前空間、型の写し方、ほかの作業の受け持ち）は [csharp/README.md](../csharp/README.md) にあります。CI の `csharp` の job が、ビルド（警告はすべてエラー）と試験、linux-x64 の NativeAOT の publish（trim と AOT の警告が 0）、Go 版と hub.db を交互に開く確かめ、`/api/health` が Go 版と同じ形で答えるかを流します。`csharp (probe)` の job は、4rtofl/Gasho.Hub#205 の試作の測定（.NET 11 と 10 の比べ、glibc と OpenSSL の依存、ディストリごとの起動、古い glibc に向けたビルド、musl の静的なビルド）を job の summary に出します。動かなかったことも結果なので、どの手順が失敗しても job は通ります。`darwin-arm64` の job も、C# 版に触れる PR では osx-arm64 の publish を流します（Go 版に触れない PR では、Go の手順を飛ばす）。
+C# 版の gasho-hub（4rtofl/Gasho.Epic#788）は `csharp/` にあり、まだリリースに入れていません。ビルドと試験、決まり（フォルダーと名前空間、型の写し方、ほかの作業の受け持ち）は [csharp/README.md](../csharp/README.md) にあります。CI の `csharp` の job が、ビルド（警告はすべてエラー）と試験、linux-x64 の NativeAOT の publish（trim と AOT の警告が 0）、Go 版と hub.db を交互に開く確かめ、`/api/health` が Go 版と同じ形で答えるかを流します。`install.sh (csharp, linux-x64)` と `update (csharp, linux-x64)` の job は、C# 版をリリースと同じ形の tarball にして（`GASHO_HUB_IMPL=csharp`：[csharp/README.md](../csharp/README.md) の「リリースの形」）、`scripts/check-install.sh` と `scripts/check-update.sh` を流します。`csharp (probe)` の job は、4rtofl/Gasho.Hub#205 の試作の測定（.NET 11 と 10 の比べ、glibc と OpenSSL の依存、ディストリごとの起動、古い glibc に向けたビルド、musl の静的なビルド）を job の summary に出します。動かなかったことも結果なので、どの手順が失敗しても job は通ります。`darwin-arm64` の job も、C# 版に触れる PR では osx-arm64 の publish を流します（Go 版に触れない PR では、Go の手順を飛ばす）。
 
 ```sh
 dotnet build csharp

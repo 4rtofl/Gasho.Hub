@@ -30,8 +30,9 @@ jobs:
   # the release and of its checks, to what its checks install (tests/gasho-web/COMMIT), or to this workflow and the Go
   # cache it uses (.github/actions/go-cache). A push to main always needs it. macOS runners are few and shared by every
   # repository of the account, so a pull request that changes only docs or tests does not wait for one.
-  # And whether it needs the csharp job (and the C# steps of darwin-arm64): a change to the C# gasho-hub (csharp/,
-  # global.json), to what it reads of the repository (the Go one's version, tests/schema), or to this workflow.
+  # And whether it needs the csharp jobs (and the C# steps of darwin-arm64): a change to the C# gasho-hub (csharp/,
+  # global.json), to what it reads of the repository (the Go one's version and list of Beta features, tests/schema), to
+  # the scripts that build and pack it (scripts/native.ts, pack.ts, next-release.ts), or to this workflow.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -60,7 +61,7 @@ jobs:
           else
             echo darwin=false >>"$GITHUB_OUTPUT"
           fi
-          if printf '%s\n' "$changed" | grep -qE '^(csharp/|global\.json$|go/internal/version/version\.go$|tests/schema/|\.github/workflows/ci\.yml$)'; then
+          if printf '%s\n' "$changed" | grep -qE '^(csharp/|global\.json$|go/internal/version/version\.go$|go/internal/beta/features\.json$|tests/schema/|scripts/(native|pack|next-release)\.ts$|\.github/workflows/ci\.yml$)'; then
             echo csharp=true >>"$GITHUB_OUTPUT"
           else
             echo csharp=false >>"$GITHUB_OUTPUT"
@@ -427,6 +428,83 @@ jobs:
         run: sh csharp/scripts/check-db.sh out/go/gasho-hub out/csharp/gasho-hub
       - name: /api/health
         run: python3 csharp/scripts/measure.py go=out/go/gasho-hub csharp=out/csharp/gasho-hub
+
+  # The C# gasho-hub's tarball (4rtofl/Gasho.Epic#788, not released: release.yml builds go/ alone), built and packed as
+  # a release's is (scripts/native.ts and pack.ts with GASHO_HUB_IMPL=csharp: NativeAOT, linked with clang), checked as
+  # install.sh and an update read it (scripts/check-release.ts), and installed with its install.sh as the install job
+  # installs the Go one's (scripts/check-install.sh). Not needed by a pull request that does not change the C# gasho-hub
+  # (the changes job): it is skipped then, and a skipped job counts as passed.
+  csharp-install:
+    name: install.sh (csharp, linux-x64)
+    needs: [changes, gasho-web]
+    if: needs.changes.outputs.csharp == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GASHO_HUB_IMPL: csharp
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+      - run: node scripts/native.ts linux-x64
+      - run: node scripts/pack.ts
+      - run: node scripts/check-release.ts
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-releases
+          path: dist/web-releases
+      - run: sh scripts/check-install.sh dist/release dist/web-releases
+
+  # The update from Gasho to the C# gasho-hub, as the update job checks the Go one's (scripts/check-update.sh): from the
+  # Laravel Go 1.1.0 (BEFORE_GASHO_WEB) to the C# gasho-hub of this source as 1.2.0 (scripts/next-release.ts with
+  # GASHO_HUB_IMPL=csharp), which takes over, goes back on its trial, starts and stops gasho-web as the Go one does. Not
+  # needed by a pull request that does not change the C# gasho-hub (the changes job).
+  csharp-update:
+    name: update (csharp, linux-x64)
+    needs: [changes, gasho-web]
+    if: needs.changes.outputs.csharp == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-releases
+          path: dist/web-releases
+      - name: 1.1.0 and the C# gasho-hub of this source
+        run: |
+          git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
+          node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform linux-x64
+          GASHO_HUB_IMPL=csharp node scripts/next-release.ts 1.2.0 --platform linux-x64
+      - run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
 
   # What 4rtofl/Gasho.Hub#205 tries of the C# gasho-hub, measured and shown in the job's summary: its binary of .NET 11
   # and of .NET 10 beside the Go one (its size, its start until /api/health answers, a request to it), what of glibc and

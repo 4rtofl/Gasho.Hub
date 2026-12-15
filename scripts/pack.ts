@@ -15,12 +15,14 @@
 //                                        into it (installScript): it checks what it downloads with them.
 //
 // The version is the one in the source (version.ts), the one gasho-hub says to `version`. With GASHO_NATIVE_REQUIRED=1
-// (the release and CI), the program missing for one of RELEASE_TARGETS fails the build.
+// (the release and CI), the program missing for one of RELEASE_TARGETS fails the build. With GASHO_HUB_IMPL=csharp, it
+// packs the C# gasho-hub native.ts built with it, into the same form (CI checks install.sh and the update with it); a
+// program built from the other's source is not packed.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { BINARY, NATIVE_DIR, RELEASE_TARGETS, ROOT, SOURCE_FILE, sourceHash } from "./native.ts";
+import { BINARY, implFromEnv, NATIVE_DIR, RELEASE_TARGETS, ROOT, SOURCE_FILE, sourceHash } from "./native.ts";
 import { hubVersion as versionIn } from "./version.ts";
 export const OUT = path.join(ROOT, "dist/release");
 export const MANIFEST = "manifest.json";
@@ -89,10 +91,11 @@ function tar(out: string, dir: string): void {
 
 export function pack(): Manifest {
   const version = hubVersion();
+  const impl = implFromEnv();
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
 
-  const source = sourceHash();
+  const source = sourceHash(ROOT, impl);
   const platforms = fs.existsSync(NATIVE_DIR) ? fs.readdirSync(NATIVE_DIR).filter((p) => fs.existsSync(path.join(NATIVE_DIR, p, BINARY))).sort() : [];
   if (platforms.length === 0) throw new Error("no gasho-hub built in native/: build it first (scripts/native.ts)");
   const missing = Object.keys(RELEASE_TARGETS).filter((p) => !platforms.includes(p));
@@ -117,7 +120,7 @@ export function pack(): Manifest {
   fs.writeFileSync(path.join(OUT, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
   fs.writeFileSync(path.join(OUT, INSTALL_SH), installScript(fs.readFileSync(INSTALL_TEMPLATE, "utf8"), manifest), { mode: 0o755 });
   for (const [platform, p] of Object.entries(manifest.platforms)) console.log(`${platform}: ${p.file} ${p.size} bytes, sha256 ${p.sha256}`);
-  console.log(`built gasho-hub ${version} in ${path.relative(process.cwd(), OUT) || "."} (machines: ${platforms.join(", ")})`);
+  console.log(`built ${impl === "csharp" ? "the C# " : ""}gasho-hub ${version} in ${path.relative(process.cwd(), OUT) || "."} (machines: ${platforms.join(", ")})`);
   return manifest;
 }
 

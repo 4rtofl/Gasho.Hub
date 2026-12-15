@@ -26,6 +26,7 @@ dotnet publish csharp/src/GashoHub -c Release -r linux-x64 -o out   # NativeAOT�
   - Linux：SQLitePCLRaw.lib.e_sqlite3 の `libe_sqlite3.a` を使います。
   - macOS：そのパッケージには dylib しか無いので、`scripts/sqlite-static.sh` が同じ版・同じオプションでビルドし、`-p:SqliteStaticLibrary=<.a>` で渡します。
 - `-p:GashoTargetFramework=net10.0` で、.NET 10 でもビルドできます（CI が 11 と比べるため）。
+- 版は Go 版の `go/internal/version/version.go` の版、Beta 機能の一覧は Go 版の `go/internal/beta/features.json` を、ビルドのときに読みます。`-p:GoVersion=<版>` と `-p:BetaFeaturesFile=<ファイル>` で、ほかのものを渡せます（突き合わせの試験の `npm run parity:build-csharp` が使う）。
 - 手元で `gasho-hub start` を試すときは、Go 版と同じく、`HOME`・`GASHO_DB`・`GASHO_HUB_PORT` を一時フォルダーと別のポートに向けます。
 
 CI で使うスクリプト：
@@ -39,6 +40,18 @@ CI で使うスクリプト：
 手元で流すスクリプト：
 
 - `scripts/record-service-files.sh`：Go 版が書く常駐の設定（systemd の unit と launchd の plist）を、`tests/GashoHub.Tests/Service/testdata` に録る。C# 版の試験は、それと 1 バイトずつ比べる。`go test` の `-overlay` で、Go 版の試験として `scripts/record-service-files.go` を流すので、`go/` のファイルは変えない。Go 版の service が変わったら録り直す。
+
+## リリースの形（tarball）
+
+C# 版も、Go 版と同じ形の tarball・`manifest.json`・`install.sh` にできます。環境変数 `GASHO_HUB_IMPL=csharp` を付けると、`scripts/native.ts` が C# 版を NativeAOT で publish し（`-c Release`、そのマシン向けだけ。macOS は `GASHO_SQLITE_STATIC` に `libe_sqlite3.a` を渡す）、`scripts/pack.ts` と `scripts/next-release.ts` がそれを詰めます。リリース（`release.yml`）は、今までどおり Go 版だけを詰めます。
+
+```sh
+GASHO_HUB_IMPL=csharp node scripts/native.ts        # native/<マシン>/gasho-hub
+GASHO_HUB_IMPL=csharp node scripts/pack.ts          # dist/release
+GASHO_HUB_IMPL=csharp node scripts/next-release.ts 1.2.0 --platform linux-x64   # dist/releases/1.2.0
+```
+
+CI の `install.sh (csharp, linux-x64)` の job は、この tarball を `scripts/check-release.ts` で確かめ、`scripts/check-install.sh` で入れます。`update (csharp, linux-x64)` の job は、Go 版の 1.1.0 から、この C# 版（1.2.0 として作る）への更新を `scripts/check-update.sh` で確かめます。
 
 ## フォルダーと名前空間
 
