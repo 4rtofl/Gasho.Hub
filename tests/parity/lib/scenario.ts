@@ -48,6 +48,8 @@ export class Peer {
   lastMessageAt = Date.now();
   /** Whether it connected (and was not refused): then it closes, and its close is recorded. */
   wasOpen = false;
+  /** Whether the scenario closed it (close or terminate): its close is on its way. */
+  closing = false;
   readonly opened: Promise<"open" | number>;
   readonly closed: Promise<number>;
 
@@ -118,11 +120,13 @@ export class Peer {
 
   close(): void {
     this.lastMessageAt = Date.now();
+    this.closing = true;
     this.ws.close();
   }
 
   terminate(): void {
     this.lastMessageAt = Date.now();
+    this.closing = true;
     this.ws.terminate();
   }
 }
@@ -287,17 +291,18 @@ export class Scene {
   }
 
   /**
-   * Waits until each peer whose Gasho server has stopped since it connected (or was restarted) has closed. The process
-   * ends before the peer hears of it: a close it has not heard of yet would be missing from the recording.
+   * Waits until each peer that the scenario closed, or whose Gasho server has stopped since it connected (or was
+   * restarted), has heard its close. A close is heard after the scenario has gone on (a closing handshake, or the end of
+   * the server's process): one not heard yet would be missing from the recording.
    */
-  async closedWithTheirServers(ms = WAIT_MS): Promise<void> {
+  async closesHeard(ms = WAIT_MS): Promise<void> {
     const gone = this.peers.filter((p) => {
       const server = this.servers.get(p);
-      return p.wasOpen && server !== undefined && server.hub.pid !== server.pid;
+      return p.wasOpen && (p.closing || (server !== undefined && server.hub.pid !== server.pid));
     });
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<void>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`peers of a stopped Gasho server not closed in ${ms} ms`)), ms);
+      timer = setTimeout(() => reject(new Error(`peers closed, or of a stopped Gasho server, did not hear their close in ${ms} ms`)), ms);
     });
     try {
       await Promise.race([Promise.all(gone.map((p) => p.closed)), late]);
@@ -361,7 +366,7 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
   const scene = new Scene();
   try {
     await fn(scene);
-    await scene.closedWithTheirServers();
+    await scene.closesHeard();
     await scene.settle();
     return scene.normalized();
   } catch (e) {
