@@ -216,7 +216,7 @@ public static partial class relay
             set(m, "claudeSubscriptionType", str(get(msg, "claudeSubscriptionType")) is { } sub && isSubscriptionType(sub) ? sub : undefined);
             set(m, "modelsAt", finite(get(msg, "modelsAt")) is not null ? get(msg, "modelsAt") : undefined);
             set(m, "features", featuresOf(get(msg, "features")));
-            foreach (string key in (string[])["canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount"])
+            foreach (string key in (string[])["canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions"])
             {
                 set(m, key, isTrue(get(msg, key)) ? true : undefined);
             }
@@ -379,6 +379,8 @@ public static partial class relay
             }
             c.machine = d.ID;
             daemons[d.ID] = c;
+            // What was recorded of the person's leave for the screens of Senjus lasts while one connection does.
+            forgetScreenMachine(d.ID);
             // Said again by its capabilities.
             forgetFollowsHub(d.ID);
             if (!machines.TryGetValue(d.ID, out var m))
@@ -423,6 +425,7 @@ public static partial class relay
             }
             daemons.Remove(id);
             forgetFollowsHub(id);
+            forgetScreenMachine(id);
             if (machines.TryGetValue(id, out var m))
             {
                 m["connected"] = false;

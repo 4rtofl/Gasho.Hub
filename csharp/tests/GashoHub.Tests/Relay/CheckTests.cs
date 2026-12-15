@@ -80,6 +80,82 @@ public sealed class CheckTests
         {
             want(text, expected);
         }
+        want("""{"type":"session.pin","sessionId":"s","pinned":false}""", "");
+        foreach (var (text, expected) in new (string, string)[]
+        {
+            ("""{"type":"session.pin","pinned":true}""", "セッションの指定が正しくありません。"),
+            ("""{"type":"session.pin","sessionId":"s"}""", "固定の指定が正しくありません。"),
+            ("""{"type":"session.pin","sessionId":"s","pinned":"true"}""", "固定の指定が正しくありません。"),
+        })
+        {
+            want(text, expected);
+        }
+        // The Reactions (4rtofl/Gasho.Epic#823): a name of 1 to 80, one emoji or none, the id as automation.set has it. An
+        // edit takes emoji: null to take the emoji away; a new one is made without one by leaving it out.
+        const string wrongID = "自動処理の指定が正しくありません。", wrongName = "名前は 1〜80 文字で入れてください。", wrongEmoji = "絵文字の指定が正しくありません。";
+        foreach (var (text, expected) in new (string, string)[]
+        {
+            ("""{"type":"automation.create","name":"ci-fix"}""", ""),
+            ("""{"type":"automation.create","name":"ci-fix","emoji":"🔧"}""", ""),
+            ("{\"type\":\"automation.create\",\"name\":\"" + new string('あ', 80) + "\"}", ""),
+            ("{\"type\":\"automation.create\",\"name\":\"" + new string('あ', 81) + "\"}", wrongName),
+            ("""{"type":"automation.create"}""", wrongName),
+            ("""{"type":"automation.create","name":"  "}""", wrongName),
+            ("""{"type":"automation.create","name":"a\nb"}""", wrongName),
+            ("""{"type":"automation.create","name":1}""", wrongName),
+            ("""{"type":"automation.create","name":"ci-fix","emoji":""}""", wrongEmoji),
+            ("""{"type":"automation.create","name":"ci-fix","emoji":null}""", wrongEmoji),
+            ("""{"type":"automation.create","name":"ci-fix","emoji":"🔧🔨"}""", wrongEmoji),
+            ("""{"type":"automation.create","name":"ci-fix","emoji":"ci"}""", wrongEmoji),
+            ("""{"type":"automation.edit","id":"a1"}""", ""),
+            ("""{"type":"automation.edit","id":"a1","name":"ci","emoji":"🛠️"}""", ""),
+            ("""{"type":"automation.edit","id":"a1","emoji":null}""", ""),
+            ("""{"type":"automation.edit","id":"a1","emoji":""}""", wrongEmoji),
+            ("""{"type":"automation.edit","id":"a1","emoji":7}""", wrongEmoji),
+            ("""{"type":"automation.edit","id":"a1","name":""}""", wrongName),
+            ("""{"type":"automation.edit","id":"a1","name":null}""", wrongName),
+            ("""{"type":"automation.edit","name":"ci"}""", wrongID),
+            ("""{"type":"automation.remove","id":"a1"}""", ""),
+            ("""{"type":"automation.remove"}""", wrongID),
+            ("""{"type":"automation.run","id":"a1"}""", ""),
+            ("{\"type\":\"automation.run\",\"id\":\"" + new string('a', 101) + "\"}", wrongID),
+            ("""{"type":"automation.chat","id":"a1"}""", ""),
+            ("""{"type":"automation.chat","id":""}""", wrongID),
+        })
+        {
+            want(text, expected);
+        }
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
+
+    // One emoji, as a Reaction has it (4rtofl/Gasho.Epic#823): with its variation selector, skin tone, ZWJ, keycap and
+    // tags; not two, not a letter or a word.
+    [Fact]
+    public void TestEmoji()
+    {
+        var wrong = new List<string>();
+        foreach (var e in new[]
+        {
+            "🔧", "❤️", "☺", "‼️", "™️", "⬆️", "👍🏽", "👨‍👩‍👧‍👦", "🏳️‍🌈", "🇯🇵", "1️⃣", "#⃣", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "©️", "㊗️", "🫠",
+            string.Concat(Enumerable.Repeat("👨‍", 10)) + "👨",
+        })
+        {
+            if (!isEmoji(e))
+            {
+                wrong.Add($"{peer.asJSON(e)} is one");
+            }
+        }
+        foreach (var e in new object?[]
+        {
+            "", "a", "あ", "ci", "🔧🔧", "🇯", "🇯🇵🇯", "1", "1⃣⃣", "🔧 ", " 🔧", "\u200D🔧", "🔧\u200D", "🏽", "\uFE0F", "🔧\n", "\u200B", "\u2060", "\u2014",
+            string.Concat(Enumerable.Repeat("👨‍", 11)) + "👨", null, 1,
+        })
+        {
+            if (isEmoji(e))
+            {
+                wrong.Add($"{peer.asJSON(e)} is not one");
+            }
+        }
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     }
 

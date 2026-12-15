@@ -4,7 +4,8 @@
 
 // Scenarios of the chat (docs/chat.md, 4rtofl/Gasho.Epic#176): a session launched with the profile "chat", only on a
 // gasho-daemon that says it knows it, and marked for the browsers; and a session resumed and woken as a plugin's
-// useResumeSession asks (plugin API 1.24). From go/internal/relay/relay_test.go.
+// useResumeSession asks (plugin API 1.24); and a Qwen Code session (4rtofl/Gasho.Epic#793), launched only on a
+// gasho-daemon that says it can. From go/internal/relay/relay_test.go.
 import { setup } from "../lib/fixtures.ts";
 import { type Peer, scenario } from "../lib/scenario.ts";
 
@@ -96,4 +97,34 @@ scenario("relay/relay_test.go:874", "a session is resumed and woken through the 
   await relayed("c", "session.resume", "gone", { ok: false, error: "会話が見つかりません。" });
   // session.wake reaches gasho-daemon too.
   await relayed("d", "session.wake", "new", { ok: true });
+});
+
+scenario("relay/relay_test.go:1028", "a Qwen Code session is launched only on a gasho-daemon that knows it", async (s) => {
+  const { hub, m, b } = await setup(s);
+  const c = await s.client(hub, b);
+  const d = await s.daemon(hub, m, { version: "1.24.0" });
+  await c.next("machine");
+  const launch = { type: "session.launch", machine: m.id, cwd: "/home/rg", agent: "qwen", effort: "none" };
+
+  d.send({ type: "capabilities", canLaunch: true, agents: { claude: { status: "available", canLaunch: true } } });
+  await c.next("machine");
+  c.send({ ...launch, requestId: "a" });
+  await resultOf(c, "a");
+
+  d.send({ type: "capabilities", canLaunch: true, agents: { qwen: { status: "loginRequired", version: "0.30.0", canLaunch: true, operations: ["effort", "files", "skills"] } } });
+  await c.next("machine");
+  c.send({ ...launch, requestId: "b" });
+  const relayed = await d.next("session.launch");
+  d.send({ type: "command.result", requestId: relayed.requestId, result: { ok: true, sessionId: "q1" } });
+  await resultOf(c, "b");
+
+  // "none" is Qwen Code's alone; and Qwen Code has no accounts.
+  c.send({ type: "session.launch", requestId: "c", machine: m.id, cwd: "/home/rg", effort: "none" });
+  await resultOf(c, "c");
+  c.send({ ...launch, requestId: "d", account: "home" });
+  await resultOf(c, "d");
+
+  c.send({ type: "agentDefault.set", requestId: "e", agent: "qwen", field: "effort", value: "none" });
+  await c.next((x) => x.type === "server.result" && x.requestId === "e");
+  await d.next("agent.defaults");
 });

@@ -278,6 +278,135 @@
                   "web": "1.89.0"
                 },
                 "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "エージェントに Qwen Code を足します。＋や起動の画面から Qwen Code のセッションを起動でき、Effort で思考の強さ（思考なしを含む）を選べます。つなぐモデルは、working server の Qwen Code の設定ファイル（~/.qwen/settings.json）に書きます。Gasho は接続先と API キーを読みも保存もしません。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#793",
+                "id": "qwen-code",
+                "missing": [
+                  {
+                    "need": "1.90.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.90.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "Qwen Code のセッション",
+                "on": true,
+                "requires": {
+                  "daemon": "1.90.0",
+                  "web": "1.90.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "worktree の削除の確認の画面で「削除する」を押すと、確認の画面をすぐ閉じ、削除を裏で進めます。削除が終わるまでのあいだも、ほかの worktree やセッションを操作できます。サイドバーの worktree の行に「削除中」と出し、終わると行が消えます。消せなかったときは画面の上に理由を出し、commit していない変更が残っていたときは、確認の画面を「変更を捨てて削除」の形で開き直します。複数の worktree を選んで消すときも同じです。Off のときは、今までどおり削除が終わるまで確認の画面が開いたままです。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#804",
+                "id": "worktree-remove-background",
+                "missing": [
+                  {
+                    "need": "1.90.0",
+                    "part": "web",
+                    "reason": "version"
+                  }
+                ],
+                "name": "worktree の削除を裏で進める",
+                "on": true,
+                "requires": {
+                  "web": "1.90.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "セッションのタブを右クリック（スマホのアプリは長押し）して、タブを固定します。固定したタブは左端にまとまり、状態の点とエージェントの印だけを出し、×を出しません。名前は、マウスを乗せたときとメニューに出ます。どのタブを固定したかは gasho-daemon が保存するので、どの端末で開いても同じタブが固定されています。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#800",
+                "id": "session-tab-pin",
+                "missing": [
+                  {
+                    "need": "1.90.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.90.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "セッションのタブの固定",
+                "on": true,
+                "requires": {
+                  "daemon": "1.90.0",
+                  "web": "1.90.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "自動処理を画面では Reactions と呼び、1 件ずつに名前と絵文字と会話を持たせます。サイドバーの「自動処理」の代わりに、上の項目と worktree の一覧のあいだに Reaction の絵文字を動いた順に並べます。「新しい Reaction」で名前と絵文字を決めて作ると、その Reaction の会話が開き、会話で頼むと出来事・条件・フォルダー・送る文が決まります。Reaction が動くと、起動したセッションの最後の返答をその会話に投稿し、見送ったときも理由を投稿します。▷ で今すぐ動かせます。Off のときは、今までどおりサイドバーの「自動処理」と自動処理の画面です。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#823",
+                "id": "reactions",
+                "missing": [
+                  {
+                    "need": "1.91.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.91.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "Reactions",
+                "on": true,
+                "requires": {
+                  "daemon": "1.91.0",
+                  "web": "1.91.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "Gasho.Senju（gasho-senju）を入れた機械を端末として登録し、セッションがその機械の画面を撮り、押し、文字を打てるようにします。端末ごとに、使わせない・毎回聞く・見るのは聞かない・聞かずに操作させる、を選べます。毎回聞くときは、最初に見るときと操作するときに、確認のカードで聞きます。Gasho サーバーは、端末の設定か人の許可が認めた命令だけを Senju に渡します。Senju の止めるスイッチを入れると、すべての命令を断り、その端末の許可を消します。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#782",
+                "id": "senju",
+                "missing": [
+                  {
+                    "need": "1.91.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.91.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "Senju で画面を見て操作する",
+                "on": true,
+                "requires": {
+                  "daemon": "1.91.0",
+                  "web": "1.91.0"
+                },
+                "status": "trial"
               }
             ]
           },
@@ -308,6 +437,7 @@
             "publicKey": "<vapid-key-1>",
             "subscriptions": []
           },
+          "senju": [],
           "server": {
             "agentDefaults": {},
             "defaultAgent": "claude",
@@ -665,6 +795,135 @@
                   "web": "1.89.0"
                 },
                 "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "エージェントに Qwen Code を足します。＋や起動の画面から Qwen Code のセッションを起動でき、Effort で思考の強さ（思考なしを含む）を選べます。つなぐモデルは、working server の Qwen Code の設定ファイル（~/.qwen/settings.json）に書きます。Gasho は接続先と API キーを読みも保存もしません。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#793",
+                "id": "qwen-code",
+                "missing": [
+                  {
+                    "need": "1.90.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.90.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "Qwen Code のセッション",
+                "on": true,
+                "requires": {
+                  "daemon": "1.90.0",
+                  "web": "1.90.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "worktree の削除の確認の画面で「削除する」を押すと、確認の画面をすぐ閉じ、削除を裏で進めます。削除が終わるまでのあいだも、ほかの worktree やセッションを操作できます。サイドバーの worktree の行に「削除中」と出し、終わると行が消えます。消せなかったときは画面の上に理由を出し、commit していない変更が残っていたときは、確認の画面を「変更を捨てて削除」の形で開き直します。複数の worktree を選んで消すときも同じです。Off のときは、今までどおり削除が終わるまで確認の画面が開いたままです。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#804",
+                "id": "worktree-remove-background",
+                "missing": [
+                  {
+                    "need": "1.90.0",
+                    "part": "web",
+                    "reason": "version"
+                  }
+                ],
+                "name": "worktree の削除を裏で進める",
+                "on": true,
+                "requires": {
+                  "web": "1.90.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "セッションのタブを右クリック（スマホのアプリは長押し）して、タブを固定します。固定したタブは左端にまとまり、状態の点とエージェントの印だけを出し、×を出しません。名前は、マウスを乗せたときとメニューに出ます。どのタブを固定したかは gasho-daemon が保存するので、どの端末で開いても同じタブが固定されています。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#800",
+                "id": "session-tab-pin",
+                "missing": [
+                  {
+                    "need": "1.90.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.90.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "セッションのタブの固定",
+                "on": true,
+                "requires": {
+                  "daemon": "1.90.0",
+                  "web": "1.90.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "自動処理を画面では Reactions と呼び、1 件ずつに名前と絵文字と会話を持たせます。サイドバーの「自動処理」の代わりに、上の項目と worktree の一覧のあいだに Reaction の絵文字を動いた順に並べます。「新しい Reaction」で名前と絵文字を決めて作ると、その Reaction の会話が開き、会話で頼むと出来事・条件・フォルダー・送る文が決まります。Reaction が動くと、起動したセッションの最後の返答をその会話に投稿し、見送ったときも理由を投稿します。▷ で今すぐ動かせます。Off のときは、今までどおりサイドバーの「自動処理」と自動処理の画面です。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#823",
+                "id": "reactions",
+                "missing": [
+                  {
+                    "need": "1.91.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.91.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "Reactions",
+                "on": true,
+                "requires": {
+                  "daemon": "1.91.0",
+                  "web": "1.91.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "Gasho.Senju（gasho-senju）を入れた機械を端末として登録し、セッションがその機械の画面を撮り、押し、文字を打てるようにします。端末ごとに、使わせない・毎回聞く・見るのは聞かない・聞かずに操作させる、を選べます。毎回聞くときは、最初に見るときと操作するときに、確認のカードで聞きます。Gasho サーバーは、端末の設定か人の許可が認めた命令だけを Senju に渡します。Senju の止めるスイッチを入れると、すべての命令を断り、その端末の許可を消します。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#782",
+                "id": "senju",
+                "missing": [
+                  {
+                    "need": "1.91.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.91.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "Senju で画面を見て操作する",
+                "on": true,
+                "requires": {
+                  "daemon": "1.91.0",
+                  "web": "1.91.0"
+                },
+                "status": "trial"
               }
             ]
           },
@@ -685,6 +944,7 @@
             "publicKey": "<vapid-key-1>",
             "subscriptions": []
           },
+          "senju": [],
           "server": {
             "agentDefaults": {},
             "defaultAgent": "claude",

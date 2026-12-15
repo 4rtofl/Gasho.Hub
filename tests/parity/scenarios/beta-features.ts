@@ -4,7 +4,7 @@
 
 // Scenarios of the Beta features (docs/beta-features.md, 4rtofl/Gasho.Hub#118): their On/Off, kept in hub.db and told
 // to every page and gasho-daemon that says what it is; none enabled on Stable. From go/internal/relay/beta_test.go, with
-// the list this Gasho server is built with (go/internal/beta/features.json at e6c6433) in place of the tests' own:
+// the list this Gasho server is built with (go/internal/beta/features.json at the COMMIT) in place of the tests' own:
 // sidebar-items needs the screen only (as web-only does there), unified-accounts the screen and gasho-daemon (as both
 // does), and both are On by default. When that list changes, these recordings change with it.
 import path from "node:path";

@@ -1,0 +1,143 @@
+{
+  "parties": {
+    "http": [
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/api/devices"
+        },
+        "res": {
+          "body": [
+            {
+              "createdAt": "<time>",
+              "current": false,
+              "id": "<uuid-2>",
+              "kind": "machine",
+              "name": "ubuntu"
+            },
+            {
+              "createdAt": "<time>",
+              "current": true,
+              "id": "<uuid-1>",
+              "kind": "browser",
+              "name": "iPhone"
+            },
+            {
+              "createdAt": "<time>",
+              "current": false,
+              "id": "<uuid-3>",
+              "kind": "senju",
+              "name": "デスクトップ"
+            }
+          ],
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-4>",
+            "kind": "robot",
+            "name": "r"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "error": "kind must be browser, machine or senju"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 400
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-3>",
+            "kind": "senju",
+            "name": "デスクトップ"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-3>",
+            "name": "デスクトップ",
+            "token": "<senju-token:デスクトップ>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "relay/senju_test.go:136",
+  "title": "a Senju is paired with its token and listed among the devices"
+}

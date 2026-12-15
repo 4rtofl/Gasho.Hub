@@ -27,15 +27,20 @@ public static partial class store
     public static readonly Kind Browser = new("browser");
     public static readonly Kind Machine = new("machine");
 
+    /// <summary>gasho-senju, which shows a machine's screens to sessions (the Beta feature senju, docs/senju.md).
+    /// </summary>
+    public static readonly Kind Senju = new("senju");
+
     /// <summary>Reads a kind; null for any other.</summary>
     public static Kind? ParseKind(string s) => s switch
     {
         "browser" => Browser,
         "machine" => Machine,
+        "senju" => Senju,
         _ => null,
     };
 
-    /// <summary>A registered browser or working server.</summary>
+    /// <summary>A registered browser, working server or Senju.</summary>
     public record struct Device
     {
         public string ID { get; set; }
@@ -164,6 +169,7 @@ public static partial class store
             "DELETE FROM worktree_names WHERE machine = ?",
             "DELETE FROM worktree_headings WHERE machine = ?",
             "DELETE FROM push_subscriptions WHERE device_id = ?",
+            "DELETE FROM senju_policies WHERE device_id = ?",
         ])
         {
             Exec(ctx, q, id);

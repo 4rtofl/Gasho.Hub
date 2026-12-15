@@ -384,7 +384,8 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
 
 /**
  * A scenario made from one test (`source` is "<file>:<line>" of that test: one of 4rtofl/Gasho.Legacy's apps/hub/test,
- * or of go/internal at e6c6433), recorded as recordings/<file>/<line>.json (the file without .test.ts or _test.go).
+ * or of go/internal at the COMMIT the scenario was made with, e6c6433 or later), recorded as
+ * recordings/<file>/<line>.json (the file without .test.ts or _test.go).
  */
 export function scenario(source: string, title: string, fn: (s: Scene) => Promise<void>, opts: { timeout?: number } = {}): void {
   const [file = "", line = ""] = source.split(":");

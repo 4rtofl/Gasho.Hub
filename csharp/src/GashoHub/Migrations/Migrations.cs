@@ -123,8 +123,7 @@ public static class migrations
     }
 
     /// <summary>Adds what each Senju lets sessions do without asking (the Beta feature senju, docs/senju.md): one row by
-    /// device, policy off, ask, view or operate. A Senju with no row is "ask". The same migration as the Go gasho-hub's,
-    /// so that either opens what the other migrated; this gasho-hub does not take Senjus yet (4rtofl/Gasho.Epic#788).
+    /// device, policy off, ask, view or operate. A Senju with no row is "ask". Its row goes when its device is revoked.
     /// </summary>
     static void senjuPolicies(DB ctx)
     {

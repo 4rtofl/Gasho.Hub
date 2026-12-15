@@ -158,6 +158,7 @@ public static partial class relay
                     sendBeta(d);
                 }
             }
+            senjuBetaChanged();
         }
 
         /// <summary>Takes what a page says of itself (features: web, beta); nothing when it says no beta.</summary>

@@ -36,8 +36,8 @@ public static partial class app
         [property: JsonPropertyName("name")] string Name);
 
     /// <summary>POST /api/pair (server.ts of the TypeScript gasho-hub, web.rs of the Rust one): a browser or a working
-    /// server registers with a pairing code. A working server gets its token in the answer; a browser gets it as its
-    /// cookie.
+    /// server registers with a pairing code. A working server and a Senju get their token in the answer; a browser gets
+    /// it as its cookie.
     ///
     /// The cookie is Secure when the request came over HTTPS, as Laravel Go's kernel reads it of a proxy
     /// (X-Forwarded-Proto; every proxy is trusted: proxies). The limit on wrong codes is by the socket's address,
@@ -70,7 +70,7 @@ public static partial class app
         var fields = props!;
         if (store.ParseKind(jsonString(fields.GetValueOrDefault("kind")) ?? "") is not { } kind)
         {
-            return Error(StatusCodes.Status400BadRequest, "kind must be browser or machine");
+            return Error(StatusCodes.Status400BadRequest, "kind must be browser, machine or senju");
         }
         (string name, res) = cleanName(fields.GetValueOrDefault("name"));
         if (res is not null)
@@ -104,7 +104,8 @@ public static partial class app
         {
             return internalError(e);
         }
-        if (kind == store.Machine)
+        // A Senju connects with its token as a working server does.
+        if (kind == store.Machine || kind == store.Senju)
         {
             return JSON(StatusCodes.Status201Created, new pairedMachine(device.ID, device.Name, token), types.pairedMachine);
         }

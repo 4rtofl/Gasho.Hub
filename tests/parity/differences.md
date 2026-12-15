@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # 突き合わせの試験で、Go 版と C# 版が違うところ
 
-gasho-hub の C# 版（`csharp/`、4rtofl/Gasho.Epic#788）は、Laravel Go 版（`go/`）と同じ答えを返すことを目指します。録音（`recordings/`）は Go 版で録り、C# 版で流して比べます。手本は Go 版の `e6c6433` のコードと試験です。Go 版にあるふるまい・文言・JSON のキーの並び・エラーの文は、そのまま写します。Go 版に無いものは足しません。
+gasho-hub の C# 版（`csharp/`、4rtofl/Gasho.Epic#788）は、Laravel Go 版（`go/`）と同じ答えを返すことを目指します。録音（`recordings/`）は Go 版で録り、C# 版で流して比べます。手本は Go 版の、`recordings/COMMIT` のコミット（今は `8e8b50c`）のコードと試験です。Go 版にあるふるまい・文言・JSON のキーの並び・エラーの文は、そのまま写します。Go 版に無いものは足しません。
 
 ## わざと違うところ
 

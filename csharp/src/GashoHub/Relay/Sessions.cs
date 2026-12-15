@@ -46,6 +46,7 @@ public static partial class relay
                 leftOutSessions[d.Machine] = leftOut;
             }
             takeSessions(d.Machine, d.M, sessions);
+            forgetEndedScreenSessions(d.Machine);
         }
 
         // New: what an earlier gasho-hub kept is told to browsers while the working server is offline.

@@ -29,7 +29,8 @@ public static partial class relay
         "folder.create", "repo.clone", "repo.register", "repo.unregister", "file.write",
         "worktree.remove", "daemon.update", "account.login.start", "account.login.code",
         "account.login.cancel", "account.logout", "account.default.set", "account.api.add",
-        "automation.set",
+        "automation.set", "automation.create", "automation.edit", "automation.remove",
+        "automation.run", "automation.chat",
         // The Gasho server's own settings and the screen's arrangement.
         "beta.set", "hub.update", "server.channel.set", "defaultAgent.set",
         "homeNotificationKinds.set", "defaultEffort.set", "defaultModel.set", "agentDefault.set",

@@ -30,11 +30,13 @@ public static partial class relay
     /// <summary>The commands relayed to working servers.</summary>
     internal static readonly string[] commandTypes =
     [
-        "session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
-        "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
+        "session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
+        "session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
         "permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "file.write",
         "worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
-        "account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs",
+        "account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs", "automation.create",
+        "automation.edit", "automation.remove", "automation.run", "automation.chat",
+        "screen.grant", "screen.revoke",
     ];
 
     internal enum requestKind
@@ -118,6 +120,10 @@ public static partial class relay
     internal static TimeSpan commandTimeout(string t) => t switch
     {
         "session.launch" or "session.resume" => launchTimeout,
+        // A Reaction is made, run or has its conversation started again with a session gasho-daemon launches; removing
+        // one ends its conversation's session.
+        "automation.create" or "automation.run" or "automation.chat" => launchTimeout,
+        "automation.remove" => removeTimeout,
         "session.input" => inputTimeout,
         "session.interrupt" or "session.stopTask" => stopTimeout,
         "session.rename" => renameTimeout,
@@ -189,7 +195,8 @@ public static partial class relay
                 ("heartbeat", true),
                 ("memory", memory),
                 ("usage", usage),
-                ("beta", beta)));
+                ("beta", beta),
+                ("senju", senjuSnapshot())));
             clients.Add(c);
         }
 
@@ -815,6 +822,7 @@ public static partial class relay
                 kept("events", () => store.AddEvent(ctx, @event));
                 broadcast(new Dictionary<string, object?> { ["type"] = "event", ["event"] = @event });
             }
+            recordScreenOperation(daemon, machineID, cmd);
             string rid = newID();
             var pc = new pendingCommand { seq = nextSeq(), client = c, clientRequestID = clientRequestID, machine = machine, kind = t };
             var @out = clone(cmd);
@@ -943,6 +951,17 @@ public static partial class relay
                     return jsSlice(s("path"), 300);
                 case "session.rename":
                     return jsTrim(s("name"));
+                case "session.pin":
+                {
+                    string pin = isTrue(v("pinned")) ? "[pin]" : "[unpin]";
+                    var found = session(machine, v("sessionId"));
+                    string name = pick(found, "name");
+                    if (name == "")
+                    {
+                        name = pick(found, "title");
+                    }
+                    return join(name, pin);
+                }
                 case "session.fork":
                 {
                     string agent = strOr(get(session(machine, v("sessionId")), "agent"));
@@ -968,6 +987,15 @@ public static partial class relay
                 }
                 case "permission.answer":
                     return answerSummary(cmd, permissionRequest(machine, v("sessionId"), v("permissionId")));
+                case "screen.grant" or "screen.revoke":
+                {
+                    string device = s("device");
+                    if (senjus.TryGetValue(device, out var x))
+                    {
+                        device = x.name;
+                    }
+                    return join(s("sessionId"), device, s("level"));
+                }
                 case "session.resume":
                     return join(s("sessionId"), sessionAccountSummary(machine, "", cmd));
                 case "session.wake":
@@ -1092,6 +1120,16 @@ public static partial class relay
             }
             switch (t)
             {
+                case "screen.grant" or "screen.revoke":
+                    if (!senjus.ContainsKey(strOr(cmd.GetValueOrDefault("device"))))
+                    {
+                        return "この Senju は登録されていません。";
+                    }
+                    if (known && daemons.TryGetValue(machine, out var told) && !told.senjuTold)
+                    {
+                        return "この working server の gasho-daemon は、Senju の画面の許可を扱えません。Beta 機能「Senju」を On にして、gasho-daemon を更新してください。";
+                    }
+                    return "";
                 case "daemon.update":
                 {
                     var update = mf("update");
@@ -1140,6 +1178,8 @@ public static partial class relay
                     return !known || truthy(mf("canRemoveWorktree")) ? "" : old("worktree を削除できません。gasho-daemon を更新してください。");
                 case "session.end":
                     return !known || truthy(mf("canEnd")) ? "" : old("Gasho の外で開いている会話を終了できません。gasho-daemon を更新してください。");
+                case "session.pin":
+                    return !known || truthy(mf("canPinSessions")) ? "" : old("タブを固定できません。gasho-daemon を更新してください。");
                 case "session.cancelInput":
                     return !known || truthy(mf("canCancelInput")) ? "" : old("送った指示を取り消せません。gasho-daemon を更新してください。");
                 case "repo.cloneable":
@@ -1162,6 +1202,8 @@ public static partial class relay
                     return !known || truthy(mf("canAddApiAccount")) ? "" : old(addAPITooOld);
                 case "automation.set" or "automation.runs":
                     return !known || truthy(mf("canAutomations")) ? "" : old(automationsTooOld);
+                case "automation.create" or "automation.edit" or "automation.remove" or "automation.run" or "automation.chat":
+                    return !known || truthy(mf("canReactions")) ? "" : old(reactionsTooOld);
                 case "session.history" or "session.resume":
                     return !known || truthy(mf("canResume")) ? "" : old("過去の会話を一覧にも開き直しもできません。gasho-daemon を更新してください。");
                 case "permission.answer":
@@ -1300,7 +1342,7 @@ public static partial class relay
         /// browsers.</summary>
         void checkRevocations()
         {
-            var ids = new List<string>(order);
+            var ids = new List<string>(order.Concat(senjuOrder));
             foreach (var c in clients)
             {
                 if (!ids.Contains(c.device))
@@ -1318,9 +1360,11 @@ public static partial class relay
         {
             foreach (string id in ids)
             {
+                senjuRevoked(id);
                 if (daemons.Remove(id, out var d))
                 {
                     forgetFollowsHub(id);
+                    forgetScreenMachine(id);
                     if (daemonConns.Contains(d))
                     {
                         close(d, CloseInvalidCredentials, "registration revoked");

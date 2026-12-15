@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Package ws is the WebSocket relay of gasho-hub (/ws/daemon for the working servers, /ws/client for the browsers), as
-// go/internal/ws: it takes the connections and runs each until it closes; what the relay says on them is package
-// relay's.
+// Package ws is the WebSocket relay of gasho-hub (/ws/daemon for the working servers, /ws/client for the browsers,
+// /ws/senju for the Senjus), as go/internal/ws: it takes the connections and runs each until it closes; what the relay
+// says on them is package relay's.
 
 namespace Gasho.Hub.Ws;
 
@@ -24,11 +24,15 @@ public static class ws
 
         /// <summary>A browser (/ws/client).</summary>
         Client,
+
+        /// <summary>A gasho-senju (/ws/senju; the Beta feature senju, docs/senju.md).</summary>
+        Senju,
     }
 
-    // Go's names: ws.Daemon, ws.Client.
+    // Go's names: ws.Daemon, ws.Client, ws.Senju.
     public const Kind Daemon = Kind.Daemon;
     public const Kind Client = Kind.Client;
+    public const Kind Senju = Kind.Senju;
 
     /// <summary>Runs one connection until it closes. ct ends when the server stops.</summary>
     public delegate Task Serve(websocket.Conn conn, Kind kind, HttpRequest r, CancellationToken ct);
@@ -88,8 +92,8 @@ public static class ws
             await done.WaitAsync(ct);
         }
 
-        /// <summary>Takes /ws/daemon and /ws/client; any other path is refused with 403, as the Rust gasho-hub refuses
-        /// it.</summary>
+        /// <summary>Takes /ws/daemon, /ws/client and /ws/senju; any other path is refused with 403, as the Rust gasho-hub
+        /// refuses it. /ws/senju is as /ws/daemon: Origin is not looked at.</summary>
         public async Task ServeHTTP(HttpContext context)
         {
             var r = context.Request;
@@ -98,6 +102,9 @@ public static class ws
             {
                 case "/ws/daemon":
                     kind = Daemon;
+                    break;
+                case "/ws/senju":
+                    kind = Senju;
                     break;
                 case "/ws/client":
                     // Cross-site WebSocket hijacking guard; the SameSite=Strict cookie is the main protection. A browser
