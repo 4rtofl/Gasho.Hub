@@ -109,7 +109,7 @@ public sealed class MediaTests
     // An image or a video is shown in the browser; with download=1 it is saved. Any other file (the working server gives
     // application/octet-stream for it, or a type of its own) is always saved, its name in filename*, and its bytes are
     // the file's, across parts of media.get (4rtofl/Gasho.Epic#73).
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#215")]
+    [Fact]
     public async Task TestDispositionIsInlineOnlyForImagesAndVideosNotToBeDownloaded()
     {
         byte[] big = [.. Enumerable.Repeat("0123456789abcdef"u8.ToArray(), (int)(relay.MaxMediaPart / 16 * 2 + 3)).SelectMany(b => b)];
@@ -147,7 +147,7 @@ public sealed class MediaTests
     }
 
     // A file to be saved is read by Range, If-Range and ETag as an image or a video is.
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#215")]
+    [Fact]
     public async Task TestADownloadAnswersRangesAsBefore()
     {
         var read = fakeFile("application/octet-stream", "0123456789"u8.ToArray());

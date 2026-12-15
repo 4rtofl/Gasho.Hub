@@ -2,10 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// go/internal/relay/terminal_test.go: the terminals a plugin opens, through the relay. They wait for the sessions and
-// capabilities of a gasho-daemon (4rtofl/Gasho.Hub#208), the plugins found on disk (4rtofl/Gasho.Hub#211) and the
-// plugins of the relay (4rtofl/Gasho.Hub#215). The second working server is made with package store, not with
-// /api/pair (4rtofl/Gasho.Hub#210's).
+// go/internal/relay/terminal_test.go: the terminals a plugin opens, through the relay. The second working server is made
+// with package store, not with /api/pair (4rtofl/Gasho.Hub#210's).
 
 namespace Gasho.Hub.Tests.Relay;
 
@@ -17,8 +15,6 @@ using Gasho.Hub.Relay;
 
 public sealed class TerminalTests
 {
-    const string waits = "waits for 4rtofl/Gasho.Hub#215";
-
     static Dictionary<string, object?> m(params (string Key, object? Value)[] pairs) => peer.m(pairs);
 
     static List<object?> l(params object?[] items) => [.. items];
@@ -106,7 +102,7 @@ public sealed class TerminalTests
         }
     }
 
-    [Fact(Skip = waits)]
+    [Fact]
     public async Task TestTerminalsGoOnlyToTheBrowsersThatOpenedThem()
     {
         using var dir = new T();
@@ -218,7 +214,7 @@ public sealed class TerminalTests
 
     // A browser that does not keep up with a terminal's output loses some of it, and is drawn the screen again once it
     // has caught up; meanwhile the relay goes on for every other browser.
-    [Fact(Skip = waits)]
+    [Fact]
     public async Task TestATerminalsOutputHoldsUpNothingElse()
     {
         using var dir = new T();
