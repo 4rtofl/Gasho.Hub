@@ -6,6 +6,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "parity:build-go": "node scripts/parity-go.ts",
     "parity:lib": "node --test tests/parity/lib/*.test.ts",
     "parity:record": "PARITY_MODE=record node --test --test-concurrency=4 tests/parity/scenarios/*.ts",
     "parity:check": "PARITY_MODE=check node --test --test-concurrency=4 tests/parity/scenarios/*.ts"
