@@ -7,8 +7,6 @@
 namespace Gasho.Hub.Tests.Files;
 
 using Gasho.Hub.Files;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 using static Gasho.Hub.Files.files;
 
 public sealed class FilesTests : IDisposable
@@ -51,22 +49,15 @@ public sealed class FilesTests : IDisposable
         Assert.True(!page.Contains("<script>", StringComparison.Ordinal) && page.Contains("href=\"http://x&#34;&gt;&lt;script&gt;:7740/\"", StringComparison.Ordinal), page);
     }
 
-    /// <summary>What a request (httptest.NewRequest) to f is answered with (httptest.NewRecorder).</summary>
-    static async Task<(int Code, IHeaderDictionary Header, string Body)> ask(Files f, string method, string path, params (string, string)[] headers)
+    /// <summary>What f answers to a request (httptest.NewRequest) with headers.</summary>
+    static Task<httptest.Recorded> ask(Files f, string method, string path, params (string, string)[] headers)
     {
-        var context = new DefaultHttpContext();
-        var r = context.Request;
-        r.Method = method;
-        r.Path = path;
-        context.Features.Get<IHttpRequestFeature>()!.RawTarget = path;
+        var c = httptest.NewRequest(method, path);
         foreach (var (k, v) in headers)
         {
-            r.Headers[k] = v;
+            c.Request.Headers[k] = v;
         }
-        var body = new MemoryStream();
-        context.Response.Body = body;
-        await f.ServeHTTP(context);
-        return (context.Response.StatusCode, context.Response.Headers, utf8.Decode(body.ToArray()));
+        return httptest.Serve(f.ServeHTTP, c);
     }
 
     // plugins.test.ts:119 (4rtofl/Gasho 3cbef57): a plugin's files, to registered browsers only, and nothing outside the
@@ -87,21 +78,21 @@ public sealed class FilesTests : IDisposable
                 return id == "hello" && hash == "0123456789abcdef" && rel == "web.js" ? file : null;
             },
         };
-        Task<(int Code, IHeaderDictionary Header, string Body)> get(string path, string cookie) =>
+        Task<httptest.Recorded> get(string path, string cookie) =>
             cookie == "" ? ask(f, "GET", path) : ask(f, "GET", path, ("Cookie", cookie));
         var w = await get("/plugins/hello/0123456789abcdef/web.js", "ok");
-        Assert.True(w.Code == 200 && w.Body == "export default {}" && w.Header.CacheControl == "private, max-age=31536000, immutable" &&
-            w.Header.XContentTypeOptions == "nosniff" && w.Header.ContentType == "text/javascript; charset=utf-8", $"{w.Code} {string.Join("; ", w.Header)} {w.Body}");
+        Assert.True(w.Code == 200 && w.Text == "export default {}" && w.Header.CacheControl == "private, max-age=31536000, immutable" &&
+            w.Header.XContentTypeOptions == "nosniff" && w.Header.ContentType == "text/javascript; charset=utf-8", $"{w}");
         foreach (string path in (string[])["/plugins/hello/0123456789abcdef/..%2Fhello%2Fweb.js", "/plugins/hello/0123456789abcdef/%E0%A4", "/plugins/hello"])
         {
             w = await get(path, "ok");
-            Assert.True(w.Code == 404 && w.Body == "not found", $"{path}: {w.Code} {w.Body}");
+            Assert.True(w.Code == 404 && w.Text == "not found", $"{path}: {w.Code} {w.Text}");
         }
         w = await get("/plugins/hello/0123456789abcdef/web.js", "");
-        Assert.True(w.Code == 401 && w.Body == "this browser is not registered", $"no cookie: {w.Code} {w.Body}");
+        Assert.True(w.Code == 401 && w.Text == "this browser is not registered", $"no cookie: {w.Code} {w.Text}");
         failure = new GoError("db");
         w = await get("/plugins/hello/0123456789abcdef/web.js", "ok");
-        Assert.True(w.Code == 500 && w.Body == "internal error", $"a failure: {w.Code} {w.Body}");
+        Assert.True(w.Code == 500 && w.Text == "internal error", $"a failure: {w.Code} {w.Text}");
         Assert.Equal(["hello|0123456789abcdef|web.js", "hello|0123456789abcdef|../hello/web.js", "hello||"], asked);
     }
 
@@ -116,16 +107,16 @@ public sealed class FilesTests : IDisposable
             Registered = _ => true,
             PluginFile = (_, _, _) => file,
         };
-        Task<(int Code, IHeaderDictionary Header, string Body)> get(string method, string rng) =>
+        Task<httptest.Recorded> get(string method, string rng) =>
             rng == "" ? ask(f, method, "/plugins/p/0123456789abcdef/clip.mp3") : ask(f, method, "/plugins/p/0123456789abcdef/clip.mp3", ("Range", rng));
         var w = await get("GET", "bytes=2-5");
-        Assert.True(w.Code == 206 && w.Body == "2345" && w.Header.ContentRange == "bytes 2-5/10" && w.Header.AcceptRanges == "bytes" && w.Header.ContentType == "audio/mpeg",
-            $"{w.Code} {string.Join("; ", w.Header)} {w.Body}");
+        Assert.True(w.Code == 206 && w.Text == "2345" && w.Header.ContentRange == "bytes 2-5/10" && w.Header.AcceptRanges == "bytes" && w.Header.ContentType == "audio/mpeg",
+            $"{w}");
         w = await get("GET", "bytes=-3");
-        Assert.True(w.Code == 206 && w.Body == "789", $"the last bytes: {w.Code} {w.Body}");
+        Assert.True(w.Code == 206 && w.Text == "789", $"the last bytes: {w.Code} {w.Text}");
         w = await get("GET", "bytes=20-");
-        Assert.True(w.Code == 416 && w.Header.ContentRange == "bytes */10", $"out of the file: {w.Code} {string.Join("; ", w.Header)}");
+        Assert.True(w.Code == 416 && w.Header.ContentRange == "bytes */10", $"out of the file: {w}");
         w = await get("HEAD", "");
-        Assert.True(w.Code == 200 && w.Header.ContentLength == 10 && w.Body.Length == 0, $"HEAD: {w.Code} {string.Join("; ", w.Header)}");
+        Assert.True(w.Code == 200 && w.Header.ContentLength == 10 && w.Body.Length == 0, $"HEAD: {w}");
     }
 }
