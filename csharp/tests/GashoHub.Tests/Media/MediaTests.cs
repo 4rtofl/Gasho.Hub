@@ -102,7 +102,7 @@ public sealed class MediaTests
         {
             c.Request.Headers[headers[i]] = headers[i + 1];
         }
-        await new media.Media { Read = read }.serve(c, Go.http.EscapedPath(c.Request));
+        await new media.Media { Read = read }.serve(c, Gasho.Hub.Go.http.EscapedPath(c.Request));
         return new httptest.Recorded(c);
     }
 
