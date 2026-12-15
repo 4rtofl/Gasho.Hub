@@ -5,34 +5,25 @@
 # The parity tests (4rtofl/Gasho.Epic#788): a gasho-hub is run from outside (HTTP, WebSocket and its command line) by
 # tests/parity/lib/hub.ts, in a folder of its own on a free port, and what it says is compared with the recordings
 # (tests/parity/recordings). The recordings are made with the Laravel Go gasho-hub (go/ at the commit in
-# tests/parity/recordings/COMMIT), and the C# one (csharp/) is to answer the same. It runs by hand, and for a pull
-# request or a push to main that changes the C# gasho-hub, these tests or what builds the Go one for them; not for one
-# that changes go/ alone, which would play back the same commit's Go gasho-hub again (4rtofl/Gasho.Hub#206). It is not
-# a required check.
+# tests/parity/recordings/COMMIT), and the same one is played back against them. It runs by hand, and for a pull
+# request or a push to main that changes these tests or what builds the Go one for them; not for one that changes go/
+# alone, which would play back the same commit's Go gasho-hub again (4rtofl/Gasho.Hub#206). It is not a required check.
 name: Parity
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
-      - csharp/**
       - tests/parity/**
       - scripts/parity-go.ts
-      - scripts/parity-csharp.ts
-      - scripts/native.ts
-      - global.json
       - package.json
       - package-lock.json
       - .github/workflows/parity.yml
   push:
     branches: [main]
     paths:
-      - csharp/**
       - tests/parity/**
       - scripts/parity-go.ts
-      - scripts/parity-csharp.ts
-      - scripts/native.ts
-      - global.json
       - package.json
       - package-lock.json
       - .github/workflows/parity.yml
@@ -75,7 +66,7 @@ jobs:
       # under test says 1.0.0-dev, as no plugin does. It is built where the tests look for it (tests/parity/lib/hub.ts).
       - run: npm run parity:build-go
       - run: npm run parity:lib
-      # Played back against the recordings of the commit, as the C# gasho-hub is (the job csharp below).
+      # Played back against the recordings of the commit.
       - run: npm run parity:check
       # Then recorded again with it: each scenario twice, the two the same. The files are not compared with those of the
       # commit: how what a peer received and what it sent interleave, as a recording keeps them, is the test's own timing.
@@ -91,69 +82,3 @@ jobs:
       - uses: ./.github/actions/go-cache
         with:
           mode: save
-
-  # The C# gasho-hub, played back against the recordings. It is built as a release is (NativeAOT: what trimming and AOT
-  # change is found here too), by the npm script parity:build-csharp (scripts/parity-csharp.ts), into
-  # csharp/bin/parity/gasho-hub, its version 1.0.0-dev as the Laravel Go one's above, with the list of Beta features of
-  # tests/parity/recordings/COMMIT. Without csharp/ or that script, it is skipped and succeeds. The C# gasho-hub answers
-  # every scenario since 4rtofl/Gasho.Hub#217; it is still not a required check, so that a pull request that changes
-  # the Go one alone does not wait for the C# one to catch up (until it is decided to move to the C# one, after
-  # 4rtofl/Gasho.Hub#219).
-  csharp:
-    name: parity (csharp)
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
-      DOTNET_NOLOGO: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - name: Is there a C# gasho-hub to play back?
-        id: ready
-        run: |
-          why=""
-          if [ ! -d csharp ]; then
-            why="csharp/ is not there yet"
-          elif ! node -e 'process.exit(require("./package.json").scripts?.["parity:build-csharp"] ? 0 : 1)'; then
-            why="package.json has no parity:build-csharp yet"
-          fi
-          if [ -n "$why" ]; then
-            echo "The C# gasho-hub is not played back (skipped): $why." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.ready.outputs.run == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - if: steps.ready.outputs.run == 'true'
-        run: npm ci
-      # What NativeAOT links with.
-      - if: steps.ready.outputs.run == 'true'
-        run: sudo apt-get install -y --no-install-recommends clang zlib1g-dev
-      - if: steps.ready.outputs.run == 'true' && hashFiles('global.json') != ''
-        uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - if: steps.ready.outputs.run == 'true'
-        run: npm run parity:build-csharp
-      # A path from the checkout, as docs/development.md gives it: tests/parity/lib/hub.ts resolves it.
-      - if: steps.ready.outputs.run == 'true'
-        env:
-          PARITY_RECORD_BIN: csharp/bin/parity/gasho-hub
-          PARITY_HUB_BIN: csharp/bin/parity/gasho-hub
-        run: npm run parity:lib
-      - if: steps.ready.outputs.run == 'true'
-        env:
-          PARITY_HUB_BIN: csharp/bin/parity/gasho-hub
-        run: npm run parity:check
-      - if: failure() && steps.ready.outputs.run == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: parity-csharp
-          path: tests/parity/.out/
-          # .out is a hidden folder, which upload-artifact leaves out unless told.
-          include-hidden-files: true
-          if-no-files-found: ignore

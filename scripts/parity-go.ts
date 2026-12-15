@@ -7,9 +7,7 @@
 // follow that commit: a change of go/ changes what they hold only once they are recorded again with a newer commit
 // (4rtofl/Gasho.Hub#206). Its go/ is taken from git (fetched from origin when this clone does not have the commit)
 // into target/parity-go/<commit>/, and built into go/bin/parity/gasho-hub with the version 1.0.0-dev (as the parity
-// tests want it: docs/development.md). Needs git and go. What the C# gasho-hub takes from go/ as it is built (the list
-// of Beta features, go/internal/beta/features.json) is that commit's too: parityCommit and haveCommit give it, for git
-// show.
+// tests want it: docs/development.md). Needs git and go.
 //
 //   node scripts/parity-go.ts
 import { execFileSync } from "node:child_process";
@@ -24,14 +22,14 @@ export const PARITY_BIN = path.join(ROOT, "go", "bin", "parity", "gasho-hub");
 const git = (...a: string[]) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 
 /** The commit in tests/parity/recordings/COMMIT: the one whose go/ the recordings were made with. */
-export function parityCommit(): string {
+function parityCommit(): string {
   const commit = fs.readFileSync(COMMIT_FILE, "utf8").trim();
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error(`tests/parity/recordings/COMMIT is not a commit: ${commit}`);
   return commit;
 }
 
 /** Makes sure this clone has `commit`, fetching it from origin when it has not. */
-export function haveCommit(commit: string): void {
+function haveCommit(commit: string): void {
   try {
     execFileSync("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: ROOT, stdio: "ignore" });
   } catch {

@@ -1,12 +1,10 @@
 version = 1
 
 # Files that cannot hold a comment. tests/gasho-web/COMMIT is read as the commit of gasho-web the checks build, and
-# tests/parity/recordings/COMMIT as the commit of go/ the parity tests build (scripts/parity-go.ts). The service's files
-# in csharp/tests/GashoHub.Tests/Service/testdata are the Go gasho-hub's, byte for byte.
+# tests/parity/recordings/COMMIT as the commit of go/ the parity tests build (scripts/parity-go.ts).
 [[annotations]]
 path = [
   "**/*.json",
-  "csharp/tests/GashoHub.Tests/Service/testdata/**",
   "go/go.sum",
   "tests/gasho-web/COMMIT",
   "tests/parity/recordings/COMMIT",
