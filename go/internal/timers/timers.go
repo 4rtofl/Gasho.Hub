@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package timers runs gasho-hub's timers outside Laravel Go: Laravel Go's own Ticks start only inside App.Serve
 // (startTicks is not exported, ticks.go:170), and gasho-hub serves the application behind its own http.Server. This
 // package does not depend on Laravel Go.

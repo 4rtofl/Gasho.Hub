@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 node_modules/
 # What a failing parity scenario recorded (tests/parity/lib/scenario.ts).
 tests/parity/.out/

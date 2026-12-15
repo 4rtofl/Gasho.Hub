@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package port is how gasho-hub takes its port, and tells that another program has it (another Gasho server: the
 // version being replaced, still running; or gasho-web, which serves the screen on 7740).
 //

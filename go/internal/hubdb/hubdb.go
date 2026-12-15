@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package hubdb opens hub.db, kept so that the TypeScript gasho-hub still opens it (Gasho.Hub#4, "版の決まり"), as the
 // Rust gasho-hub does (src/db.rs):
 //

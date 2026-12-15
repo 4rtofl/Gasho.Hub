@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package store
 
 // What the relay keeps: working servers as last seen, events (hook events, but those of tools, and the records of

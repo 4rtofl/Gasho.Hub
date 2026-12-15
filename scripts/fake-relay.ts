@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // A relay before the Gasho server, on another port, as Tailscale Serve is (https://<name>.ts.net:8443 → 127.0.0.1:7742),
 // for the checks of the update (scripts/check-update.sh, Gasho.Hub#36): gasho-web's GASHO_HUB_URL points at it, and the
 // Gasho server checks, through it, that it is itself.

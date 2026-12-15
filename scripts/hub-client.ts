@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // A browser of a Gasho server for the checks of the update (scripts/check-update.sh): it registers with a code from
 // `gasho-hub pair`, reads what the server says of itself (the snapshot's `server`), and asks it to update (hub.update),
 // as the screen does.

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # Beta 機能（protocol）
 
 機能の追加は、Beta 機能として Beta チャネルに出し、コントリビューターが使ってから、正規版・プラグイン・改善・廃止を決めます（4rtofl/Gasho.Epic#262。チャネルは #261、判定の流れは #263）。gasho-hub は、Beta 機能の一覧と、利用者が選んだ On/Off を持ち、機能ごとに有効かを決めて、画面（gasho-web）と gasho-daemon に配ります（4rtofl/Gasho.Hub#118）。

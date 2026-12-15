@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # gasho-hub-install
 
 `https://gasho.4rtofl.org/hub/` から gasho-hub のリリースを返す Cloudflare Worker（#4）。4rtofl/Gasho.Daemon の `infra/install`（`/daemon/` を返す `gasho-daemon-install`）と同じ形で、リリースの置き場を持つこのリポジトリが、自分の Worker を持つ。ファイルの本体は、このリポジトリの GitHub Releases（tag は `hub-v<版>`。#4 の「公開と更新（gasho-daemon と同じ形）」）に置き、この Worker が返す。install.sh・gasho-hub の更新と最新版の確認には、この URL だけを教える。置き場を変えるときは、この Worker（`wrangler.jsonc` の `vars.RELEASES` と `src/install.ts`）だけを直し、出した gasho-hub は作り直さない。

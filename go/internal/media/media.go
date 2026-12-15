@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package media serves the files Claude sends to the person in a session (Claude Code's SendUserFile) to registered
 // browsers over HTTP, as media.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57) and src/media.rs of the Rust one do:
 // GET /media/<machine>/<session>?path=<the file's path on the working server>[&download=1]. An image or a video is shown

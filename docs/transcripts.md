@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # 会話の追記の送り先（protocol）
 
 gasho-daemon は、追っているセッションの会話のファイルに増えた分を `transcript.append` で送ります。gasho-hub はそれを、その会話を表示している画面（ブラウザーのページと Mobile のアプリ）にだけ送ります（4rtofl/Gasho.Epic#43、#56）。表示していない会話の追記を、全部の画面に送らないためです。

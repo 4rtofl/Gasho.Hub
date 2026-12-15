@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 # Publishes gasho-hub to the GitHub Releases of this repository from the commit 4rtofl/Gasho.Epic's main points its
 # submodule Gasho.Hub at (its gitlink, 4rtofl/Gasho.Epic#232), when what goes into it changed from its last release to
 # that commit (scripts/release.ts decides the version, writes it as it builds, tags the gitlink's commit hub-v<version>

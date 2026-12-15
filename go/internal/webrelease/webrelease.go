@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package webrelease gets gasho-web (4rtofl/Gasho.Web), the screen of Gasho, ready for the update that moves the Gasho
 // server off port 7740 (4rtofl/Gasho.Epic#4, Gasho.Hub#29). The version that serves the screen still (1.1.x) takes
 // the latest release of gasho-web from where its install.sh takes it, checks its size and SHA-256, unpacks it in

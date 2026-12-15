@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package beta is the Beta features of Gasho (4rtofl/Gasho.Epic#262): the list of them (features.json, the one place
 // they are defined), the On/Off the person chose for each (hub.db, beta_features: the same on every device), and
 // whether each is enabled, as the Gasho server decides it and tells the screens and the gasho-daemons (package relay,

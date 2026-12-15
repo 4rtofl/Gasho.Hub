@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package release is the releases of gasho-hub as gasho.4rtofl.org/hub/ gives them (infra/install), for the update
 // (package selfupdate): src/release.rs of the Rust gasho-hub, as gasho-daemon reads its own.
 //
