@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // The WebSocket peers of the measuring side (a fake gasho-daemon and fake browsers), for run.ts and its worker threads
 // (worker.ts). They keep nothing, unlike the parity tests' Peer, which records every message, and do as little as they
 // can for each message, so that they are not what limits the numbers.

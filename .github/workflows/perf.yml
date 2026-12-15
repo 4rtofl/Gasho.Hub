@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 # The measurement of tests/perf (4rtofl/Gasho.Epic#788): two gasho-hubs measured in turn on the same runner, 5 runs
 # each, and compared. For now both are the Laravel Go one (go/), built as a release builds it, which shows how much one
 # and the same gasho-hub varies on a runner; the C# one is to be --b once it is built. A runner's numbers vary more than

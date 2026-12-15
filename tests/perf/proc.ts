@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // The memory and CPU time of a process (a Gasho server being measured), and of the whole machine, as Linux's /proc or
 // macOS's ps report them. Every number of a process covers all of its threads.
 import { execFile, execFileSync } from "node:child_process";

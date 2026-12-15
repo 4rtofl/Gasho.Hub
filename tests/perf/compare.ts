@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // What run.ts measures, and how the two gasho-hubs of one of its results compare: the median of each measure and the
 // range of its runs side by side, with a mark where the difference is beyond the runs' spread, that is, where the worst
 // run of one is better than the best run of the other (their ranges do not overlap). A difference of the medians within

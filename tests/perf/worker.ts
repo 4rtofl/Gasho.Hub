@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // The measuring side's work that one thread cannot keep up with, which run.ts splits over worker threads (Thread): the
 // browsers that count the events of the working server's hooks, and the requests of the API. A Gasho server delivers
 // an event to every browser, so that the browsers receive ten times as many messages as it reads; and it answers a

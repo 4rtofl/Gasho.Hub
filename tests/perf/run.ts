@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Measures two gasho-hubs under the same load, in turn on the same machine, so that they can be compared
 // (4rtofl/Gasho.Epic#788: the Laravel Go gasho-hub and the C# one). Each is started as the parity tests start one
 // (tests/parity/lib/hub.ts): a temporary folder, a free port of the loopback, the same environment.

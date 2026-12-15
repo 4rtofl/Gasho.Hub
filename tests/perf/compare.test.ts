@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { beyond, compare, format, MEASURES, median, medians, percentile, PHASES, type Driver, type Measures, type Phase, type Result, type Run } from "./compare.ts";
