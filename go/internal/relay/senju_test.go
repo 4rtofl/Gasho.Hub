@@ -41,14 +41,40 @@ func (h *hubT) senjuSays(id, token string) *peer {
 	return p
 }
 
-// connectSenju connects a gasho-senju, said hello and welcomed, which tells its state: one screen, not stopped.
-func (h *hubT) connectSenju(id, token string) *peer {
+// connectSenju connects a gasho-senju, said hello and welcomed, which tells its state: one screen, not stopped. It
+// returns once told (a browser or a gasho-daemon told the Senjus) is told that state: the relay has taken it, before
+// anything sent on another connection.
+func (h *hubT) connectSenju(id, token string, told *peer) *peer {
 	h.t.Helper()
 	p := h.senjuSays(id, token)
 	p.next("welcome")
 	p.send(senjuStatus(false))
+	toldSenju(h.t, told, id, running)
 	return p
 }
+
+// toldSenju reads what p is told of the Senjus until the Senju id is as ok says, and returns it: what the Senju sent on
+// its own connection was taken, as the test goes on on another.
+func toldSenju(t *testing.T, p *peer, id string, ok func(s map[string]any) bool) map[string]any {
+	t.Helper()
+	for {
+		devices, _ := p.next("senju")["devices"].([]any)
+		for _, d := range devices {
+			if s := d.(map[string]any); s["id"] == id && ok(s) {
+				return s
+			}
+		}
+	}
+}
+
+// running is a Senju connected that told its screens and is not stopped (senjuStatus(false)).
+func running(s map[string]any) bool {
+	screens, _ := s["screens"].([]any)
+	return s["connected"] == true && len(screens) > 0 && s["stopped"] == nil
+}
+
+// stopped is a Senju that told it stopped (senjuStatus(true)).
+func stopped(s map[string]any) bool { return s["stopped"] == true }
 
 func senjuStatus(stopped bool) map[string]any {
 	return map[string]any{"type": "status", "stopped": stopped,
@@ -252,6 +278,7 @@ func TestAScreenCommandIsRelayedAndRefusedWhenItCannotGo(t *testing.T) {
 		t.Fatalf("stopped: %s", kind)
 	}
 	senju.send(senjuStatus(false))
+	toldSenju(t, browser, id, running)
 	browser.send(map[string]any{"type": "senju.policy.set", "requestId": "b", "device": id, "policy": "off"})
 	resultOf(t, browser, "b")
 	daemon.send(screenRequest("r9", "s1", id, screenshot, ""))
@@ -309,9 +336,7 @@ func TestOnlyWhatThePersonAllowedReachesTheSenju(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, _ := h.senjuDaemon()
 	id, token := h.pairSenju("desktop")
-	senju := h.connectSenju(id, token)
-	daemon.next("senju")
-	daemon.next("senju")
+	senju := h.connectSenju(id, token, daemon)
 	ask := func(pid, level string, holder bool) map[string]any {
 		screen := map[string]any{"device": id, "deviceName": "desktop", "level": level}
 		if holder {
@@ -411,9 +436,9 @@ func TestOnlyWhatThePersonAllowedReachesTheSenju(t *testing.T) {
 
 	// The Senju stopping forgets every grant of it: s1's viewing too.
 	senju.send(senjuStatus(true))
-	browser.next("senju")
+	toldSenju(t, browser, id, stopped)
 	senju.send(senjuStatus(false))
-	browser.next("senju")
+	toldSenju(t, browser, id, running)
 	daemon.send(screenRequest("r13", "s1", id, screenshot, ""))
 	if kind := refusedOf(t, daemon, "r13"); kind != "notAllowed" {
 		t.Fatalf("after a stop: %s", kind)
@@ -455,7 +480,7 @@ func TestAGashoDaemonConnectingAgainStartsWithNoGrant(t *testing.T) {
 	h.daemonKnowsSenju(daemon)
 	browser.next("machine")
 	id, token := h.pairSenju("desktop")
-	senju := h.connectSenju(id, token)
+	senju := h.connectSenju(id, token, browser)
 	daemon.send(map[string]any{"type": "sessions", "sessions": []any{map[string]any{"sessionId": "s1", "cwd": "/home/rg", "status": "busy", "managed": true}}})
 	browser.next("machine")
 	browser.send(map[string]any{"type": "screen.grant", "requestId": "a", "machine": machine, "sessionId": "s1", "device": id, "level": "view"})
@@ -489,8 +514,7 @@ func TestNothingIsDoneWhileTheBetaFeatureSenjuIsOff(t *testing.T) {
 	h := start(t)
 	_, daemon, browser, cookie := h.senjuDaemon()
 	id, token := h.pairSenju("desktop")
-	senju := h.connectSenju(id, token)
-	browser.next("senju")
+	senju := h.connectSenju(id, token, browser)
 
 	browser.send(map[string]any{"type": "beta.set", "requestId": "a", "id": "senju", "on": false})
 	resultOf(t, browser, "a")
@@ -527,5 +551,5 @@ func TestNothingIsDoneWhileTheBetaFeatureSenjuIsOff(t *testing.T) {
 		t.Fatalf("on again: %v", s)
 	}
 	daemon.next("senju")
-	h.connectSenju(id, token)
+	h.connectSenju(id, token, browser)
 }
