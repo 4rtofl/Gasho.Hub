@@ -17,7 +17,7 @@ using Gasho.Hub.Relay;
 
 public sealed class TerminalTests
 {
-    const string waits = "waits for 4rtofl/Gasho.Hub#208, 4rtofl/Gasho.Hub#211 and 4rtofl/Gasho.Hub#215";
+    const string waits = "waits for 4rtofl/Gasho.Hub#215";
 
     static Dictionary<string, object?> m(params (string Key, object? Value)[] pairs) => peer.m(pairs);
 

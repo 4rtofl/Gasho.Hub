@@ -21,7 +21,7 @@ public sealed class CheckTests
     }
 
     // src/relay/check.rs: commands.
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#214")]
+    [Fact]
     public void TestCommands()
     {
         var wrong = new List<string>();

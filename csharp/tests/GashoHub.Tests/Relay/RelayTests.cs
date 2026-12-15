@@ -1008,7 +1008,7 @@ public sealed class RelayTests
         Assert.Equal("""{"codex":{"effort":"low"}}""", peer.asJSON((await daemon.next("agent.defaults"))["defaults"]));
     }
 
-    [Fact(Skip = "usage.get and usage are registered by 4rtofl/Gasho.Hub#214 (usage.go)")]
+    [Fact]
     public async Task TestWhatWorkingServersTellReachesTheBrowsers()
     {
         await using var h = await hubT.start();
