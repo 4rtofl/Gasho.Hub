@@ -257,3 +257,28 @@ func TestThePromptToolsAreAFeatureOfTheScreens(t *testing.T) {
 		}
 	}
 }
+
+// Removing a worktree in the background (4rtofl/Gasho.Epic#804, 4rtofl/Gasho.Hub#232) is a feature on trial of the
+// screen only: gasho-daemon already removes it in the background, so it is enabled on the Beta channel for a page of
+// gasho-web 1.90.0 or later that knows it; never on Stable.
+func TestRemovingAWorktreeInTheBackgroundIsAFeatureOfTheScreen(t *testing.T) {
+	f, ok := beta.Defined.Find("worktree-remove-background")
+	if !ok || f.Name != "worktree の削除を裏で進める" || f.Epic != "4rtofl/Gasho.Epic#804" || f.Status != beta.Trial ||
+		!f.Default || !reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.90.0"}) {
+		t.Fatalf("worktree-remove-background: %+v (%v)", f, ok)
+	}
+	web := &beta.Part{Version: "1.90.0", Features: []string{"worktree-remove-background"}}
+	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web}); !reflect.DeepEqual(got, []string{"worktree-remove-background"}) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":            {Channel: beta.ChannelStable, Web: web},
+		"for an older page":    {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.89.0", Features: []string{"worktree-remove-background"}}},
+		"for a page unknowing": {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.90.0", Features: []string{"prompt-tools"}}},
+		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"worktree-remove-background": false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "worktree-remove-background") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

@@ -14,6 +14,23 @@
 
 namespace Gasho.Hub.Relay;
 
+using Gasho.Hub.Plugins;
+
 public static partial class relay
 {
+    /// <summary>Why a plugin that is not installed cannot be used.</summary>
+    internal const string noPlugin = "このプラグインはありません。";
+
+    /// <summary>A string of a manifest ("" when it is not one).</summary>
+    internal static string manifestString(plugins.Object? m, string key) => throw new NotImplementedException("4rtofl/Gasho.Hub#215");
+
+    public sealed partial class Hub
+    {
+        /// <summary>A plugin installed, by its id; null for none (also for an id that is not a string, or without
+        /// Sources.Plugins).</summary>
+        internal plugins.Entry? pluginEntry(object? id) => throw new NotImplementedException("4rtofl/Gasho.Hub#215");
+
+        /// <summary>Records an operation (the operations log) and shows it to browsers.</summary>
+        internal void audit(Dictionary<string, object?> @event) => throw new NotImplementedException("4rtofl/Gasho.Hub#215");
+    }
 }
