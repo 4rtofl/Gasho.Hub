@@ -97,6 +97,7 @@ const (
 var agentDefaultKeys = map[string]map[string]string{
 	"codex":       {"model": "default_model_codex", "effort": "default_effort_codex"},
 	"antigravity": {"model": "default_model_antigravity", "effort": "default_effort_antigravity"},
+	"qwen":        {"model": "default_model_qwen", "effort": "default_effort_qwen"},
 }
 
 var (

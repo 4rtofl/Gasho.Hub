@@ -22,6 +22,7 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 - `install.sh (linux-x64)`
 - `update (linux-x64)`
 - `darwin-arm64`
+- `csharp`（C# 版。`csharp/`・`global.json` などに触れない PR では、job を飛ばして通ったものとみなす）
 
 必須のチェックや、下の「手元で確かめる」のコマンドを変えたときは、このファイルを同じ PR で直します。[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) の必須のチェックの表も、同じ親の Issue の中で直します（[この決まりを変えるとき](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#この決まりを変えるとき)）。
 
@@ -36,6 +37,13 @@ go -C go vet ./...
 go -C go test -count=1 -race ./...
 node --test scripts/*.test.ts scripts/*/*.test.ts
 (cd infra/install && npm test)       # install-worker の job と同じ
+```
+
+C# 版（`csharp/`）に触れたときは、次も流します。CI の `csharp` の job と同じで、.NET の SDK は `global.json` の版（11.0）が要ります。常駐の試験は、unit を `scripts/fake-systemd/` で動かすので Node.js 24 以上が要ります（無いと、手元では飛ばし、CI では落ちる）。NativeAOT の publish（clang と zlib1g-dev が要る）と、Go 版との比べは CI が行います（[csharp/README.md](csharp/README.md)）。
+
+```sh
+dotnet build csharp                  # 警告はすべてエラー
+dotnet test csharp
 ```
 
 ## 著作権とライセンスの表示
