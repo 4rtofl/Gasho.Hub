@@ -65,3 +65,13 @@ plugin-sdk の `useLaunchSession` で、エージェントに `antigravity` を�
 ## Antigravity のチャット（`operations` の `chat`）
 
 プラグインの入力欄でモデルと effort を選べるようにするため（4rtofl/Gasho.Epic#649）、gasho-daemon は Antigravity のチャット（`profile: "chat"`）を起動し、`AgentInfo.operations` の Antigravity に `chat` を出します。gasho-hub は `operations` の `chat` を通し、ほかの項目と同じく手を加えずに画面へ流します。Beta 機能 `just-chat-pickers` として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。
+
+## Qwen Code のセッション（`agent: "qwen"`）
+
+Beta 機能 `qwen-code`（4rtofl/Gasho.Epic#793）で、gasho-daemon は Qwen Code（`qwen --acp`）のセッションを起動し、`capabilities` の `agents.qwen` で知らせます。gasho-hub は Antigravity と同じに扱います。
+
+- `agent: "qwen"` の `session.launch` は、`agents.qwen` に `canLaunch` を言わない gasho-daemon には送らずに断ります。Claude Code の既定の `model`・`effort` は付けません
+- `session.launch` の `effort` は、Qwen Code にだけ `none`（思考なし）も受けます。入力の `agentEffort` は、ほかのエージェントと同じく形だけを確かめるので、`none` も通ります
+- 既定の model と effort（`agentDefault.set`）は、`agent: "qwen"` でも受け、meta の `default_model_qwen`・`default_effort_qwen` に置きます
+- Qwen Code にはアカウントがありません。`account` を付けた起動と、`account.*` の `agent: "qwen"` は断ります
+- 試験は `relay_test.go` の `TestAQwenCodeSessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt` です

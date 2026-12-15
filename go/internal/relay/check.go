@@ -45,8 +45,9 @@ var (
 	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
 	features    = []string{"model", "effort", "ultracode", "fast", "files"}
 	notifyKinds = []string{"done", "permission", "idle", "error"}
-	// agentKinds are the agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79).
-	agentKinds = []string{"claude", "codex", "antigravity"}
+	// agentKinds are the agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79),
+	// qwen is Qwen Code (`qwen --acp`, 4rtofl/Gasho.Epic#793).
+	agentKinds = []string{"claude", "codex", "antigravity", "qwen"}
 	// sessionProfiles are the settings a session can be launched with (session.launch's profile): "chat" for a chat that
 	// belongs to no folder (4rtofl/Gasho.Epic#176).
 	sessionProfiles = []string{"chat"}
@@ -57,12 +58,13 @@ var (
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
 	// agentNames are the names, for people, of the agents a session is launched with only on a gasho-daemon that says it
 	// can (AgentInfo.canLaunch): one that does not know the agent would launch Claude Code in its place.
-	agentNames = map[string]string{"codex": "Codex", "antigravity": "Antigravity"}
+	agentNames = map[string]string{"codex": "Codex", "antigravity": "Antigravity", "qwen": "Qwen Code"}
 	// agentInstallHints are what to do when a working server does not tell such an agent at all: it is not installed,
 	// or gasho-daemon is older than the agent.
 	agentInstallHints = map[string]string{
 		"codex":       "Codex を入れて、gasho-daemon を更新してください。",
 		"antigravity": "agy を入れて、gasho-daemon を更新してください。",
+		"qwen":        "Qwen Code を入れ、Beta 機能「Qwen Code」を On にして、gasho-daemon を更新してください。",
 	}
 )
 
@@ -913,7 +915,8 @@ func validateCommand(cmd any) string {
 		if has("agent") && !oneOf(v("agent"), agentKinds) {
 			return "エージェントの指定が正しくありません。"
 		}
-		if has("effort") && !isEffort(v("effort")) {
+		// Qwen Code also takes "none": thinking off (4rtofl/Gasho.Epic#793).
+		if has("effort") && !isEffort(v("effort")) && !(strOr(v("agent")) == "qwen" && strOr(v("effort")) == "none") {
 			return "Effort の指定が正しくありません。"
 		}
 		if has("model") && !isModel(v("model")) {

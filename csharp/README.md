@@ -87,6 +87,22 @@ public static void Set(db.DB ctx, Channel c) => throw new NotImplementedExceptio
 - 例外の文は、受け持ちの sub-issue です。`grep -rn 'Gasho.Hub#209' csharp/src` で、受け持ちの残りが見つかります。
 - 中身を書くときは、形を Go 版に合わせて直してかまいません。形を変えたら、呼ぶ側も同じ PR で直します。
 
+## 中継（relay）の骨組み
+
+中継の骨組み（4rtofl/Gasho.Hub#221）は、`src/GashoHub/Relay/` の次のファイルです。中継の機能（#208・#214・#215 など）は、ほかのファイルに触れずに、自分のファイルで足します。
+
+- `Relay.cs`：閉じるときのコード、Sources、中継の状態、イベントを 1 つずつ順に受けるループ、送るもの（send・broadcast・close と flush）。
+- `Conn.cs`：接続と、接続ごとの writer（1 つのメッセージを待つのは 200 ms まで）、読み取り（parse）。
+- `Daemon.cs`：gasho-daemon のメッセージの受け口、hello と welcome、閉じたとき。
+- `Client.cs`：ブラウザーのメッセージの受け口、snapshot、閉じたとき、取り消した端末。
+- `Table.cs`：登録の表。
+
+機能を足すときの決まりは、次のとおりです。書き方の例は `Table.cs` の頭のコメントにあります。
+
+- **メッセージの種類**は、登録の表に足します。自分のファイルで `internal static readonly bool <名前>Taken = Daemon(static (h, d) => ..., "<種類>");`（ブラウザーからのものは `Client`）と書きます。同じ種類を 2 度登録すると、Hub を最初に使うときに例外になります。
+- **骨組みの決まった段**（New・hello・snapshot・接続が閉じたとき・端末を取り消したとき）でする処理は、骨組みが Go と同じ順に呼ぶ部分メソッド（`partial void helloChannel(conn c);` など）の中身として、自分のファイルに書きます。書かないうちは何もしません。どの部分メソッドも、doc コメントに、Go のどの関数か、どの作業が書くかがあります。
+- 機能が持つ状態（Go の Hub や conn のフィールド）は、自分のファイルの `partial class Hub`・`partial class conn` に置きます。
+
 ## 試験
 
 - Go 版の試験は、名前もそのまま写します（`TestTheRecordsOfOperationsAreReadThroughTheirIndex` は `[Fact] public void TestTheRecordsOfOperationsAreReadThroughTheirIndex()`）。表で回す試験は `[Theory]` にします。

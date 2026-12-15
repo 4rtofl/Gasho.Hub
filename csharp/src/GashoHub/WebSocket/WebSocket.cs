@@ -150,11 +150,16 @@ public static class websocket
     }
 
     /// <summary>Accepts a request checked by Verify: the connection, without compression or keep-alive pings.</summary>
-    public static async Task<Conn> Accept(HttpContext context)
+    public static async Task<Conn> Accept(HttpContext context) => await Accept(context, TimeSpan.Zero);
+
+    /// <summary>Accept, the connection pinged every keepAlive, and cut when it does not answer within keepAlive (no
+    /// pings for zero): what the Go gasho-hub does with Conn.Ping, which .NET's WebSocket does not have.</summary>
+    public static async Task<Conn> Accept(HttpContext context, TimeSpan keepAlive)
     {
         var socket = await context.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext
         {
-            KeepAliveInterval = TimeSpan.Zero,
+            KeepAliveInterval = keepAlive,
+            KeepAliveTimeout = keepAlive > TimeSpan.Zero ? keepAlive : Timeout.InfiniteTimeSpan,
             DangerousEnableCompression = false,
         });
         return new Conn(socket);
