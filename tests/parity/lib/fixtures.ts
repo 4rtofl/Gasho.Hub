@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // What the scenarios made from hub.test.ts share: its session, its setup (a working server "ubuntu" and a browser
 // "iPhone", registered in that order), and small waits.
 import type { Machine, Browser, Peer, Scene } from "./scenario.ts";

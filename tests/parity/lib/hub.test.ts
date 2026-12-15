@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // The Gasho server under test as lib/hub.ts runs it: each of the two gasho-hubs (PARITY_RECORD_BIN and
 // PARITY_HUB_BIN, the same one unless set) starts in a folder of its own on a free port, answers /api/health, and
 // leaves nothing behind when it is stopped: no process, no port, no folder.
