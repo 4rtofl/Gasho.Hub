@@ -1,0 +1,167 @@
+[
+  {
+    "name": "managed",
+    "input": {
+      "Argv": [
+        "/bin/sh",
+        "-c",
+        "n=$1 r=$2; shift 2; export GASHO_HUB_HOME=\"$r\" GASHO_HUB_LAUNCHER=1; [ -x \"$r/current/gasho-hub\" ] \u0026\u0026 exec \"$r/current/gasho-hub\" \"$@\"; exec \"$n\" --disable-warning=ExperimentalWarning \"$r/launcher.mjs\" \"$@\"",
+        "gasho-hub",
+        "/usr/bin/node",
+        "/home/u/.local/share/gasho/hub"
+      ],
+      "Cwd": "/home/u",
+      "Path": "/usr/bin:/bin",
+      "Home": "/home/u"
+    },
+    "unit": [
+      "/bin/sh",
+      "-c",
+      "n=$1 r=$2; shift 2; export GASHO_HUB_HOME=\"$r\" GASHO_HUB_LAUNCHER=1; [ -x \"$r/current/gasho-hub\" ] \u0026\u0026 exec \"$r/current/gasho-hub\" \"$@\"; exec \"$n\" --disable-warning=ExperimentalWarning \"$r/launcher.mjs\" \"$@\"",
+      "gasho-hub",
+      "/usr/bin/node",
+      "/home/u/.local/share/gasho/hub",
+      "start"
+    ],
+    "plist": [
+      "/bin/sh",
+      "-c",
+      "n=$1 r=$2; shift 2; export GASHO_HUB_HOME=\"$r\" GASHO_HUB_LAUNCHER=1; [ -x \"$r/current/gasho-hub\" ] \u0026\u0026 exec \"$r/current/gasho-hub\" \"$@\"; exec \"$n\" --disable-warning=ExperimentalWarning \"$r/launcher.mjs\" \"$@\"",
+      "gasho-hub",
+      "/usr/bin/node",
+      "/home/u/.local/share/gasho/hub",
+      "start"
+    ]
+  },
+  {
+    "name": "managed-macos",
+    "input": {
+      "Argv": [
+        "/bin/sh",
+        "-c",
+        "n=$1 r=$2; shift 2; export GASHO_HUB_HOME=\"$r\" GASHO_HUB_LAUNCHER=1; [ -x \"$r/current/gasho-hub\" ] \u0026\u0026 exec \"$r/current/gasho-hub\" \"$@\"; exec \"$n\" --disable-warning=ExperimentalWarning \"$r/launcher.mjs\" \"$@\"",
+        "gasho-hub",
+        "/opt/homebrew/opt/node/bin/node",
+        "/Users/u/.local/share/gasho/hub"
+      ],
+      "Cwd": "/Users/u",
+      "Path": "/opt/homebrew/opt/node/bin:/usr/bin:/bin",
+      "Home": "/Users/u"
+    },
+    "unit": [
+      "/bin/sh",
+      "-c",
+      "n=$1 r=$2; shift 2; export GASHO_HUB_HOME=\"$r\" GASHO_HUB_LAUNCHER=1; [ -x \"$r/current/gasho-hub\" ] \u0026\u0026 exec \"$r/current/gasho-hub\" \"$@\"; exec \"$n\" --disable-warning=ExperimentalWarning \"$r/launcher.mjs\" \"$@\"",
+      "gasho-hub",
+      "/opt/homebrew/opt/node/bin/node",
+      "/Users/u/.local/share/gasho/hub",
+      "start"
+    ],
+    "plist": [
+      "/bin/sh",
+      "-c",
+      "n=$1 r=$2; shift 2; export GASHO_HUB_HOME=\"$r\" GASHO_HUB_LAUNCHER=1; [ -x \"$r/current/gasho-hub\" ] \u0026\u0026 exec \"$r/current/gasho-hub\" \"$@\"; exec \"$n\" --disable-warning=ExperimentalWarning \"$r/launcher.mjs\" \"$@\"",
+      "gasho-hub",
+      "/opt/homebrew/opt/node/bin/node",
+      "/Users/u/.local/share/gasho/hub",
+      "start"
+    ]
+  },
+  {
+    "name": "repo",
+    "input": {
+      "Argv": [
+        "/src/Gasho.Hub/go/bin/gasho-hub"
+      ],
+      "Cwd": "/home/u",
+      "Path": "/usr/bin",
+      "Home": "/home/u"
+    },
+    "unit": [
+      "/src/Gasho.Hub/go/bin/gasho-hub",
+      "start"
+    ],
+    "plist": [
+      "/src/Gasho.Hub/go/bin/gasho-hub",
+      "start"
+    ]
+  },
+  {
+    "name": "escapes",
+    "input": {
+      "Argv": [
+        "/opt/node 24/bin/node",
+        "say \"hi\" \\ back 100% $1"
+      ],
+      "Cwd": "/home/u/Gasho 100%",
+      "Path": "/opt/node 24/bin:/usr/bin",
+      "Home": "/home/u"
+    },
+    "unit": [
+      "/opt/node 24/bin/node",
+      "say \"hi\" \\ back 100% $1",
+      "start"
+    ],
+    "plist": [
+      "/opt/node 24/bin/node",
+      "say \"hi\" \\ back 100% $1",
+      "start"
+    ]
+  },
+  {
+    "name": "xml",
+    "input": {
+      "Argv": [
+        "/bin/sh",
+        "/Users/u/Gasho \u0026 \u003cco\u003e's \"hub\"/x"
+      ],
+      "Cwd": "/Users/u/Gasho \u0026 \u003cco\u003e's \"hub\"",
+      "Path": "/opt/node 24/bin:/usr/bin",
+      "Home": "/Users/u"
+    },
+    "unit": [
+      "/bin/sh",
+      "/Users/u/Gasho \u0026 \u003cco\u003e's \"hub\"/x",
+      "start"
+    ],
+    "plist": [
+      "/bin/sh",
+      "/Users/u/Gasho \u0026 \u003cco\u003e's \"hub\"/x",
+      "start"
+    ]
+  },
+  {
+    "name": "unicode",
+    "input": {
+      "Argv": [
+        "/home/ユーザー/作業/gasho-hub"
+      ],
+      "Cwd": "/home/ユーザー",
+      "Path": "/home/ユーザー/bin:/usr/bin",
+      "Home": "/home/ユーザー"
+    },
+    "unit": [
+      "/home/ユーザー/作業/gasho-hub",
+      "start"
+    ],
+    "plist": [
+      "/home/ユーザー/作業/gasho-hub",
+      "start"
+    ]
+  },
+  {
+    "name": "empty",
+    "input": {
+      "Argv": [],
+      "Cwd": "",
+      "Path": "",
+      "Home": ""
+    },
+    "unit": [
+      "start"
+    ],
+    "plist": [
+      "start"
+    ]
+  }
+]
