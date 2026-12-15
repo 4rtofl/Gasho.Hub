@@ -15,6 +15,8 @@ using Gasho.Hub.Store;
 
 public static partial class relay
 {
+    internal const string noAnswer = "working server から応答がありません。";
+
     public sealed partial class Hub
     {
         internal static readonly bool pingTaken = Client(static (h, m) => h.send(m.Conn, obj(("type", "pong"))), "ping");
@@ -161,6 +163,25 @@ public static partial class relay
                     onPluginDaemonClose(id);
                 }
             }
+        }
+
+        // ---- helpers ----
+
+        /// <summary>A session of a working server, as it last told it; undefined when there is none.</summary>
+        internal object? session(string machine, object? sessionID)
+        {
+            if (!defined(sessionID))
+            {
+                return undefined;
+            }
+            foreach (var s in array(get(machines.GetValueOrDefault(machine), "sessions")) ?? [])
+            {
+                if (jsEq(get(s, "sessionId"), sessionID))
+                {
+                    return s;
+                }
+            }
+            return undefined;
         }
 
         // ---- the steps the features fill in ----

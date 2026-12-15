@@ -95,8 +95,6 @@ public static partial class relay
             onPluginDaemonReady(c);
         }
 
-        static object? stringOrUndefined(object? v) => v is string s ? s : undefined;
-
         void onDaemonClose(conn c)
         {
             if (!daemonConns.Remove(c))
@@ -188,5 +186,25 @@ public static partial class relay
         /// <summary>A gasho-daemon's connection closed, or its device revoked: its plugins' state told (onPluginDaemonClose,
         /// plugins.go, 4rtofl/Gasho.Hub#215).</summary>
         partial void onPluginDaemonClose(string id);
+    }
+
+    internal static object? stringOrUndefined(object? v) => v is string s ? s : undefined;
+
+    /// <summary>^[a-z][a-z0-9_-]{0,31}$.</summary>
+    internal static bool isSubscriptionType(string s)
+    {
+        if (s.Length < 1 || s.Length > 32 || s[0] < 'a' || s[0] > 'z')
+        {
+            return false;
+        }
+        for (int i = 1; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (!(c is >= 'a' and <= 'z' || c is >= '0' and <= '9' || c == '_' || c == '-'))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 }
