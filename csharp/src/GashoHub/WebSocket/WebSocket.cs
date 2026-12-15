@@ -14,6 +14,7 @@ namespace Gasho.Hub.WebSocket;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -230,9 +231,24 @@ public static class websocket
         /// <summary>The type of the next message, in the order they came.</summary>
         internal MessageType NextType() => types.TryDequeue(out var t) ? t : MessageBinary;
 
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        // A read is passed through as it is, and its bytes seen in place: nothing is copied, and nothing allocated
+        // unless the read waits (then a pooled state machine).
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            int n = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            var read = inner.ReadAsync(buffer, cancellationToken);
+            if (read.IsCompletedSuccessfully)
+            {
+                int n = read.Result;
+                See(buffer.Span[..n]);
+                return new ValueTask<int>(n);
+            }
+            return Seen(read, buffer);
+        }
+
+        [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
+        async ValueTask<int> Seen(ValueTask<int> read, Memory<byte> buffer)
+        {
+            int n = await read.ConfigureAwait(false);
             See(buffer.Span[..n]);
             return n;
         }
@@ -309,19 +325,24 @@ public static class websocket
             }
         }
 
-        // .NET's WebSocket writes each frame at once, its header and payload in one buffer.
-        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        // .NET's WebSocket writes each frame at once, its header and payload in one buffer: a write is passed through
+        // as it is, but for the close frame AnswerWithoutCode asked for.
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (Volatile.Read(ref withoutCode) == 1 && buffer.Span.StartsWith(close1005) && Interlocked.Exchange(ref withoutCode, 0) == 1)
             {
-                await inner.WriteAsync(closeEmpty, cancellationToken).ConfigureAwait(false);
-                buffer = buffer[close1005.Length..];
-                if (buffer.IsEmpty)
-                {
-                    return;
-                }
+                return WriteWithoutCode(buffer[close1005.Length..], cancellationToken);
             }
-            await inner.WriteAsync(buffer, cancellationToken).ConfigureAwait(false);
+            return inner.WriteAsync(buffer, cancellationToken);
+        }
+
+        async ValueTask WriteWithoutCode(ReadOnlyMemory<byte> rest, CancellationToken cancellationToken)
+        {
+            await inner.WriteAsync(closeEmpty, cancellationToken).ConfigureAwait(false);
+            if (!rest.IsEmpty)
+            {
+                await inner.WriteAsync(rest, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
