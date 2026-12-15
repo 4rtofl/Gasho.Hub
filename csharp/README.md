@@ -102,3 +102,4 @@ public static void Set(db.DB ctx, Channel c) => throw new NotImplementedExceptio
 - WebSocket のテキストのメッセージで、.NET は UTF-8 として正しいかを確かめます（Go 版は確かめない）。
 - Kestrel は、パスの `..` や `.` を、ハンドラーに渡す前に正規化します。
 - ポートを開けないときのエラーの文は、Go の `net.Listen` ではなく、.NET の `SocketException` の文です。
+- プラグインのフォルダーを読むとき、リンクでもフォルダーでもないもの（FIFO・ソケット・デバイス）も普通のファイルとして読みます（Go 版は普通のファイルだけを読む）。.NET がそれらを普通のファイルと見分けないためです。長さ 0 のものは開かずに空のファイルとして読むので、FIFO を開いて止まることはありません。
