@@ -26,6 +26,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.89.0" }
+    },
+    {
+      "id": "qwen-code",
+      "name": "Qwen Code のセッション",
+      "description": "エージェントに Qwen Code を足します。＋や起動の画面から Qwen Code のセッションを起動でき、Effort で思考の強さ（思考なしを含む）を選べます。つなぐモデルは、working server の Qwen Code の設定ファイル（~/.qwen/settings.json）に書きます。Gasho は接続先と API キーを読みも保存もしません。",
+      "epic": "4rtofl/Gasho.Epic#793",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.90.0", "daemon": "1.90.0" }
     }
   ],
   "concluded": [

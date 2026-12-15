@@ -34,6 +34,11 @@ SPDX-License-Identifier: MPL-2.0
     <DirectPInvoke Include="e_sqlite3" />
     <NativeLibrary Include="$(SqliteStaticLibrary)" />
   </ItemGroup>
+  <!-- libc's calls (Go/Sys.cs: syscall.Access, syscall.Getuid) are bound at link time too: a static binary (musl's,
+       StaticExecutable) cannot load libc as it runs. -->
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <DirectPInvoke Include="libc" />
+  </ItemGroup>
   <!-- The shared library is not published beside the binary, which has it linked in. -->
   <Target Name="DropSharedSqlite" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(PublishAot)' == 'true' and '$(SqliteStaticLibrary)' != ''">
     <ItemGroup>
