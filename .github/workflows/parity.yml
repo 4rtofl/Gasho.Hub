@@ -18,6 +18,9 @@ on:
       - csharp/**
       - tests/parity/**
       - scripts/parity-go.ts
+      - scripts/parity-csharp.ts
+      - scripts/native.ts
+      - global.json
       - package.json
       - package-lock.json
       - .github/workflows/parity.yml
@@ -27,6 +30,9 @@ on:
       - csharp/**
       - tests/parity/**
       - scripts/parity-go.ts
+      - scripts/parity-csharp.ts
+      - scripts/native.ts
+      - global.json
       - package.json
       - package-lock.json
       - .github/workflows/parity.yml
@@ -85,9 +91,10 @@ jobs:
           mode: save
 
   # The C# gasho-hub, played back against the recordings. It is built as a release is (NativeAOT: what trimming and AOT
-  # change is found here too), by the npm script parity:build-csharp, into csharp/bin/parity/gasho-hub, its version
-  # 1.0.0-dev as the Laravel Go one's above. Until csharp/ and that script are there (4rtofl/Gasho.Hub#216), it is
-  # skipped and succeeds; until the C# gasho-hub answers every scenario (4rtofl/Gasho.Hub#217), it may fail.
+  # change is found here too), by the npm script parity:build-csharp (scripts/parity-csharp.ts), into
+  # csharp/bin/parity/gasho-hub, its version 1.0.0-dev as the Laravel Go one's above, with the list of Beta features of
+  # tests/parity/recordings/COMMIT. Without csharp/ or that script, it is skipped and succeeds; until the C# gasho-hub
+  # answers every scenario (4rtofl/Gasho.Hub#217), it may fail.
   csharp:
     name: parity (csharp)
     runs-on: ubuntu-latest
@@ -122,20 +129,22 @@ jobs:
       # What NativeAOT links with.
       - if: steps.ready.outputs.run == 'true'
         run: sudo apt-get install -y --no-install-recommends clang zlib1g-dev
-      - if: steps.ready.outputs.run == 'true' && hashFiles('csharp/global.json') != ''
+      - if: steps.ready.outputs.run == 'true' && hashFiles('global.json') != ''
         uses: actions/setup-dotnet@v4
         with:
-          global-json-file: csharp/global.json
+          global-json-file: global.json
       - if: steps.ready.outputs.run == 'true'
         run: npm run parity:build-csharp
+      # The path in full: tests/parity/lib/hub.test.ts checks that the Hub runs the program it was given, as it resolves
+      # it.
       - if: steps.ready.outputs.run == 'true'
         env:
-          PARITY_RECORD_BIN: csharp/bin/parity/gasho-hub
-          PARITY_HUB_BIN: csharp/bin/parity/gasho-hub
+          PARITY_RECORD_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
+          PARITY_HUB_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
         run: npm run parity:lib
       - if: steps.ready.outputs.run == 'true'
         env:
-          PARITY_HUB_BIN: csharp/bin/parity/gasho-hub
+          PARITY_HUB_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
         run: npm run parity:check
       - if: failure() && steps.ready.outputs.run == 'true'
         uses: actions/upload-artifact@v4

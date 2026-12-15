@@ -10,7 +10,8 @@ SPDX-License-Identifier: MPL-2.0
     <OutputType>Exe</OutputType>
     <AssemblyName>gasho-hub</AssemblyName>
     <RootNamespace>Gasho.Hub</RootNamespace>
-    <!-- The version is the Go gasho-hub's (version.Version). -->
+    <!-- The version is the Go gasho-hub's (version.Version); -p:GoVersion=<x.y.z> builds it with another (the parity
+         tests' 1.0.0-dev, as -ldflags -X builds the Go one's). -->
     <GoVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../../go/internal/version/version.go')), 'var Version = "([^"]+)"').Groups[1].Value)</GoVersion>
   </PropertyGroup>
 
@@ -25,9 +26,14 @@ SPDX-License-Identifier: MPL-2.0
   </ItemGroup>
 
   <!-- The list of Beta features is the Go gasho-hub's (go:embed in go/internal/beta), put in the binary as it is: no copy
-       of it here. beta.Defined reads it as a resource (Beta/Beta.cs). -->
+       of it here. beta.Defined reads it as a resource (Beta/Beta.cs). -p:BetaFeaturesFile=<file> puts another list in
+       instead: the parity tests' C# gasho-hub has that of the commit the recordings were made with
+       (scripts/parity-csharp.ts). -->
+  <PropertyGroup>
+    <BetaFeaturesFile Condition="'$(BetaFeaturesFile)' == ''">$(MSBuildThisFileDirectory)../../../go/internal/beta/features.json</BetaFeaturesFile>
+  </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Include="../../../go/internal/beta/features.json" LogicalName="Gasho.Hub.Beta.features.json" />
+    <EmbeddedResource Include="$(BetaFeaturesFile)" LogicalName="Gasho.Hub.Beta.features.json" />
   </ItemGroup>
 
   <!-- e_sqlite3 in the binary: its calls are bound at link time (DirectPInvoke) to a static library, so the binary needs
