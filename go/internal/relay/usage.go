@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package relay
 
 // The plan usage of the working servers' accounts (usage.get → machine.usage), kept in memory, also while a working

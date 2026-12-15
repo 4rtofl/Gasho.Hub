@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Publishes gasho-hub to the GitHub Releases of this repository, as Gasho.Daemon's scripts/release.ts does for
 // gasho-daemon (Gasho.Hub#4): the workflow .github/workflows/release.yml runs it. A release is made only from the commit
 // 4rtofl/Gasho.Epic's main points its submodule Gasho.Hub at (its gitlink, 4rtofl/Gasho.Epic#232), not from the head of

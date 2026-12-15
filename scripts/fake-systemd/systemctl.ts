@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // A stand-in for `systemctl --user` for the checks of install.sh and the update on Linux (scripts/check-install.sh,
 // scripts/check-update.sh), where a runner (or a container, or a machine whose own Gasho must not be touched) has no
 // user systemd to use: scripts/fake-systemd/systemctl, first on PATH, runs it. It reads the unit as systemd does

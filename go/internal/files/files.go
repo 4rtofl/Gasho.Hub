@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package files serves what gasho-hub serves over plain net/http, in front of the Laravel Go application, beside /api/
 // and the WebSocket relay: the installed plugins' files (/plugins/), to registered browsers only, with the part a Range
 // asks for (http.ServeContent). It served the screen too, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Answers https://gasho.4rtofl.org/hub/ with the releases of gasho-hub, which live in the GitHub Releases of
 // 4rtofl/Gasho.Hub (tag hub-v<version>; release.yml, Gasho.Hub#4). install.sh and gasho-hub (its update and its check
 // for the latest version) are only told the URLs here, so the files can move by changing this Worker alone:

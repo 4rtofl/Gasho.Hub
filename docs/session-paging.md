@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # やりとりを 1 件ずつめくるセッション画面（protocol）
 
 セッション画面を、1 回の指示とその最終回答を 1 ページにしてめくる形にするため（4rtofl/Gasho.Epic#312、4rtofl/Gasho.Hub#128）、待たせている入力の一覧と取り消し、会話のやりとりの一覧、やりとりの見出しを protocol に足しました。Beta 機能 `session-paging`（[beta-features.md](beta-features.md)）として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。

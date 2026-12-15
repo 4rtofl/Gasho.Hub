@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package selfupdate updates the Gasho server from Gasho (hub.update): src/self_update.rs of the Rust gasho-hub, as
 // gasho-daemon updates itself and as the TypeScript gasho-hub did (self-update.ts and launcher.ts of 4rtofl/Gasho
 // 3cbef57). Each version is installed in a folder of its own (install.Layout) and the service runs the one `current`

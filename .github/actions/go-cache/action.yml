@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 # Go's build cache (GOCACHE) and module cache (GOMODCACHE) of one job of CI, kept apart for each job, as each builds
 # something else (the race detector's tests, a release's build for one machine, gasho-web, ...): setup-go's own cache has
 # one key for every job, so it kept whichever job saved first. Use it after setup-go (with cache: false), once with

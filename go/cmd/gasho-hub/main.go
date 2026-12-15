@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // The command line of gasho-hub on Laravel Go (Gasho.Hub#13), as src/main.rs of the Rust gasho-hub (and cli.ts of
 // the TypeScript one, 4rtofl/Gasho 3cbef57) has it: `start` (the default) serves; `version` and `check-db` are what an
 // update asks of a version before it switches to it; `pair`, `devices` and `revoke` register devices and take them

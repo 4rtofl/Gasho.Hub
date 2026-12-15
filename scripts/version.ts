@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // The version of gasho-hub in its source: the line `var Version = "x.y.z"` of go/internal/version/version.go, the one
 // gasho-hub says to `version`, /api/health answers and an update checks. Pull requests do not touch it: the release
 // writes it as it builds (release.ts apply) without committing it, so on main it stays at an older version (the tag

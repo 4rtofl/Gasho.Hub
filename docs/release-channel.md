@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # リリースのチャネル（Beta・Stable）
 
 Gasho に届く版を、2 つのチャネルに分けます（4rtofl/Gasho.Epic#261、4rtofl/Gasho.Hub#119）。

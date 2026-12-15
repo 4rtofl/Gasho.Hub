@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # 検証ステージで、人が触っているかを返す口（GET /staging/idle）
 
 Epic の PR を CF の検証ステージに上げ、人が触って確かめられるようにするため（4rtofl/Gasho.Epic#614、4rtofl/Gasho.Hub#175）、gasho-hub は、検証ステージのときだけ、人が最後に触った時刻と、エージェントが作業しているセッションの数を返します。受付の Durable Object（Gasho.Epic の `infra/staging/`）が、これを見て枠を休ませるかを決めます。休ませるかの判断は、gasho-hub ではしません。

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // A Gasho server under test, in a temporary folder of its own (its database, plugins, caches, HOME), on a free port of
 // the loopback. It is a program given by its path, driven only from outside (HTTP, WebSocket and its command line) with
 // the same environment, whichever it is: nothing here depends on which gasho-hub it is. Recording (PARITY_MODE=record)

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Makes a recording comparable between two runs and two implementations: values that differ every run (ids, tokens,
 // pairing codes, times, ports, temporary folders, the version of the Gasho server) become placeholders, numbered in the
 // order they first appear, so that the same value is the same placeholder throughout one recording. Keys are sorted.

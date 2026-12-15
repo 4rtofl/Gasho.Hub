@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package config is gasho-hub's settings: the environment variables of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57,
 // apps/hub/src/config.ts), with the same defaults, as the Rust gasho-hub reads them (src/config.rs). It does not
 // depend on Laravel Go.

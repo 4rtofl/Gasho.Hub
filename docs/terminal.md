@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # 端末の経路（protocol）
 
 セッションのフォルダーで動く対話シェル（pty）を、プラグインの画面から使うための経路です（4rtofl/Gasho.Epic#84、#72）。gasho-daemon がシェルを `gasho-terminal-host` で動かし、gasho-hub が、端末の出力とキーを、開いたブラウザーと gasho-daemon のあいだでだけ中継します。全てのブラウザーには送りません。

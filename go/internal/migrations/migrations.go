@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package migrations holds the migrations of hub.db, as Laravel Go's Migrator runs them (in name order, each recorded
 // in the migrations table in the same transaction).
 //

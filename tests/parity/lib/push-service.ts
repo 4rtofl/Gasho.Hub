@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // A fake push service for the Web Push scenarios: an HTTPS server on the loopback, with a certificate of a CA made for
 // the test run, which the Gasho server under test trusts through its environment (SSL_CERT_FILE, as OpenSSL and Go read
 // it). What it is sent is checked and decrypted as a browser and a push service would (RFC 8291 and 8292), and kept as

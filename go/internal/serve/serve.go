@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package serve starts gasho-hub (`start`), as src/serve.rs of the Rust gasho-hub does: it binds the port, opens
 // hub.db (and migrates it), makes the Laravel Go application, and serves with a plain net/http server, in front of
 // the application, the relay (a request to open a WebSocket), the API (/api/..., the application) and the files of the

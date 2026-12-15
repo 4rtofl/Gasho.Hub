@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package relay
 
 // What the TypeScript gasho-hub's checks mean, for JSON values decoded into any (map[string]any, []any, float64,

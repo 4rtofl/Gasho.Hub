@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package latest is the latest published versions of gasho-daemon and of the Gasho server: latest.ts of the
 // TypeScript gasho-hub (4rtofl/Gasho 3cbef57), which asked npm, and src/latest.rs of the Rust one, which reads them
 // from gasho.4rtofl.org (Gasho.Hub#4): <base>/latest.json is the latest release's manifest.json,

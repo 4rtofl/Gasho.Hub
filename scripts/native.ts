@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Builds gasho-hub (the Laravel Go one, go/) into native/<platform>-<arch>/ (the platform and the CPU as Node.js names
 // them), where pack.ts takes it into the tarball of each machine, as Gasho.Daemon's scripts/native.ts does. Needs go
 // (the version in go/go.mod). It is built statically (CGO_ENABLED=0), so any machine can build it for any other.
