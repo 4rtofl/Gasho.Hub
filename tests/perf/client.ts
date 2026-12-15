@@ -2,9 +2,10 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// The WebSocket peers of the measuring side (a fake gasho-daemon and fake browsers), for run.ts and its worker threads
-// (worker.ts). They keep nothing, unlike the parity tests' Peer, which records every message, and do as little as they
-// can for each message, so that they are not what limits the numbers.
+// The peers of the measuring side, for run.ts and its worker threads (worker.ts): WebSocket peers (a fake gasho-daemon
+// and fake browsers), and an HTTP connection. They keep nothing, unlike the parity tests' Peer, which records every
+// message, and do as little as they can for each message, so that they are not what limits the numbers.
+import net from "node:net";
 import { WebSocket } from "ws";
 
 export type Message = Record<string, unknown> & { type?: string };
@@ -91,4 +92,80 @@ export function countEvents(c: Client, count: number): Promise<void> {
       return true;
     };
   });
+}
+
+/**
+ * A connection to a Gasho server kept alive, that asks one GET at a time and reads of each answer only its status and
+ * where it ends (by its Content-Length, or its chunks). Node's HTTP client spent more on asking than the Gasho server
+ * spent on answering: two threads of it were kept busy at about 9000 requests a second.
+ */
+export class HttpConn {
+  private socket: net.Socket;
+  private got: Buffer = Buffer.alloc(0);
+  private waiting?: { what: string; resolve: () => void; reject: (e: Error) => void };
+  private failed?: Error;
+  private readonly host: string;
+  readonly opened: Promise<void>;
+
+  constructor(port: number) {
+    this.host = `127.0.0.1:${port}`;
+    this.socket = net.connect(port, "127.0.0.1");
+    this.socket.setNoDelay(true);
+    this.opened = new Promise((resolve, reject) => this.socket.once("connect", () => resolve()).once("error", reject));
+    this.socket.on("data", (d: Buffer) => {
+      this.got = this.got.length ? Buffer.concat([this.got, d]) : d;
+      this.read();
+    });
+    this.socket.on("error", (e) => this.fail(e));
+    this.socket.on("close", () => this.fail(new Error(`${this.host} closed the connection`)));
+  }
+
+  /** The bytes of a GET of `path`, with `headers`, to send with get. */
+  request(path: string, headers: Record<string, string> = {}): Buffer {
+    const lines = [`GET ${path} HTTP/1.1`, `Host: ${this.host}`, ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`)];
+    return Buffer.from(`${lines.join("\r\n")}\r\n\r\n`);
+  }
+
+  /** Sends `request` and waits for its whole answer, which must be 200. */
+  get(request: Buffer): Promise<void> {
+    if (this.failed) return Promise.reject(this.failed);
+    return new Promise((resolve, reject) => {
+      this.waiting = { what: request.toString("latin1", 0, request.indexOf(" HTTP/1.1")), resolve, reject };
+      this.socket.write(request);
+    });
+  }
+
+  private read(): void {
+    const w = this.waiting;
+    if (!w) return;
+    const head = this.got.indexOf("\r\n\r\n");
+    if (head < 0) return;
+    const text = this.got.toString("latin1", 0, head);
+    const length = /\r\ncontent-length:\s*(\d+)/i.exec(text)?.[1];
+    let end: number;
+    if (length !== undefined) end = head + 4 + Number(length);
+    else if (/\r\ntransfer-encoding:\s*chunked/i.test(text)) {
+      // The last chunk, of no bytes, and no trailer (a JSON body has no line of a lone 0).
+      const last = this.got.indexOf("\r\n0\r\n\r\n", head + 2);
+      if (last < 0) return;
+      end = last + 7;
+    } else return this.fail(new Error(`${w.what}: an answer with neither Content-Length nor chunks: ${text}`));
+    if (this.got.length < end) return;
+    this.got = this.got.subarray(end);
+    this.waiting = undefined;
+    const status = /^HTTP\/1\.[01] (\d{3})/.exec(text)?.[1];
+    if (status === "200") w.resolve();
+    else w.reject(new Error(`${w.what} answered ${status ?? text}`));
+  }
+
+  private fail(e: Error): void {
+    this.failed ??= e;
+    const w = this.waiting;
+    this.waiting = undefined;
+    w?.reject(e);
+  }
+
+  close(): void {
+    this.socket.destroy();
+  }
 }
