@@ -5,11 +5,14 @@
 # The measurement of tests/perf (4rtofl/Gasho.Epic#788): two gasho-hubs measured in turn on the same runner, 5 runs
 # each, and compared. --a is the Laravel Go one (go/) and --b the C# one (csharp/), each built as a release builds it
 # (scripts/native.ts: the Go one static, the C# one NativeAOT with -c Release), both with the version 1.0.0-dev
-# (run.ts measures two that say the same) and the list of Beta features of this checkout. A runner's numbers vary more
-# than a machine of one's own (darwin-arm64's are for reference), so the comparison is shown (the job's summary and the
-# perf-<machine> artifact), not checked. The C# one built on linux-x64 is kept as the artifact perf-bin-linux-x64, so
-# that a machine without clang can measure it (docs/development.md). It runs by hand, and for a pull request that
-# changes the measurement.
+# (run.ts measures two that say the same) and the list of Beta features of this checkout. On Linux the C# one is
+# measured twice, on two runners: linked against glibc (linux-x64, as scripts/native.ts builds it: it needs glibc 2.38)
+# and static on musl (linux-musl-x64, as the csharp (probe) job of ci.yml builds it: in .NET's Alpine SDK image, with
+# OpenSSL inside), which 4rtofl/Gasho.Hub#205 proposes for a release of the C# one. A runner's numbers vary more than
+# a machine of one's own (darwin-arm64's are for reference), so the comparison is shown (the job's summary and the
+# perf-<machine> artifact), not checked. The C# ones built for Linux are kept as the artifacts perf-bin-linux-x64 and
+# perf-bin-linux-musl-x64, so that a machine without clang can measure them (docs/development.md). It runs by hand, and
+# for a pull request that changes the measurement.
 name: Perf
 
 on:
@@ -38,9 +41,15 @@ jobs:
           - machine: linux-x64
             runner: ubuntu-latest
             rid: linux-x64
+            label: csharp
+          - machine: linux-musl-x64
+            runner: ubuntu-latest
+            rid: linux-musl-x64
+            label: csharp-musl
           - machine: darwin-arm64
             runner: macos-15
             rid: osx-arm64
+            label: csharp
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     env:
@@ -63,23 +72,37 @@ jobs:
       - run: go -C go build -trimpath -ldflags '-s -w -X github.com/4rtofl/Gasho.Hub/go/internal/version.Version=1.0.0-dev' -o bin/perf/gasho-hub ./cmd/gasho-hub
         env:
           CGO_ENABLED: "0"
-      - uses: actions/setup-dotnet@v4
+      - if: matrix.rid != 'linux-musl-x64'
+        uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
       # NativeAOT links with clang; on macOS, with a static SQLite built from its amalgamation
       # (csharp/scripts/sqlite-static.sh: SQLitePCLRaw.lib.e_sqlite3 has none for macOS).
-      - if: runner.os == 'Linux'
+      - if: matrix.rid == 'linux-x64'
         run: sudo apt-get install -y --no-install-recommends clang zlib1g-dev
       - if: runner.os == 'macOS'
         run: |
           sh csharp/scripts/sqlite-static.sh "$RUNNER_TEMP/sqlite"
           echo "SQLITE_PROPERTY=-p:SqliteStaticLibrary=$RUNNER_TEMP/sqlite/libe_sqlite3.a" >>"$GITHUB_ENV"
       # As a release builds it (scripts/native.ts, publishCsharp): NativeAOT, -c Release.
+      - if: matrix.rid != 'linux-musl-x64'
+        run: dotnet publish csharp/src/GashoHub -c Release -r ${{ matrix.rid }} -o "$RUNNER_TEMP/cs" -p:GoVersion=1.0.0-dev ${SQLITE_PROPERTY:-}
+      # As the csharp (probe) job of ci.yml builds it (csharp/scripts/publish-in.sh), static with OpenSSL inside. That
+      # script copies only csharp/, global.json and the Go one's version into the container, so the list of Beta
+      # features is given from the checkout mounted at /src.
+      - if: matrix.rid == 'linux-musl-x64'
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP:/out" -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
+            mcr.microsoft.com/dotnet/sdk:11.0-alpine sh -c '
+              apk add --no-cache clang build-base cmake zlib-dev zlib-static openssl-dev openssl-libs-static linux-headers >/dev/null &&
+              sh /src/csharp/scripts/publish-in.sh /out/cs -r linux-musl-x64 -p:StaticExecutable=true -p:StaticOpenSslLinking=true \
+                -p:GoVersion=1.0.0-dev -p:BetaFeaturesFile=/src/go/internal/beta/features.json'
+          sudo chown -R "$(id -u)" "$RUNNER_TEMP/cs"
       - run: |
-          dotnet publish csharp/src/GashoHub -c Release -r ${{ matrix.rid }} -o "$RUNNER_TEMP/cs" -p:GoVersion=1.0.0-dev ${SQLITE_PROPERTY:-}
           mkdir -p csharp/bin/perf
           cp "$RUNNER_TEMP/cs/gasho-hub" csharp/bin/perf/gasho-hub
-      - run: node tests/perf/run.ts --a go/bin/perf/gasho-hub --b csharp/bin/perf/gasho-hub --a-label go --b-label csharp --out tests/perf/.out/${{ matrix.machine }}.json
+          file csharp/bin/perf/gasho-hub
+      - run: node tests/perf/run.ts --a go/bin/perf/gasho-hub --b csharp/bin/perf/gasho-hub --a-label go --b-label ${{ matrix.label }} --out tests/perf/.out/${{ matrix.machine }}.json
       - run: node tests/perf/compare.ts tests/perf/.out/${{ matrix.machine }}.json >>"$GITHUB_STEP_SUMMARY"
       # .out is a hidden folder, which upload-artifact leaves out unless told otherwise.
       - if: always()
