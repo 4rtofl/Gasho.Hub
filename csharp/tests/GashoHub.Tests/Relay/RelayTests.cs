@@ -10,6 +10,7 @@ namespace Gasho.Hub.Tests.Relay;
 using System.Net.WebSockets;
 using System.Text;
 using Gasho.Hub.App;
+using Gasho.Hub.Db;
 using Gasho.Hub.Files;
 using Gasho.Hub.Json;
 using Gasho.Hub.Relay;
@@ -18,28 +19,54 @@ using Gasho.Hub.Store;
 using Gasho.Hub.Version;
 using Gasho.Hub.Ws;
 
-/// <summary>A Gasho server for a test: hub.db of its own, the relay, and the server they answer on.</summary>
+/// <summary>A Gasho server for a test (relay_test.go's hubT): hub.db of its own, the relay, and the server they answer
+/// on.</summary>
 sealed class hubT : IAsyncDisposable
 {
     readonly T t = new();
     readonly CancellationTokenSource stopping = new();
     readonly List<ClientWebSocket> peers = [];
+    readonly List<TestServer> servers = [];
+    readonly List<relay.Hub> hubs = [];
     internal app.App App { get; private set; } = null!;
     internal relay.Hub Hub { get; private set; } = null!;
+    internal relay.Sources Src { get; private set; }
+
+    /// <summary>The file of hub.db.</summary>
+    internal string DBFile { get; private set; } = "";
+
     TestServer server = null!;
 
+    /// <summary>start, and startWith: with what the relay hands on from other features.</summary>
     internal static async Task<hubT> start(relay.Sources src = default)
     {
-        var h = new hubT();
-        h.App = app.New(Path.Combine(h.t.TempDir(), "hub.db"));
+        var h = new hubT { Src = src };
+        h.DBFile = Path.Combine(h.t.TempDir(), "hub.db");
+        h.App = app.New(h.DBFile);
         app.Migrate(h.App);
-        h.Hub = relay.New(h.App.DB, src);
-        var r = new ws.Relay { Context = h.stopping.Token, Serve = h.Hub.Serve };
-        h.server = await TestServer.Start(serve.Handler(h.App.ServeHTTP, r.ServeHTTP, new files.Files { WebPort = 7740 }.ServeHTTP));
+        await h.listen(relay.New(h.App.DB, src));
         return h;
     }
 
-    /// <summary>A working server registered: its id and token.</summary>
+    async Task listen(relay.Hub hub)
+    {
+        Hub = hub;
+        hubs.Add(hub);
+        var r = new ws.Relay { Context = stopping.Token, Serve = hub.Serve };
+        server = await TestServer.Start(serve.Handler(App.ServeHTTP, r.ServeHTTP, new files.Files { WebPort = 7740 }.ServeHTTP));
+        servers.Add(server);
+    }
+
+    /// <summary>The relay started again on the same hub.db, as when gasho-hub restarts; the one before stops. The list
+    /// of the Beta features stays.</summary>
+    internal async Task restart()
+    {
+        Hub.Stop();
+        await listen(relay.New(App.DB, new relay.Sources { Beta = Src.Beta }));
+    }
+
+    /// <summary>A working server registered: its id and token (made with package store, as /api/pair is
+    /// 4rtofl/Gasho.Hub#210's).</summary>
     internal (string ID, string Token) machine(string name)
     {
         var (d, token) = store.CreateDevice(App.DB, store.Machine, name, relay.now());
@@ -66,16 +93,58 @@ sealed class hubT : IAsyncDisposable
         return new peer(c);
     }
 
+    /// <summary>A working server said hello and a browser connected, both registered. Go's waits for the plugins the
+    /// gasho-daemon is told after its hello too; they are 4rtofl/Gasho.Hub#215's (onPluginDaemonReady).</summary>
+    internal async Task<(string Machine, peer Daemon, peer Browser, string Cookie)> registered(string version)
+    {
+        var (machine, token) = this.machine("ubuntu");
+        var (_, cookie) = browser("iPhone");
+        var b = await dial("/ws/client", cookie);
+        var snapshot = await b.next("snapshot");
+        Assert.Equal(true, snapshot["heartbeat"]);
+        Assert.Equal("claude", ((Dictionary<string, object?>)snapshot["server"]!)["defaultAgent"]);
+        var daemon = await dial("/ws/daemon");
+        await daemon.send(peer.m(("type", "hello"), ("machineId", machine), ("token", token), ("daemonVersion", version)));
+        await daemon.next("welcome");
+        await b.next("machine");
+        return (machine, daemon, b, cookie);
+    }
+
+    /// <summary>Makes the writes of what the relay keeps of what passes through it fail, as on a full disk, or work
+    /// again.</summary>
+    internal void failWrites(bool fail)
+    {
+        foreach (string table in (string[])["machines", "devices", "events", "notifications", "token_days"])
+        {
+            foreach (string op in (string[])["INSERT", "UPDATE", "DELETE"])
+            {
+                string name = "fail_" + table + "_" + op.ToLowerInvariant();
+                string q = "DROP TRIGGER " + name;
+                if (fail)
+                {
+                    q = "CREATE TRIGGER " + name + " BEFORE " + op + " ON " + table + " BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END";
+                }
+                db.Unprepared(App.DB, q);
+            }
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
-        Hub.Stop();
+        foreach (var hub in hubs)
+        {
+            hub.Stop();
+        }
         foreach (var c in peers)
         {
             c.Abort();
             c.Dispose();
         }
         await stopping.CancelAsync();
-        await server.DisposeAsync();
+        foreach (var s in servers)
+        {
+            await s.DisposeAsync();
+        }
         App.Dispose();
         t.Dispose();
     }
@@ -112,11 +181,16 @@ sealed class peer(ClientWebSocket c)
     }
 
     /// <summary>The next message of one of the types ("": of any type).</summary>
-    internal async Task<Dictionary<string, object?>> next(params string[] types)
+    internal Task<Dictionary<string, object?>> next(params string[] types) => nextWithin(TimeSpan.FromSeconds(5), types);
+
+    /// <summary>next, waiting for it up to d.</summary>
+    internal async Task<Dictionary<string, object?>> nextWithin(TimeSpan d, params string[] types)
     {
+        var until = DateTime.UtcNow + d;
         while (true)
         {
-            var m = (Dictionary<string, object?>)json.Unmarshal(await nextText(TimeSpan.FromSeconds(5)))!;
+            var left = until - DateTime.UtcNow;
+            var m = (Dictionary<string, object?>)json.Unmarshal(await nextText(left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1)))!;
             if (types.Contains("") || (m.GetValueOrDefault("type") is string t && types.Contains(t)))
             {
                 return m;
@@ -162,6 +236,9 @@ sealed class peer(ClientWebSocket c)
             return (-1, "");
         }
     }
+
+    /// <summary>What a value is written as (relay_test.go's asJSON).</summary>
+    internal static string asJSON(object? v) => Encoding.UTF8.GetString(json.Marshal(v));
 
     internal static Dictionary<string, object?> m(params (string Key, object? Value)[] pairs)
     {
