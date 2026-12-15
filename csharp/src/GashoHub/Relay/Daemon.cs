@@ -481,10 +481,6 @@ public static partial class relay
         /// where it changed (betaChanged, beta.go, 4rtofl/Gasho.Hub#215).</summary>
         partial void betaChanged();
 
-        /// <summary>capabilities: what a gasho-daemon says it knows of the Beta features (daemonBetaSaid, beta.go,
-        /// 4rtofl/Gasho.Hub#215).</summary>
-        partial void daemonBetaSaid(conn c, Dictionary<string, object?> msg);
-
         /// <summary>hello: the plugins told to the gasho-daemon (onPluginDaemonReady, plugins.go, 4rtofl/Gasho.Hub#215).
         /// </summary>
         partial void onPluginDaemonReady(conn c);
