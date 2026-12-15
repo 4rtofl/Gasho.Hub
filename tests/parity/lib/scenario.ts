@@ -331,16 +331,19 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
 }
 
 /**
- * A scenario made from one test (`source` is "<file>:<line>" of that test), recorded as recordings/<file>/<line>.json.
+ * A scenario made from one test (`source` is "<file>:<line>" of that test: one of 4rtofl/Gasho's apps/hub/test, or of
+ * go/internal at e6c6433), recorded as recordings/<file>/<line>.json (the file without .test.ts or _test.go).
  */
 export function scenario(source: string, title: string, fn: (s: Scene) => Promise<void>, opts: { timeout?: number } = {}): void {
   const [file = "", line = ""] = source.split(":");
-  const out = path.join(ROOT, "recordings", file.replace(/\.test\.ts$/, ""), `${line}.json`);
+  const out = path.join(ROOT, "recordings", file.replace(/\.test\.ts$|_test\.go$/, ""), `${line}.json`);
   test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000 }, async () => {
     if (MODE === "record") {
       const a = await runOnce(fn);
       const b = await runOnce(fn);
-      const d = firstDifference(a, b);
+      // Compared as a check compares them (byDirection): how what a peer sent and what it received interleave is the
+      // test's own timing.
+      const d = firstDifference(byDirection(a), byDirection(b));
       if (d) assert.fail(`two runs recorded differently at ${d.at}: ${canonical(d.expected)} / ${canonical(d.actual)}`);
       fs.mkdirSync(path.dirname(out), { recursive: true });
       fs.writeFileSync(out, `${canonical({ source, title, parties: a })}\n`);
