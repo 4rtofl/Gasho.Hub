@@ -129,6 +129,18 @@ func TestCommands(t *testing.T) {
 			t.Errorf("%s: %q", c, got)
 		}
 	}
+	if got := validateCommand(js(t, `{"type":"session.pin","sessionId":"s","pinned":false}`)); got != "" {
+		t.Error(got)
+	}
+	for wrong, want := range map[string]string{
+		`{"type":"session.pin","pinned":true}`:                   "セッションの指定が正しくありません。",
+		`{"type":"session.pin","sessionId":"s"}`:                 "固定の指定が正しくありません。",
+		`{"type":"session.pin","sessionId":"s","pinned":"true"}`: "固定の指定が正しくありません。",
+	} {
+		if got := validateCommand(js(t, wrong)); got != want {
+			t.Error(wrong, got)
+		}
+	}
 }
 
 // src/relay/check.rs: base64.
