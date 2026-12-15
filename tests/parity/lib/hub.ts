@@ -16,10 +16,10 @@ import path from "node:path";
 
 /** Go's gasho-hub as docs/development.md builds it for these tests, with the version 1.0.0-dev. */
 export const GO_BIN = path.resolve(import.meta.dirname, "../../../go/bin/parity/gasho-hub");
-/** The gasho-hub the recordings are made with (the Laravel Go one). */
-export const RECORD_BIN = process.env.PARITY_RECORD_BIN || GO_BIN;
-/** The gasho-hub compared with the recordings. */
-export const HUB_BIN = process.env.PARITY_HUB_BIN || GO_BIN;
+/** The gasho-hub the recordings are made with (the Laravel Go one), as an absolute path. */
+export const RECORD_BIN = path.resolve(process.env.PARITY_RECORD_BIN || GO_BIN);
+/** The gasho-hub compared with the recordings, as an absolute path. */
+export const HUB_BIN = path.resolve(process.env.PARITY_HUB_BIN || GO_BIN);
 export const MODE: "record" | "check" = process.env.PARITY_MODE === "record" ? "record" : "check";
 /** The gasho-hub that a Hub runs unless told otherwise: RECORD_BIN when recording, HUB_BIN when checking. */
 export const BIN = MODE === "record" ? RECORD_BIN : HUB_BIN;
