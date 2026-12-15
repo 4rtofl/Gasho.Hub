@@ -52,7 +52,7 @@ public static partial class relay
         "account.api.add",
     ];
 
-    internal static bool isAccountCommand(string t) => throw new NotImplementedException("4rtofl/Gasho.Hub#214");
+    internal static bool isAccountCommand(string t) => oneOf(t, accountCommands);
 
     /// <summary>A string of 1 to max characters without control characters; null otherwise.</summary>
     internal static string? idOf(object? v, int max) =>
