@@ -213,13 +213,18 @@ export class Scene {
 
   /**
    * A pairing code from the command line (`pair`), not recorded: a scenario's setup. The code and the sloppy ways of
-   * writing it that the Gasho server takes (lower case, spaces, no hyphen) become `<pair-N…>` in the recording.
+   * writing it that the Gasho server takes (lower case, spaces, no hyphen) become `<pair-N…>` in the recording. A code
+   * without a letter (one in about 50,000) is the same in lower case, so that its ways could not be told apart in the
+   * recording: another is asked for in its place, and the one not used expires.
    */
   code(hub: Hub): string {
-    const r = hub.cli(["pair"]);
-    const m = /registration code: (\S+)/.exec(r.stdout);
-    if (!m?.[1]) throw new Error(`pair printed no code: ${r.stdout}${r.stderr}`);
-    const code = m[1];
+    let code: string;
+    do {
+      const r = hub.cli(["pair"]);
+      const m = /registration code: (\S+)/.exec(r.stdout);
+      if (!m?.[1]) throw new Error(`pair printed no code: ${r.stdout}${r.stderr}`);
+      code = m[1];
+    } while (code.toLowerCase() === code);
     const n = ++this.codes;
     const bare = code.replace("-", "");
     this.secret(code, `<pair-${n}>`);

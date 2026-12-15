@@ -522,6 +522,9 @@ scenario("hub.test.ts:1542", "a working server's memory is forgotten when it goe
   await c.next("machine.memory");
   d.close();
   await c.next("machine.memory");
+  // The machine.memory above may be that of the memory sent before the close (that of the memory it could not read was
+  // not waited for): the close is heard once the machine is told offline.
+  await c.next((x) => x.type === "machine" && (x.machine as { connected?: boolean }).connected === false);
   await later();
 });
 

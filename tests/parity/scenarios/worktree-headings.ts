@@ -13,6 +13,8 @@ import { setup } from "../lib/fixtures.ts";
 import { type Peer, scenario } from "../lib/scenario.ts";
 
 const serverResult = (c: Peer, requestId: string) => c.next((m) => m.type === "server.result" && m.requestId === requestId);
+/** The machine told offline: the close of its gasho-daemon heard by the Gasho server. */
+const offline = (c: Peer) => c.next((m) => m.type === "machine" && (m.machine as { connected?: boolean }).connected === false);
 
 scenario("relay/headings_test.go:57", "the headings of the worktrees are told to every browser and kept over a restart", async (s) => {
   const { hub, m, b } = await setup(s);
@@ -56,6 +58,8 @@ scenario("relay/headings_test.go:57", "the headings of the worktrees are told to
   await s.settle();
   d.close();
   await d.closed;
+  // The browsers hear that the working server went offline before the Gasho server restarts.
+  for (const c of [pc, phone]) await offline(c);
 
   await hub.restart();
   await s.client(hub, b, { name: "browser:after-restart" });
@@ -82,6 +86,7 @@ scenario("relay/headings_test.go:147", "a worktree of a heading removed is in no
   await s.settle();
   d.close();
   await d.closed;
+  for (const c of [pc, phone]) await offline(c);
 
   // None is kept as none, not taken for never changed.
   await hub.restart();

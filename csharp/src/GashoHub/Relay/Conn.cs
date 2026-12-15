@@ -221,15 +221,22 @@ public static partial class relay
             }
             while (true)
             {
+                websocket.MessageType typ;
                 byte[] data;
                 try
                 {
-                    (_, data) = await socket.Read(cts.Token).ConfigureAwait(false);
+                    (typ, data) = await socket.Read(cts.Token).ConfigureAwait(false);
                 }
                 catch (Exception)
                 {
-                    // Closed, cut, or a frame it cannot take: text that is not UTF-8 is closed with 1007 by .NET's
-                    // WebSocket itself, as by the Rust gasho-hub's (one over the largest message with 1009, by Read).
+                    break;
+                }
+                // Text that is not UTF-8 is a frame it cannot take, as the Rust gasho-hub's WebSocket says: closed with
+                // 1007. (One over the largest message is closed with 1009 by Read itself.)
+                if (typ == websocket.MessageText && !System.Text.Unicode.Utf8.IsValid(data))
+                {
+                    hublog.Log($"{(c.daemon ? "daemon" : "browser")} connection error: text that is not UTF-8");
+                    await socket.Close(websocket.StatusInvalidFramePayloadData, "").ConfigureAwait(false);
                     break;
                 }
                 if (parse(data, c.daemon) is not var (msg, raw))
