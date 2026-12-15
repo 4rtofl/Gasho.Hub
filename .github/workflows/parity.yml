@@ -65,20 +65,11 @@ jobs:
       # the tests look for it (tests/parity/lib/hub.ts).
       - run: go -C go build -trimpath -ldflags '-X github.com/4rtofl/Gasho.Hub/go/internal/version.Version=1.0.0-dev' -o bin/parity/gasho-hub ./cmd/gasho-hub
       - run: npm run parity:lib
-      # Recorded again: each scenario twice, the two the same. The recordings must then be those of the commit: what the
-      # Laravel Go gasho-hub says differently is recorded in the same change (docs/development.md).
-      - run: npm run parity:record
-      - name: The recordings are those of the commit
-        run: |
-          changed=$(git status --porcelain -- tests/parity/recordings)
-          if [ -n "$changed" ]; then
-            echo "::error::the Laravel Go gasho-hub answers differently from the recordings; record them again (npm run parity:record) and commit them"
-            echo "$changed"
-            git diff --stat -- tests/parity/recordings
-            exit 1
-          fi
-      # Played back as the C# gasho-hub is (the job csharp below).
+      # Played back against the recordings of the commit, as the C# gasho-hub is (the job csharp below).
       - run: npm run parity:check
+      # Then recorded again: each scenario twice, the two the same. The files are not compared with those of the commit:
+      # how what a peer received and what it sent interleave, as a recording keeps them, is the test's own timing.
+      - run: npm run parity:record
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
