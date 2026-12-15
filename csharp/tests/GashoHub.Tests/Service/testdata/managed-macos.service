@@ -1,0 +1,17 @@
+[Unit]
+Description=Gasho サーバー（gasho-hub）
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/Users/u
+ExecStart="/bin/sh" "-c" "n=$$1 r=$$2; shift 2; export GASHO_HUB_HOME=\"$$r\" GASHO_HUB_LAUNCHER=1; [ -x \"$$r/current/gasho-hub\" ] && exec \"$$r/current/gasho-hub\" \"$$@\"; exec \"$$n\" --disable-warning=ExperimentalWarning \"$$r/launcher.mjs\" \"$$@\"" "gasho-hub" "/opt/homebrew/opt/node/bin/node" "/Users/u/.local/share/gasho/hub" start
+Environment="PATH=/opt/homebrew/opt/node/bin:/usr/bin:/bin"
+# GASHO_HUB_PORT などは、ここではなく ~/.config/gasho/hub.env に書く（Gasho サーバーが起動するときに読む）
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

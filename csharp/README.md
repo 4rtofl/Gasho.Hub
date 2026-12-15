@@ -36,6 +36,10 @@ CI で使うスクリプト：
 - `scripts/probe-system.sh <名前> <バイナリ>`：つながるライブラリ、求める glibc の版、実行時に読むライブラリ（Linux の .NET は暗号に OpenSSL を読む）、`$DISTROS` のどのディストリで起動するか。
 - `scripts/publish-in.sh <出し先> <publish の引数>`：コンテナーの中で、runner の bin・obj を使わずに publish する。
 
+手元で流すスクリプト：
+
+- `scripts/record-service-files.sh`：Go 版が書く常駐の設定（systemd の unit と launchd の plist）を、`tests/GashoHub.Tests/Service/testdata` に録る。C# 版の試験は、それと 1 バイトずつ比べる。`go test` の `-overlay` で、Go 版の試験として `scripts/record-service-files.go` を流すので、`go/` のファイルは変えない。Go 版の service が変わったら録り直す。
+
 ## フォルダーと名前空間
 
 - Go のパッケージごとに、フォルダーを分けます。
@@ -45,7 +49,7 @@ CI で使うスクリプト：
   - 例：`go/internal/store/relay.go` は `src/GashoHub/Store/Relay.cs` に、`relay_test.go` は `tests/GashoHub.Tests/Store/RelayTests.cs` に写します。
 - ファイルの先頭のコメントに、写した元の Go のファイルを書きます。
 - Go 版が使う外のパッケージは、同じ形で写します。
-  - Go の標準ライブラリ：`Go/`（名前空間 `Gasho.Hub.Go`。`Directory.Build.props` が、すべてのファイルに読み込む）。`errors`・`strings`・`strconv`・`filepath`・`os`・`utf8`・`slog`・`fmt`・`http` があります。
+  - Go の標準ライブラリ：`Go/`（名前空間 `Gasho.Hub.Go`。`Directory.Build.props` が、すべてのファイルに読み込む）。`errors`・`strings`・`strconv`・`filepath`・`os`・`utf8`・`slog`・`fmt`・`http`・`runtime`・`syscall` があります。`syscall` は libc を呼び、バイナリはそれをリンクのときに結びます（DirectPInvoke）。
   - `encoding/json`：`Json/`。Go 1.27 の v2 と同じ文字の escape と数の書き方にします。
   - `go.laravel.com/db`：`Db/`。
   - `github.com/coder/websocket`：`WebSocket/`。
@@ -87,6 +91,22 @@ public static void Set(db.DB ctx, Channel c) => throw new NotImplementedExceptio
 - 例外の文は、受け持ちの sub-issue です。`grep -rn 'Gasho.Hub#209' csharp/src` で、受け持ちの残りが見つかります。
 - 中身を書くときは、形を Go 版に合わせて直してかまいません。形を変えたら、呼ぶ側も同じ PR で直します。
 
+## 中継（relay）の骨組み
+
+中継の骨組み（4rtofl/Gasho.Hub#221）は、`src/GashoHub/Relay/` の次のファイルです。中継の機能（#208・#214・#215 など）は、ほかのファイルに触れずに、自分のファイルで足します。
+
+- `Relay.cs`：閉じるときのコード、Sources、中継の状態、イベントを 1 つずつ順に受けるループ、送るもの（send・broadcast・close と flush）。
+- `Conn.cs`：接続と、接続ごとの writer（1 つのメッセージを待つのは 200 ms まで）、読み取り（parse）。
+- `Daemon.cs`：gasho-daemon のメッセージの受け口、hello と welcome、閉じたとき。
+- `Client.cs`：ブラウザーのメッセージの受け口、snapshot、閉じたとき、取り消した端末。
+- `Table.cs`：登録の表。
+
+機能を足すときの決まりは、次のとおりです。書き方の例は `Table.cs` の頭のコメントにあります。
+
+- **メッセージの種類**は、登録の表に足します。自分のファイルで `internal static readonly bool <名前>Taken = Daemon(static (h, d) => ..., "<種類>");`（ブラウザーからのものは `Client`）と書きます。同じ種類を 2 度登録すると、Hub を最初に使うときに例外になります。
+- **骨組みの決まった段**（New・hello・snapshot・接続が閉じたとき・端末を取り消したとき）でする処理は、骨組みが Go と同じ順に呼ぶ部分メソッド（`partial void helloChannel(conn c);` など）の中身として、自分のファイルに書きます。書かないうちは何もしません。どの部分メソッドも、doc コメントに、Go のどの関数か、どの作業が書くかがあります。
+- 機能が持つ状態（Go の Hub や conn のフィールド）は、自分のファイルの `partial class Hub`・`partial class conn` に置きます。
+
 ## 試験
 
 - Go 版の試験は、名前もそのまま写します（`TestTheRecordsOfOperationsAreReadThroughTheirIndex` は `[Fact] public void TestTheRecordsOfOperationsAreReadThroughTheirIndex()`）。表で回す試験は `[Theory]` にします。
@@ -94,6 +114,7 @@ public static void Set(db.DB ctx, Channel c) => throw new NotImplementedExceptio
   - `Testing.cs`：Go の `testing.T` の代わり（`t.TempDir()`、`t.Setenv()`）。環境変数を変える試験は `[Collection(EnvCollection.Name)]` を付け、並べて流しません。
   - `Servers.cs`：Go の `httptest.Server` の代わり。`serve.server` と同じ Kestrel で動かします。
 - 待つ処理には、`TestContext.Current.CancellationToken` を渡します（xUnit1051）。
+- 常駐の試験（`Service/`）は、本物の `systemctl --user` を呼びません。unit は `scripts/fake-systemd/`（Node.js 24 以上）で動かし、その前に PATH の `systemctl` が fake-systemd のものかを確かめます。Node.js 24 が無いと、手元では飛ばし、CI（`CI` の環境変数があるとき）では落ちます。
 
 ## Go 版と違うところ
 
@@ -102,4 +123,6 @@ public static void Set(db.DB ctx, Channel c) => throw new NotImplementedExceptio
 - WebSocket のテキストのメッセージで、.NET は UTF-8 として正しいかを確かめます（Go 版は確かめない）。
 - Kestrel は、パスの `..` や `.` を、ハンドラーに渡す前に正規化します。
 - ポートを開けないときのエラーの文は、Go の `net.Listen` ではなく、.NET の `SocketException` の文です。
+- 命令がシグナルで終わったとき、Go 版は「signal: 15」と書きますが、C# 版は「exit status: 143」と書きます。.NET は、シグナルで終わったことを、終了コード（128 にシグナルの番号を足したもの）と分けて伝えません。
+- ファイルのエラーの文（Go の `*os.PathError` の後ろの文）は、.NET が errno を残さないものだけ違います。ファイルを開くときの ENOTDIR は「no such file or directory」に、フォルダーをファイルとして開いたときは「permission denied」になります（`syscall.ErrorText`）。
 - プラグインのフォルダーを読むとき、リンクでもフォルダーでもないもの（FIFO・ソケット・デバイス）も普通のファイルとして読みます（Go 版は普通のファイルだけを読む）。.NET がそれらを普通のファイルと見分けないためです。長さ 0 のものは開かずに空のファイルとして読むので、FIFO を開いて止まることはありません。
