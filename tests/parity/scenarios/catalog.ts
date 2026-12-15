@@ -98,10 +98,12 @@ async function setup(s: Scene, assets: Record<string, string | Buffer>, before?:
   for (const [name, data] of Object.entries(assets)) asset(name, data);
   const asked = path.join(hub.dir, "gh-asked");
   const gh = path.join(hub.dir, "gh");
-  // gh release download <release> --repo <repo> --pattern <file> --output <out>
+  // gh release download <release> --repo <repo> --pattern <file> --output <out>. Reading the catalog takes a while, as
+  // gh's does: a browser hears that it is being read (loading) before it is over, however fast the Gasho server tells it
+  // (an instant answer could be over before that, and the two be told as one).
   fs.writeFileSync(
     gh,
-    `#!/bin/sh\necho "$@" >> '${asked}'\nif [ -f '${store}'/"$3/$7" ]; then cp '${store}'/"$3/$7" "$9"; else echo 'release not found' >&2; exit 1; fi\n`,
+    `#!/bin/sh\necho "$@" >> '${asked}'\nif [ "$3" = catalog ]; then sleep 0.1; fi\nif [ -f '${store}'/"$3/$7" ]; then cp '${store}'/"$3/$7" "$9"; else echo 'release not found' >&2; exit 1; fi\n`,
     { mode: 0o755 },
   );
   Object.assign(hub.env, { GASHO_GH_BIN: gh, GASHO_PLUGIN_REPO: "o/plugins" });

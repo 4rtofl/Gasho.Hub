@@ -85,6 +85,8 @@ jobs:
         with:
           name: parity-go
           path: tests/parity/.out/
+          # .out is a hidden folder, which upload-artifact leaves out unless told.
+          include-hidden-files: true
           if-no-files-found: ignore
       - uses: ./.github/actions/go-cache
         with:
@@ -150,4 +152,6 @@ jobs:
         with:
           name: parity-csharp
           path: tests/parity/.out/
+          # .out is a hidden folder, which upload-artifact leaves out unless told.
+          include-hidden-files: true
           if-no-files-found: ignore
