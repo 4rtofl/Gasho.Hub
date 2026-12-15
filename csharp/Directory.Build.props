@@ -1,0 +1,38 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+<!-- What every project of the C# gasho-hub (csharp/) shares (4rtofl/Gasho.Epic#788). The binary's own settings (NativeAOT)
+     are in src/Directory.Build.props. -->
+<Project>
+  <PropertyGroup>
+    <!-- The .NET of the C# gasho-hub: chosen by its start and round trip against the other (Gasho.Hub#205); the SDK is
+         global.json's, at the repository's root (dotnet reads it from the folder it is run in). -->
+    <!-- The .NET of the C# gasho-hub (net11.0). -p:GashoTargetFramework=net10.0 builds it on .NET 10 instead, as CI
+         measures both (4rtofl/Gasho.Hub#205); restore does not take -p:TargetFramework. -->
+    <GashoTargetFramework Condition="'$(GashoTargetFramework)' == ''">net11.0</GashoTargetFramework>
+    <TargetFramework>$(GashoTargetFramework)</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- A warning is an error: the trim and AOT warnings too (IsAotCompatible, src/Directory.Build.props). -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Nothing stays running after a build (the Roslyn compiler server, MSBuild's nodes): the machine is shared. -->
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <!-- No ICU: Go's gasho-hub knows no culture, and a machine without libicu runs the binary. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Deterministic>true</Deterministic>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Each package of the Go gasho-hub is a class named as the package (store, ws, config: README.md); C# warns of a
+         type named in lower case only. -->
+    <NoWarn>$(NoWarn);CS8981</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Go's own packages as the Go gasho-hub uses them (errors, strings, strconv, filepath, os, utf8, slog, fmt). -->
+    <Using Include="Gasho.Hub.Go" />
+  </ItemGroup>
+</Project>

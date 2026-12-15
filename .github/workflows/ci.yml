@@ -30,12 +30,15 @@ jobs:
   # the release and of its checks, to what its checks install (tests/gasho-web/COMMIT), or to this workflow and the Go
   # cache it uses (.github/actions/go-cache). A push to main always needs it. macOS runners are few and shared by every
   # repository of the account, so a pull request that changes only docs or tests does not wait for one.
+  # And whether it needs the csharp job (and the C# steps of darwin-arm64): a change to the C# gasho-hub (csharp/,
+  # global.json), to what it reads of the repository (the Go one's version, tests/schema), or to this workflow.
   changes:
     name: changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       darwin: ${{ steps.diff.outputs.darwin }}
+      csharp: ${{ steps.diff.outputs.csharp }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +50,7 @@ jobs:
         run: |
           if [ "$EVENT" != pull_request ]; then
             echo darwin=true >>"$GITHUB_OUTPUT"
+            echo csharp=true >>"$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only "$BASE" HEAD)
@@ -55,6 +59,11 @@ jobs:
             echo darwin=true >>"$GITHUB_OUTPUT"
           else
             echo darwin=false >>"$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$changed" | grep -qE '^(csharp/|global\.json$|go/internal/version/version\.go$|tests/schema/|\.github/workflows/ci\.yml$)'; then
+            echo csharp=true >>"$GITHUB_OUTPUT"
+          else
+            echo csharp=false >>"$GITHUB_OUTPUT"
           fi
 
   # The scripts of the release and of its checks (scripts/**/*.test.ts), with Linux's sh (macOS's: the darwin-arm64
@@ -255,77 +264,234 @@ jobs:
   # launchd. Those two each want a machine without gasho-hub, so what the first installed is taken away before the next
   # (the service, ~/.local/share/gasho, ~/.config/gasho, the service's file and log, ~/.local/bin/gasho-hub: all in the
   # runner's home). Not needed by a pull request that does not change gasho-hub
-  # or its release (the changes job): it is skipped then, and a skipped job counts as passed.
+  # or its release (the changes job): it is skipped then, and a skipped job counts as passed. One that changes only the
+  # C# gasho-hub runs its C# steps alone (GO_STEPS, CSHARP_STEPS).
   darwin:
     name: darwin-arm64
     permissions:
       contents: read
       actions: write
     needs: [changes, native, gasho-web]
-    if: needs.changes.outputs.darwin == 'true'
+    if: needs.changes.outputs.darwin == 'true' || needs.changes.outputs.csharp == 'true'
     runs-on: macos-15
     timeout-minutes: 90
+    env:
+      GO_STEPS: ${{ needs.changes.outputs.darwin }}
+      CSHARP_STEPS: ${{ needs.changes.outputs.csharp }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - if: env.GO_STEPS == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - uses: actions/setup-go@v5
+      - if: env.GO_STEPS == 'true'
+        run: npm ci
+      - if: env.GO_STEPS == 'true' || env.CSHARP_STEPS == 'true'
+        uses: actions/setup-go@v5
         with:
           go-version-file: go/go.mod
           cache: false
-      - uses: ./.github/actions/go-cache
+      - if: env.GO_STEPS == 'true'
+        uses: ./.github/actions/go-cache
         with:
           mode: restore
-      - name: go vet
+      - if: env.GO_STEPS == 'true'
+        name: go vet
         run: go vet ./...
         working-directory: go
-      - name: go test
+      - if: env.GO_STEPS == 'true'
+        name: go test
         run: go test -count=1 -race ./...
         working-directory: go
-      - name: scripts
+      - if: env.GO_STEPS == 'true'
+        name: scripts
         run: node --test scripts/*.test.ts scripts/*/*.test.ts
-      - name: native
+      - if: env.GO_STEPS == 'true'
+        name: native
         run: node scripts/native.ts darwin-arm64
-      - uses: actions/download-artifact@v4
+      - if: env.GO_STEPS == 'true'
+        uses: actions/download-artifact@v4
         with:
           name: native-linux-x64
           path: native
-      - uses: actions/download-artifact@v4
+      - if: env.GO_STEPS == 'true'
+        uses: actions/download-artifact@v4
         with:
           name: web-releases
           path: dist/web-releases
-      - name: package
+      - if: env.GO_STEPS == 'true'
+        name: package
         run: node scripts/pack.ts
         env:
           GASHO_NATIVE_REQUIRED: "1"
-      - name: tarball
+      - if: env.GO_STEPS == 'true'
+        name: tarball
         run: node scripts/check-release.ts
         env:
           GASHO_NATIVE_REQUIRED: "1"
-      - name: install.sh
+      - if: env.GO_STEPS == 'true'
+        name: install.sh
         run: sh scripts/check-install.sh dist/release dist/web-releases
-      - name: a machine without gasho-hub again
+      - if: env.GO_STEPS == 'true'
+        name: a machine without gasho-hub again
         run: sh scripts/ci-darwin-reset.sh
-      - name: 1.1.0 and this source
+      - if: env.GO_STEPS == 'true'
+        name: 1.1.0 and this source
         run: |
           git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
           node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform darwin-arm64
           node scripts/next-release.ts 1.2.0 --platform darwin-arm64
-      - name: update
+      - if: env.GO_STEPS == 'true'
+        name: update
         run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
-      - uses: ./.github/actions/go-cache
+      - if: env.GO_STEPS == 'true'
+        uses: ./.github/actions/go-cache
         with:
           mode: save
-      - if: always()
+      # The C# gasho-hub (4rtofl/Gasho.Epic#788, not released yet): its NativeAOT build for macOS, with SQLite built here
+      # into a static library (csharp/scripts/sqlite-static.sh: SQLitePCLRaw.lib.e_sqlite3 has none for macOS), with
+      # no warning of trimming or AOT, measured (csharp/scripts/measure.py), and its hub.db opened by the Go one.
+      - if: env.CSHARP_STEPS == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - if: env.CSHARP_STEPS == 'true'
+        name: C# (osx-arm64)
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+          DOTNET_NOLOGO: "1"
+        run: |
+          sh csharp/scripts/sqlite-static.sh "$RUNNER_TEMP/sqlite"
+          dotnet publish csharp/src/GashoHub -c Release -r osx-arm64 -o "$RUNNER_TEMP/cs" \
+            -p:SqliteStaticLibrary="$RUNNER_TEMP/sqlite/libe_sqlite3.a" 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          if grep -E 'warning [A-Z]+[0-9]+' "$RUNNER_TEMP/publish.log"; then
+            echo "the publish has warnings"
+            exit 1
+          fi
+          ls -l "$RUNNER_TEMP/cs"
+          otool -L "$RUNNER_TEMP/cs/gasho-hub"
+          CGO_ENABLED=0 go build -C go -trimpath -ldflags '-s -w' -o "$RUNNER_TEMP/go/gasho-hub" ./cmd/gasho-hub
+          sh csharp/scripts/check-db.sh "$RUNNER_TEMP/go/gasho-hub" "$RUNNER_TEMP/cs/gasho-hub"
+          python3 csharp/scripts/measure.py go="$RUNNER_TEMP/go/gasho-hub" "csharp osx-arm64"="$RUNNER_TEMP/cs/gasho-hub"
+      - if: always() && env.GO_STEPS == 'true'
         name: the services and their logs
         run: |
           launchctl print "gui/$(id -u)/local.gasho.hub" | head -n 30 || true
           tail -n 80 ~/Library/Logs/gasho-hub.log || true
           launchctl print "gui/$(id -u)/local.gasho.web" | head -n 30 || true
           tail -n 40 ~/Library/Logs/gasho-web.log || true
+
+  # The C# gasho-hub (csharp/, 4rtofl/Gasho.Epic#788): built with every warning an error, its tests (the Go ones moved),
+  # and its NativeAOT binary for Linux, with no warning of trimming or AOT, which starts and answers /api/health as the
+  # Go one does (csharp/scripts/measure.py), on a hub.db that goes back and forth with the Go one
+  # (csharp/scripts/check-db.sh). Not released yet (release.yml builds go/). Not needed by a pull request that does not
+  # change it (the changes job): it is skipped then, and a skipped job counts as passed.
+  csharp:
+    name: csharp
+    needs: [changes]
+    if: needs.changes.outputs.csharp == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      # The service's tests run the unit under scripts/fake-systemd, on Node.js 24 (they fail on CI without it).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # NativeAOT links with clang.
+      - run: sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+      - run: dotnet build csharp
+      - run: dotnet test csharp --no-build
+      - name: publish (linux-x64)
+        run: |
+          dotnet publish csharp/src/GashoHub -c Release -r linux-x64 -o out/csharp 2>&1 | tee publish.log
+          if grep -E 'warning [A-Z]+[0-9]+' publish.log; then
+            echo "the publish has warnings"
+            exit 1
+          fi
+          ls -l out/csharp
+      # The Go one as a release builds it (scripts/native.ts).
+      - run: CGO_ENABLED=0 go build -C go -trimpath -ldflags '-s -w' -o "$PWD/out/go/gasho-hub" ./cmd/gasho-hub
+      - name: hub.db with the Go gasho-hub
+        run: sh csharp/scripts/check-db.sh out/go/gasho-hub out/csharp/gasho-hub
+      - name: /api/health
+        run: python3 csharp/scripts/measure.py go=out/go/gasho-hub csharp=out/csharp/gasho-hub
+
+  # What 4rtofl/Gasho.Hub#205 tries of the C# gasho-hub, measured and shown in the job's summary: its binary of .NET 11
+  # and of .NET 10 beside the Go one (its size, its start until /api/health answers, a request to it), what of glibc and
+  # of the system it needs and on which distributions it runs, a build linked against an older glibc (the rootfs .NET's
+  # own Linux builds use) and a static one on musl. What does not work is a result too: each step goes on when it fails,
+  # and the job passes.
+  csharp-probe:
+    name: csharp (probe)
+    needs: [changes]
+    if: needs.changes.outputs.csharp == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      # Where each build runs: the distributions a binary is started on.
+      DISTROS: ubuntu:24.04 ubuntu:22.04 ubuntu:20.04 debian:bookworm-slim debian:bullseye-slim centos:7 busybox
+    steps:
+      - uses: actions/checkout@v4
+      # .NET 10 beside global.json's 11, for the binary of .NET 10.
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          global-json-file: global.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - run: sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+      - run: CGO_ENABLED=0 go build -C go -trimpath -ldflags '-s -w' -o "$PWD/out/go/gasho-hub" ./cmd/gasho-hub
+      - name: .NET 11 and .NET 10 (linux-x64)
+        continue-on-error: true
+        run: |
+          for tfm in net11.0 net10.0; do
+            dotnet publish csharp/src/GashoHub -c Release -r linux-x64 -p:GashoTargetFramework=$tfm -o "out/$tfm" 2>&1 | tee "publish-$tfm.log" || true
+            grep -E 'warning [A-Z]+[0-9]+' "publish-$tfm.log" || echo "$tfm: no warnings"
+          done
+          python3 csharp/scripts/measure.py go=out/go/gasho-hub "csharp net11.0"=out/net11.0/gasho-hub "csharp net10.0"=out/net10.0/gasho-hub
+      - name: what it needs of the system (linux-x64, glibc)
+        continue-on-error: true
+        run: sh csharp/scripts/probe-system.sh "linux-x64 glibc" out/net11.0/gasho-hub
+      # The rootfs of mcr.microsoft.com/dotnet-buildtools/prereqs (the glibc .NET's own Linux builds link against).
+      - name: linked against an older glibc (linux-x64)
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
+            -e DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 mcr.microsoft.com/dotnet-buildtools/prereqs:azurelinux-3.0-net11.0-cross-amd64 \
+            sh /src/csharp/scripts/publish-in.sh /out/old-glibc -r linux-x64 -p:SysRoot=/crossrootfs/x64 -p:LinkerFlavor=lld \
+            2>&1 | tee publish-old-glibc.log || true
+          sudo chown -R "$(id -u)" out
+          grep -E 'warning [A-Z]+[0-9]+' publish-old-glibc.log || echo "no warnings"
+          sh csharp/scripts/probe-system.sh "linux-x64 older glibc" out/old-glibc/gasho-hub
+          python3 csharp/scripts/measure.py "csharp net11.0 older glibc"=out/old-glibc/gasho-hub
+      - name: static on musl (linux-musl-x64)
+        continue-on-error: true
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/out:/out" -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
+            mcr.microsoft.com/dotnet/sdk:11.0-alpine sh -c '
+              apk add --no-cache clang build-base cmake zlib-dev zlib-static openssl-dev openssl-libs-static linux-headers >/dev/null &&
+              sh /src/csharp/scripts/publish-in.sh /out/musl -r linux-musl-x64 -p:StaticExecutable=true -p:StaticOpenSslLinking=true' \
+            2>&1 | tee publish-musl.log || true
+          sudo chown -R "$(id -u)" out
+          grep -E 'warning [A-Z]+[0-9]+' publish-musl.log || echo "no warnings"
+          sh csharp/scripts/probe-system.sh "linux-musl-x64 static" out/musl/gasho-hub
+          python3 csharp/scripts/measure.py "csharp net11.0 musl static"=out/musl/gasho-hub
 
   # gasho-hub's own tests (go/: with the race detector), formatting and vet. Its builds for each machine of a release
   # are the native (linux-x64) and darwin-arm64 jobs' (scripts/native.ts, static, without cgo).

@@ -58,10 +58,12 @@ SPDX-License-Identifier: MPL-2.0
 
 一覧が正しくない（知らない項目・重なった ID・知らない値・形の違う版や Issue）と、試験（`TestTheListIsRightAndAnEmptyOneIsToldAsEmptyLists`）が落ち、gasho-hub は起動しません。
 
-今の一覧の `features` には、次の 4 つがあります。
+今の一覧の `features` には、次の 6 つがあります。
 
 - `sidebar-items`（サイドバーの項目の並べ替えとその他のツール。4rtofl/Gasho.Epic#768、[sidebar-items.md](sidebar-items.md)）：画面（Web・GPUI）の機能で、`requires` は `web` だけです。gasho-hub は、チャネルや On/Off にかかわらず並びを保存して配り、機能が有効でない画面は読まずに今までのサイドバーを出します。
 - `prompt-tools`（入力欄のツールのボタン（Ultracode と Fast）。4rtofl/Gasho.Epic#780）：画面（Web・GPUI・Mobile）の機能で、`requires` は `web` だけです。working server ごとに出すかは、working server の `features` と `AgentInfo.operations` に `fast` と `ultracode` があるかで決めます。gasho-hub は、チャネルや On/Off にかかわらず、`fast` を features・operations として通し、`session.input` の `fast` が真偽値かを確かめて中継し、操作の記録の要約に `[fast: on|off]` を書きます。利用者が打つ `/fast`（引数なしも `on|off` も）は、`/model` と同じく止めます。
+- `qwen-code`（Qwen Code のセッション。4rtofl/Gasho.Epic#793、[chat.md](chat.md#qwen-code-のセッションagent-qwen)）：画面と gasho-daemon の機能で、`requires` は `web` と `daemon` です。gasho-hub は、チャネルや On/Off にかかわらず、`agent: "qwen"` の `session.launch` を、`capabilities` の `agents.qwen` に `canLaunch` を言わない gasho-daemon には送らずに断ります。
+- `worktree-remove-background`（worktree の削除を裏で進める。4rtofl/Gasho.Epic#804）：画面（Web）の機能で、`requires` は `web` だけです。gasho-daemon は今も `worktree.remove` を裏で進めているので、gasho-hub と gasho-daemon の扱いは変わりません。機能が有効な画面は、確認の画面を閉じてから答えを待ち、有効でない画面は答えが来るまで確認の画面を開いたままにします。
 - `session-tab-pin`（セッションのタブの固定。4rtofl/Gasho.Epic#800、[session-tab-pin.md](session-tab-pin.md)）：画面（Web・Mobile）と gasho-daemon の機能で、`requires` は `web` と `daemon` です。gasho-daemon は、機能が有効なときだけ `SessionInfo` に `pinned` を載せ、`session.pin` を受けます。gasho-hub は、`capabilities` で `canPinSessions` を言わない working server（古い gasho-daemon）には `session.pin` を送らずに断ります。
 - `unified-accounts`（機械ごとのアカウントの一覧と＋からの登録。4rtofl/Gasho.Epic#777、[accounts.md](accounts.md#機械ごとのアカウントの一覧と＋からの登録)）：画面と gasho-daemon の機能で、`requires` は `web` と `daemon` です。gasho-daemon は、機能が有効なときだけ `capabilities` で `canManageAntigravityAccounts`・`canPickAntigravityAccount`・`canAddApiAccount` を言い、gasho-hub は、それを言わない working server には Antigravity の `account.*`・Antigravity のセッションの `account`・`account.api.add` を送らずに断ります。
 

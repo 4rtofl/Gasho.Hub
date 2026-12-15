@@ -21,6 +21,8 @@ const TOKEN = /(?<![\w-])[A-Za-z0-9_-]{43}(?![\w-])/g;
 const VAPID_KEY = /(?<![\w-])B[A-Za-z0-9_-]{86}(?![\w-])/g;
 /** A pairing code: 8 characters of the code alphabet, with a hyphen in the middle. */
 const CODE = /(?<![A-Za-z0-9])[A-Z2-9]{4}-[A-Z2-9]{4}(?![A-Za-z0-9])/g;
+/** A heading of the worktrees added from a browser (go/internal/headings): h-<its time in base 36>-<random in base 36>. */
+const HEADING_ID = /(?<![\w-])h-[0-9a-z]{7,9}-[0-9a-z]{1,4}(?![\w-])/g;
 const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
 /** A folder made by mkdtemp under the temporary folder (its last 6 characters are random). */
 const TEMP_DIR = /(\/tmp\/[\w.-]*?-)[A-Za-z0-9]{6}(?![A-Za-z0-9])/g;
@@ -57,6 +59,7 @@ export class Normalizer {
     out = out.replace(UUID, (m) => this.placeholder("uuid", m.toLowerCase()));
     out = out.replace(TOKEN, (m) => this.placeholder("token", m));
     out = out.replace(CODE, (m) => this.placeholder("code", m));
+    out = out.replace(HEADING_ID, (m) => this.placeholder("heading", m));
     out = out.replace(ISO_TIME, "<time>");
     out = out.replace(TEMP_DIR, "$1<temp>");
     return out;

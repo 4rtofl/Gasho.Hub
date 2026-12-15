@@ -1,0 +1,84 @@
+{
+  "parties": {
+    "http": [
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/staging/idle"
+        },
+        "res": {
+          "body": {
+            "busySessions": 0,
+            "lastUserInputAt": null
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "POST",
+          "path": "/staging/idle"
+        },
+        "res": {
+          "body": "method not allowed\n",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8",
+            "x-content-type-options": "nosniff"
+          },
+          "status": 405
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/staging/other"
+        },
+        "res": {
+          "body": "<!doctype html>\n<html lang=\"ja\">\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Gasho</title>\n<body style=\"font-family: system-ui, sans-serif; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.7\">\n<h1 style=\"font-size: 1.3rem\">Gasho の画面は gasho-web に移りました</h1>\n<p>ここは Gasho サーバー（gasho-hub）です。画面は gasho-web が配っています。</p>\n<p><a href=\"http://127.0.0.1:7740/\">http://127.0.0.1:7740/</a></p>\n<p style=\"color: #666; font-size: .9rem\">開けないときは、Gasho サーバーのマシンで gasho-web が動いているかを確かめてください。</p>\n</body>\n</html>\n",
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "text/html; charset=utf-8"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/staging/idle"
+        },
+        "res": {
+          "body": "not found",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 404
+        }
+      },
+      {
+        "req": {
+          "headers": {},
+          "method": "GET",
+          "path": "/staging/idle"
+        },
+        "res": {
+          "body": "not found",
+          "headers": {
+            "content-type": "text/plain; charset=utf-8"
+          },
+          "status": 404
+        }
+      }
+    ]
+  },
+  "source": "serve/staging_test.go:29",
+  "title": "/staging/idle is there only in the staging stage: null before anyone did something, and GET and HEAD only"
+}

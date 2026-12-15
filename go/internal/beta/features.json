@@ -28,6 +28,24 @@
       "requires": { "web": "1.89.0" }
     },
     {
+      "id": "qwen-code",
+      "name": "Qwen Code のセッション",
+      "description": "エージェントに Qwen Code を足します。＋や起動の画面から Qwen Code のセッションを起動でき、Effort で思考の強さ（思考なしを含む）を選べます。つなぐモデルは、working server の Qwen Code の設定ファイル（~/.qwen/settings.json）に書きます。Gasho は接続先と API キーを読みも保存もしません。",
+      "epic": "4rtofl/Gasho.Epic#793",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.90.0", "daemon": "1.90.0" }
+    },
+    {
+      "id": "worktree-remove-background",
+      "name": "worktree の削除を裏で進める",
+      "description": "worktree の削除の確認の画面で「削除する」を押すと、確認の画面をすぐ閉じ、削除を裏で進めます。削除が終わるまでのあいだも、ほかの worktree やセッションを操作できます。サイドバーの worktree の行に「削除中」と出し、終わると行が消えます。消せなかったときは画面の上に理由を出し、commit していない変更が残っていたときは、確認の画面を「変更を捨てて削除」の形で開き直します。複数の worktree を選んで消すときも同じです。Off のときは、今までどおり削除が終わるまで確認の画面が開いたままです。",
+      "epic": "4rtofl/Gasho.Epic#804",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.90.0" }
+    },
+    {
       "id": "session-tab-pin",
       "name": "セッションのタブの固定",
       "description": "セッションのタブを右クリック（スマホのアプリは長押し）して、タブを固定します。固定したタブは左端にまとまり、状態の点とエージェントの印だけを出し、×を出しません。名前は、マウスを乗せたときとメニューに出ます。どのタブを固定したかは gasho-daemon が保存するので、どの端末で開いても同じタブが固定されています。",

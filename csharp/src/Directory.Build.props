@@ -1,0 +1,21 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+<!-- The binary of the C# gasho-hub: one native file (NativeAOT) for each machine of a release, linux-x64 and osx-arm64
+     (and linux-musl-x64, static, for an old distribution: Gasho.Hub#205). -->
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+    <!-- The trim and AOT analyzers run in every build, not only in a publish, so a warning is seen (and fails) at once. -->
+    <IsAotCompatible>true</IsAotCompatible>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+    <!-- Go's gasho-hub uses one garbage collector for all its goroutines; the workstation one is .NET's alike. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- JSON is written by source generators only (no reflection), as the trim and AOT analyzers ask. -->
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+</Project>
