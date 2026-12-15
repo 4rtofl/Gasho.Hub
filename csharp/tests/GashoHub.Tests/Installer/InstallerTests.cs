@@ -41,7 +41,7 @@ public sealed class InstallerTests : IDisposable
         return n;
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#213")]
+    [Fact]
     public void TestAReleaseIsPutInItsFolderWholeAndOneThereIsKept()
     {
         string tmp = t.TempDir();
@@ -61,7 +61,7 @@ public sealed class InstallerTests : IDisposable
         Assert.Single(names(l.Versions));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#213")]
+    [Fact]
     public void TestWhatIsInstalledAndHowATrialEnds()
     {
         var l = install.LayoutIn(Path.Combine(t.TempDir(), "hub"));
