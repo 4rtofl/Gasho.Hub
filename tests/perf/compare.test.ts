@@ -13,7 +13,7 @@ const run = (over: Partial<Measures> = {}, elu = 0.5): Run => ({
   otherCores: 0.25,
   driver: Object.fromEntries(PHASES.map((p) => [p, { ms: 1000, cpuMs: 400, elu } satisfies Driver])) as Record<Phase, Driver>,
 });
-const result = (a: Run[], b: Run[], labels = ["go", "csharp"]): Result => ({
+const result = (a: Run[], b: Run[], labels = ["a", "b"]): Result => ({
   at: "2026-12-15T00:00:00.000Z",
   version: "1.27.4",
   machine: { platform: "linux", arch: "x64", cpu: "cpu", cpus: 8, memoryMb: 23000, node: "v24.22.2" },
@@ -54,10 +54,10 @@ test("compare: every measure with both medians and ranges, and a mark only beyon
   const b = [run({ eventsPerSec: 4000, rttP50Ms: 0.22 }), run({ eventsPerSec: 4500, rttP50Ms: 0.28 }), run({ eventsPerSec: 4300, rttP50Ms: 0.2 })];
   const table = compare(result(a, b));
   for (const k of MEASURES) assert.ok(row(table, k), `no row of ${k}`);
-  assert.equal(row(table, "eventsPerSec"), "| eventsPerSec | 5200 | 5000–5400 | 4300 | 4000–4500 | −17.3 % | **go が良い** |");
+  assert.equal(row(table, "eventsPerSec"), "| eventsPerSec | 5200 | 5000–5400 | 4300 | 4000–4500 | −17.3 % | **a が良い** |");
   assert.equal(row(table, "rttP50Ms"), "| rttP50Ms | 0.25 | 0.20–0.30 | 0.22 | 0.20–0.28 | −12.0 % |  |");
   assert.equal(row(table, "startMs"), "| startMs | 100.00 | 100.00–100.00 | 100.00 | 100.00–100.00 | +0.0 % |  |");
-  assert.match(table, /\| go 1 \|.*\n\| csharp 1 \|.*\n\| go 2 \|/);
+  assert.match(table, /\| a 1 \|.*\n\| b 1 \|.*\n\| a 2 \|/);
   assert.doesNotMatch(table, /詰まっていた/);
 });
 

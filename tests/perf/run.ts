@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Measures two gasho-hubs under the same load, in turn on the same machine, so that they can be compared
-// (4rtofl/Gasho.Epic#788: the Laravel Go gasho-hub and the C# one). Each is started as the parity tests start one
+// (4rtofl/Gasho.Epic#788: two builds of the Laravel Go gasho-hub, say). Each is started as the parity tests start one
 // (tests/parity/lib/hub.ts): a temporary folder, a free port of the loopback, the same environment.
 //
-//   node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label go] [--b-label csharp] [--runs 5] [--out <file>]
+//   node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label a] [--b-label b] [--runs 5] [--out <file>]
 //
 // The two must say the same version (`version`): /api/health and the snapshot carry it, so that a longer one would be
 // more to send. They are measured a, b, a, b, … (--runs times each), so that what changes on the machine meanwhile (its

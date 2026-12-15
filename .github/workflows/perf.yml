@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: MPL-2.0
 
 # The measurement of tests/perf (4rtofl/Gasho.Epic#788): two gasho-hubs measured in turn on the same runner, 5 runs
-# each, and compared. For now both are the Laravel Go one (go/), built as a release builds it, which shows how much one
-# and the same gasho-hub varies on a runner; the C# one is to be --b once it is built. A runner's numbers vary more than
-# a machine of one's own (darwin-arm64's are for reference), so the comparison is shown (the job's summary and the
-# perf-<machine> artifact), not checked. It runs by hand, and for a pull request that changes the measurement.
+# each, and compared. Here both are the Laravel Go one (go/) of the commit, built as a release builds it, which shows
+# how much one and the same gasho-hub varies on a runner; two builds of it (of two commits, say) are compared by giving
+# run.ts the other as --b. A runner's numbers vary more than a machine of one's own (darwin-arm64's are for reference),
+# so the comparison is shown (the job's summary and the perf-<machine> artifact), not checked. It runs by hand, and for
+# a pull request that changes the measurement.
 name: Perf
 
 on:

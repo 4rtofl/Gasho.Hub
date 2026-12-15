@@ -12,19 +12,16 @@
 // it is built for that machine instead of this one. With REF (a commit or tag of this repository, such as hub-v1.1.0),
 // the source is that commit's (git archive), with its own scripts: a version from before the screen moved to gasho-web
 // is packed with a stand-in for the screen (stubScreen) beside it. The copy is in
-// target/next-release. With GASHO_HUB_IMPL=csharp, the C# gasho-hub of the source is built instead (native.ts), with
-// what it is built from copied too.
+// target/next-release.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { implFromEnv, ROOT } from "./native.ts";
+import { ROOT } from "./native.ts";
 import { hubVersion } from "./pack.ts";
 import { writeVersion } from "./version.ts";
 
 const VERSION_ARG_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 const COPIED = ["go", "scripts"];
-/** And what the C# gasho-hub is built from (GASHO_HUB_IMPL=csharp). */
-const COPIED_CSHARP = ["csharp", "global.json"];
 
 /** A stand-in for the screen in web/ (its index.html is titled Gasho), with the build it says it is. */
 function stubScreen(web: string, build: string): void {
@@ -55,18 +52,14 @@ function main(): void {
   }
   const copy = path.join(ROOT, "target", "next-release");
   fs.rmSync(copy, { recursive: true, force: true });
-  // What the build and pack.ts read: the Go source and the scripts (and the C# source).
-  const copied = implFromEnv() === "csharp" ? [...COPIED, ...COPIED_CSHARP] : COPIED;
+  // What the build and pack.ts read: the Go source and the scripts.
   if (ref) {
     fs.mkdirSync(copy, { recursive: true });
-    const archive = execFileSync("git", ["archive", "--format=tar", ref, ...copied], { cwd: ROOT, maxBuffer: 1 << 30 });
+    const archive = execFileSync("git", ["archive", "--format=tar", ref, ...COPIED], { cwd: ROOT, maxBuffer: 1 << 30 });
     execFileSync("tar", ["-xf", "-", "-C", copy], { input: archive });
   } else {
-    for (const f of copied) {
-      fs.cpSync(path.join(ROOT, f), path.join(copy, f), {
-        recursive: true,
-        filter: (from) => !/[/\\](target|node_modules)$/.test(from) && !/[/\\]go[/\\]bin$/.test(from) && !/[/\\]csharp([/\\].*)?[/\\](bin|obj)$/.test(from),
-      });
+    for (const f of COPIED) {
+      fs.cpSync(path.join(ROOT, f), path.join(copy, f), { recursive: true, filter: (from) => !/[/\\](target|node_modules)$/.test(from) && !/[/\\]go[/\\]bin$/.test(from) });
     }
   }
   writeVersion(copy, version);
