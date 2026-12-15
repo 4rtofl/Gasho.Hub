@@ -1,0 +1,106 @@
+{
+  "parties": {
+    "daemon:browser-id": [
+      {
+        "out": {
+          "daemonVersion": "0.1.0",
+          "machineId": "<uuid-1>",
+          "token": "<browser-token:x>",
+          "type": "hello"
+        }
+      },
+      {
+        "closed": 4001
+      }
+    ],
+    "daemon:wrong-token": [
+      {
+        "out": {
+          "daemonVersion": "0.1.0",
+          "machineId": "<uuid-2>",
+          "token": "wrong",
+          "type": "hello"
+        }
+      },
+      {
+        "closed": 4001
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-3>",
+            "kind": "browser",
+            "name": "x"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-3>",
+            "name": "x"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-3>.<browser-token:x>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "hub.test.ts:53",
+  "title": "a daemon with a wrong token, or with a browser's id, is closed"
+}

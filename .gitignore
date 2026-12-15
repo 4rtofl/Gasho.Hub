@@ -15,3 +15,5 @@ tests/perf/.out/
 # What dotnet builds (csharp/).
 /csharp/**/bin/
 /csharp/**/obj/
+# The C# gasho-hub the parity tests play back (npm run parity:build-csharp, docs/development.md).
+/csharp/bin/parity/

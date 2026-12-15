@@ -44,6 +44,7 @@ export class Peer {
   private queue: Message[] = [];
   private waiters: { want?: Match; resolve: (m: Message) => void }[] = [];
   private ignored: Set<string>;
+  /** When it last received, sent or closed: what the Gasho server does about it may still be on its way. */
   lastMessageAt = Date.now();
   readonly opened: Promise<"open" | number>;
   readonly closed: Promise<number>;
@@ -86,6 +87,7 @@ export class Peer {
    * recorded in its place: what stands for a message too large to keep in a recording.
    */
   send(m: unknown, recorded?: unknown): void {
+    this.lastMessageAt = Date.now();
     this.rec.add(this.name, { out: recorded ?? (Buffer.isBuffer(m) ? { bytes: [...m] } : m) });
     this.ws.send(Buffer.isBuffer(m) ? m : JSON.stringify(m), { binary: false });
   }
@@ -110,10 +112,12 @@ export class Peer {
   }
 
   close(): void {
+    this.lastMessageAt = Date.now();
     this.ws.close();
   }
 
   terminate(): void {
+    this.lastMessageAt = Date.now();
     this.ws.terminate();
   }
 }
@@ -135,6 +139,8 @@ export class Scene {
   readonly hubs: Hub[] = [];
   private peers: Peer[] = [];
   private literals: Record<string, string> = {};
+  /** When the scenario last made an HTTP request or ran the command line. */
+  private lastActionAt = 0;
 
   /** A Gasho server of its own, started unless told not to. */
   async hub(opts: HubOptions & { start?: boolean } = {}): Promise<Hub> {
@@ -163,6 +169,7 @@ export class Scene {
       body = typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body);
       if (opts.json !== false && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) headers["content-type"] = "application/json";
     }
+    this.lastActionAt = Date.now();
     const res = await fetch(`${hub.url}${p}`, { method, headers, body, redirect: "manual" });
     const buf = Buffer.from(await res.arrayBuffer());
     const type = res.headers.get("content-type") ?? "";
@@ -175,7 +182,7 @@ export class Scene {
       }
     } else resBody = buf.length > 2000 ? { bytes: buf.length } : buf.toString("utf8");
     const kept: Record<string, string> = {};
-    for (const h of ["content-type", "cache-control", "set-cookie", "x-content-type-options", "content-range", "accept-ranges", "content-security-policy", "location"]) {
+    for (const h of ["content-type", "cache-control", "set-cookie", "x-content-type-options", "content-range", "accept-ranges", "content-security-policy", "content-disposition", "location"]) {
       const v = res.headers.get(h);
       if (v !== null) kept[h] = v;
     }
@@ -186,10 +193,8 @@ export class Scene {
   /** A command of the server's command line, recorded with what it printed and how it ended. */
   cli(hub: Hub, args: string[], env: Record<string, string> = {}) {
     const r = hub.cli(args, env);
-    // The usage is written for people, and names the command as it was run: only that it was shown is compared
-    // (differences.md).
-    const stderr = r.stderr.startsWith("usage:") ? "<usage>" : r.stderr;
-    this.rec.add("cli", { args, code: r.code, stdout: r.stdout, stderr });
+    this.lastActionAt = Date.now();
+    this.rec.add("cli", { args, code: r.code, stdout: r.stdout, stderr: r.stderr });
     return r;
   }
 
@@ -259,10 +264,13 @@ export class Scene {
     return c;
   }
 
-  /** Waits until no peer has received anything for `ms`, so that what the server still sends is recorded. */
+  /**
+   * Waits until nothing has happened for `ms`: no peer has received, sent or closed anything, and no request was made.
+   * What the Gasho server still sends about what the scenario did last is then recorded.
+   */
   async settle(ms = 300): Promise<void> {
     for (;;) {
-      const last = Math.max(0, ...this.peers.map((p) => p.lastMessageAt));
+      const last = Math.max(this.lastActionAt, ...this.peers.map((p) => p.lastMessageAt));
       const wait = last + ms - Date.now();
       if (wait <= 0) return;
       await new Promise((r) => setTimeout(r, wait));
@@ -335,16 +343,19 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
 }
 
 /**
- * A scenario made from one test (`source` is "<file>:<line>" of that test), recorded as recordings/<file>/<line>.json.
+ * A scenario made from one test (`source` is "<file>:<line>" of that test: one of 4rtofl/Gasho's apps/hub/test, or of
+ * go/internal at e6c6433), recorded as recordings/<file>/<line>.json (the file without .test.ts or _test.go).
  */
 export function scenario(source: string, title: string, fn: (s: Scene) => Promise<void>, opts: { timeout?: number } = {}): void {
   const [file = "", line = ""] = source.split(":");
-  const out = path.join(ROOT, "recordings", file.replace(/\.test\.ts$/, ""), `${line}.json`);
+  const out = path.join(ROOT, "recordings", file.replace(/\.test\.ts$|_test\.go$/, ""), `${line}.json`);
   test(`${source} ${title}`, { timeout: opts.timeout ?? 120_000 }, async () => {
     if (MODE === "record") {
       const a = await runOnce(fn);
       const b = await runOnce(fn);
-      const d = firstDifference(a, b);
+      // Compared as a check compares them (byDirection): how what a peer sent and what it received interleave is the
+      // test's own timing.
+      const d = firstDifference(byDirection(a), byDirection(b));
       if (d) assert.fail(`two runs recorded differently at ${d.at}: ${canonical(d.expected)} / ${canonical(d.actual)}`);
       fs.mkdirSync(path.dirname(out), { recursive: true });
       fs.writeFileSync(out, `${canonical({ source, title, parties: a })}\n`);

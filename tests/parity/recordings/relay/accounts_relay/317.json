@@ -1,0 +1,1445 @@
+{
+  "parties": {
+    "browser:iPhone": [
+      {
+        "in": {
+          "beta": {
+            "channel": "beta",
+            "concluded": [
+              {
+                "description": "セッション画面を、1 回の指示とその最終回答を 1 ページにし、入力欄の上の縦線と一覧でめくる形にします。作業中に送った指示は届くまで入力欄に並べて取り消せ、確認は入力欄のカードで答えます。作業が終わると、gasho-daemon が Claude Code の Haiku で回答の見出しを作るので、プランの使用量を少し使います。",
+                "epic": "4rtofl/Gasho.Epic#312",
+                "id": "session-paging",
+                "judge": "4rtofl/Gasho.Epic#330",
+                "name": "やりとりを 1 件ずつめくるセッション画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "プラグインのページの上に「別ウィンドウで開く」を出します。押すと、そのページだけを、サイドバーの無いウィンドウで開きます。そのウィンドウからセッションなどを開くと、元の Gasho のウィンドウで開きます。",
+                "epic": "4rtofl/Gasho.Epic#316",
+                "id": "plugin-page-popout",
+                "judge": "4rtofl/Gasho.Epic#697",
+                "name": "プラグインのページを別ウィンドウで開く",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "めくる形のセッション画面で、/ で打ったスキルと Claude が使ったスキルを、紫の小さな枠の名前の札で出します。作業中はいま使っているスキルを、終わったページは使ったスキルを順に並べ、札を押すと説明・使った時刻・渡した引数・その間のツールの回数が出ます。「やりとりを 1 件ずつめくるセッション画面」も On のときだけ出ます。",
+                "epic": "4rtofl/Gasho.Epic#322",
+                "id": "skill-tags",
+                "judge": "4rtofl/Gasho.Epic#359",
+                "name": "使ったスキルを名前の札で出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "会話で添付した画像を、ファイル名の札の代わりに、発言の中に縮小した画像で出します。押すと、拡大・縮小して見られる画面が開きます。working server がオフラインのときや、画像を読めないときは、今までどおりファイル名の札を出します。",
+                "epic": "4rtofl/Gasho.Epic#328",
+                "id": "attachment-thumbnails",
+                "judge": "4rtofl/Gasho.Epic#347",
+                "name": "発言に添付した画像を縮小して出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "「設定」を押すと、サイドバーが設定の分類（表示・通知・Claude Code・Codex・サイドバー・プラグイン・バージョン）の一覧に変わり、選んだ分類の中身だけを右に出します。各分類の行に今の値を出し、上の欄で設定を探せます。中身の見出しの横に、このブラウザだけの設定か、どのブラウザでも同じ設定かを出します。プラグインの設定は、分類「プラグイン」にプラグインごとに並べます。",
+                "epic": "4rtofl/Gasho.Epic#320",
+                "id": "settings-sidebar",
+                "judge": "4rtofl/Gasho.Epic#483",
+                "name": "分類の一覧と中身に分けた設定画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "プラグインの画面を、タブ（入れているもの・探す・更新）とジャンルと検索欄で絞り込めるカードの格子にします。カードから「入れる」「更新」ができ、カードを押すと詳細が開いて、Gasho に頼む操作と working server ごとの状態を見て、更新・無効にする・外すができます。外したあと数秒は「元に戻す」で取り消せます。",
+                "epic": "4rtofl/Gasho.Epic#331",
+                "id": "plugins-card-grid",
+                "judge": "4rtofl/Gasho.Epic#484",
+                "name": "プラグインの画面をカードの格子と詳細にする",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッション画面の Claude の返答を、AI Response のカードで出します。縦の会話では 1 回のやりとりの返答を 1 枚のカードにまとめ、めくる形ではそのページの最終回答をカードにします。カードのヘッダーにモデル名と状態（生成中・完了など）を出し、返答のコピーと、最後のやりとりで生成中でないときは再生成のボタンを出します。",
+                "epic": "4rtofl/Gasho.Epic#361",
+                "id": "ai-response-cards",
+                "judge": "4rtofl/Gasho.Epic#456",
+                "name": "セッション画面の返答を AI Response のカードで出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",
+                "epic": "4rtofl/Gasho.Epic#251",
+                "id": "github-automations",
+                "name": "GitHub の出来事で起動する自動処理",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "カンバンの「プラグインを作る」の欄から、カンバン用のプラグインの置き場で起動したセッションを、Gasho のセッションとして一覧に出し、その会話と作業の状態を Gasho に届けます。欄に会話が出て、Claude の作業が終わるとボードを 1 回だけ描き直します。Off のときは、そのセッションが Gasho に出ないので、欄に会話が出ません。",
+                "epic": "4rtofl/Gasho.Epic#351",
+                "id": "kanban-plugin-chat",
+                "name": "カンバン用のプラグインを Claude と話しながら作る",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "ホームの通知のタイルの見出しに「すべて既読」を出します。押すと、ホームの一覧に出ている未読の通知をすべて既読にし、ほかのブラウザでも既読になります。設定でホームに出さない種類の通知は、未読のまま残ります。",
+                "epic": "4rtofl/Gasho.Epic#342",
+                "id": "notification-read-all",
+                "judge": "4rtofl/Gasho.Epic#447",
+                "name": "通知をまとめて既読にする",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "「リポジトリを clone」を、1 本の入力欄で、リポジトリ・置き場所・名前の順に選ぶ形にします。リポジトリは、working server の GitHub CLI（gh）で取った一覧から選ぶか、owner/name や URL を打ちます。置き場所は、登録したリポジトリのあるフォルダーから並びます。終わったら、そのフォルダーでセッションを始められます。",
+                "epic": "4rtofl/Gasho.Epic#335",
+                "id": "clone-palette",
+                "judge": "4rtofl/Gasho.Epic#485",
+                "name": "1 本の入力欄で順に選ぶ clone の画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "端末画面の一番上に、更新があるか・更新の途中か・すべて最新かを 1 文で出し、その下に Gasho サーバー・working server・ブラウザをカードで並べます。前のバージョンに戻す・名前を変更・登録を取り消すは各カードの「…」から行い、登録コードは各欄の見出しの右の「＋」から出します。文とコマンドは、失敗したときやつながらないときなど、手を入れるカードにだけ出します。",
+                "epic": "4rtofl/Gasho.Epic#337",
+                "id": "devices-cards",
+                "judge": "4rtofl/Gasho.Epic#555",
+                "name": "端末画面を全体の状態とカードで見せる",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッションを始めるときに、working server にログインした Claude Code のアカウントから 1 つを選べます。違うアカウントのセッションを並べて動かせ、フォークと開き直しも同じアカウントで始めます。選ばなければ、今までどおり既定のアカウントで始めます。アカウントを使っているセッションがあると、そのアカウントのログアウトの前に確かめます。",
+                "epic": "4rtofl/Gasho.Epic#498",
+                "id": "session-accounts",
+                "name": "セッションごとに Claude Code のアカウントを選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "gasho-daemon が、Codex のアカウントごとに app-server を分けて動かします。Codex のセッションを始めるときにアカウントを選べ、違うアカウントのセッションを並べて動かせます。既定のアカウントを替えても、動いているセッションの作業は止まりません。",
+                "epic": "4rtofl/Gasho.Epic#499",
+                "id": "codex-account-servers",
+                "judge": "4rtofl/Gasho.Epic#575",
+                "name": "Codex のセッションごとにアカウントを選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Claude Code と Codex の保存したアカウントごとに、プランの使用量と上限を読んで出します。アカウントの画面の各行と、起動の画面のアカウントの選択肢に使用率を出し、セッションのフッターには、そのセッションのアカウントの上限を出します。使用量は、画面を開いたときに、gasho-daemon が各アカウントの CLI で読みます。",
+                "epic": "4rtofl/Gasho.Epic#500",
+                "id": "account-usage",
+                "judge": "4rtofl/Gasho.Epic#581",
+                "name": "アカウントごとの使用量",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッション画面で、Claude が作業しているあいだは AI Response のカードを出さず、作業の流れを Activity として会話に直接並べます。Activity を閉じていても、実行中の作業と 1 つ前の作業が見えます。ターンが終わると Activity を消し、AI Response に回答だけを出します。エージェントが gasho-daemon session wait で待ちを知らせたターンは完了にせず、待っている内容を Activity の「いまの様子」に出します。",
+                "epic": "4rtofl/Gasho.Epic#548",
+                "id": "activity-while-working",
+                "judge": "4rtofl/Gasho.Epic#552",
+                "name": "作業中は Activity だけを出し、完了したら AI Response だけを出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Claude の本文に Markdown で書いた画像（手元のファイルと Web の画像）を、リンクでなく画像としてその場に出します。手元のファイルは、gasho-daemon からセッションのファイルとして読みます。Web の画像は、会話を開くだけで外のサーバーから読み込みます。読めないときは、今までどおり「画像：…」のリンクを出します。",
+                "epic": "4rtofl/Gasho.Epic#576",
+                "id": "reply-images",
+                "judge": "4rtofl/Gasho.Epic#580",
+                "name": "会話の本文の画像をその場に出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "エージェントが返答の文中に置いた gasho-ui のブロックを、Web ではグラフや Stat Card などの図で出し、Mobile と GPUI では題と表で出します。On のあいだ、gasho-daemon がエージェントの決まりの文に短い段落を足し、図の形を調べて確かめる MCP の道具（visual_guide・visual_check）をつなぎます。",
+                "epic": "4rtofl/Gasho.Epic#647",
+                "id": "reply-visuals",
+                "name": "返答の中の図",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Just Chat などプラグインの入力欄（MessageInput）で、モデルと effort（横のスライダー）を選べるようにし、Antigravity をチャットとして起動できるようにする",
+                "epic": "4rtofl/Gasho.Epic#649",
+                "id": "just-chat-pickers",
+                "judge": "4rtofl/Gasho.Epic#736",
+                "name": "プラグインの入力欄でモデルと effort を選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Beta 機能の画面を、左に機能の名前とスイッチを 1 行ずつ並べた一覧、右に選んだ機能の詳細（状態・説明・ID・要る部品・既定・元の Issue・判定の Issue）を出す形にします。一覧の上の欄で、名前か ID で絞り込めます。部品が足りない機能は一覧の行に黄色の三角を付け、「改善中」の機能にだけ印を付けます。スマホでは一覧を先に出し、行を押すと詳細に移ります。",
+                "epic": "4rtofl/Gasho.Epic#659",
+                "id": "beta-screen-columns",
+                "judge": "4rtofl/Gasho.Epic#714",
+                "name": "一覧と詳細に分けた Beta 機能の画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "作業中の Activity を、エージェントが書いた工程の Stepper で出します。工程ごとに、その間に使ったツールの一覧を開いて閉じられます。On のあいだ、gasho-daemon がエージェントの決まりの文に短い段落を足し、工程を書く MCP の道具（set_steps）をつなぎます。「作業中は Activity だけを出し、完了したら AI Response だけを出す」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#702",
+                "id": "work-steps",
+                "judge": "4rtofl/Gasho.Epic#747",
+                "name": "作業中の流れを工程ごとに出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Anthropic 互換の API（自分のマシンで動かすモデルなど）への接続を、Claude Code のアカウントとして登録し、セッションを始めるときに、いつものアカウントと並べて選べます。登録と削除は、working server で gasho-daemon account add-api・gasho-daemon account remove のコマンドで行います。起動の画面とセッションのヘッダーには、登録した表示名とモデル名を出します。接続先の URL と API キーは working server の外に出しません。API 接続は既定のアカウントにできません。「セッションごとに Claude Code のアカウントを選ぶ」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#715",
+                "id": "api-accounts",
+                "judge": "4rtofl/Gasho.Epic#729",
+                "name": "API 接続を Claude Code のアカウントとして選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "自動処理の出来事に「レビューの依頼」を足します。PR にレビューを頼まれたとき（頼み直されたときも）に、gasho-daemon がセッションを起動して決めた文を送ります。だれへの依頼か（--reviewer、@me は gh でログインしている人）と、だれの PR か（--author）で絞れます。チームへの依頼では起動しません。自動処理に --chrome を付けると、起動するセッションに Claude in Chrome が付きます。サイドバーの「自動処理」に、出来事「レビューの依頼」と条件、Chrome つきかを出します。「GitHub の出来事で起動する自動処理」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#730",
+                "id": "review-request-automations",
+                "name": "レビューの依頼で起動する自動処理",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              }
+            ],
+            "features": [
+              {
+                "chosen": false,
+                "default": true,
+                "description": "設定 › サイドバーで、サイドバーの項目を並べ替えます。プラグインが足した項目を隠すと、「設定」の上の「その他のツール」から開けます。並びはどのブラウザでも同じです。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#768",
+                "id": "sidebar-items",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  }
+                ],
+                "name": "サイドバーの項目の並べ替えとその他のツール",
+                "on": true,
+                "requires": {
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "アカウントを機械ごとの 1 つの一覧にし、＋からプロバイダを選んで登録します。Claude Code・Codex・Antigravity・API 接続を同じ一覧に並べ、行の「…」から既定にする・ログアウト（API 接続は消す）ができます。Antigravity もアカウントを機械ごとに複数保存して既定を切り替えられ、API 接続は端末を開かずに名前・URL・モデル名・API キーを入れて登録できます。API キーは Gasho サーバーに残さず、working server にだけ置きます。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#777",
+                "id": "unified-accounts",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "need": "1.89.0",
+                    "part": "daemon",
+                    "reason": "offline"
+                  }
+                ],
+                "name": "機械ごとのアカウントの一覧と＋からの登録",
+                "on": true,
+                "requires": {
+                  "daemon": "1.89.0",
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "Claude Code のセッションの入力欄で、Effort のボタンの右にツールのボタンを出します。押すと、Ultracode と Fast をスイッチで切り替えられ、次に送るときに切り替わります。Fast は、そのセッションだけ出力を速くし、使用量のクレジットを使います。モデルが Sonnet か Haiku のときは Fast を出しません。Off のときは、今までどおり Effort のメニューの中で Ultracode を切り替えます。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#780",
+                "id": "prompt-tools",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  }
+                ],
+                "name": "入力欄のツールのボタン（Ultracode と Fast）",
+                "on": true,
+                "requires": {
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              }
+            ]
+          },
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "agentDefaults": {},
+            "defaultAgent": "claude",
+            "headings": [
+              {
+                "id": "in-progress",
+                "title": "進行中"
+              },
+              {
+                "id": "in-review",
+                "title": "レビュー待ち"
+              }
+            ],
+            "homeNotificationKinds": [
+              "done",
+              "permission",
+              "idle",
+              "error"
+            ],
+            "pluginApi": "1.30",
+            "releaseChannel": "beta",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "connected": true,
+            "daemonVersion": "1.24.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "sessionsSeq": 0
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "canReadUsage": true,
+            "connected": true,
+            "daemonVersion": "1.24.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "sessionsSeq": 0
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "account": "u2",
+          "agent": "claude",
+          "machine": "<uuid-1>",
+          "maxAgeMs": 0,
+          "type": "usage.get"
+        }
+      },
+      {
+        "in": {
+          "account": "u2",
+          "agent": "claude",
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "error": "この working server では、アカウントごとの使用量を読めません。gasho-daemon を更新してください。"
+          }
+        }
+      },
+      {
+        "in": {
+          "machine": {
+            "canLaunch": true,
+            "canReadAccountUsage": true,
+            "canReadUsage": true,
+            "connected": true,
+            "daemonVersion": "1.24.0",
+            "id": "<uuid-1>",
+            "lastSeen": "<time>",
+            "name": "ubuntu",
+            "sessions": [],
+            "sessionsSeq": 0
+          },
+          "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "account": "u2",
+          "agent": "claude",
+          "machine": "<uuid-1>",
+          "maxAgeMs": 0,
+          "type": "usage.get"
+        }
+      },
+      {
+        "in": {
+          "account": "u2",
+          "agent": "claude",
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "reading": true
+          }
+        }
+      },
+      {
+        "in": {
+          "account": "u2",
+          "agent": "claude",
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "usage": {
+              "account": "u2",
+              "at": 5,
+              "available": true,
+              "fiveHour": {
+                "percent": 30
+              },
+              "models": []
+            }
+          }
+        }
+      },
+      {
+        "out": {
+          "agent": "codex",
+          "machine": "<uuid-1>",
+          "maxAgeMs": 0,
+          "type": "usage.get"
+        }
+      },
+      {
+        "in": {
+          "agent": "codex",
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "reading": true
+          }
+        }
+      },
+      {
+        "in": {
+          "agent": "codex",
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "codex": {
+              "at": 6,
+              "primary": {
+                "minutes": 300,
+                "percent": 40
+              }
+            }
+          }
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "maxAgeMs": 0,
+          "type": "usage.get"
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "reading": true
+          }
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "usage": {
+              "at": 7,
+              "available": true,
+              "models": []
+            }
+          }
+        }
+      },
+      {
+        "out": {
+          "account": "u2",
+          "agent": "claude",
+          "machine": "<uuid-1>",
+          "maxAgeMs": 60000,
+          "type": "usage.get"
+        }
+      },
+      {
+        "in": {
+          "account": "u2",
+          "agent": "claude",
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "usage": {
+              "account": "u2",
+              "at": 5,
+              "available": true,
+              "fiveHour": {
+                "percent": 30
+              },
+              "models": []
+            }
+          }
+        }
+      },
+      {
+        "out": {
+          "agent": "antigravity",
+          "machine": "<uuid-1>",
+          "maxAgeMs": 0,
+          "type": "usage.get"
+        }
+      },
+      {
+        "out": {
+          "account": "x1",
+          "agent": "codex",
+          "machine": "<uuid-1>",
+          "maxAgeMs": 0,
+          "type": "usage.get"
+        }
+      },
+      {
+        "in": {
+          "account": "x1",
+          "agent": "codex",
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "reading": true
+          }
+        }
+      }
+    ],
+    "browser:later": [
+      {
+        "in": {
+          "beta": {
+            "channel": "beta",
+            "concluded": [
+              {
+                "description": "セッション画面を、1 回の指示とその最終回答を 1 ページにし、入力欄の上の縦線と一覧でめくる形にします。作業中に送った指示は届くまで入力欄に並べて取り消せ、確認は入力欄のカードで答えます。作業が終わると、gasho-daemon が Claude Code の Haiku で回答の見出しを作るので、プランの使用量を少し使います。",
+                "epic": "4rtofl/Gasho.Epic#312",
+                "id": "session-paging",
+                "judge": "4rtofl/Gasho.Epic#330",
+                "name": "やりとりを 1 件ずつめくるセッション画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "プラグインのページの上に「別ウィンドウで開く」を出します。押すと、そのページだけを、サイドバーの無いウィンドウで開きます。そのウィンドウからセッションなどを開くと、元の Gasho のウィンドウで開きます。",
+                "epic": "4rtofl/Gasho.Epic#316",
+                "id": "plugin-page-popout",
+                "judge": "4rtofl/Gasho.Epic#697",
+                "name": "プラグインのページを別ウィンドウで開く",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "めくる形のセッション画面で、/ で打ったスキルと Claude が使ったスキルを、紫の小さな枠の名前の札で出します。作業中はいま使っているスキルを、終わったページは使ったスキルを順に並べ、札を押すと説明・使った時刻・渡した引数・その間のツールの回数が出ます。「やりとりを 1 件ずつめくるセッション画面」も On のときだけ出ます。",
+                "epic": "4rtofl/Gasho.Epic#322",
+                "id": "skill-tags",
+                "judge": "4rtofl/Gasho.Epic#359",
+                "name": "使ったスキルを名前の札で出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "会話で添付した画像を、ファイル名の札の代わりに、発言の中に縮小した画像で出します。押すと、拡大・縮小して見られる画面が開きます。working server がオフラインのときや、画像を読めないときは、今までどおりファイル名の札を出します。",
+                "epic": "4rtofl/Gasho.Epic#328",
+                "id": "attachment-thumbnails",
+                "judge": "4rtofl/Gasho.Epic#347",
+                "name": "発言に添付した画像を縮小して出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "「設定」を押すと、サイドバーが設定の分類（表示・通知・Claude Code・Codex・サイドバー・プラグイン・バージョン）の一覧に変わり、選んだ分類の中身だけを右に出します。各分類の行に今の値を出し、上の欄で設定を探せます。中身の見出しの横に、このブラウザだけの設定か、どのブラウザでも同じ設定かを出します。プラグインの設定は、分類「プラグイン」にプラグインごとに並べます。",
+                "epic": "4rtofl/Gasho.Epic#320",
+                "id": "settings-sidebar",
+                "judge": "4rtofl/Gasho.Epic#483",
+                "name": "分類の一覧と中身に分けた設定画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "プラグインの画面を、タブ（入れているもの・探す・更新）とジャンルと検索欄で絞り込めるカードの格子にします。カードから「入れる」「更新」ができ、カードを押すと詳細が開いて、Gasho に頼む操作と working server ごとの状態を見て、更新・無効にする・外すができます。外したあと数秒は「元に戻す」で取り消せます。",
+                "epic": "4rtofl/Gasho.Epic#331",
+                "id": "plugins-card-grid",
+                "judge": "4rtofl/Gasho.Epic#484",
+                "name": "プラグインの画面をカードの格子と詳細にする",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッション画面の Claude の返答を、AI Response のカードで出します。縦の会話では 1 回のやりとりの返答を 1 枚のカードにまとめ、めくる形ではそのページの最終回答をカードにします。カードのヘッダーにモデル名と状態（生成中・完了など）を出し、返答のコピーと、最後のやりとりで生成中でないときは再生成のボタンを出します。",
+                "epic": "4rtofl/Gasho.Epic#361",
+                "id": "ai-response-cards",
+                "judge": "4rtofl/Gasho.Epic#456",
+                "name": "セッション画面の返答を AI Response のカードで出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",
+                "epic": "4rtofl/Gasho.Epic#251",
+                "id": "github-automations",
+                "name": "GitHub の出来事で起動する自動処理",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "カンバンの「プラグインを作る」の欄から、カンバン用のプラグインの置き場で起動したセッションを、Gasho のセッションとして一覧に出し、その会話と作業の状態を Gasho に届けます。欄に会話が出て、Claude の作業が終わるとボードを 1 回だけ描き直します。Off のときは、そのセッションが Gasho に出ないので、欄に会話が出ません。",
+                "epic": "4rtofl/Gasho.Epic#351",
+                "id": "kanban-plugin-chat",
+                "name": "カンバン用のプラグインを Claude と話しながら作る",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "ホームの通知のタイルの見出しに「すべて既読」を出します。押すと、ホームの一覧に出ている未読の通知をすべて既読にし、ほかのブラウザでも既読になります。設定でホームに出さない種類の通知は、未読のまま残ります。",
+                "epic": "4rtofl/Gasho.Epic#342",
+                "id": "notification-read-all",
+                "judge": "4rtofl/Gasho.Epic#447",
+                "name": "通知をまとめて既読にする",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "「リポジトリを clone」を、1 本の入力欄で、リポジトリ・置き場所・名前の順に選ぶ形にします。リポジトリは、working server の GitHub CLI（gh）で取った一覧から選ぶか、owner/name や URL を打ちます。置き場所は、登録したリポジトリのあるフォルダーから並びます。終わったら、そのフォルダーでセッションを始められます。",
+                "epic": "4rtofl/Gasho.Epic#335",
+                "id": "clone-palette",
+                "judge": "4rtofl/Gasho.Epic#485",
+                "name": "1 本の入力欄で順に選ぶ clone の画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "端末画面の一番上に、更新があるか・更新の途中か・すべて最新かを 1 文で出し、その下に Gasho サーバー・working server・ブラウザをカードで並べます。前のバージョンに戻す・名前を変更・登録を取り消すは各カードの「…」から行い、登録コードは各欄の見出しの右の「＋」から出します。文とコマンドは、失敗したときやつながらないときなど、手を入れるカードにだけ出します。",
+                "epic": "4rtofl/Gasho.Epic#337",
+                "id": "devices-cards",
+                "judge": "4rtofl/Gasho.Epic#555",
+                "name": "端末画面を全体の状態とカードで見せる",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッションを始めるときに、working server にログインした Claude Code のアカウントから 1 つを選べます。違うアカウントのセッションを並べて動かせ、フォークと開き直しも同じアカウントで始めます。選ばなければ、今までどおり既定のアカウントで始めます。アカウントを使っているセッションがあると、そのアカウントのログアウトの前に確かめます。",
+                "epic": "4rtofl/Gasho.Epic#498",
+                "id": "session-accounts",
+                "name": "セッションごとに Claude Code のアカウントを選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "gasho-daemon が、Codex のアカウントごとに app-server を分けて動かします。Codex のセッションを始めるときにアカウントを選べ、違うアカウントのセッションを並べて動かせます。既定のアカウントを替えても、動いているセッションの作業は止まりません。",
+                "epic": "4rtofl/Gasho.Epic#499",
+                "id": "codex-account-servers",
+                "judge": "4rtofl/Gasho.Epic#575",
+                "name": "Codex のセッションごとにアカウントを選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Claude Code と Codex の保存したアカウントごとに、プランの使用量と上限を読んで出します。アカウントの画面の各行と、起動の画面のアカウントの選択肢に使用率を出し、セッションのフッターには、そのセッションのアカウントの上限を出します。使用量は、画面を開いたときに、gasho-daemon が各アカウントの CLI で読みます。",
+                "epic": "4rtofl/Gasho.Epic#500",
+                "id": "account-usage",
+                "judge": "4rtofl/Gasho.Epic#581",
+                "name": "アカウントごとの使用量",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッション画面で、Claude が作業しているあいだは AI Response のカードを出さず、作業の流れを Activity として会話に直接並べます。Activity を閉じていても、実行中の作業と 1 つ前の作業が見えます。ターンが終わると Activity を消し、AI Response に回答だけを出します。エージェントが gasho-daemon session wait で待ちを知らせたターンは完了にせず、待っている内容を Activity の「いまの様子」に出します。",
+                "epic": "4rtofl/Gasho.Epic#548",
+                "id": "activity-while-working",
+                "judge": "4rtofl/Gasho.Epic#552",
+                "name": "作業中は Activity だけを出し、完了したら AI Response だけを出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Claude の本文に Markdown で書いた画像（手元のファイルと Web の画像）を、リンクでなく画像としてその場に出します。手元のファイルは、gasho-daemon からセッションのファイルとして読みます。Web の画像は、会話を開くだけで外のサーバーから読み込みます。読めないときは、今までどおり「画像：…」のリンクを出します。",
+                "epic": "4rtofl/Gasho.Epic#576",
+                "id": "reply-images",
+                "judge": "4rtofl/Gasho.Epic#580",
+                "name": "会話の本文の画像をその場に出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "エージェントが返答の文中に置いた gasho-ui のブロックを、Web ではグラフや Stat Card などの図で出し、Mobile と GPUI では題と表で出します。On のあいだ、gasho-daemon がエージェントの決まりの文に短い段落を足し、図の形を調べて確かめる MCP の道具（visual_guide・visual_check）をつなぎます。",
+                "epic": "4rtofl/Gasho.Epic#647",
+                "id": "reply-visuals",
+                "name": "返答の中の図",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Just Chat などプラグインの入力欄（MessageInput）で、モデルと effort（横のスライダー）を選べるようにし、Antigravity をチャットとして起動できるようにする",
+                "epic": "4rtofl/Gasho.Epic#649",
+                "id": "just-chat-pickers",
+                "judge": "4rtofl/Gasho.Epic#736",
+                "name": "プラグインの入力欄でモデルと effort を選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Beta 機能の画面を、左に機能の名前とスイッチを 1 行ずつ並べた一覧、右に選んだ機能の詳細（状態・説明・ID・要る部品・既定・元の Issue・判定の Issue）を出す形にします。一覧の上の欄で、名前か ID で絞り込めます。部品が足りない機能は一覧の行に黄色の三角を付け、「改善中」の機能にだけ印を付けます。スマホでは一覧を先に出し、行を押すと詳細に移ります。",
+                "epic": "4rtofl/Gasho.Epic#659",
+                "id": "beta-screen-columns",
+                "judge": "4rtofl/Gasho.Epic#714",
+                "name": "一覧と詳細に分けた Beta 機能の画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "作業中の Activity を、エージェントが書いた工程の Stepper で出します。工程ごとに、その間に使ったツールの一覧を開いて閉じられます。On のあいだ、gasho-daemon がエージェントの決まりの文に短い段落を足し、工程を書く MCP の道具（set_steps）をつなぎます。「作業中は Activity だけを出し、完了したら AI Response だけを出す」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#702",
+                "id": "work-steps",
+                "judge": "4rtofl/Gasho.Epic#747",
+                "name": "作業中の流れを工程ごとに出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Anthropic 互換の API（自分のマシンで動かすモデルなど）への接続を、Claude Code のアカウントとして登録し、セッションを始めるときに、いつものアカウントと並べて選べます。登録と削除は、working server で gasho-daemon account add-api・gasho-daemon account remove のコマンドで行います。起動の画面とセッションのヘッダーには、登録した表示名とモデル名を出します。接続先の URL と API キーは working server の外に出しません。API 接続は既定のアカウントにできません。「セッションごとに Claude Code のアカウントを選ぶ」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#715",
+                "id": "api-accounts",
+                "judge": "4rtofl/Gasho.Epic#729",
+                "name": "API 接続を Claude Code のアカウントとして選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "自動処理の出来事に「レビューの依頼」を足します。PR にレビューを頼まれたとき（頼み直されたときも）に、gasho-daemon がセッションを起動して決めた文を送ります。だれへの依頼か（--reviewer、@me は gh でログインしている人）と、だれの PR か（--author）で絞れます。チームへの依頼では起動しません。自動処理に --chrome を付けると、起動するセッションに Claude in Chrome が付きます。サイドバーの「自動処理」に、出来事「レビューの依頼」と条件、Chrome つきかを出します。「GitHub の出来事で起動する自動処理」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#730",
+                "id": "review-request-automations",
+                "name": "レビューの依頼で起動する自動処理",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              }
+            ],
+            "features": [
+              {
+                "chosen": false,
+                "default": true,
+                "description": "設定 › サイドバーで、サイドバーの項目を並べ替えます。プラグインが足した項目を隠すと、「設定」の上の「その他のツール」から開けます。並びはどのブラウザでも同じです。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#768",
+                "id": "sidebar-items",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  }
+                ],
+                "name": "サイドバーの項目の並べ替えとその他のツール",
+                "on": true,
+                "requires": {
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "アカウントを機械ごとの 1 つの一覧にし、＋からプロバイダを選んで登録します。Claude Code・Codex・Antigravity・API 接続を同じ一覧に並べ、行の「…」から既定にする・ログアウト（API 接続は消す）ができます。Antigravity もアカウントを機械ごとに複数保存して既定を切り替えられ、API 接続は端末を開かずに名前・URL・モデル名・API キーを入れて登録できます。API キーは Gasho サーバーに残さず、working server にだけ置きます。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#777",
+                "id": "unified-accounts",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "have": "1.24.0",
+                    "machine": "<uuid-1>",
+                    "name": "ubuntu",
+                    "need": "1.89.0",
+                    "part": "daemon",
+                    "reason": "version"
+                  }
+                ],
+                "name": "機械ごとのアカウントの一覧と＋からの登録",
+                "on": true,
+                "requires": {
+                  "daemon": "1.89.0",
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "Claude Code のセッションの入力欄で、Effort のボタンの右にツールのボタンを出します。押すと、Ultracode と Fast をスイッチで切り替えられ、次に送るときに切り替わります。Fast は、そのセッションだけ出力を速くし、使用量のクレジットを使います。モデルが Sonnet か Haiku のときは Fast を出しません。Off のときは、今までどおり Effort のメニューの中で Ultracode を切り替えます。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#780",
+                "id": "prompt-tools",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  }
+                ],
+                "name": "入力欄のツールのボタン（Ultracode と Fast）",
+                "on": true,
+                "requires": {
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              }
+            ]
+          },
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [
+            {
+              "canLaunch": true,
+              "canReadAccountUsage": true,
+              "canReadUsage": true,
+              "connected": true,
+              "daemonVersion": "1.24.0",
+              "id": "<uuid-1>",
+              "lastSeen": "<time>",
+              "name": "ubuntu",
+              "sessions": [],
+              "sessionsSeq": 0
+            }
+          ],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "agentDefaults": {},
+            "defaultAgent": "claude",
+            "headings": [
+              {
+                "id": "in-progress",
+                "title": "進行中"
+              },
+              {
+                "id": "in-review",
+                "title": "レビュー待ち"
+              }
+            ],
+            "homeNotificationKinds": [
+              "done",
+              "permission",
+              "idle",
+              "error"
+            ],
+            "pluginApi": "1.30",
+            "releaseChannel": "beta",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {
+            "<uuid-1>": {
+              "usage": {
+                "at": 7,
+                "available": true,
+                "models": []
+              }
+            }
+          }
+        }
+      }
+    ],
+    "browser:older": [
+      {
+        "in": {
+          "beta": {
+            "channel": "beta",
+            "concluded": [
+              {
+                "description": "セッション画面を、1 回の指示とその最終回答を 1 ページにし、入力欄の上の縦線と一覧でめくる形にします。作業中に送った指示は届くまで入力欄に並べて取り消せ、確認は入力欄のカードで答えます。作業が終わると、gasho-daemon が Claude Code の Haiku で回答の見出しを作るので、プランの使用量を少し使います。",
+                "epic": "4rtofl/Gasho.Epic#312",
+                "id": "session-paging",
+                "judge": "4rtofl/Gasho.Epic#330",
+                "name": "やりとりを 1 件ずつめくるセッション画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "プラグインのページの上に「別ウィンドウで開く」を出します。押すと、そのページだけを、サイドバーの無いウィンドウで開きます。そのウィンドウからセッションなどを開くと、元の Gasho のウィンドウで開きます。",
+                "epic": "4rtofl/Gasho.Epic#316",
+                "id": "plugin-page-popout",
+                "judge": "4rtofl/Gasho.Epic#697",
+                "name": "プラグインのページを別ウィンドウで開く",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "めくる形のセッション画面で、/ で打ったスキルと Claude が使ったスキルを、紫の小さな枠の名前の札で出します。作業中はいま使っているスキルを、終わったページは使ったスキルを順に並べ、札を押すと説明・使った時刻・渡した引数・その間のツールの回数が出ます。「やりとりを 1 件ずつめくるセッション画面」も On のときだけ出ます。",
+                "epic": "4rtofl/Gasho.Epic#322",
+                "id": "skill-tags",
+                "judge": "4rtofl/Gasho.Epic#359",
+                "name": "使ったスキルを名前の札で出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "会話で添付した画像を、ファイル名の札の代わりに、発言の中に縮小した画像で出します。押すと、拡大・縮小して見られる画面が開きます。working server がオフラインのときや、画像を読めないときは、今までどおりファイル名の札を出します。",
+                "epic": "4rtofl/Gasho.Epic#328",
+                "id": "attachment-thumbnails",
+                "judge": "4rtofl/Gasho.Epic#347",
+                "name": "発言に添付した画像を縮小して出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "「設定」を押すと、サイドバーが設定の分類（表示・通知・Claude Code・Codex・サイドバー・プラグイン・バージョン）の一覧に変わり、選んだ分類の中身だけを右に出します。各分類の行に今の値を出し、上の欄で設定を探せます。中身の見出しの横に、このブラウザだけの設定か、どのブラウザでも同じ設定かを出します。プラグインの設定は、分類「プラグイン」にプラグインごとに並べます。",
+                "epic": "4rtofl/Gasho.Epic#320",
+                "id": "settings-sidebar",
+                "judge": "4rtofl/Gasho.Epic#483",
+                "name": "分類の一覧と中身に分けた設定画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "プラグインの画面を、タブ（入れているもの・探す・更新）とジャンルと検索欄で絞り込めるカードの格子にします。カードから「入れる」「更新」ができ、カードを押すと詳細が開いて、Gasho に頼む操作と working server ごとの状態を見て、更新・無効にする・外すができます。外したあと数秒は「元に戻す」で取り消せます。",
+                "epic": "4rtofl/Gasho.Epic#331",
+                "id": "plugins-card-grid",
+                "judge": "4rtofl/Gasho.Epic#484",
+                "name": "プラグインの画面をカードの格子と詳細にする",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッション画面の Claude の返答を、AI Response のカードで出します。縦の会話では 1 回のやりとりの返答を 1 枚のカードにまとめ、めくる形ではそのページの最終回答をカードにします。カードのヘッダーにモデル名と状態（生成中・完了など）を出し、返答のコピーと、最後のやりとりで生成中でないときは再生成のボタンを出します。",
+                "epic": "4rtofl/Gasho.Epic#361",
+                "id": "ai-response-cards",
+                "judge": "4rtofl/Gasho.Epic#456",
+                "name": "セッション画面の返答を AI Response のカードで出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して、決めた文を送ります。自動処理は、会話で頼んで gasho-daemon の CLI で作ります。サイドバーの「自動処理」で、一覧と起動の記録を見て、止められます。gasho-daemon が gh で GitHub を 1 分おきに読みます。",
+                "epic": "4rtofl/Gasho.Epic#251",
+                "id": "github-automations",
+                "name": "GitHub の出来事で起動する自動処理",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "カンバンの「プラグインを作る」の欄から、カンバン用のプラグインの置き場で起動したセッションを、Gasho のセッションとして一覧に出し、その会話と作業の状態を Gasho に届けます。欄に会話が出て、Claude の作業が終わるとボードを 1 回だけ描き直します。Off のときは、そのセッションが Gasho に出ないので、欄に会話が出ません。",
+                "epic": "4rtofl/Gasho.Epic#351",
+                "id": "kanban-plugin-chat",
+                "name": "カンバン用のプラグインを Claude と話しながら作る",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "ホームの通知のタイルの見出しに「すべて既読」を出します。押すと、ホームの一覧に出ている未読の通知をすべて既読にし、ほかのブラウザでも既読になります。設定でホームに出さない種類の通知は、未読のまま残ります。",
+                "epic": "4rtofl/Gasho.Epic#342",
+                "id": "notification-read-all",
+                "judge": "4rtofl/Gasho.Epic#447",
+                "name": "通知をまとめて既読にする",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "「リポジトリを clone」を、1 本の入力欄で、リポジトリ・置き場所・名前の順に選ぶ形にします。リポジトリは、working server の GitHub CLI（gh）で取った一覧から選ぶか、owner/name や URL を打ちます。置き場所は、登録したリポジトリのあるフォルダーから並びます。終わったら、そのフォルダーでセッションを始められます。",
+                "epic": "4rtofl/Gasho.Epic#335",
+                "id": "clone-palette",
+                "judge": "4rtofl/Gasho.Epic#485",
+                "name": "1 本の入力欄で順に選ぶ clone の画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "端末画面の一番上に、更新があるか・更新の途中か・すべて最新かを 1 文で出し、その下に Gasho サーバー・working server・ブラウザをカードで並べます。前のバージョンに戻す・名前を変更・登録を取り消すは各カードの「…」から行い、登録コードは各欄の見出しの右の「＋」から出します。文とコマンドは、失敗したときやつながらないときなど、手を入れるカードにだけ出します。",
+                "epic": "4rtofl/Gasho.Epic#337",
+                "id": "devices-cards",
+                "judge": "4rtofl/Gasho.Epic#555",
+                "name": "端末画面を全体の状態とカードで見せる",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッションを始めるときに、working server にログインした Claude Code のアカウントから 1 つを選べます。違うアカウントのセッションを並べて動かせ、フォークと開き直しも同じアカウントで始めます。選ばなければ、今までどおり既定のアカウントで始めます。アカウントを使っているセッションがあると、そのアカウントのログアウトの前に確かめます。",
+                "epic": "4rtofl/Gasho.Epic#498",
+                "id": "session-accounts",
+                "name": "セッションごとに Claude Code のアカウントを選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "gasho-daemon が、Codex のアカウントごとに app-server を分けて動かします。Codex のセッションを始めるときにアカウントを選べ、違うアカウントのセッションを並べて動かせます。既定のアカウントを替えても、動いているセッションの作業は止まりません。",
+                "epic": "4rtofl/Gasho.Epic#499",
+                "id": "codex-account-servers",
+                "judge": "4rtofl/Gasho.Epic#575",
+                "name": "Codex のセッションごとにアカウントを選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Claude Code と Codex の保存したアカウントごとに、プランの使用量と上限を読んで出します。アカウントの画面の各行と、起動の画面のアカウントの選択肢に使用率を出し、セッションのフッターには、そのセッションのアカウントの上限を出します。使用量は、画面を開いたときに、gasho-daemon が各アカウントの CLI で読みます。",
+                "epic": "4rtofl/Gasho.Epic#500",
+                "id": "account-usage",
+                "judge": "4rtofl/Gasho.Epic#581",
+                "name": "アカウントごとの使用量",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "セッション画面で、Claude が作業しているあいだは AI Response のカードを出さず、作業の流れを Activity として会話に直接並べます。Activity を閉じていても、実行中の作業と 1 つ前の作業が見えます。ターンが終わると Activity を消し、AI Response に回答だけを出します。エージェントが gasho-daemon session wait で待ちを知らせたターンは完了にせず、待っている内容を Activity の「いまの様子」に出します。",
+                "epic": "4rtofl/Gasho.Epic#548",
+                "id": "activity-while-working",
+                "judge": "4rtofl/Gasho.Epic#552",
+                "name": "作業中は Activity だけを出し、完了したら AI Response だけを出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Claude の本文に Markdown で書いた画像（手元のファイルと Web の画像）を、リンクでなく画像としてその場に出します。手元のファイルは、gasho-daemon からセッションのファイルとして読みます。Web の画像は、会話を開くだけで外のサーバーから読み込みます。読めないときは、今までどおり「画像：…」のリンクを出します。",
+                "epic": "4rtofl/Gasho.Epic#576",
+                "id": "reply-images",
+                "judge": "4rtofl/Gasho.Epic#580",
+                "name": "会話の本文の画像をその場に出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "エージェントが返答の文中に置いた gasho-ui のブロックを、Web ではグラフや Stat Card などの図で出し、Mobile と GPUI では題と表で出します。On のあいだ、gasho-daemon がエージェントの決まりの文に短い段落を足し、図の形を調べて確かめる MCP の道具（visual_guide・visual_check）をつなぎます。",
+                "epic": "4rtofl/Gasho.Epic#647",
+                "id": "reply-visuals",
+                "name": "返答の中の図",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Just Chat などプラグインの入力欄（MessageInput）で、モデルと effort（横のスライダー）を選べるようにし、Antigravity をチャットとして起動できるようにする",
+                "epic": "4rtofl/Gasho.Epic#649",
+                "id": "just-chat-pickers",
+                "judge": "4rtofl/Gasho.Epic#736",
+                "name": "プラグインの入力欄でモデルと effort を選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Beta 機能の画面を、左に機能の名前とスイッチを 1 行ずつ並べた一覧、右に選んだ機能の詳細（状態・説明・ID・要る部品・既定・元の Issue・判定の Issue）を出す形にします。一覧の上の欄で、名前か ID で絞り込めます。部品が足りない機能は一覧の行に黄色の三角を付け、「改善中」の機能にだけ印を付けます。スマホでは一覧を先に出し、行を押すと詳細に移ります。",
+                "epic": "4rtofl/Gasho.Epic#659",
+                "id": "beta-screen-columns",
+                "judge": "4rtofl/Gasho.Epic#714",
+                "name": "一覧と詳細に分けた Beta 機能の画面",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "作業中の Activity を、エージェントが書いた工程の Stepper で出します。工程ごとに、その間に使ったツールの一覧を開いて閉じられます。On のあいだ、gasho-daemon がエージェントの決まりの文に短い段落を足し、工程を書く MCP の道具（set_steps）をつなぎます。「作業中は Activity だけを出し、完了したら AI Response だけを出す」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#702",
+                "id": "work-steps",
+                "judge": "4rtofl/Gasho.Epic#747",
+                "name": "作業中の流れを工程ごとに出す",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "Anthropic 互換の API（自分のマシンで動かすモデルなど）への接続を、Claude Code のアカウントとして登録し、セッションを始めるときに、いつものアカウントと並べて選べます。登録と削除は、working server で gasho-daemon account add-api・gasho-daemon account remove のコマンドで行います。起動の画面とセッションのヘッダーには、登録した表示名とモデル名を出します。接続先の URL と API キーは working server の外に出しません。API 接続は既定のアカウントにできません。「セッションごとに Claude Code のアカウントを選ぶ」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#715",
+                "id": "api-accounts",
+                "judge": "4rtofl/Gasho.Epic#729",
+                "name": "API 接続を Claude Code のアカウントとして選ぶ",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              },
+              {
+                "description": "自動処理の出来事に「レビューの依頼」を足します。PR にレビューを頼まれたとき（頼み直されたときも）に、gasho-daemon がセッションを起動して決めた文を送ります。だれへの依頼か（--reviewer、@me は gh でログインしている人）と、だれの PR か（--author）で絞れます。チームへの依頼では起動しません。自動処理に --chrome を付けると、起動するセッションに Claude in Chrome が付きます。サイドバーの「自動処理」に、出来事「レビューの依頼」と条件、Chrome つきかを出します。「GitHub の出来事で起動する自動処理」も On のときだけ効きます。",
+                "epic": "4rtofl/Gasho.Epic#730",
+                "id": "review-request-automations",
+                "name": "レビューの依頼で起動する自動処理",
+                "reason": "2026-12-14 に一覧の機能をすべて正規版にすると決めた（4rtofl/Gasho.Epic#750）",
+                "result": "ga"
+              }
+            ],
+            "features": [
+              {
+                "chosen": false,
+                "default": true,
+                "description": "設定 › サイドバーで、サイドバーの項目を並べ替えます。プラグインが足した項目を隠すと、「設定」の上の「その他のツール」から開けます。並びはどのブラウザでも同じです。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#768",
+                "id": "sidebar-items",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  }
+                ],
+                "name": "サイドバーの項目の並べ替えとその他のツール",
+                "on": true,
+                "requires": {
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "アカウントを機械ごとの 1 つの一覧にし、＋からプロバイダを選んで登録します。Claude Code・Codex・Antigravity・API 接続を同じ一覧に並べ、行の「…」から既定にする・ログアウト（API 接続は消す）ができます。Antigravity もアカウントを機械ごとに複数保存して既定を切り替えられ、API 接続は端末を開かずに名前・URL・モデル名・API キーを入れて登録できます。API キーは Gasho サーバーに残さず、working server にだけ置きます。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#777",
+                "id": "unified-accounts",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  },
+                  {
+                    "have": "1.24.0",
+                    "machine": "<uuid-1>",
+                    "name": "ubuntu",
+                    "need": "1.89.0",
+                    "part": "daemon",
+                    "reason": "version"
+                  }
+                ],
+                "name": "機械ごとのアカウントの一覧と＋からの登録",
+                "on": true,
+                "requires": {
+                  "daemon": "1.89.0",
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              },
+              {
+                "chosen": false,
+                "default": true,
+                "description": "Claude Code のセッションの入力欄で、Effort のボタンの右にツールのボタンを出します。押すと、Ultracode と Fast をスイッチで切り替えられ、次に送るときに切り替わります。Fast は、そのセッションだけ出力を速くし、使用量のクレジットを使います。モデルが Sonnet か Haiku のときは Fast を出しません。Off のときは、今までどおり Effort のメニューの中で Ultracode を切り替えます。",
+                "enabled": false,
+                "epic": "4rtofl/Gasho.Epic#780",
+                "id": "prompt-tools",
+                "missing": [
+                  {
+                    "need": "1.89.0",
+                    "part": "web",
+                    "reason": "version"
+                  }
+                ],
+                "name": "入力欄のツールのボタン（Ultracode と Fast）",
+                "on": true,
+                "requires": {
+                  "web": "1.89.0"
+                },
+                "status": "trial"
+              }
+            ]
+          },
+          "catalog": {
+            "error": "Command failed: /bin/false release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-<temp>/download",
+            "plugins": [],
+            "repo": "4rtofl/GashoPlugins"
+          },
+          "events": [],
+          "heartbeat": true,
+          "machines": [
+            {
+              "canLaunch": true,
+              "canReadAccountUsage": true,
+              "canReadUsage": true,
+              "connected": true,
+              "daemonVersion": "1.24.0",
+              "id": "<uuid-1>",
+              "lastSeen": "<time>",
+              "name": "ubuntu",
+              "sessions": [],
+              "sessionsSeq": 0
+            }
+          ],
+          "memory": {},
+          "notifications": [],
+          "operations": [],
+          "pluginEvents": [],
+          "plugins": [],
+          "push": {
+            "publicKey": "<vapid-key-1>",
+            "subscriptions": []
+          },
+          "server": {
+            "agentDefaults": {},
+            "defaultAgent": "claude",
+            "headings": [
+              {
+                "id": "in-progress",
+                "title": "進行中"
+              },
+              {
+                "id": "in-review",
+                "title": "レビュー待ち"
+              }
+            ],
+            "homeNotificationKinds": [
+              "done",
+              "permission",
+              "idle",
+              "error"
+            ],
+            "pluginApi": "1.30",
+            "releaseChannel": "beta",
+            "update": {
+              "canUpdate": false,
+              "reason": "リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"
+            },
+            "version": "<hub-version>"
+          },
+          "type": "snapshot",
+          "usage": {}
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "reading": true
+          }
+        }
+      },
+      {
+        "in": {
+          "machine": "<uuid-1>",
+          "type": "machine.usage",
+          "usage": {
+            "usage": {
+              "at": 7,
+              "available": true,
+              "models": []
+            }
+          }
+        }
+      }
+    ],
+    "daemon:ubuntu": [
+      {
+        "out": {
+          "daemonVersion": "1.24.0",
+          "machineId": "<uuid-1>",
+          "token": "<machine-token:ubuntu>",
+          "type": "hello"
+        }
+      },
+      {
+        "in": {
+          "type": "welcome"
+        }
+      },
+      {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
+        "out": {
+          "canLaunch": true,
+          "canReadUsage": true,
+          "type": "capabilities"
+        }
+      },
+      {
+        "out": {
+          "canLaunch": true,
+          "canReadAccountUsage": true,
+          "canReadUsage": true,
+          "type": "capabilities"
+        }
+      },
+      {
+        "in": {
+          "account": "u2",
+          "agent": "claude",
+          "type": "usage.get"
+        }
+      },
+      {
+        "out": {
+          "account": "u2",
+          "agent": "claude",
+          "type": "usage",
+          "usage": {
+            "account": "u2",
+            "at": 5,
+            "available": true,
+            "fiveHour": {
+              "percent": 30
+            },
+            "models": []
+          }
+        }
+      },
+      {
+        "in": {
+          "agent": "codex",
+          "type": "usage.get"
+        }
+      },
+      {
+        "out": {
+          "agent": "codex",
+          "codex": {
+            "at": 6,
+            "primary": {
+              "minutes": 300,
+              "percent": 40
+            }
+          },
+          "type": "usage"
+        }
+      },
+      {
+        "in": {
+          "type": "usage.get"
+        }
+      },
+      {
+        "out": {
+          "type": "usage",
+          "usage": {
+            "at": 7,
+            "available": true,
+            "models": []
+          }
+        }
+      },
+      {
+        "in": {
+          "account": "x1",
+          "agent": "codex",
+          "type": "usage.get"
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "machine",
+            "name": "ubuntu"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "ubuntu",
+            "token": "<machine-token:ubuntu>"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 201
+        }
+      },
+      {
+        "req": {
+          "body": {
+            "code": "<pair-2>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-2>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-2>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "relay/accounts_relay_test.go:317",
+  "title": "the usage of each account is read and kept apart; the default account's goes to every browser"
+}

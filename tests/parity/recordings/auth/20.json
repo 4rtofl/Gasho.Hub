@@ -1,0 +1,100 @@
+{
+  "parties": {
+    "facts": [
+      {
+        "the cookie is <device id>.<token>": true
+      }
+    ],
+    "http": [
+      {
+        "req": {
+          "headers": {
+            "cookie": "a=1; b = 2; gasho_device=<uuid-1>.<browser-token:iPhone>"
+          },
+          "method": "GET",
+          "path": "/api/me"
+        },
+        "res": {
+          "body": {
+            "createdAt": "<time>",
+            "current": true,
+            "id": "<uuid-1>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 200
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=nodot"
+          },
+          "method": "GET",
+          "path": "/api/me"
+        },
+        "res": {
+          "body": {
+            "error": "this browser is not registered"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 401
+        }
+      },
+      {
+        "req": {
+          "headers": {
+            "cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>x"
+          },
+          "method": "GET",
+          "path": "/api/me"
+        },
+        "res": {
+          "body": {
+            "error": "this browser is not registered"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8"
+          },
+          "status": 401
+        }
+      }
+    ],
+    "setup": [
+      {
+        "req": {
+          "body": {
+            "code": "<pair-1>",
+            "kind": "browser",
+            "name": "iPhone"
+          },
+          "headers": {},
+          "method": "POST",
+          "path": "/api/pair"
+        },
+        "res": {
+          "body": {
+            "deviceId": "<uuid-1>",
+            "name": "iPhone"
+          },
+          "headers": {
+            "cache-control": "no-store",
+            "content-type": "application/json; charset=utf-8",
+            "set-cookie": "gasho_device=<uuid-1>.<browser-token:iPhone>; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000"
+          },
+          "status": 201
+        }
+      }
+    ]
+  },
+  "source": "auth.test.ts:20",
+  "title": "device cookie round trip"
+}

@@ -5,7 +5,7 @@
 // What the scenarios made from hub.test.ts share: its session, its setup (a working server "ubuntu" and a browser
 // "iPhone", registered in that order), and small waits.
 import type { Machine, Browser, Peer, Scene } from "./scenario.ts";
-import type { Hub } from "./hub.ts";
+import type { Hub, HubOptions } from "./hub.ts";
 
 /** The session of hub.test.ts. */
 export const session = {
@@ -18,8 +18,8 @@ export const session = {
   managed: true,
 };
 
-export async function setup(s: Scene): Promise<{ hub: Hub; m: Machine; b: Browser }> {
-  const hub = await s.hub();
+export async function setup(s: Scene, opts: HubOptions = {}): Promise<{ hub: Hub; m: Machine; b: Browser }> {
+  const hub = await s.hub(opts);
   const m = await s.machine(hub, "ubuntu");
   const b = await s.browser(hub, "iPhone");
   return { hub, m, b };
