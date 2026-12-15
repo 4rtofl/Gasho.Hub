@@ -35,6 +35,30 @@ go -C go build -trimpath -ldflags '-X github.com/4rtofl/Gasho.Hub/go/internal/ve
 node --test tests/parity/lib/*.test.ts   # 起動して /api/health が答え、止めると後が残らない
 ```
 
+性能の測定（4rtofl/Gasho.Epic#788。Go 版と C# 版を同じ負荷で比べる）は `tests/perf/` にあります。突き合わせの試験と同じく `tests/parity/lib/hub.ts` で起動し、`--a` と `--b` の 2 つのバイナリを、同じマシンで a、b、a、b…と交互に 5 回ずつ測ります。2 つは同じ版の文字列で起動します（`/api/health` と snapshot に版が入るので、違うと `run.ts` は測らずに止まる）。1 回ごとに新しく起動して、次の 12 を測ります。
+
+- `startMs`：`start` から `/api/health` が答えるまで
+- `idleRssKb`：作業サーバーとブラウザーがつながり、落ち着いたときのメモリ
+- `rttP50Ms`・`rttP99Ms`：ブラウザーの `transcript.get` が作業サーバーに届き、`transcript.page` が戻るまで（3000 回、中央値と 99 パーセンタイル）
+- `eventsPerSec`：作業サーバーの `hook` 2000 件を 10 のブラウザーへ配る量（1 秒あたり。9 のブラウザーは、負荷をかける側の 2 つの worker thread に置く）
+- `connectP99Ms`：100 のブラウザーが同時につなぎ、snapshot を受け取るまで（99 パーセンタイル）
+- `apiReqPerSec`：`/api/health` とブラウザーの `/api/me` を交互に 5000 回、10 ずつ並べて（1 秒あたり。2 つの worker thread から）
+- `bigP50Ms`：15 MB の `transcript.page` の往復（30 回の中央値）
+- `peakRssKb`：その回のいちばん大きいメモリ
+- `cpuMs`：最初の往復から最後の 15 MB までに、Gasho サーバーが使った CPU 時間（負荷の量は決まっているので、同じ仕事に要る CPU）
+- `binaryKb`・`tarballKb`：バイナリと、リリースの形（`scripts/pack.ts` と同じ）の tarball の大きさ
+
+各回には、測っているあいだの load average、ほかのプロセスが使っていた CPU（コアの数）、Linux では I/O を待っていた時間の割合（PSI）と、負荷をかける側（Node）の CPU と、いちばん忙しかった thread の event loop の使い方も残します。event loop が 90 % を超えた負荷は、その数が Gasho サーバーではなく負荷をかける側の限りかもしれないので、表に出します。Linux はメモリと CPU 時間を `/proc` から、macOS は `ps` から読みます（macOS にはいちばん大きいメモリが無いので、100 ms ごとに読んだうちのいちばん大きいもの）。
+
+```sh
+go -C go build -trimpath -ldflags '-s -w' -o bin/perf/gasho-hub ./cmd/gasho-hub   # リリースと同じ形
+node --test tests/perf/*.test.ts
+node tests/perf/run.ts --a go/bin/perf/gasho-hub --b <比べる gasho-hub> --a-label go --b-label csharp
+node tests/perf/compare.ts tests/perf/.out/<時刻>.json   # 表を出し直す
+```
+
+`run.ts` は結果を `tests/perf/.out/<時刻>.json`（`--out` で替えられる）に書き、`compare.ts` の表を出します。表は、2 つの中央値と 5 回の幅（いちばん小さい回〜大きい回）を並べ、片方のいちばん悪い回がもう片方のいちばん良い回より良いとき（幅が重ならないとき）だけ、揺れを越える差として印を付けます。比べる値は、ほかの重い処理を止めた同じマシンで測ったものを使います。CI（`perf.yml`）は、手で起動したときと測定を変えるプルリクエストで、linux-x64 と darwin-arm64 の runner で測って表を出しますが、runner は揺れが大きいので落としません。
+
 C# 版の gasho-hub（4rtofl/Gasho.Epic#788）は `csharp/` にあり、まだリリースに入れていません。ビルドと試験、決まり（フォルダーと名前空間、型の写し方、ほかの作業の受け持ち）は [csharp/README.md](../csharp/README.md) にあります。CI の `csharp` の job が、ビルド（警告はすべてエラー）と試験、linux-x64 の NativeAOT の publish（trim と AOT の警告が 0）、Go 版の hub.db を交互に開く確かめ、大きさと起動の時間の測定を流します。`darwin-arm64` の job も、C# 版に触れる PR では osx-arm64 の publish を流します（Go 版に触れない PR では、Go の手順を飛ばす）。
 
 ```sh

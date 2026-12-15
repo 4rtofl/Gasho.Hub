@@ -1,0 +1,65 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# The measurement of tests/perf (4rtofl/Gasho.Epic#788): two gasho-hubs measured in turn on the same runner, 5 runs
+# each, and compared. For now both are the Laravel Go one (go/), built as a release builds it, which shows how much one
+# and the same gasho-hub varies on a runner; the C# one is to be --b once it is built. A runner's numbers vary more than
+# a machine of one's own (darwin-arm64's are for reference), so the comparison is shown (the job's summary and the
+# perf-<machine> artifact), not checked. It runs by hand, and for a pull request that changes the measurement.
+name: Perf
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tests/perf/**
+      - tests/parity/lib/hub.ts
+      - tests/parity/lib/scenario.ts
+      - .github/workflows/perf.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf:
+    name: perf (${{ matrix.machine }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - machine: linux-x64
+            runner: ubuntu-latest
+          - machine: darwin-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/perf/*.test.ts
+      # No Go cache: only a push to main saves one (.github/actions/go-cache), and this never runs for one.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      # As a release builds it (scripts/native.ts): static, without the paths and the symbols.
+      - run: go -C go build -trimpath -ldflags '-s -w' -o bin/perf/gasho-hub ./cmd/gasho-hub
+        env:
+          CGO_ENABLED: "0"
+      - run: node tests/perf/run.ts --a go/bin/perf/gasho-hub --b go/bin/perf/gasho-hub --a-label go --b-label go --out tests/perf/.out/${{ matrix.machine }}.json
+      - run: node tests/perf/compare.ts tests/perf/.out/${{ matrix.machine }}.json >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-${{ matrix.machine }}
+          path: tests/perf/.out/
+          if-no-files-found: ignore
