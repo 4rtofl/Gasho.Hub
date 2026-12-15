@@ -46,6 +46,8 @@ export class Peer {
   private ignored: Set<string>;
   /** When it last received, sent or closed: what the Gasho server does about it may still be on its way. */
   lastMessageAt = Date.now();
+  /** Whether it connected (and was not refused): then it closes, and its close is recorded. */
+  wasOpen = false;
   readonly opened: Promise<"open" | number>;
   readonly closed: Promise<number>;
 
@@ -58,7 +60,10 @@ export class Peer {
     this.ignored = new Set(ignore);
     this.ws = new WebSocket(url, { headers, maxPayload: 64 * 1024 * 1024 });
     this.opened = new Promise((resolve) => {
-      this.ws.once("open", () => resolve("open"));
+      this.ws.once("open", () => {
+        this.wasOpen = true;
+        resolve("open");
+      });
       this.ws.once("unexpected-response", (_req, res) => {
         rec.add(name, { refused: res.statusCode });
         resolve(res.statusCode ?? 0);
@@ -138,6 +143,8 @@ export class Scene {
   readonly rec = new Recording();
   readonly hubs: Hub[] = [];
   private peers: Peer[] = [];
+  /** The process of the Gasho server each peer connected to, as it ran then (none for a peer of no Gasho server). */
+  private servers = new Map<Peer, { hub: Hub; pid: number | undefined }>();
   private literals: Record<string, string> = {};
   /** When the scenario last made an HTTP request or ran the command line. */
   private lastActionAt = 0;
@@ -245,6 +252,8 @@ export class Scene {
   async peer(name: string, url: string, headers: Record<string, string> = {}, ignore: string[] = []): Promise<Peer> {
     const p = new Peer(this.rec, name, url, headers, ignore);
     this.peers.push(p);
+    const hub = this.hubs.find((h) => url.startsWith(`${h.wsUrl}/`));
+    if (hub) this.servers.set(p, { hub, pid: hub.pid });
     await p.opened;
     return p;
   }
@@ -274,6 +283,26 @@ export class Scene {
       const wait = last + ms - Date.now();
       if (wait <= 0) return;
       await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+
+  /**
+   * Waits until each peer whose Gasho server has stopped since it connected (or was restarted) has closed. The process
+   * ends before the peer hears of it: a close it has not heard of yet would be missing from the recording.
+   */
+  async closedWithTheirServers(ms = WAIT_MS): Promise<void> {
+    const gone = this.peers.filter((p) => {
+      const server = this.servers.get(p);
+      return p.wasOpen && server !== undefined && server.hub.pid !== server.pid;
+    });
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<void>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`peers of a stopped Gasho server not closed in ${ms} ms`)), ms);
+    });
+    try {
+      await Promise.race([Promise.all(gone.map((p) => p.closed)), late]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -332,6 +361,7 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
   const scene = new Scene();
   try {
     await fn(scene);
+    await scene.closedWithTheirServers();
     await scene.settle();
     return scene.normalized();
   } catch (e) {

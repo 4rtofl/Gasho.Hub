@@ -118,6 +118,8 @@ scenario("hub.test.ts:246", "an offline machine revoked from the command line is
   const { hub, m, b } = await setup(s);
   // A working server that has connected once and is offline now.
   const d = await s.daemon(hub, m, { version: "0.1.0" });
+  // Closed once it has what its hello is sent, to the last (plugins): a close sent on the welcome may cut that short.
+  await d.next("plugins");
   d.close();
   await d.closed;
   const c = await s.client(hub, b);
