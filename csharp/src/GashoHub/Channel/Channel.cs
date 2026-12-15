@@ -6,7 +6,11 @@
 // Beta, the releases as they come out (the default), or Stable, the set of versions people raised to it in Gasho.Epic's
 // stable.json. The Gasho server keeps it, for every device alike, in hub.db's meta (release_channel).
 //
-// What /api/health answers (Parse, Get) is here already (4rtofl/Gasho.Hub#205); the rest is 4rtofl/Gasho.Hub#209's.
+// `gasho-hub install` run with GASHO_HUB_CHANNEL (as https://gasho.4rtofl.org/hub/stable/install.sh runs it) leaves
+// the channel in a file beside hub.db (PendingFile), which the Gasho server takes in as it starts (TakePending): the
+// installer does not open hub.db, which the version it takes over from may have open.
+//
+// A file that cannot be read or written throws as .NET throws (IOException and the like), where Go returns the error.
 
 namespace Gasho.Hub.Channel;
 
@@ -47,15 +51,73 @@ public static class channel
     public static Channel Get(db.DB ctx) => store.GetMeta(ctx, MetaKey) is { } v && Parse(v) is { } c ? c : Default;
 
     /// <summary>Keeps the channel in hub.db.</summary>
-    public static void Set(db.DB ctx, Channel c) => throw new NotImplementedException("4rtofl/Gasho.Hub#209");
+    public static void Set(db.DB ctx, Channel c)
+    {
+        if (Parse(c.Value ?? "") is null)
+        {
+            throw new GoError("チャネルは beta か stable です。");
+        }
+        store.SetMeta(ctx, MetaKey, c.Value!);
+    }
 
     /// <summary>Where `gasho-hub install` leaves the channel for the Gasho server of dbFile to take in.</summary>
-    public static string PendingFile(string dbFile) => throw new NotImplementedException("4rtofl/Gasho.Hub#209");
+    public static string PendingFile(string dbFile) => filepath.Join(filepath.Dir(dbFile), "hub-release-channel");
 
     /// <summary>Leaves c for the Gasho server of dbFile to take in as it starts.</summary>
-    public static void SetPending(string dbFile, Channel c) => throw new NotImplementedException("4rtofl/Gasho.Hub#209");
+    public static void SetPending(string dbFile, Channel c)
+    {
+        if (Parse(c.Value ?? "") is null)
+        {
+            throw new GoError("GASHO_HUB_CHANNEL は beta か stable です。");
+        }
+        string file = PendingFile(dbFile);
+        string dir = filepath.Dir(file);
+        // os.MkdirAll(dir, 0o755) and os.WriteFile(file, ..., 0o644).
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(dir);
+        }
+        else
+        {
+            Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+        }
+        using var stream = new FileStream(file, options);
+        stream.Write(System.Text.Encoding.UTF8.GetBytes(c.Value + "\n"));
+    }
 
     /// <summary>Keeps in hub.db the channel `gasho-hub install` left for dbFile's Gasho server, if it left one, and
-    /// removes the file; the channel it took, or null for none.</summary>
-    public static Channel? TakePending(db.DB ctx, string dbFile) => throw new NotImplementedException("4rtofl/Gasho.Hub#209");
+    /// removes the file; the channel it took, or null for none. A file that names no channel is removed all the same.
+    /// </summary>
+    public static Channel? TakePending(db.DB ctx, string dbFile)
+    {
+        string file = PendingFile(dbFile);
+        byte[] data;
+        try
+        {
+            data = File.ReadAllBytes(file);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        var c = Parse(strings.TrimSpace(System.Text.Encoding.UTF8.GetString(data)));
+        if (c is { } taken)
+        {
+            Set(ctx, taken);
+        }
+        try
+        {
+            File.Delete(file);
+        }
+        catch (DirectoryNotFoundException)
+        {
+        }
+        return c;
+    }
 }

@@ -12,10 +12,16 @@
 // that falls behind loses it: once what it has still to write is under terminalLowWater again, gasho-daemon is asked
 // to draw the terminal again from its screen (terminal.redraw), and the output up to that is dropped.
 //
-// go/internal/relay/terminal.go exports nothing; 4rtofl/Gasho.Hub#214 writes it.
+// go/internal/relay/terminal.go.
 
 namespace Gasho.Hub.Relay;
 
 public static partial class relay
 {
+    public sealed partial class Hub
+    {
+        /// <summary>Closes the terminals of plugins that can no longer open them (removed, disabled, or of a version
+        /// without the permission terminal).</summary>
+        internal void closeTerminalsNotAllowed() => throw new NotImplementedException("4rtofl/Gasho.Hub#214");
+    }
 }

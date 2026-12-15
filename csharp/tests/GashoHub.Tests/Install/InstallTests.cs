@@ -55,7 +55,7 @@ public sealed class InstallTests : IDisposable
         Assert.NotEqual("", m);
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#213")]
+    [Fact]
     public void TestHowItWasInstalledFromWhereItRuns()
     {
         var l = install.LayoutIn("/h/d");
