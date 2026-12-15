@@ -2,9 +2,10 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// The command gasho-hub, as go/cmd/gasho-hub. `start`, `version` and `check-db` are here already
-// (4rtofl/Gasho.Hub#205), and `pair`, `devices` and `revoke` (4rtofl/Gasho.Hub#210); the others (install, service,
-// plugin) and the updater's part of `start` are 4rtofl/Gasho.Hub#216's.
+// The command line of gasho-hub (go/cmd/gasho-hub/main.go): `start` (the default) serves; `version` and `check-db` are
+// what an update asks of a version before it switches to it; `pair`, `devices` and `revoke` register devices and take
+// them off; `plugin` adds, lists and removes the installed plugins (Plugin.cs). `install` and `service` put a release in
+// its folder and keep it running (package installer).
 
 namespace Gasho.Hub.Cmd;
 
@@ -12,10 +13,14 @@ using System.Runtime.InteropServices;
 using Gasho.Hub.App;
 using Gasho.Hub.Config;
 using Gasho.Hub.HubLog;
+using Gasho.Hub.Install;
+using Gasho.Hub.Installer;
+using Gasho.Hub.SelfUpdate;
 using Gasho.Hub.Serve;
+using Gasho.Hub.Service;
 using Gasho.Hub.Version;
 
-public static class main
+public static partial class main
 {
     const string usage = """
         usage:
@@ -50,6 +55,18 @@ public static class main
         {
             case "start":
                 return start();
+            case "install":
+                try
+                {
+                    return installer.Install([.. args[1..]], install.LayoutOf()).GetAwaiter().GetResult();
+                }
+                catch (GoError e)
+                {
+                    Console.Error.Write(e.Message + "\n");
+                    return 1;
+                }
+            case "service":
+                return serviceCommand(args[1..]);
             case "version":
                 Console.Out.Write(version.Version + "\n");
                 return 0;
@@ -71,16 +88,61 @@ public static class main
                     return 2;
                 }
                 return call(config.DBFile(), a => app.Revoke(a, args[1], Console.Out));
-            case "install" or "service" or "plugin":
-                throw new NotImplementedException("4rtofl/Gasho.Hub#216");
+            case "plugin":
+                return plugin(args[1..]);
             default:
                 Console.Error.Write(usage + "\n");
                 return 2;
         }
     }
 
+    /// <summary>service install|print|use.</summary>
+    static int serviceCommand(string[] args)
+    {
+        var l = install.LayoutOf();
+        var how = install.ThisInstall(l);
+        string sub = args.Length > 0 ? args[0] : "";
+        try
+        {
+            switch (sub)
+            {
+                case "install":
+                    installer.ServiceInstall(how, l);
+                    break;
+                case "print":
+                    Console.Out.Write(installer.ServicePrint(how, l));
+                    break;
+                case "use":
+                    installer.ServiceUse([.. args[1..]], l).GetAwaiter().GetResult();
+                    break;
+                default:
+                    throw new GoError(usage);
+            }
+        }
+        catch (GoError e)
+        {
+            Console.Error.Write(e.Message + "\n");
+            return 1;
+        }
+        return 0;
+    }
+
+    /// <summary>Serves until SIGINT or SIGTERM; a second one ends the process at once. As the service, a version on
+    /// trial first counts its start, or goes back to the version before (package selfupdate).</summary>
     static int start()
     {
+        var l = install.LayoutOf();
+        var how = install.ThisInstall(l);
+        bool asService = service.RunAsService();
+        if (how.Managed && asService && selfupdate.StartOnTrial(l, version.Version, hublog.Log, selfupdate.NowMs()) != "")
+        {
+            return selfupdate.UpdateExitCode;
+        }
+        var setup = new selfupdate.Setup { Install = how, Layout = l, Service = asService };
+        if (how.Managed && service.File(install.HomeDir()) is { } file)
+        {
+            setup.ServiceFile = file;
+        }
         config.Config cfg;
         try
         {
@@ -106,7 +168,7 @@ public static class main
         terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, onSignal);
         try
         {
-            serve.Start(stopping.Token, cfg).GetAwaiter().GetResult();
+            serve.Start(stopping.Token, cfg, setup).GetAwaiter().GetResult();
         }
         catch (GoError e)
         {

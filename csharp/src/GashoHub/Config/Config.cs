@@ -18,21 +18,26 @@ public static class config
     /// <summary>What `start` serves with.</summary>
     public record struct Config
     {
-        public string Host { get; set; }
+        /// <summary>A Config of Go's zero value: its strings empty, not null.</summary>
+        public Config()
+        {
+        }
+
+        public string Host { get; set; } = "";
 
         public int Port { get; set; }
 
         /// <summary>GASHO_ALLOW_NETS as it is written.</summary>
-        public string AllowNets { get; set; }
+        public string AllowNets { get; set; } = "";
 
         /// <summary>hub.db (GASHO_DB).</summary>
-        public string DBFile { get; set; }
+        public string DBFile { get; set; } = "";
 
         /// <summary>Holds the installed plugins, one folder (or link) each (GASHO_PLUGINS_DIR).</summary>
-        public string PluginsDir { get; set; }
+        public string PluginsDir { get; set; } = "";
 
         /// <summary>Holds the checked versions of the plugins, served from there (GASHO_PLUGIN_CACHE).</summary>
-        public string PluginCacheDir { get; set; }
+        public string PluginCacheDir { get; set; } = "";
 
         /// <summary>Which pages may use gasho-hub from a browser: gasho-web's port (GASHO_WEB_PORT) and the origins
         /// added (GASHO_HUB_ALLOW_ORIGINS), beside gasho-hub's own.</summary>
