@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // The command gasho-hub, as go/cmd/gasho-hub. `start`, `version` and `check-db` are here already
-// (4rtofl/Gasho.Hub#205); the others (install, service, pair, devices, revoke, plugin) and the updater's part of `start`
-// are 4rtofl/Gasho.Hub#216's.
+// (4rtofl/Gasho.Hub#205), and `pair`, `devices` and `revoke` (4rtofl/Gasho.Hub#210); the others (install, service,
+// plugin) and the updater's part of `start` are 4rtofl/Gasho.Hub#216's.
 
 namespace Gasho.Hub.Cmd;
 
@@ -60,7 +60,18 @@ public static class main
                     return 2;
                 }
                 return call(args[1], a => app.CheckDB(a, Console.Out));
-            case "install" or "service" or "pair" or "devices" or "revoke" or "plugin":
+            case "pair":
+                return call(config.DBFile(), a => app.Pair(a, Console.Out));
+            case "devices":
+                return call(config.DBFile(), a => app.Devices(a, Console.Out));
+            case "revoke":
+                if (args.Length < 2)
+                {
+                    Console.Error.Write(usage + "\n");
+                    return 2;
+                }
+                return call(config.DBFile(), a => app.Revoke(a, args[1], Console.Out));
+            case "install" or "service" or "plugin":
                 throw new NotImplementedException("4rtofl/Gasho.Hub#216");
             default:
                 Console.Error.Write(usage + "\n");
