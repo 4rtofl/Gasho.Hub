@@ -1,0 +1,847 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
+package relay
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
+	"github.com/4rtofl/Gasho.Hub/go/internal/store"
+)
+
+// ---- Senjus (the Beta feature senju, 4rtofl/Gasho.Epic#782, docs/senju.md) ----
+//
+// A gasho-senju connects on /ws/senju with its device's token (hello), and tells its state (status). A session's
+// screen tool goes gasho-daemon -> here (screen.request) -> gasho-senju, and its answer back (screen.result). The
+// Gasho server passes a command on only when the Senju's policy lets it go, or the person allowed it: what it takes as
+// the person's leave is what it recorded itself of the operations it relayed (answers to questions with `screen`,
+// screen.grant, screen.revoke), never what gasho-daemon says of its grants (SessionInfo.screenGrants). What it
+// recorded lasts while the gasho-daemon's connection does, until the session ends, or until the Senju stops.
+
+const (
+	senjuFeature = "senju"
+	// screenTimeout is how long a screen command waits for its Senju's answer.
+	screenTimeout = 30 * time.Second
+	maxScreens    = 16
+	maxNeedsHuman = 500
+	maxReason     = 2000
+)
+
+var (
+	senjuPolicies  = []string{"off", "ask", "view", "operate"}
+	senjuPlatforms = []string{"windows", "macos", "x11", "wayland"}
+	screenActions  = []string{"screenshot", "zoom", "click", "type_text", "key", "scroll", "move", "drag"}
+	screenLevels   = []string{"view", "operate"}
+	mouseButtons   = []string{"left", "right", "middle"}
+	refusalKinds   = []string{"stopped", "offline", "policy", "denied", "held", "needsHuman", "unsupported", "notAllowed", "failed"}
+)
+
+// senju is a registered Senju as the relay knows it.
+type senju struct {
+	id, name string
+	// lastSeen is when it last connected or went (Unix ms; 0: never).
+	lastSeen int64
+	// conn is its connection, once it said hello; nil while it is not connected.
+	conn *conn
+	// version and platform are as it said them in its hello (kept while it is not connected).
+	version, platform string
+	// told: it told its state (status) since it connected. Commands wait for it (refused as offline).
+	told       bool
+	stopped    bool
+	needsHuman string
+	screens    []any
+	// commands are the commands it can do; nil: all of them.
+	commands []any
+	policy   string
+	// operator is the session that may operate it now, as the person granted it.
+	operator *screenSession
+}
+
+// screenSession is a session of a working server.
+type screenSession struct{ machine, sessionID string }
+
+// screenGrantKey is a session's grant of a Senju (its level: view or operate).
+type screenGrantKey struct{ device, machine, sessionID string }
+
+// screenAllow is an answer "allow" to a question with `screen`: one command of that session, on that Senju, at that
+// level, which names the question (screen.request's permissionId).
+type screenAllow struct{ machine, sessionID, device, level string }
+
+// screenRequest is a screen command passed on to a Senju, waiting for its answer.
+type screenRequest struct {
+	seq     uint64
+	daemon  *conn
+	machine string
+	// requestID is the gasho-daemon's.
+	requestID string
+	device    string
+}
+
+// The fields of the commands and of their session that gasho-senju knows, with the version of gasho-senju that first
+// knew each. gasho-senju drops a command with a field it does not know: it is sent only the fields its version knows.
+// A field added later is written here with the version that brought it.
+var (
+	screenCommandFields = map[string]map[string]string{
+		"screenshot": {"screen": "0.0.0"},
+		"zoom":       {"screen": "0.0.0", "x": "0.0.0", "y": "0.0.0", "width": "0.0.0", "height": "0.0.0"},
+		"click": {"screen": "0.0.0", "x": "0.0.0", "y": "0.0.0", "button": "0.0.0", "count": "0.0.0",
+			"modifiers": "0.0.0", "screenshot": "0.0.0"},
+		"type_text": {"text": "0.0.0", "screenshot": "0.0.0"},
+		"key":       {"keys": "0.0.0", "count": "0.0.0", "screenshot": "0.0.0"},
+		"scroll": {"screen": "0.0.0", "x": "0.0.0", "y": "0.0.0", "dx": "0.0.0", "dy": "0.0.0", "modifiers": "0.0.0",
+			"screenshot": "0.0.0"},
+		"move": {"screen": "0.0.0", "x": "0.0.0", "y": "0.0.0", "screenshot": "0.0.0"},
+		"drag": {"screen": "0.0.0", "x": "0.0.0", "y": "0.0.0", "toX": "0.0.0", "toY": "0.0.0", "button": "0.0.0",
+			"modifiers": "0.0.0", "screenshot": "0.0.0"},
+	}
+	// screenCommandRequired are the fields a command must have.
+	screenCommandRequired = map[string][]string{
+		"zoom":      {"x", "y", "width", "height"},
+		"click":     {"x", "y"},
+		"type_text": {"text"},
+		"key":       {"keys"},
+		"scroll":    {"x", "y", "dx", "dy"},
+		"move":      {"x", "y"},
+		"drag":      {"x", "y", "toX", "toY"},
+	}
+	// screenSessionFields are those of ScreenSession that are not always there (machine and sessionId are).
+	screenSessionFields = map[string]string{"name": "0.0.0"}
+)
+
+// ---- whether the Senjus are taken ----
+
+// senjuEnabled: the Gasho server takes Senjus (their connections, browsers' senju, senju.policy.set) on the Beta
+// channel while the feature is On, whatever the versions of the screens and the gasho-daemons. Each screen shows them
+// as its own Beta features say; a gasho-daemon is told them only while the feature is enabled for it (senjuTold).
+func (h *Hub) senjuEnabled() bool {
+	f, ok := h.betaList.Find(senjuFeature)
+	if !ok || h.releaseChannel() != beta.ChannelBeta {
+		return false
+	}
+	if on, chosen := h.betaChoices[senjuFeature]; chosen {
+		return on
+	}
+	return f.Default
+}
+
+// senjuBetaChanged follows the Beta features (betaChanged): Senjus are taken or let go, and gasho-daemons told them
+// or not.
+func (h *Hub) senjuBetaChanged() {
+	on := h.senjuEnabled()
+	if on != h.senjuOn {
+		h.senjuOn = on
+		if on {
+			h.senjuLast = nil
+			h.broadcastSenju()
+		} else {
+			h.senjuOff()
+		}
+	}
+	forDaemons := on && slices.Contains(h.betaList.Enabled(h.betaSituation(nil)), senjuFeature)
+	for _, d := range h.daemonList() {
+		want := forDaemons && d.betaFeatures != nil
+		switch {
+		case want && !d.senjuTold:
+			d.senjuTold = true
+			h.send(d, h.senjuMessage())
+		case !want && d.senjuTold:
+			d.senjuTold = false
+			h.forgetScreenMachine(d.machine)
+		}
+	}
+}
+
+// senjuOff lets every Senju go (closed with CloseSenjuDisabled), and forgets every grant.
+func (h *Hub) senjuOff() {
+	for c := range h.senjuConns {
+		h.close(c, CloseSenjuDisabled, "the Beta feature senju is disabled")
+		delete(h.senjuConns, c)
+	}
+	for _, id := range h.senjuOrder {
+		s := h.senjus[id]
+		if s.conn != nil {
+			h.senjuGone(s)
+		}
+		s.operator = nil
+	}
+	h.failScreenRequests(func(*screenRequest) bool { return true }, "offline", "Beta 機能「Senju」が Off になりました。")
+	clear(h.screenGrants)
+	clear(h.screenAllows)
+}
+
+// ---- what the Senjus are ----
+
+// addSenju is a Senju known from now on.
+func (h *Hub) addSenju(d store.SenjuDevice) *senju {
+	s := &senju{id: d.ID, name: d.Name, policy: d.Policy, screens: []any{}}
+	if !slices.Contains(senjuPolicies, s.policy) {
+		s.policy = store.DefaultSenjuPolicy
+	}
+	if d.LastSeenAt != nil {
+		s.lastSeen = *d.LastSeenAt
+	}
+	h.senjus[d.ID] = s
+	h.senjuOrder = append(h.senjuOrder, d.ID)
+	return s
+}
+
+// senjuInfo is a Senju as gasho-daemons and browsers are told it (SenjuInfo).
+func (h *Hub) senjuInfo(s *senju) map[string]any {
+	info := obj("id", s.id, "name", s.name, "connected", s.conn != nil, "screens", s.screens, "policy", s.policy)
+	if s.lastSeen > 0 {
+		info["lastSeen"] = s.lastSeen
+	}
+	if s.version != "" {
+		info["version"] = s.version
+	}
+	if s.platform != "" {
+		info["platform"] = s.platform
+	}
+	if s.stopped {
+		info["stopped"] = true
+	}
+	if s.needsHuman != "" {
+		info["needsHuman"] = s.needsHuman
+	}
+	if s.commands != nil {
+		info["commands"] = s.commands
+	}
+	if s.operator != nil {
+		info["operator"] = h.screenSessionInfo(*s.operator, "")
+	}
+	return info
+}
+
+// screenSessionInfo is a session as ScreenSession names it, with the fields of version (of a gasho-senju; "": all).
+func (h *Hub) screenSessionInfo(x screenSession, version string) map[string]any {
+	out := map[string]any{"machine": x.machine, "sessionId": x.sessionID}
+	if name, ok := str(get(h.session(x.machine, x.sessionID), "name")); ok && name != "" && senjuKnows(version, screenSessionFields["name"]) {
+		out["name"] = name
+	}
+	return out
+}
+
+func (h *Hub) senjuList() []any {
+	out := make([]any, 0, len(h.senjuOrder))
+	for _, id := range h.senjuOrder {
+		out = append(out, h.senjuInfo(h.senjus[id]))
+	}
+	return out
+}
+
+func (h *Hub) senjuMessage() map[string]any {
+	return map[string]any{"type": "senju", "devices": h.senjuList()}
+}
+
+// senjuSnapshot is the snapshot's senju: absent while the Senjus are not taken.
+func (h *Hub) senjuSnapshot() any {
+	if !h.senjuOn {
+		return undefined
+	}
+	return h.senjuList()
+}
+
+// broadcastSenju tells the browsers, and the gasho-daemons told the Senjus, of the Senjus, when they changed.
+func (h *Hub) broadcastSenju() {
+	if !h.senjuOn {
+		return
+	}
+	text := encode(h.senjuMessage())
+	if slices.Equal(text, h.senjuLast) {
+		return
+	}
+	h.senjuLast = text
+	for _, c := range h.clients {
+		h.sendBytes(c, text)
+	}
+	for _, d := range h.daemonList() {
+		if d.senjuTold {
+			h.sendBytes(d, text)
+		}
+	}
+}
+
+// ---- gasho-senjus ----
+
+func (h *Hub) onSenjuMessage(c *conn, msg map[string]any) error {
+	if !h.senjuConns[c] {
+		return nil
+	}
+	t := strOr(msg["type"])
+	if t == "hello" {
+		return h.senjuHello(c, msg)
+	}
+	if c.senjuDevice == "" {
+		h.close(c, CloseInvalidCredentials, "hello first")
+		return nil
+	}
+	s := h.senjus[c.senjuDevice]
+	if s == nil || s.conn != c {
+		return nil
+	}
+	switch t {
+	case "status":
+		h.senjuStatus(s, msg)
+	case "screen.result":
+		rid, _ := str(get(msg, "requestId"))
+		r := h.screenRequests[rid]
+		if r == nil || r.device != s.id {
+			return nil
+		}
+		delete(h.screenRequests, rid)
+		h.send(r.daemon, screenResultMessage(r.requestID, screenResultOf(get(msg, "result"))))
+	}
+	return nil
+}
+
+func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
+	if !h.senjuOn {
+		h.close(c, CloseSenjuDisabled, "the Beta feature senju is disabled")
+		return nil
+	}
+	var device *store.Device
+	id, ok1 := str(msg["deviceId"])
+	token, ok2 := str(msg["token"])
+	if ok1 && ok2 {
+		var err error
+		if device, err = store.VerifyDevice(h.ctx, id, token, store.Senju); err != nil {
+			return err
+		}
+	}
+	if device == nil {
+		h.close(c, CloseInvalidCredentials, "invalid credentials")
+		return nil
+	}
+	s := h.senjus[device.ID]
+	if s == nil {
+		s = h.addSenju(store.SenjuDevice{ID: device.ID, Name: device.Name, Policy: store.DefaultSenjuPolicy})
+	}
+	if s.conn != nil && s.conn != c {
+		h.close(s.conn, CloseReplaced, "replaced by a new connection")
+		delete(h.senjuConns, s.conn)
+		h.senjuGone(s)
+	}
+	c.senjuDevice = device.ID
+	s.conn = c
+	s.name = device.Name
+	s.version = ""
+	if v := versionOf(get(msg, "senjuVersion")); beta.AtLeast(v, "0.0.0") {
+		s.version = v
+	}
+	s.platform = ""
+	if p, ok := str(get(msg, "platform")); ok && slices.Contains(senjuPlatforms, p) {
+		s.platform = p
+	}
+	s.lastSeen = now()
+	h.kept("devices", store.TouchDevice(h.ctx, device.ID, s.lastSeen))
+	h.send(c, map[string]any{"type": "welcome"})
+	h.broadcastSenju()
+	return nil
+}
+
+// senjuStatus takes a Senju's state. Once its stop switch is on, every grant of it is forgotten, and the commands it
+// was given are refused.
+func (h *Hub) senjuStatus(s *senju, msg map[string]any) {
+	stopped := isTrue(get(msg, "stopped"))
+	if stopped && (!s.stopped || !s.told) {
+		h.forgetScreenDevice(s.id)
+		h.failScreenRequests(func(r *screenRequest) bool { return r.device == s.id }, "stopped", stoppedReason)
+	}
+	s.told = true
+	s.stopped = stopped
+	s.needsHuman = ""
+	if n, ok := str(get(msg, "needsHuman")); ok {
+		s.needsHuman = jsSlice(jsTrim(n), maxNeedsHuman)
+	}
+	s.screens = screensOf(get(msg, "screens"))
+	s.commands = nil
+	if list, ok := array(get(msg, "commands")); ok {
+		s.commands = []any{}
+		for _, x := range list {
+			if a, ok := str(x); ok && slices.Contains(screenActions, a) && !slices.Contains(s.commands, x) {
+				s.commands = append(s.commands, a)
+			}
+		}
+	}
+	h.broadcastSenju()
+}
+
+// senjuGone is a Senju whose connection went: the commands it was given are refused.
+func (h *Hub) senjuGone(s *senju) {
+	s.conn = nil
+	s.told = false
+	s.stopped = false
+	s.needsHuman = ""
+	s.screens = []any{}
+	s.commands = nil
+	s.lastSeen = now()
+	h.kept("devices", store.TouchDevice(h.ctx, s.id, s.lastSeen))
+	h.failScreenRequests(func(r *screenRequest) bool { return r.device == s.id }, "offline", "Senju との接続が切れました。")
+}
+
+func (h *Hub) onSenjuClose(c *conn) error {
+	if !h.senjuConns[c] {
+		return nil
+	}
+	delete(h.senjuConns, c)
+	s := h.senjus[c.senjuDevice]
+	if s == nil || s.conn != c {
+		return nil
+	}
+	h.senjuGone(s)
+	h.broadcastSenju()
+	return nil
+}
+
+// senjuRevoked lets a Senju whose device was revoked go, with all that was recorded of it.
+func (h *Hub) senjuRevoked(id string) {
+	s := h.senjus[id]
+	if s == nil {
+		return
+	}
+	if s.conn != nil {
+		h.close(s.conn, CloseInvalidCredentials, "registration revoked")
+		delete(h.senjuConns, s.conn)
+		s.conn = nil
+	}
+	h.failScreenRequests(func(r *screenRequest) bool { return r.device == id }, "offline", "Senju の登録が外されました。")
+	h.forgetScreenDevice(id)
+	delete(h.senjus, id)
+	h.senjuOrder = slices.DeleteFunc(h.senjuOrder, func(x string) bool { return x == id })
+	h.broadcastSenju()
+}
+
+// senjuRenamed tells of a Senju renamed.
+func (h *Hub) senjuRenamed(id, name string) {
+	if s := h.senjus[id]; s != nil {
+		s.name = name
+		h.broadcastSenju()
+	}
+}
+
+// screensOf is the screens a Senju told, those that have what a screen must have.
+func screensOf(v any) []any {
+	out := []any{}
+	list, _ := array(v)
+	for _, x := range list {
+		if len(out) == maxScreens {
+			break
+		}
+		id, ok := str(get(x, "id"))
+		width, okW := safeInteger(get(x, "width"))
+		height, okH := safeInteger(get(x, "height"))
+		if !ok || id == "" || jsLen(id) > 100 || !okW || !okH || width < 1 || height < 1 || width > 100_000 || height > 100_000 {
+			continue
+		}
+		screen := map[string]any{"id": id, "width": width, "height": height}
+		if name, ok := str(get(x, "name")); ok && name != "" {
+			screen["name"] = jsSlice(name, 200)
+		}
+		if isTrue(get(x, "primary")) {
+			screen["primary"] = true
+		}
+		if scale, ok := finite(get(x, "scale")); ok && scale > 0 && scale <= 16 {
+			screen["scale"] = scale
+		}
+		out = append(out, screen)
+	}
+	return out
+}
+
+// senjuSetPolicy is a browser's senju.policy.set, answered with server.result once every browser and gasho-daemon was
+// told. Set "off", every grant of the Senju is forgotten.
+func (h *Hub) senjuSetPolicy(c *conn, rid any, msg map[string]any) error {
+	if !h.senjuOn {
+		h.serverResult(c, rid, failed("Beta 機能「Senju」が有効ではありません。"))
+		return nil
+	}
+	s := h.senjus[strOr(get(msg, "device"))]
+	if s == nil {
+		h.serverResult(c, rid, failed("この Senju は登録されていません。"))
+		return nil
+	}
+	policy, ok := str(get(msg, "policy"))
+	if !ok || !slices.Contains(senjuPolicies, policy) {
+		h.serverResult(c, rid, failed("端末の設定の指定が正しくありません（off・ask・view・operate のどれか）。"))
+		return nil
+	}
+	if err := store.SetSenjuPolicy(h.ctx, s.id, policy); err != nil {
+		h.serverResult(c, rid, failed("端末の設定を保存できませんでした。"))
+		return err
+	}
+	s.policy = policy
+	if policy == "off" {
+		h.forgetScreenDevice(s.id)
+	}
+	h.broadcastSenju()
+	h.serverResult(c, rid, succeeded())
+	return nil
+}
+
+// ---- the commands of the screen tools ----
+
+const (
+	stoppedReason = "Senju の止めるスイッチが入っています。人がスイッチを切るまで、画面は使えません。自分で試し直さず、人に知らせてください。"
+	offlineReason = "Senju がつながっていません。Senju の機械で gasho-senju が動いているかを、人に確かめてもらってください。"
+	policyReason  = "この Senju は、端末の設定で、セッションに使わせないようになっています。"
+	notAllowed    = "Gasho サーバーに、人がこの命令を許した記録がありません。もう一度、人に聞いてください。"
+	heldReason    = "ほかのセッションが、この Senju を操作しています。操作の許可をこのセッションに移すかを、人に聞いてください。"
+)
+
+func screenResultMessage(requestID string, result map[string]any) map[string]any {
+	return map[string]any{"type": "screen.result", "requestId": requestID, "result": result}
+}
+
+func refusal(kind, reason string) map[string]any {
+	return map[string]any{"refused": map[string]any{"kind": kind, "reason": reason}}
+}
+
+// screenLevelOf is the level a command needs.
+func screenLevelOf(action string) string {
+	if action == "screenshot" || action == "zoom" {
+		return "view"
+	}
+	return "operate"
+}
+
+// covers: a grant at level have lets a command that needs need go.
+func covers(have, need string) bool {
+	return have == "operate" || have == "view" && need == "view"
+}
+
+// onScreenRequest is a gasho-daemon's screen.request: checked, and passed on to its Senju, or refused.
+func (h *Hub) onScreenRequest(d *conn, machine string, msg map[string]any) {
+	if !d.senjuTold {
+		return
+	}
+	rid, ok := str(get(msg, "requestId"))
+	if !ok || rid == "" || jsLen(rid) > 100 {
+		return
+	}
+	refuse := func(kind, reason string) { h.send(d, screenResultMessage(rid, refusal(kind, reason))) }
+	sid, ok := str(get(msg, "sessionId"))
+	if !ok || sid == "" || jsLen(sid) > maxSessionID {
+		refuse("failed", "セッションの指定が正しくありません。")
+		return
+	}
+	cmd, _ := get(msg, "command").(map[string]any)
+	action := strOr(get(cmd, "type"))
+	if !slices.Contains(screenActions, action) {
+		refuse("unsupported", "命令の種類が正しくありません。")
+		return
+	}
+	s := h.senjus[strOr(get(msg, "device"))]
+	switch {
+	case s == nil:
+		refuse("offline", "この Senju は登録されていません。")
+		return
+	case s.conn == nil || !s.told:
+		refuse("offline", offlineReason)
+		return
+	case s.stopped:
+		refuse("stopped", stoppedReason)
+		return
+	case s.needsHuman != "":
+		refuse("needsHuman", "Senju は人の操作を待っています（"+s.needsHuman+"）。自分で試し直さず、人に知らせてください。")
+		return
+	case s.policy == "off":
+		refuse("policy", policyReason)
+		return
+	case s.commands != nil && !slices.Contains(s.commands, any(action)):
+		refuse("unsupported", "この Senju は、この命令（"+action+"）をできません。")
+		return
+	}
+	command, ok := senjuCommand(cmd, s.version)
+	if !ok {
+		refuse("unsupported", "命令を読めませんでした。欄の名前と値を確かめてください。")
+		return
+	}
+	if kind, reason := h.screenAllowed(machine, sid, s, screenLevelOf(action), get(msg, "permissionId")); kind != "" {
+		refuse(kind, reason)
+		return
+	}
+	hrid := newID()
+	r := &screenRequest{seq: h.nextSeq(), daemon: d, machine: machine, requestID: rid, device: s.id}
+	h.screenRequests[hrid] = r
+	h.after(screenTimeout, func() {
+		if h.screenRequests[hrid] == r {
+			delete(h.screenRequests, hrid)
+			h.send(d, screenResultMessage(rid, refusal("failed", "Senju から 30 秒のあいだ答えがありませんでした。")))
+		}
+	})
+	h.send(s.conn, map[string]any{
+		"type": "screen.request", "requestId": hrid,
+		"session": h.screenSessionInfo(screenSession{machine, sid}, s.version), "command": command,
+	})
+}
+
+// screenAllowed is why a command of a session that needs level may not go to the Senju ("" when it may): its policy
+// lets it go, a grant the person gave the session does, or the person's answer "allow" to the question it names
+// (permissionID), which is then spent. Operating once is refused while another session may operate the Senju.
+func (h *Hub) screenAllowed(machine, sid string, s *senju, level string, permissionID any) (string, string) {
+	pid, _ := str(permissionID)
+	allow := h.screenAllows[pid]
+	if allow != nil && (allow.machine != machine || allow.sessionID != sid || allow.device != s.id) {
+		allow = nil
+	}
+	switch {
+	case s.policy == "operate", s.policy == "view" && level == "view":
+	case covers(h.screenGrants[screenGrantKey{s.id, machine, sid}], level):
+	case allow != nil && covers(allow.level, level):
+		if level == "operate" && s.operator != nil && *s.operator != (screenSession{machine, sid}) {
+			return "held", heldReason
+		}
+	default:
+		return "notAllowed", notAllowed
+	}
+	if allow != nil {
+		delete(h.screenAllows, pid)
+	}
+	return "", ""
+}
+
+// senjuCommand is a command as a gasho-senju of version is sent it: the fields its version knows, each checked; false
+// when it cannot be read (a field of a wrong value, or one it must have missing).
+func senjuCommand(cmd map[string]any, version string) (map[string]any, bool) {
+	action := strOr(cmd["type"])
+	out := map[string]any{"type": action}
+	for field, since := range screenCommandFields[action] {
+		v, has := cmd[field]
+		if !has || !senjuKnows(version, since) {
+			continue
+		}
+		if !screenFieldOK(field, v) {
+			return nil, false
+		}
+		out[field] = v
+	}
+	for _, field := range screenCommandRequired[action] {
+		if _, has := out[field]; !has {
+			return nil, false
+		}
+	}
+	return out, true
+}
+
+// senjuKnows: a gasho-senju of version knows a field brought by since. One of no version ("") is sent every field
+// (the browsers' SenjuInfo); one that told no version it can be read as knows the first ones only.
+func senjuKnows(version, since string) bool {
+	if version == "" {
+		return true
+	}
+	return beta.AtLeast(version, since)
+}
+
+func screenFieldOK(field string, v any) bool {
+	between := func(lo, hi int64) bool {
+		n, ok := safeInteger(v)
+		return ok && n >= lo && n <= hi
+	}
+	text := func(most int) bool {
+		s, ok := str(v)
+		return ok && s != "" && jsLen(s) <= most
+	}
+	switch field {
+	case "screen", "modifiers":
+		return text(100)
+	case "keys":
+		return text(200)
+	case "text":
+		return text(10_000)
+	case "x", "y", "toX", "toY":
+		return between(0, 100_000)
+	case "width", "height":
+		return between(1, 100_000)
+	case "dx", "dy":
+		return between(-1000, 1000)
+	case "count":
+		return between(1, 100)
+	case "button":
+		return oneOf(v, mouseButtons)
+	case "screenshot":
+		return isBool(v)
+	}
+	return false
+}
+
+// screenResultOf is a Senju's answer as gasho-daemon is told it: only the fields it knows (it drops a message with a
+// field it does not know), each checked.
+func screenResultOf(v any) map[string]any {
+	out := map[string]any{}
+	if img := get(v, "image"); isObject(img) {
+		mime, okM := str(get(img, "mime"))
+		data, okD := str(get(img, "data"))
+		width, okW := safeInteger(get(img, "width"))
+		height, okH := safeInteger(get(img, "height"))
+		if okM && mime != "" && jsLen(mime) <= 100 && okD && okW && okH && width > 0 && height > 0 {
+			image := map[string]any{"mime": mime, "data": data, "width": width, "height": height}
+			if screen, ok := str(get(img, "screen")); ok && screen != "" && jsLen(screen) <= 100 {
+				image["screen"] = screen
+			}
+			out["image"] = image
+		}
+	}
+	if text, ok := str(get(v, "text")); ok {
+		out["text"] = text
+	}
+	if r := get(v, "refused"); isObject(r) {
+		kind := strOr(get(r, "kind"))
+		if !slices.Contains(refusalKinds, kind) {
+			kind = "failed"
+		}
+		reason := jsSlice(strOr(get(r, "reason")), maxReason)
+		if reason == "" {
+			reason = "Senju が命令を断りました。"
+		}
+		out["refused"] = map[string]any{"kind": kind, "reason": reason}
+	}
+	if len(out) == 0 {
+		return refusal("failed", "Senju の答えを読めませんでした。")
+	}
+	return out
+}
+
+// failScreenRequests refuses the commands waiting for a Senju that match, in the order they were passed on.
+func (h *Hub) failScreenRequests(match func(*screenRequest) bool, kind, reason string) {
+	var failing []*screenRequest
+	for rid, r := range h.screenRequests {
+		if match(r) {
+			delete(h.screenRequests, rid)
+			failing = append(failing, r)
+		}
+	}
+	slices.SortFunc(failing, func(a, b *screenRequest) int { return cmp.Compare(a.seq, b.seq) })
+	for _, r := range failing {
+		h.send(r.daemon, screenResultMessage(r.requestID, refusal(kind, reason)))
+	}
+}
+
+// ---- what the person allowed ----
+
+// recordScreenOperation records what a person's command relayed to a gasho-daemon told of the Senjus: an answer to a
+// question with `screen`, screen.grant, screen.revoke. Only for a gasho-daemon told the Senjus.
+func (h *Hub) recordScreenOperation(d *conn, machine string, cmd map[string]any) {
+	if !d.senjuTold {
+		return
+	}
+	sid := strOr(cmd["sessionId"])
+	switch strOr(cmd["type"]) {
+	case "permission.answer":
+		pid := strOr(cmd["permissionId"])
+		ask := get(h.permissionRequest(machine, sid, pid), "screen")
+		device, level := strOr(get(ask, "device")), strOr(get(ask, "level"))
+		if !isObject(ask) || h.senjus[device] == nil || !slices.Contains(screenLevels, level) {
+			return
+		}
+		switch strOr(cmd["decision"]) {
+		case "allow":
+			// With a holder, "allow" is not offered: only "always" moves the grant.
+			if !defined(get(ask, "holder")) {
+				h.screenAllows[pid] = &screenAllow{machine: machine, sessionID: sid, device: device, level: level}
+			}
+		case "always":
+			h.grantScreen(machine, sid, device, level)
+		case "deny":
+			delete(h.screenAllows, pid)
+		}
+	case "screen.grant":
+		h.grantScreen(machine, sid, strOr(cmd["device"]), strOr(cmd["level"]))
+	case "screen.revoke":
+		h.revokeScreen(machine, sid, strOr(cmd["device"]))
+	}
+}
+
+// grantScreen lets a session use a Senju at level for the rest of its life. Operating moves the grant from the session
+// that had it (the operator), which keeps viewing.
+func (h *Hub) grantScreen(machine, sid, device, level string) {
+	s := h.senjus[device]
+	if s == nil || s.stopped || s.policy == "off" || !slices.Contains(screenLevels, level) {
+		return
+	}
+	me := screenSession{machine, sid}
+	if level == "operate" && (s.operator == nil || *s.operator != me) {
+		if s.operator != nil {
+			before := screenGrantKey{device, s.operator.machine, s.operator.sessionID}
+			if h.screenGrants[before] == "operate" {
+				h.screenGrants[before] = "view"
+			}
+		}
+		s.operator = &me
+	}
+	key := screenGrantKey{device, machine, sid}
+	if !covers(h.screenGrants[key], level) {
+		h.screenGrants[key] = level
+	}
+	h.broadcastSenju()
+}
+
+// revokeScreen takes a session's grant of a Senju back, with the answers "allow" not spent yet.
+func (h *Hub) revokeScreen(machine, sid, device string) {
+	delete(h.screenGrants, screenGrantKey{device, machine, sid})
+	for pid, a := range h.screenAllows {
+		if a.machine == machine && a.sessionID == sid && a.device == device {
+			delete(h.screenAllows, pid)
+		}
+	}
+	if s := h.senjus[device]; s != nil && s.operator != nil && *s.operator == (screenSession{machine, sid}) {
+		s.operator = nil
+		h.broadcastSenju()
+	}
+}
+
+// forgetScreen forgets the grants, the answers "allow" and the operators that match.
+func (h *Hub) forgetScreen(match func(device, machine, sid string) bool) {
+	for k := range h.screenGrants {
+		if match(k.device, k.machine, k.sessionID) {
+			delete(h.screenGrants, k)
+		}
+	}
+	for pid, a := range h.screenAllows {
+		if match(a.device, a.machine, a.sessionID) {
+			delete(h.screenAllows, pid)
+		}
+	}
+	changed := false
+	for _, id := range h.senjuOrder {
+		s := h.senjus[id]
+		if s.operator != nil && match(id, s.operator.machine, s.operator.sessionID) {
+			s.operator = nil
+			changed = true
+		}
+	}
+	if changed {
+		h.broadcastSenju()
+	}
+}
+
+// forgetScreenDevice forgets all that was recorded of a Senju (it stopped, was set off, or revoked).
+func (h *Hub) forgetScreenDevice(device string) {
+	h.forgetScreen(func(d, _, _ string) bool { return d == device })
+}
+
+// forgetScreenMachine forgets all that was recorded of a working server's sessions, and the commands of its gasho-daemon
+// waiting for an answer: its connection went, or a new one said hello.
+func (h *Hub) forgetScreenMachine(machine string) {
+	if machine == "" {
+		return
+	}
+	h.forgetScreen(func(_, m, _ string) bool { return m == machine })
+	for rid, r := range h.screenRequests {
+		if r.machine == machine {
+			delete(h.screenRequests, rid)
+		}
+	}
+}
+
+// forgetEndedScreenSessions forgets what was recorded of the sessions a working server no longer has.
+func (h *Hub) forgetEndedScreenSessions(machine string) {
+	live := map[string]bool{}
+	for _, s := range h.sessions(machine) {
+		live[strOr(get(s, "sessionId"))] = true
+	}
+	h.forgetScreen(func(_, m, sid string) bool { return m == machine && !live[sid] })
+}

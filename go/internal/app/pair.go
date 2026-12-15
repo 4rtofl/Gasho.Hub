@@ -35,7 +35,8 @@ const (
 var pairLimiter = auth.NewRateLimiter(10, 10*60_000)
 
 // pair is POST /api/pair (server.ts of the TypeScript gasho-hub, web.rs of the Rust one): a browser or a working server
-// registers with a pairing code. A working server gets its token in the answer; a browser gets it as its cookie.
+// registers with a pairing code. A working server and a Senju get their token in the answer; a browser gets it as its
+// cookie.
 //
 // The cookie is Secure when the request came over HTTPS, as Laravel Go's kernel reads it of a proxy
 // (X-Forwarded-Proto; every proxy is trusted: Options). The limit on wrong codes is by the socket's address, whatever
@@ -62,7 +63,7 @@ func pair(r *web.Request) *web.Response {
 	kindName, _ := jsonString(fields["kind"])
 	kind, ok := store.ParseKind(kindName)
 	if !ok {
-		return Error(http.StatusBadRequest, "kind must be browser or machine")
+		return Error(http.StatusBadRequest, "kind must be browser, machine or senju")
 	}
 	name, res := cleanName(fields["name"])
 	if res != nil {
@@ -83,7 +84,8 @@ func pair(r *web.Request) *web.Response {
 	if err != nil {
 		return internalError(err)
 	}
-	if kind == store.Machine {
+	// A Senju connects with its token as a working server does.
+	if kind == store.Machine || kind == store.Senju {
 		return JSON(http.StatusCreated, struct {
 			DeviceID string `json:"deviceId"`
 			Name     string `json:"name"`

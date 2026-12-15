@@ -27,18 +27,20 @@ type Kind string
 const (
 	Browser Kind = "browser"
 	Machine Kind = "machine"
+	// Senju is gasho-senju, which shows a machine's screens to sessions (the Beta feature senju, docs/senju.md).
+	Senju Kind = "senju"
 )
 
 // ParseKind reads a kind; false for any other.
 func ParseKind(s string) (Kind, bool) {
 	switch Kind(s) {
-	case Browser, Machine:
+	case Browser, Machine, Senju:
 		return Kind(s), true
 	}
 	return "", false
 }
 
-// Device is a registered browser or working server.
+// Device is a registered browser, working server or Senju.
 type Device struct {
 	ID         string
 	Kind       Kind
@@ -183,6 +185,7 @@ func RevokeDevice(ctx context.Context, id string, now int64) (bool, error) {
 		"DELETE FROM worktree_names WHERE machine = ?",
 		"DELETE FROM worktree_headings WHERE machine = ?",
 		"DELETE FROM push_subscriptions WHERE device_id = ?",
+		"DELETE FROM senju_policies WHERE device_id = ?",
 	} {
 		if _, err := db.Exec(ctx, q, id); err != nil {
 			return false, err

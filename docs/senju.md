@@ -1,0 +1,106 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
+# Senju（protocol）
+
+Gasho.Senju（gasho-senju）は、デスクトップのある機械に常駐し、Gasho サーバーにつないで、その機械の画面を撮り、入力を送ります。セッションの画面の道具の命令は、gasho-daemon → Gasho サーバー → gasho-senju と進み、答えが同じ道を戻ります（4rtofl/Gasho.Epic#782、4rtofl/Gasho.Hub#246）。Beta 機能 `senju` です。
+
+型の正本は Gasho.Daemon の `protocol/schema/protocol.ts` の Senju の節（`// ---- Senju:` から）です。この文書と gasho-hub の実装（`go/internal/relay/senju.go`・`go/internal/store/senju.go`）と試験（`go/internal/relay/senju_test.go`）が、Gasho サーバーの中継の正です。gasho-senju と gasho-daemon は、ここに書いた道・close のコード・時間・記録を持つ間に合わせて作ります。
+
+## 端末の種類
+
+- `DeviceKind` に `senju` があります。gasho-senju は、working server と同じように、登録のコードで `POST /api/pair` に `{"code", "kind": "senju", "name"}` を送り、答えの `token` を受け取ります
+- 端末の一覧（`GET /api/devices`）に `kind: "senju"` で出ます。外すのも名前を変えるのも、ほかの端末と同じです。外すと、つながっている gasho-senju を 4001 で閉じ、その端末の設定と許可の記録を消します
+
+## 口
+
+- 道は `/ws/senju` です。`/ws/daemon` と同じく、Origin は見ません
+- gasho-senju は、つないだらまず `hello {deviceId, token, senjuVersion, platform}` を送ります。Gasho サーバーは `welcome` で答えます。gasho-senju は、続けて `status` を送ります
+- `status {stopped, needsHuman?, screens, commands?}` は、`welcome` のあとと、状態が変わるたびに送ります。`status` を受けるまでは、命令を `offline` で断ります
+- Gasho サーバーは、Senju の一覧を、アプリには `snapshot` の `senju` と `{type: "senju", devices}` で、gasho-daemon には `HubToDaemon` の `{type: "senju", devices}` で送ります。どれかの Senju が変わるたびに送り直します（同じ中身は送り直しません）
+
+### close のコード
+
+| コード | いつ | gasho-senju がすること |
+|---|---|---|
+| 4001 | `hello` の端末か token が違う。`hello` の前にほかのメッセージを送った。端末を外された | 登録し直すまでつながない |
+| 4002 | 同じ端末の別の接続に置き換えられた | つなぎ直さない（新しい接続が続く） |
+| 4003 | Beta 機能 `senju` が有効でない（下の「Beta 機能」）。使っている最中に Off にされたときも、このコードで閉じる | 長めに間を空けて、つなぎ直す |
+
+## 中継
+
+1. gasho-daemon が `DaemonToHub` の `screen.request {requestId, sessionId, device, command, permissionId?}` を送る
+2. Gasho サーバーが、次の順に確かめる。通らなければ、`HubToDaemon` の `screen.result {requestId, result: {refused: {kind, reason}}}` で答え、gasho-senju には送らない
+   1. 命令の種類が `ScreenAction` のどれでもない → `unsupported`
+   2. 端末が登録されていない、つながっていない、`status` をまだ受けていない → `offline`
+   3. 止めるスイッチが入っている（`stopped`）→ `stopped`
+   4. 人の操作を待っている（`needsHuman`）→ `needsHuman`
+   5. 端末の設定が `off` → `policy`
+   6. 端末ができる命令（`commands`）に無い → `unsupported`
+   7. 欄が読めない（値が違う、要る欄が無い）→ `unsupported`
+   8. 許可が無い（下の「許可の記録と確かめ」）→ `notAllowed` または `held`
+3. 通ったら、`HubToSenju` の `screen.request {requestId, session: {machine, sessionId, name?}, command}` にして、gasho-senju に送る。`requestId` は Gasho サーバーが新しく振る
+4. gasho-senju の `screen.result {requestId, result}` を、頼んだ gasho-daemon に `screen.result`（gasho-daemon の `requestId`）で返す
+5. 30 秒のあいだ答えが無いときは `failed` で答える。答えを待つあいだに Senju が切れたら `offline`、止まったら `stopped` で答える
+
+`screenshot`・`zoom` は「見る」（`view`）、ほかの命令は「操作する」（`operate`）の段が要ります。
+
+### 送る欄
+
+gasho-daemon と gasho-senju は、知らない欄の付いたメッセージを落とします。そこで Gasho サーバーは、相手が知る欄だけを送ります。
+
+- gasho-senju には、命令の欄のうち、`hello` の `senjuVersion` が知るものだけを送ります。欄ごとに、それを知る最初の版を `go/internal/relay/senju.go` の `screenCommandFields`・`screenSessionFields` に書きます。今はすべての欄が `0.0.0` からです。後で欄を足すときは、足した版をそこに書きます。gasho-daemon が送った、型に無い欄は落とします
+- gasho-daemon に返す `screen.result` の `result` は、型にある欄だけにします：`image`（`mime`・`data`・`width`・`height`・`screen`）、`text`、`refused`（`kind`・`reason`）。`refused.kind` が型に無いときは `failed` にします
+
+## 端末の設定
+
+- `SenjuPolicy`（`off`・`ask`・`view`・`operate`）を、端末ごとに hub.db の `senju_policies` に置きます。既定は `ask` です
+- アプリは `senju.policy.set {requestId, device, policy}` で変えます。Gasho サーバーは hub.db に残し、すべてのアプリと gasho-daemon に `senju` を送り直してから、`server.result` で答えます
+- `off` にすると、その端末の許可の記録を消します
+
+```sql
+CREATE TABLE senju_policies (device_id TEXT PRIMARY KEY, policy TEXT NOT NULL);
+```
+
+migration `2026_12_15_120000_senju_policies`（schema 12）が足します。足すだけの変更です。
+
+## 許可の記録と確かめ
+
+Gasho サーバーは、gasho-daemon の言う許可（`SessionInfo.screenGrants`）を根拠にしません。daemon の資格を盗まれても、画面を操作されないようにするためです。Gasho サーバーは、自分が中継した人の操作だけから記録し、それと端末の設定で確かめます。
+
+- 通すもの
+  - 端末の設定が `operate`：すべて。`view`：見る命令
+  - セッションの記録がその段を含む（`operate` は `view` を含む）
+  - `permissionId` が、人が allow と答えた問いで、そのセッション・その端末・その段を含む。1 回使うと消す
+- 記録するもの（アプリからの命令を gasho-daemon に中継するとき）
+  - `screen` のある問いへの `permission.answer`。Gasho サーバーは、問いの `screen`（端末と段）を、セッションの `permissionRequests` から読む
+    - `allow`：その問いの id で 1 回だけ。`screen.holder` があるとき（allow を出さない問い）は記録しない
+    - `always`：そのセッションのあいだ、その段
+    - `deny`：記録しない（まだ使っていない allow があれば消す）
+  - `screen.grant {sessionId, device, level}`：`always` と同じ
+  - `screen.revoke {sessionId, device}`：そのセッションのその端末の記録と、使っていない allow を消す
+- 操作の許可は、1 つの端末につき 1 つのセッションだけが持ちます（`SenjuInfo.operator`）
+  - `operate` の `always` か `screen.grant` で、ほかのセッションから移します。前のセッションの記録は `view` に下げます。移ったら `senju` を送り直します
+  - ほかのセッションが operator のとき、allow（1 回）の `operate` の命令は `held` で断ります
+- 記録を消すとき
+  - Senju が止まった（`status` の `stopped` が true になった）：その端末の記録をすべて消す。切れただけでは消さない
+  - 端末の設定を `off` にした、端末を外した：その端末の記録をすべて消す
+  - セッションが終わった（gasho-daemon の `sessions` から消えた）：そのセッションの記録を消す
+  - gasho-daemon の接続が切れた、`hello` でつなぎ直した：その working server の記録をすべて消す。記録は、その接続が続くあいだだけ持ちます。gasho-daemon は、つなぎ直したあと `notAllowed` を受けたら、自分の許可を消して人に聞き直します
+  - Beta 機能 `senju` が有効でなくなった：すべて消す
+- 記録は hub.db に置かず、メモリーだけに置きます。Gasho サーバーが起動し直すと消えます
+
+アプリからの `screen.grant`・`screen.revoke` は、`senju` を送った gasho-daemon（下の「Beta 機能」）にだけ中継します。ほかの gasho-daemon には中継せず、理由を `command.result` で返します。登録されていない端末も断ります。どちらも操作の記録（`Gasho:screen.grant`・`Gasho:screen.revoke`）に残します。
+
+## Beta 機能
+
+`go/internal/beta/features.json` の `senju`（`status: "trial"`・`default: true`・`requires: {"web": "1.91.0", "daemon": "1.91.0"}`）です。
+
+- Gasho サーバーが Senju を受けるのは、チャネルが Beta で、`senju` が On のときです。画面と gasho-daemon の版は見ません（Gasho.Mobile は `features` で `beta` を送らないので、画面ごとに決めると Senju が出ないため）。各画面は、自分の `beta` の `enabled` で、Senju を出すかを決めます
+  - 受けるもの：Senju の接続、アプリへの `snapshot` の `senju` と `senju`、`senju.policy.set`
+  - 受けないとき：Senju を 4003 で閉じ、`snapshot` に `senju` を入れず、`senju` を送らず、`senju.policy.set` を断る
+- gasho-daemon に `senju` を送るのは、その gasho-daemon に送る `beta` の `enabled` に `senju` があるときだけです。`screen.request` の中継と、`screen.grant`・`screen.revoke`・`permission.answer` の記録も、`senju` を送った gasho-daemon に限ります。ほかの gasho-daemon の `screen.request` は読み飛ばします
+- `requires.daemon` があるので、つながっているすべての gasho-daemon が 1.91.0 以上で `senju` を申告するまで、gasho-daemon には有効になりません
