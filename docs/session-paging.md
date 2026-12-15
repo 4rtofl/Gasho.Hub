@@ -58,12 +58,12 @@ interface TurnTitle {
 
 | どこ | フィールド | 意味 |
 |---|---|---|
-| `SessionInfo`（gasho-daemon → gasho-hub → ブラウザー） | `queuedInputs?: WaitingInput[]` | 待たせている入力。古い順。`pendingInputs` が数えるもののうち、名前の変更で gasho-daemon が打つ `/rename` を除いたもの。Gasho から起動したセッションだけが持ち、古い gasho-daemon は送らない。どこまで待たせるかは agent による（下の「agent ごとの違い」） |
+| `SessionInfo`（gasho-daemon → gasho-hub → ブラウザー） | `queuedInputs?: WaitingInput[]` | 待たせている入力。古い順。`pendingInputs` が数えるもののうち、名前の変更で gasho-daemon が打つ `/rename` を除いたもの。Gasho から起動したセッションだけが持ち、古い gasho-daemon は送らない（Codex と Antigravity のセッションでは、4rtofl/Gasho.Daemon#264 より前の gasho-daemon も送らない）。どこまで待たせるかは agent による（下の「agent ごとの違い」） |
 | `capabilities`（gasho-daemon → gasho-hub）と `MachineInfo` | `canCancelInput?: boolean` | `session.cancelInput` を受け付けるか |
 | `TranscriptEntry` | `queued?: boolean` | 作業中に送った文で、エージェントがその作業の途中で受け取ったもの（Claude Code の queued_command など）。新しいやりとりにならない |
 | `TranscriptEntry` | `stopBlocked?: boolean` | Stop の hook が Claude の終了を止め、Claude が続けた所（Claude Code が会話の記録に書く、本文が `Stop hook feedback:` で始まる isMeta の user の行。hook が exit 2 で止めても、`decision: "block"` で止めても書かれる）。`role: "system"`・`blocks: []` の entry に付く。ページは、この直前の Claude の発言も回答として全文で出す。中身が空なので、この項目を知らない画面は何も描かない。古い gasho-daemon は送らない（4rtofl/Gasho.Epic#469） |
 | `transcript.get`（ブラウザー → gasho-hub → gasho-daemon） | `turns?: boolean` | `true` で、ページに会話の全部のやりとりを付けてもらう。どの agent のセッションでも同じ |
-| `TranscriptPage`（`transcript.page`） | `turns?: TranscriptTurn[]` | 会話の全部のやりとり、古い順。`turns: true` で頼まれたときだけ付く |
+| `TranscriptPage`（`transcript.page`） | `turns?: TranscriptTurn[]` | 会話の全部のやりとり、古い順。`turns: true` で頼まれたときだけ付く。古い gasho-daemon は付けない（Codex と Antigravity のセッションでは、4rtofl/Gasho.Daemon#264 より前の gasho-daemon も付けない） |
 
 ## メッセージ
 
@@ -100,8 +100,8 @@ interface TurnTitle {
 形は同じで、中身が agent の作りで変わるのは次の所です。gasho-hub はどれも区別せずに流します。
 
 - 作業の終わり：Claude Code は Stop の hook で、Codex と Antigravity は gasho-daemon がその作業の終わりを受けたときに、見出しを作る
-- 見出し：Codex と Antigravity のやりとりも、Claude Code と同じく、回答の 1 行目の ✅・⏳・❓ か、Claude Code の Haiku で作る（`by` は `mark` か `haiku`）。Claude Code が無いマシンでは、印の無いやりとりに見出しが付かない
-- `queuedInputs`：Claude Code は、作業中に打ち込めない入力を待たせる。Codex は、作業中に送った入力をすべて待たせ、作業が終わってから新しい指示として送る（`next: true`）。Antigravity は作業中でも送れるので、待たせるのは、エージェントが起き上がるまでとモデルの切り替えのあいだに送ったものだけ。どれも、まだ送り始めていない入力は `session.cancelInput` で取り消せる
+- 見出し：Codex と Antigravity のやりとりも、Claude Code と同じく、回答の 1 行目の ✅・⏳・❓ か、Claude Code の既定のアカウントの Haiku で作る（`by` は `mark` か `haiku`）。Claude Code が無いマシンでは、印のある回答のやりとりにだけ見出しが付く
+- `queuedInputs`：Claude Code は、作業中に打ち込めない入力を待たせる。Codex は、作業中に送った入力をすべて待たせ、作業が終わってから新しい指示として送る（`next: true`）。Antigravity は作業中の入力を agy にそのまま送るので、待たせるのは、agy が作業していないあいだ（起き上がるまで・モデルの切り替えのあいだ）に送ったものだけ。そのうち最初のものが新しいやりとりを始め（`next: true`）、残りはそのやりとりに入る（`next: false`）。どれも、打ち込んだ（Codex と Antigravity では agent に送った）入力は `session.cancelInput` で取り消せず、error で答える
 - `queued`：Claude Code と Antigravity の、作業中に送って作業の途中で受け取った指示に付く。Codex は作業中に送った指示を作業のあとに送るので、付かない
 - `stopBlocked`：Claude Code の Stop の hook だけ
 
