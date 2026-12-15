@@ -44,6 +44,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.90.0" }
+    },
+    {
+      "id": "reactions",
+      "name": "Reactions",
+      "description": "自動処理を画面では Reactions と呼び、1 件ずつに名前と絵文字と会話を持たせます。サイドバーの「自動処理」の代わりに、上の項目と worktree の一覧のあいだに Reaction の絵文字を動いた順に並べます。「新しい Reaction」で名前と絵文字を決めて作ると、その Reaction の会話が開き、会話で頼むと出来事・条件・フォルダー・送る文が決まります。Reaction が動くと、起動したセッションの最後の返答をその会話に投稿し、見送ったときも理由を投稿します。▷ で今すぐ動かせます。Off のときは、今までどおりサイドバーの「自動処理」と自動処理の画面です。",
+      "epic": "4rtofl/Gasho.Epic#823",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.91.0", "daemon": "1.91.0" }
     }
   ],
   "concluded": [

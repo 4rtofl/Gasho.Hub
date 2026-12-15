@@ -293,7 +293,8 @@ var commandTypes = []string{
 	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
-	"account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs",
+	"account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs", "automation.create",
+	"automation.edit", "automation.remove", "automation.run", "automation.chat",
 }
 
 func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
@@ -691,6 +692,12 @@ func commandTimeout(t string) time.Duration {
 	switch t {
 	case "session.launch", "session.resume":
 		return launchTimeout
+	// A Reaction is made, run or has its conversation started again with a session gasho-daemon launches; removing
+	// one ends its conversation's session.
+	case "automation.create", "automation.run", "automation.chat":
+		return launchTimeout
+	case "automation.remove":
+		return removeTimeout
 	case "session.input":
 		return inputTimeout
 	case "session.interrupt", "session.stopTask":
@@ -1145,6 +1152,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old(automationsTooOld)
+	case "automation.create", "automation.edit", "automation.remove", "automation.run", "automation.chat":
+		if !known || truthy(mf("canReactions")) {
+			return ""
+		}
+		return old(reactionsTooOld)
 	case "session.history", "session.resume":
 		if !known || truthy(mf("canResume")) {
 			return ""

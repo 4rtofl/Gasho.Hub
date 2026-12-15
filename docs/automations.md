@@ -10,7 +10,9 @@ PR にレビューが付いた・CI が終わった・コメントが付いた�
 
 自動処理は Beta 機能 `github-automations`、出来事 `reviewRequest` と `chrome` は Beta 機能 `review-request-automations`（[beta-features.md](beta-features.md)）として足し、どちらも 2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。
 
-この文書と gasho-hub の実装（`go/internal/relay/automations.go`・`check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead`、`check_test.go` の `TestCommands`）が、gasho-hub の中継の正です。型は Gasho.Daemon の `protocol/schema/protocol.ts` にあり、Gasho.Web の `packages/protocol` は同じ形を写します。
+画面では、自動処理を「Reactions」（1 件ずつを「Reaction」）と呼びます（4rtofl/Gasho.Epic#823、4rtofl/Gasho.Hub#248）。Reaction は名前と任意の絵文字を持ち、Reaction ごとの会話（gasho-daemon が起動する Claude のセッション）で定義します。画面から作る・名前と絵文字を変える・消す・今すぐ動かす・会話を起動し直すメッセージと、起動の記録が足されたことを知らせるメッセージを足しました（下の「Reactions」）。改めたのは画面の言葉だけで、CLI（`gasho-daemon automation`）・スキル・protocol の型とメッセージの名前（`Automation`・`automation.*`）は変えていません。画面は Beta 機能 `reactions` で包みます（[beta-features.md](beta-features.md)）。gasho-hub は、機能が有効かにかかわらず、下のメッセージを中継します（Off の画面は送りません）。
+
+この文書と gasho-hub の実装（`go/internal/relay/automations.go`・`check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead`・`TestReactionsAreMadeChangedRemovedRunAndTheirRunsTold`、`check_test.go` の `TestCommands`・`TestEmoji`）が、gasho-hub の中継の正です。型は Gasho.Daemon の `protocol/schema/protocol.ts` にあり、Gasho.Web の `packages/protocol` は同じ形を写します。
 
 ## 型
 
@@ -35,10 +37,18 @@ interface Automation {
   id: string;
   /** 1〜80 文字。その working server の中で重ならない。 */
   name: string;
-  trigger: AutomationTrigger;
-  folder: AutomationFolder;
-  /** 送る文。{number}・{repo}・{branch}・{url}・{author}・{title} を出来事の値で埋める。 */
-  prompt: string;
+  /** 画面に出す絵文字 1 つ（32 文字まで）。無ければ、画面は名前の頭文字（2 語までの頭の字）を出す。 */
+  emoji?: string;
+  /** true なら作りかけ（画面の「新しい Reaction」で作り、出来事をまだ決めていない）。trigger・folder・prompt が無く、enabled は false。automation edit で出来事を決めると、無くなって有効になる。 */
+  draft?: true;
+  /** 作りかけのあいだは無い。 */
+  trigger?: AutomationTrigger;
+  /** 作りかけのあいだは無い。 */
+  folder?: AutomationFolder;
+  /** 送る文。{number}・{repo}・{branch}・{url}・{author}・{title} を出来事の値で埋める（▷ で動かしたときは空で埋める）。作りかけのあいだは無い。 */
+  prompt?: string;
+  /** その Reaction の会話のセッション（SessionInfo.automationId がこの id のもの）。automation.create で一緒に作る。無いもの（automation add で作ったもの）と、セッションが無くなったものは、画面が会話を開くときに automation.chat で起動する（そのとき変わる）。セッションが無くなっていても、残っていることがある。 */
+  chatSessionId?: string;
   /** false なら止めている。 */
   enabled: boolean;
   /** true なら、セッションを Claude in Chrome つきで起動する（session launch の --chrome と同じ）。無ければ付けない。 */
@@ -53,8 +63,9 @@ interface Automation {
 }
 
 interface AutomationEvent {
-  kind: "review" | "checks" | "comment" | "schedule" | "reviewRequest";
-  /** レビュー・コメントを付けた時刻、最後のチェックが終わった時刻、決まった時刻、レビューを頼んだ時刻。 */
+  /** manual は、画面の ▷（automation.run）で今すぐ動かしたもの。 */
+  kind: "review" | "checks" | "comment" | "schedule" | "reviewRequest" | "manual";
+  /** レビュー・コメントを付けた時刻、最後のチェックが終わった時刻、決まった時刻、レビューを頼んだ時刻、▷ を押した時刻。 */
   at: Int;
   repo?: string;
   /** PR の番号（コメントでは Issue の番号のこともある）。 */
@@ -88,11 +99,22 @@ interface AutomationRun {
   skipped?: "noWorktree" | "dailyLimit" | "launchFailed";
   /** 失敗の中身、worktree が無い理由。 */
   error?: string;
+  /** 起動したセッションの、送った文への最後の返答（4000 文字まで。超えた分は「…」で切る）。そのターンを終えたときに gasho-daemon が埋める。返答に文が無いとき、何も起動しなかったときは無い。 */
+  summary?: string;
+  /** 起動したセッションが送った文へのターンを終えた時刻（summary と一緒に埋める）。その前にセッションが終わったか消されたときは、その時刻（summary は無い）。動いているあいだは無い。 */
+  finishedAt?: Int;
+}
+
+interface SessionInfo {
+  /** Reaction の会話のセッションなら、その Reaction（Automation.id）。画面は、このセッションを Reactions に出し、ホームと worktree の一覧には出さない。休止して戻っても、automation.chat で起動し直しても残る。 */
+  automationId?: string;
 }
 
 interface MachineInfo {
   /** automation.set・automation.runs に答える gasho-daemon。 */
   canAutomations?: boolean;
+  /** automation.create・automation.edit・automation.remove・automation.run・automation.chat に答え、automationRun を送る gasho-daemon。 */
+  canReactions?: true;
   /** 自動処理の一覧（作った順）。gasho-daemon が送るまでは無い。 */
   automations?: Automation[];
 }
@@ -100,6 +122,10 @@ interface MachineInfo {
 interface CommandResult {
   /** automation.runs：記録。新しい順。 */
   automationRuns?: AutomationRun[];
+  /** automation.create：作った Reaction。 */
+  automationId?: string;
+  /** automation.create・automation.chat：その Reaction の会話のセッション。automation.run：起動したセッション。 */
+  sessionId?: string;
 }
 ```
 
@@ -122,6 +148,30 @@ gasho-hub は、受けた一覧を `MachineInfo.automations` に入れ、すべ�
 | `automation.runs` | `id`（無ければすべて）・`limit`（1〜500 の整数。無ければ 100） | 起動の記録を新しい順に返す（`automationRuns`）。読むだけなので、操作の記録に残さず、gasho-hub の更新を待つあいだも通す |
 
 gasho-daemon は、知らない `id` を断ります。
+
+### Reactions
+
+画面の Reactions（4rtofl/Gasho.Epic#823）が使うメッセージです。どれも `machine` を付けて送り、gasho-hub が持ち主の gasho-daemon に中継して、`command.result` で答えます。`canReactions` の無い gasho-daemon（古いもの）には送らず、「この working server の gasho-daemon は古いため、Reactions を扱えません。gasho-daemon を更新してください。」と答えます。中身が正しくないものは中継せずに、下の理由で答えます。
+
+| type | フィールド | 意味 |
+|---|---|---|
+| `automation.create` | `name`（1〜80 文字。空白だけ・制御文字は断る）・`emoji?`（絵文字 1 つ） | 作りかけの Reaction（`draft: true`）と、その会話のセッションを作る。セッションを起動できなければ、何も作らない。答えは `automationId` と `sessionId`。操作の記録は `[create] <名前> [emoji: <絵文字>]` |
+| `automation.edit` | `id`・`name?`・`emoji?`（絵文字 1 つ。`null` で外す） | 名前と絵文字を変える。無いものは変えない。出来事などの定義は変わらない。操作の記録は `[edit] <今の名前> (<id>) [name: <新しい名前>] [emoji: <絵文字>\|none]` |
+| `automation.remove` | `id` | Reaction を消し、会話のセッションを終了して Gasho から外す。起動の記録は残る。操作の記録は `[remove] <名前> (<id>)` |
+| `automation.run` | `id` | 今すぐ動かす（止めているものも）。出来事は `manual`（`at` だけ）で、送る文の `{number}` などは空で埋め、1 日の上限に数える。作りかけのものと、フォルダーが PR のブランチの worktree のものは断る。答えは起動したセッションの `sessionId`。起動しなかったときは記録に見送り（`skipped`）を残し、`ok: false` と理由で答える。操作の記録は `[run] <名前> (<id>)` |
+| `automation.chat` | `id` | その Reaction の会話のセッションを答える（`sessionId`）。無ければ（`gasho-daemon automation add` で作ったもの）起動し、無くなっていれば（gasho-daemon・working server の起動し直し）続きから起動し直して `chatSessionId` を変える。gasho-daemon は、これを受けずに会話のセッションを起動しない。操作の記録は `[chat] <名前> (<id>)` |
+
+- `id` は `automation.set` と同じく 1〜100 文字。正しくなければ「自動処理の指定が正しくありません。」
+- `name` が正しくなければ「名前は 1〜80 文字で入れてください。」。名前が working server の中で重なるかは、gasho-daemon が見る
+- `emoji` は、文字列で 1〜32 文字（UTF-16）、空白と制御文字を含まず、1 つの絵文字のまとまり（国旗の 2 文字、キーキャップ、または ZWJ でつないだ絵文字。それぞれに異体字セレクター・肌の色・タグが付いてよい。もとの字は ©・®・‼・⁉・U+2100〜U+2BFF・〰・〽・㊗・㊙・U+1F000〜U+1FAFF のもの。ゼロ幅の空白などの見えない字は断る）であること。正しくなければ「絵文字の指定が正しくありません。」。`automation.create` では `null` も `""` も断る（絵文字なしは、`emoji` を付けない）。`automation.edit` では `null` で外し、`""` は断る
+- `automation.create`・`automation.run`・`automation.chat` はセッションを起動するので、答えを 45 秒（`session.launch` と同じ）、`automation.remove` はセッションを終了するので 30 秒（`session.remove` と同じ）、`automation.edit` は 15 秒待つ
+- どれも人の操作で、gasho-hub の更新を待つあいだは断る（[staging.md](staging.md) の人の操作にも数える）
+
+#### gasho-daemon → gasho-hub → 画面
+
+- `capabilities` に `canReactions: true` を足す。gasho-hub は `MachineInfo.canReactions` として画面に渡す
+- `{ type: "automationRun", run: AutomationRun }`：起動の記録を足したとき（起動・見送り）と、あとから `summary`・`finishedAt` を埋めたときに送る。gasho-hub は記録を持たず、すべての画面に `{ type: "automationRun", machine: <working server の ID>, run }` を送る（`machine.memory` と同じ）。オブジェクトでないもの、`id` と `automationId`（どちらも 1〜100 文字）の無いものは送らない。`summary` が 4000 文字を超えていたら、4000 文字で切る。ほかはそのまま渡す。Beta 機能のフラグは見ない
+- 今の `automations`・`sessions`・`automation.runs` の答えは、今までどおり中身を変えずに渡すので、`emoji`・`draft`・`chatSessionId`・`automationId`・`summary`・`finishedAt` もそのまま届く
 
 ## gasho-daemon の動き
 
