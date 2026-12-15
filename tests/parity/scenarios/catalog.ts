@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Scenarios from 4rtofl/Gasho's apps/hub/test/catalog.test.ts (P in Gasho.Hub#4's list of scenes): plugins added,
-// updated and removed from the catalog of GashoPlugins, by browsers. The releases come from a fake gh (GASHO_GH_BIN), a
-// script that serves files from a folder of the scenario as `gh release download` would. Left out: 61, 91, 111, 173 and
-// 183 (R: readTgz, compareVersions and parseCatalog are unit tests of gasho-hub, go/). Of 242, what depends on the
-// clock (a read again a minute after a failure) is left to its unit tests too.
+// Scenarios from 4rtofl/Gasho.Legacy's apps/hub/test/catalog.test.ts (P in Gasho.Hub#4's list of scenes): plugins
+// added, updated and removed from the catalog of GashoPlugins, by browsers. The releases come from a fake gh
+// (GASHO_GH_BIN), a script that serves files from a folder of the scenario as `gh release download` would. Left out:
+// 61, 91, 111, 173 and 183 (R: readTgz, compareVersions and parseCatalog are unit tests of gasho-hub, go/). Of 242,
+// what depends on the clock (a read again a minute after a failure) is left to its unit tests too.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -98,10 +98,12 @@ async function setup(s: Scene, assets: Record<string, string | Buffer>, before?:
   for (const [name, data] of Object.entries(assets)) asset(name, data);
   const asked = path.join(hub.dir, "gh-asked");
   const gh = path.join(hub.dir, "gh");
-  // gh release download <release> --repo <repo> --pattern <file> --output <out>
+  // gh release download <release> --repo <repo> --pattern <file> --output <out>. Reading the catalog takes a while, as
+  // gh's does: a browser hears that it is being read (loading) before it is over, however fast the Gasho server tells it
+  // (an instant answer could be over before that, and the two be told as one).
   fs.writeFileSync(
     gh,
-    `#!/bin/sh\necho "$@" >> '${asked}'\nif [ -f '${store}'/"$3/$7" ]; then cp '${store}'/"$3/$7" "$9"; else echo 'release not found' >&2; exit 1; fi\n`,
+    `#!/bin/sh\necho "$@" >> '${asked}'\nif [ "$3" = catalog ]; then sleep 0.1; fi\nif [ -f '${store}'/"$3/$7" ]; then cp '${store}'/"$3/$7" "$9"; else echo 'release not found' >&2; exit 1; fi\n`,
     { mode: 0o755 },
   );
   Object.assign(hub.env, { GASHO_GH_BIN: gh, GASHO_PLUGIN_REPO: "o/plugins" });

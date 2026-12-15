@@ -227,7 +227,8 @@ public sealed class ServeTests : IDisposable
         }
     }
 
-    // apps/hub/test/service.test.ts:186 (4rtofl/Gasho 3cbef57): a port counts as in use while something listens on it.
+    // apps/hub/test/service.test.ts:186 (4rtofl/Gasho.Legacy 3cbef57): a port counts as in use while something
+    // listens on it.
     [Fact]
     public void TestAPortCountsAsInUseWhileSomethingListensOnIt()
     {
@@ -418,6 +419,51 @@ public sealed class ServeTests : IDisposable
                 return (r.MessageType, data.ToArray());
             }
         }
+    }
+
+    // A path with a % that starts no escape is answered as net/http answers a request it cannot read, before any
+    // handler: 400, "400 Bad Request" as plain text, and the connection closed. The query is not checked, as
+    // url.ParseRequestURI keeps it as it came.
+    [Fact]
+    public async Task TestAPathWithABrokenEscapeIsAnswered400BeforeAnyHandler()
+    {
+        int handled = 0;
+        await using var s = await TestServer.Start(context =>
+        {
+            Interlocked.Increment(ref handled);
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+            return Task.CompletedTask;
+        });
+        var url = new Uri(s.URL);
+        async Task<string> raw(string target, string headers = "")
+        {
+            using var tcp = new TcpClient();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            await tcp.ConnectAsync(url.Host, url.Port, cts.Token);
+            var stream = tcp.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET {target} HTTP/1.1\r\nHost: {url.Authority}\r\n{headers}\r\n"), cts.Token);
+            // Read until the server closes the connection.
+            using var all = new MemoryStream();
+            await stream.CopyToAsync(all, cts.Token);
+            return Encoding.ASCII.GetString(all.ToArray());
+        }
+        foreach (string target in (string[])["/media/x/%E0%A4%A?path=x", "/x%", "/x%4", "/x%zz/y", "/%G0", "/ws/client%"])
+        {
+            string res = await raw(target);
+            Assert.StartsWith("HTTP/1.1 400 Bad Request\r\n", res);
+            Assert.Contains("\r\nContent-Type: text/plain; charset=utf-8\r\n", res);
+            Assert.Contains("\r\nConnection: close\r\n", res);
+            Assert.DoesNotContain("X-Content-Type-Options", res);
+            Assert.EndsWith("\r\n\r\n400 Bad Request", res);
+        }
+        Assert.Equal(0, handled);
+        foreach (string target in (string[])["/x%41", "/%e0%a4%a8", "/x?q=%zz", "/x?%", "/"])
+        {
+            string res = await raw(target, "Connection: close\r\n");
+            Assert.True(res.StartsWith("HTTP/1.1 204 ", StringComparison.Ordinal), $"{target}: {res}");
+        }
+        Assert.Equal(5, handled);
     }
 
     // Messages of up to 16 MB (ws.MaxMessage), text and binary, go through the relay both ways; one byte more closes the

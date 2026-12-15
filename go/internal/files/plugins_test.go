@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// plugins.test.ts:119 (4rtofl/Gasho 3cbef57): a plugin's files, to registered browsers only, and nothing outside the
-// plugin's version.
+// plugins.test.ts:119 (4rtofl/Gasho.Legacy 3cbef57): a plugin's files, to registered browsers only, and nothing outside
+// the plugin's version.
 func TestAPluginsFilesGoToRegisteredBrowsersOnly(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "web.js")
 	if err := os.WriteFile(file, []byte("export default {}"), 0o644); err != nil {

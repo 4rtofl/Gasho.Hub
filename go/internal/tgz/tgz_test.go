@@ -80,7 +80,7 @@ func pax(records ...[2]string) []byte {
 
 var limits = Limits{MaxBytes: 1024 * 1024, MaxFiles: 50}
 
-// apps/hub/test/catalog.test.ts:61 (4rtofl/Gasho 3cbef57); src/tar.rs.
+// apps/hub/test/catalog.test.ts:61 (4rtofl/Gasho.Legacy 3cbef57); src/tar.rs.
 func TestReadReadsFilesAndFoldersAndRefusesLinksOddPathsAndArchivesOverTheLimits(t *testing.T) {
 	a, err := Read(tgzOf(t,
 		entry{"./", '5', nil},
@@ -150,7 +150,7 @@ func TestTheMessagesOfWhatIsRefused(t *testing.T) {
 	}
 }
 
-// apps/hub/test/catalog.test.ts:91 (4rtofl/Gasho 3cbef57): what tar makes of a dist folder. Skipped without tar.
+// apps/hub/test/catalog.test.ts:91 (4rtofl/Gasho.Legacy 3cbef57): what tar makes of a dist folder. Skipped without tar.
 func TestReadReadsWhatTarMakesOfADistFolder(t *testing.T) {
 	if _, err := exec.LookPath("tar"); err != nil {
 		t.Skip("no tar")

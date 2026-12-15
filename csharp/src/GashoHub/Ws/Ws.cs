@@ -138,7 +138,10 @@ public static class ws
                 {
                     return;
                 }
-                var conn = await websocket.Accept(context, Heartbeat);
+                if (await websocket.Accept(context, Heartbeat) is not { } conn)
+                {
+                    return;
+                }
                 try
                 {
                     conn.SetReadLimit(MaxMessage);

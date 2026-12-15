@@ -27,7 +27,8 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
 )
 
-// apps/hub/test/service.test.ts:186 (4rtofl/Gasho 3cbef57): a port counts as in use while something listens on it.
+// apps/hub/test/service.test.ts:186 (4rtofl/Gasho.Legacy 3cbef57): a port counts as in use while something
+// listens on it.
 func TestAPortCountsAsInUseWhileSomethingListensOnIt(t *testing.T) {
 	held, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -85,6 +85,8 @@ jobs:
         with:
           name: parity-go
           path: tests/parity/.out/
+          # .out is a hidden folder, which upload-artifact leaves out unless told.
+          include-hidden-files: true
           if-no-files-found: ignore
       - uses: ./.github/actions/go-cache
         with:
@@ -93,8 +95,10 @@ jobs:
   # The C# gasho-hub, played back against the recordings. It is built as a release is (NativeAOT: what trimming and AOT
   # change is found here too), by the npm script parity:build-csharp (scripts/parity-csharp.ts), into
   # csharp/bin/parity/gasho-hub, its version 1.0.0-dev as the Laravel Go one's above, with the list of Beta features of
-  # tests/parity/recordings/COMMIT. Without csharp/ or that script, it is skipped and succeeds; until the C# gasho-hub
-  # answers every scenario (4rtofl/Gasho.Hub#217), it may fail.
+  # tests/parity/recordings/COMMIT. Without csharp/ or that script, it is skipped and succeeds. The C# gasho-hub answers
+  # every scenario since 4rtofl/Gasho.Hub#217; it is still not a required check, so that a pull request that changes
+  # the Go one alone does not wait for the C# one to catch up (until it is decided to move to the C# one, after
+  # 4rtofl/Gasho.Hub#219).
   csharp:
     name: parity (csharp)
     runs-on: ubuntu-latest
@@ -135,20 +139,21 @@ jobs:
           global-json-file: global.json
       - if: steps.ready.outputs.run == 'true'
         run: npm run parity:build-csharp
-      # The path in full: tests/parity/lib/hub.test.ts checks that the Hub runs the program it was given, as it resolves
-      # it.
+      # A path from the checkout, as docs/development.md gives it: tests/parity/lib/hub.ts resolves it.
       - if: steps.ready.outputs.run == 'true'
         env:
-          PARITY_RECORD_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
-          PARITY_HUB_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
+          PARITY_RECORD_BIN: csharp/bin/parity/gasho-hub
+          PARITY_HUB_BIN: csharp/bin/parity/gasho-hub
         run: npm run parity:lib
       - if: steps.ready.outputs.run == 'true'
         env:
-          PARITY_HUB_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
+          PARITY_HUB_BIN: csharp/bin/parity/gasho-hub
         run: npm run parity:check
       - if: failure() && steps.ready.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: parity-csharp
           path: tests/parity/.out/
+          # .out is a hidden folder, which upload-artifact leaves out unless told.
+          include-hidden-files: true
           if-no-files-found: ignore

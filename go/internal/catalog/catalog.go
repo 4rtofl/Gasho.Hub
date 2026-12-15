@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Package catalog is the catalog of plugins: catalog.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57) and
+// Package catalog is the catalog of plugins: catalog.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57) and
 // src/catalog.rs of the Rust one. It is catalog.json of the release "catalog" of GashoPlugins (GASHO_PLUGIN_REPO),
 // read with gh (GASHO_GH_BIN), logged in on the Gasho server's machine.
 //

@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Scenarios from 4rtofl/Gasho's apps/hub/test/media.test.ts: images and videos Claude sent in a session, served to
-// browsers over HTTP (GET /media/…), read part by part from a fake gasho-daemon.
+// Scenarios from 4rtofl/Gasho.Legacy's apps/hub/test/media.test.ts: images and videos Claude sent in a session, served
+// to browsers over HTTP (GET /media/…), read part by part from a fake gasho-daemon.
 import { setup } from "../lib/fixtures.ts";
 import { type Peer, type Scene, scenario } from "../lib/scenario.ts";
 import type { Hub } from "../lib/hub.ts";

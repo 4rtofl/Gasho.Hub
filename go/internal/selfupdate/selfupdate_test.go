@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // The update and the trial (src/self_update/tests.rs of the Rust gasho-hub; self-update.test.ts and the launcher's
-// tests of the TypeScript gasho-hub, 4rtofl/Gasho 3cbef57). Versions are made up in a layout in a temporary folder: a
-// release is a script that answers `version` and `check-db`, and one to download is served by a small HTTP server
-// here.
+// tests of the TypeScript gasho-hub, 4rtofl/Gasho.Legacy 3cbef57). Versions are made up in a layout in a temporary
+// folder: a release is a script that answers `version` and `check-db`, and one to download is served by a small HTTP
+// server here.
 package selfupdate
 
 import (

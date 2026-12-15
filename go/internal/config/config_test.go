@@ -20,8 +20,8 @@ func TestEnvFilesReadAsNodeReadsThem(t *testing.T) {
 	}
 }
 
-// apps/hub/test/service.test.ts:162 (4rtofl/Gasho 3cbef57): hub.env is read into the environment, a value set in the
-// shell wins, and only a file that is there but unreadable is reported. The environment is a map here.
+// apps/hub/test/service.test.ts:162 (4rtofl/Gasho.Legacy 3cbef57): hub.env is read into the environment, a value set in
+// the shell wins, and only a file that is there but unreadable is reported. The environment is a map here.
 func TestHubEnvIsReadAValueSetInTheShellWinsAndOnlyAFileThereButUnreadableIsReported(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "hub.env")

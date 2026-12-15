@@ -25,7 +25,7 @@ func TestByteRange(t *testing.T) {
 		size   int64
 		want   r
 	}{
-		// apps/hub/test/media.test.ts:194 (4rtofl/Gasho 3cbef57): one range, several or one it does not understand
+		// apps/hub/test/media.test.ts:194 (4rtofl/Gasho.Legacy 3cbef57): one range, several or one it does not understand
 		// mean the whole file.
 		{"bytes=0-499", 1000, r{part, 0, 499}},
 		{"bytes=500-", 1000, r{part, 500, 999}},

@@ -102,7 +102,7 @@ func with(base, extra map[string]any) map[string]any {
 	return out
 }
 
-// apps/hub/test/catalog.test.ts:173 (4rtofl/Gasho 3cbef57).
+// apps/hub/test/catalog.test.ts:173 (4rtofl/Gasho.Legacy 3cbef57).
 func TestParseCatalogKeepsTheRightEntriesAndNamesTheOthers(t *testing.T) {
 	g := good()
 	p := parse(t, map[string]any{"plugins": []any{
@@ -133,7 +133,7 @@ func entryEqual(a, b Entry) bool {
 	return string(x) == string(y)
 }
 
-// apps/hub/test/catalog.test.ts:183 (4rtofl/Gasho 3cbef57).
+// apps/hub/test/catalog.test.ts:183 (4rtofl/Gasho.Legacy 3cbef57).
 func TestParseCatalogKeepsTheGenresInTheirOrderAndAPluginsGenreWhenItIsOfTheRightForm(t *testing.T) {
 	g := good()
 	p := parse(t, map[string]any{

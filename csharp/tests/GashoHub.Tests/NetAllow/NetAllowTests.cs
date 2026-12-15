@@ -74,7 +74,7 @@ public sealed class NetAllowTests
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     }
 
-    // apps/hub/test/auth.test.ts:39 (4rtofl/Gasho 3cbef57).
+    // apps/hub/test/auth.test.ts:39 (4rtofl/Gasho.Legacy 3cbef57).
     [Fact]
     public void TestAllowListLanByDefaultTailscaleOnRequestPublicAddressesRefused()
     {

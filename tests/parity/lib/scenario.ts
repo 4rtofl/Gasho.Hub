@@ -213,13 +213,18 @@ export class Scene {
 
   /**
    * A pairing code from the command line (`pair`), not recorded: a scenario's setup. The code and the sloppy ways of
-   * writing it that the Gasho server takes (lower case, spaces, no hyphen) become `<pair-N…>` in the recording.
+   * writing it that the Gasho server takes (lower case, spaces, no hyphen) become `<pair-N…>` in the recording. A code
+   * without a letter (one in about 50,000) is the same in lower case, so that its ways could not be told apart in the
+   * recording: another is asked for in its place, and the one not used expires.
    */
   code(hub: Hub): string {
-    const r = hub.cli(["pair"]);
-    const m = /registration code: (\S+)/.exec(r.stdout);
-    if (!m?.[1]) throw new Error(`pair printed no code: ${r.stdout}${r.stderr}`);
-    const code = m[1];
+    let code: string;
+    do {
+      const r = hub.cli(["pair"]);
+      const m = /registration code: (\S+)/.exec(r.stdout);
+      if (!m?.[1]) throw new Error(`pair printed no code: ${r.stdout}${r.stderr}`);
+      code = m[1];
+    } while (code.toLowerCase() === code);
     const n = ++this.codes;
     const bare = code.replace("-", "");
     this.secret(code, `<pair-${n}>`);
@@ -378,9 +383,9 @@ async function runOnce(fn: (s: Scene) => Promise<void>): Promise<Record<string, 
 }
 
 /**
- * A scenario made from one test (`source` is "<file>:<line>" of that test: one of 4rtofl/Gasho's apps/hub/test, or of
- * go/internal at the COMMIT the scenario was made with, e6c6433 or later), recorded as recordings/<file>/<line>.json
- * (the file without .test.ts or _test.go).
+ * A scenario made from one test (`source` is "<file>:<line>" of that test: one of 4rtofl/Gasho.Legacy's apps/hub/test,
+ * or of go/internal at the COMMIT the scenario was made with, e6c6433 or later), recorded as
+ * recordings/<file>/<line>.json (the file without .test.ts or _test.go).
  */
 export function scenario(source: string, title: string, fn: (s: Scene) => Promise<void>, opts: { timeout?: number } = {}): void {
   const [file = "", line = ""] = source.split(":");

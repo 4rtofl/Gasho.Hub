@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package plugins is the plugins installed on the Gasho server: plugins.ts and plugin-hub.ts of the TypeScript
-// gasho-hub (4rtofl/Gasho 3cbef57; docs/plugins.md), and src/plugins.rs, src/relay/plugins.rs and
+// gasho-hub (4rtofl/Gasho.Legacy 3cbef57; docs/plugins.md), and src/plugins.rs, src/relay/plugins.rs and
 // src/relay/hub_plugins.rs of the Rust one.
 //
 // Each plugin is a folder in the plugins folder (GASHO_PLUGINS_DIR), a copy (plugin add) or a link to a folder being
