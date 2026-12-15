@@ -129,6 +129,18 @@ func TestCommands(t *testing.T) {
 			t.Errorf("%s: %q", c, got)
 		}
 	}
+	if got := validateCommand(js(t, `{"type":"session.pin","sessionId":"s","pinned":false}`)); got != "" {
+		t.Error(got)
+	}
+	for wrong, want := range map[string]string{
+		`{"type":"session.pin","pinned":true}`:                   "セッションの指定が正しくありません。",
+		`{"type":"session.pin","sessionId":"s"}`:                 "固定の指定が正しくありません。",
+		`{"type":"session.pin","sessionId":"s","pinned":"true"}`: "固定の指定が正しくありません。",
+	} {
+		if got := validateCommand(js(t, wrong)); got != want {
+			t.Error(wrong, got)
+		}
+	}
 	// The Reactions (4rtofl/Gasho.Epic#823): a name of 1 to 80, one emoji or none, the id as automation.set has it. An
 	// edit takes emoji: null to take the emoji away; a new one is made without one by leaving it out.
 	const wrongID, wrongName, wrongEmoji = "自動処理の指定が正しくありません。", "名前は 1〜80 文字で入れてください。", "絵文字の指定が正しくありません。"

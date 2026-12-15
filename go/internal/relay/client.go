@@ -289,8 +289,8 @@ func succeeded() map[string]any { return map[string]any{"ok": true} }
 
 // commandTypes are the commands relayed to working servers.
 var commandTypes = []string{
-	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
-	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
+	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
+	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
 	"account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs", "automation.create",
@@ -930,6 +930,17 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		return jsSlice(s("path"), 300)
 	case "session.rename":
 		return jsTrim(s("name"))
+	case "session.pin":
+		pin := "[unpin]"
+		if isTrue(v("pinned")) {
+			pin = "[pin]"
+		}
+		session := h.session(machine, v("sessionId"))
+		name := pick(session, "name")
+		if name == "" {
+			name = pick(session, "title")
+		}
+		return join(name, pin)
 	case "session.fork":
 		agent := strOr(get(h.session(machine, v("sessionId")), "agent"))
 		return join(jsTrim(s("name")), h.sessionAccountSummary(machine, agent, cmd))
@@ -1115,6 +1126,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("Gasho の外で開いている会話を終了できません。gasho-daemon を更新してください。")
+	case "session.pin":
+		if !known || truthy(mf("canPinSessions")) {
+			return ""
+		}
+		return old("タブを固定できません。gasho-daemon を更新してください。")
 	case "session.cancelInput":
 		if !known || truthy(mf("canCancelInput")) {
 			return ""
