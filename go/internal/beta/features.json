@@ -1,5 +1,24 @@
 {
-  "features": [],
+  "features": [
+    {
+      "id": "sidebar-items",
+      "name": "サイドバーの項目の並べ替えとその他のツール",
+      "description": "設定 › サイドバーで、サイドバーの項目を並べ替えます。プラグインが足した項目を隠すと、「設定」の上の「その他のツール」から開けます。並びはどのブラウザでも同じです。",
+      "epic": "4rtofl/Gasho.Epic#768",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.89.0" }
+    },
+    {
+      "id": "unified-accounts",
+      "name": "機械ごとのアカウントの一覧と＋からの登録",
+      "description": "アカウントを機械ごとの 1 つの一覧にし、＋からプロバイダを選んで登録します。Claude Code・Codex・Antigravity・API 接続を同じ一覧に並べ、行の「…」から既定にする・ログアウト（API 接続は消す）ができます。Antigravity もアカウントを機械ごとに複数保存して既定を切り替えられ、API 接続は端末を開かずに名前・URL・モデル名・API キーを入れて登録できます。API キーは Gasho サーバーに残さず、working server にだけ置きます。",
+      "epic": "4rtofl/Gasho.Epic#777",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.89.0", "daemon": "1.89.0" }
+    }
+  ],
   "concluded": [
     {
       "id": "session-paging",

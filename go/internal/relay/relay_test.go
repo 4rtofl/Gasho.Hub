@@ -39,6 +39,8 @@ type hubT struct {
 	hub *relay.Hub
 	app *laravel.App
 	src relay.Sources
+	// dbFile is the file of hub.db.
+	dbFile string
 }
 
 func start(t *testing.T) *hubT {
@@ -50,7 +52,8 @@ func start(t *testing.T) *hubT {
 func startWith(t *testing.T, src relay.Sources) *hubT {
 	t.Helper()
 	dir := t.TempDir()
-	a, err := app.New(filepath.Join(dir, "hub.db"))
+	dbFile := filepath.Join(dir, "hub.db")
+	a, err := app.New(dbFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +68,7 @@ func startWith(t *testing.T, src relay.Sources) *hubT {
 	}
 	s := httptest.NewServer(serve.Handler(a, &ws.Relay{Serve: h.Serve}, &files.Files{WebPort: 7740}))
 	t.Cleanup(s.Close)
-	return &hubT{t, s.URL, ctx, h, a, src}
+	return &hubT{t, s.URL, ctx, h, a, src, dbFile}
 }
 
 // restart is the relay started again on the same hub.db, as when gasho-hub restarts; the one before stops. The list of

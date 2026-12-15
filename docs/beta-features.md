@@ -58,7 +58,11 @@ SPDX-License-Identifier: MPL-2.0
 
 一覧が正しくない（知らない項目・重なった ID・知らない値・形の違う版や Issue）と、試験（`TestTheListIsRightAndAnEmptyOneIsToldAsEmptyLists`）が落ち、gasho-hub は起動しません。
 
-今の一覧の `features` は空です。一覧にあった 23 の機能は、2026-12-14 にすべて正規版にすると決め（4rtofl/Gasho.Epic#750、4rtofl/Gasho.Hub#194）、`concluded` に `result: "ga"` で移しました。判定の Issue のある 18 の機能には `judge` を書いています。正規版になった機能は、チャネルや On/Off にかかわらず常に動き、画面と gasho-daemon はその ID を申告しません。機能ごとの protocol は、次の文書にあります。
+今の一覧の `features` には、`sidebar-items`（サイドバーの項目の並べ替えとその他のツール。4rtofl/Gasho.Epic#768、[sidebar-items.md](sidebar-items.md)）があります。画面（Web・GPUI）の機能で、`requires` は `web` だけです。gasho-hub は、チャネルや On/Off にかかわらず並びを保存して配り、機能が有効でない画面は読まずに今までのサイドバーを出します。
+
+`unified-accounts`（機械ごとのアカウントの一覧と＋からの登録。4rtofl/Gasho.Epic#777、[accounts.md](accounts.md#機械ごとのアカウントの一覧と＋からの登録)）もあります。画面と gasho-daemon の機能で、`requires` は `web` と `daemon` です。gasho-daemon は、機能が有効なときだけ `capabilities` で `canManageAntigravityAccounts`・`canPickAntigravityAccount`・`canAddApiAccount` を言い、gasho-hub は、それを言わない working server には Antigravity の `account.*`・Antigravity のセッションの `account`・`account.api.add` を送らずに断ります。
+
+一覧にあった 23 の機能は、2026-12-14 にすべて正規版にすると決め（4rtofl/Gasho.Epic#750、4rtofl/Gasho.Hub#194）、`concluded` に `result: "ga"` で移しました。判定の Issue のある 18 の機能には `judge` を書いています。正規版になった機能は、チャネルや On/Off にかかわらず常に動き、画面と gasho-daemon はその ID を申告しません。機能ごとの protocol は、次の文書にあります。
 
 | 機能 | 文書 |
 |---|---|

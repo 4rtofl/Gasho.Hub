@@ -21,7 +21,7 @@ type usageKey struct{ machine, agent, account string }
 func usageKeyOf(machine string, agent, account any) (usageKey, bool) {
 	k := usageKey{machine: machine, agent: "claude"}
 	if defined(agent) {
-		if !oneOf(agent, accountAgents) {
+		if !oneOf(agent, usageAgents) {
 			return k, false
 		}
 		k.agent = agent.(string)

@@ -180,8 +180,9 @@ func TestASessionWithAnAccountIsLaunchedOnlyOnAGashoDaemonThatCanPickIt(t *testi
 		return r["result"].(map[string]any)
 	}
 	agents := map[string]any{
-		"claude": map[string]any{"status": "available", "canLaunch": true},
-		"codex":  map[string]any{"status": "available", "canLaunch": true},
+		"claude":      map[string]any{"status": "available", "canLaunch": true},
+		"codex":       map[string]any{"status": "available", "canLaunch": true},
+		"antigravity": map[string]any{"status": "available", "canLaunch": true},
 	}
 	accounts := map[string]any{"claude": map[string]any{"accounts": []any{
 		map[string]any{"id": "home", "status": "available", "email": "a@example.com", "default": true},
@@ -265,10 +266,38 @@ func TestASessionWithAnAccountIsLaunchedOnlyOnAGashoDaemonThatCanPickIt(t *testi
 		t.Fatalf("fork: %v", fork)
 	}
 
-	// The account of an agent that has none to choose (Antigravity) is refused.
-	browser.send(map[string]any{"type": "session.launch", "requestId": "k", "machine": machine, "cwd": "/home/rg", "agent": "antigravity", "account": "home"})
-	if r := result("k"); r["error"] != "Antigravity のセッションでは、アカウントを選べません。" {
-		t.Fatalf("antigravity: %v", r)
+	// Antigravity's sessions need canPickAntigravityAccount (4rtofl/Gasho.Epic#777): a launch, and a fork of a session
+	// of Antigravity.
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{
+		map[string]any{"sessionId": "s1", "cwd": "/home/rg", "status": "idle"},
+		map[string]any{"sessionId": "x1", "cwd": "/home/rg", "status": "idle", "agent": "codex"},
+		map[string]any{"sessionId": "g1", "cwd": "/home/rg", "status": "idle", "agent": "antigravity"},
+	}})
+	browser.next("machine")
+	for id, cmd := range map[string]map[string]any{
+		"k1": {"type": "session.launch", "cwd": "/home/rg", "agent": "antigravity", "account": "home"},
+		"k2": {"type": "session.fork", "sessionId": "g1", "account": "home"},
+	} {
+		cmd["requestId"], cmd["machine"] = id, machine
+		browser.send(cmd)
+		if r := result(id); r["error"] != "この working server では、Antigravity のセッションのアカウントを選べません。gasho-daemon を更新してください。" {
+			t.Fatalf("antigravity %s: %v", cmd["type"], r)
+		}
+	}
+	if m := capabilities(map[string]any{"canPickAccount": true, "canPickCodexAccount": true, "canPickAntigravityAccount": true}); m["canPickAntigravityAccount"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+	browser.send(map[string]any{"type": "session.launch", "requestId": "k3", "machine": machine, "cwd": "/home/rg", "agent": "antigravity", "account": "g2"})
+	if e := browser.next("event")["event"].(map[string]any); !strings.Contains(e["summary"].(string), "[antigravity] [account: g2]") {
+		t.Fatalf("audit: %v", e)
+	}
+	if launch := daemon.next("session.launch"); launch["account"] != "g2" || launch["agent"] != "antigravity" {
+		t.Fatalf("launch: %v", launch)
+	}
+	browser.send(map[string]any{"type": "session.fork", "requestId": "k4", "machine": machine, "sessionId": "g1", "account": "g2"})
+	browser.next("event")
+	if fork := daemon.next("session.fork"); fork["account"] != "g2" {
+		t.Fatalf("fork: %v", fork)
 	}
 
 	// A logout goes with force, and the sessions that keep one without it reach the browser.
