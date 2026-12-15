@@ -1693,6 +1693,43 @@ func TestTheMessagesOfTheSessionPagingAreRelayed(t *testing.T) {
 	browser.notSent("transcript.turn")
 }
 
+// The Beta feature session-tab-pin (docs/session-tab-pin.md): a session's pinned reaches the browsers as gasho-daemon
+// tells it, and pinning is relayed to a gasho-daemon that says it can, and recorded with the session's name.
+func TestPinningASessionIsRelayed(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.90.0")
+	session := map[string]any{"sessionId": "s1", "cwd": "/x", "status": "idle", "managed": true, "name": "指示", "pinned": true}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session}})
+	if got := browser.next("machine")["machine"].(map[string]any); got["sessions"].([]any)[0].(map[string]any)["pinned"] != true {
+		t.Fatalf("pinned reaches the browser: %v", got)
+	}
+
+	// An older gasho-daemon, which does not say it can, is not sent it: it would not answer.
+	pin := map[string]any{"type": "session.pin", "requestId": "a", "machine": machine, "sessionId": "s1", "pinned": false}
+	browser.send(pin)
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、タブを固定できません。gasho-daemon を更新してください。" {
+		t.Fatalf("older: %v", r)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canPinSessions": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canPinSessions"] != true {
+		t.Fatalf("capabilities: %v", m)
+	}
+	pin["requestId"] = "b"
+	browser.send(pin)
+	event := browser.next("event")["event"].(map[string]any)
+	if event["event"] != "Gasho:session.pin" || !strings.HasPrefix(event["summary"].(string), "指示 [unpin] (by ") {
+		t.Fatalf("audit: %v", event)
+	}
+	relayed := daemon.next("session.pin")
+	if relayed["pinned"] != false || relayed["sessionId"] != "s1" || relayed["requestId"] == "b" {
+		t.Fatalf("relayed: %v", relayed)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": true}})
+	if r := browser.next("command.result"); r["requestId"] != "b" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("result: %v", r)
+	}
+}
+
 // The clone palette (docs/clone-palette.md): the repositories a working server's gh can clone are asked
 // of a gasho-daemon that says it can, and not of an older one; the list is not recorded as an operation.
 func TestTheRepositoriesGhCanCloneAreAskedOfTheWorkingServer(t *testing.T) {
