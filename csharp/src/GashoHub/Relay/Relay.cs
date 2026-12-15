@@ -53,15 +53,64 @@ public static partial class relay
     /// pinged as often (ws.Relay.Heartbeat).</summary>
     internal static readonly TimeSpan heartbeat = TimeSpan.FromSeconds(30);
 
+    internal static readonly TimeSpan requestTimeout = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan launchTimeout = TimeSpan.FromSeconds(45);
+    internal static readonly TimeSpan inputTimeout = TimeSpan.FromSeconds(150);
+    internal static readonly TimeSpan forkTimeout = TimeSpan.FromSeconds(90);
+    internal static readonly TimeSpan renameTimeout = TimeSpan.FromSeconds(45);
+    internal static readonly TimeSpan removeTimeout = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan worktreeRemoveTimeout = TimeSpan.FromSeconds(150);
+    internal static readonly TimeSpan cloneTimeout = TimeSpan.FromSeconds(630);
+    internal static readonly TimeSpan stopTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>gasho-daemon reads up to 3 pages of repositories, each in 20 seconds at most (repo.cloneable).</summary>
+    internal static readonly TimeSpan cloneableTimeout = TimeSpan.FromSeconds(65);
+
+    // gasho-daemon waits up to 10 seconds for the URL of a login, 30 for a login to finish with the code given, 60 for a
+    // change of the default account (Codex's app-server is started again), and 15 for the rest.
+    internal static readonly TimeSpan accountTimeout = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan loginCodeTimeout = TimeSpan.FromSeconds(40);
+    internal static readonly TimeSpan defaultAccountTimeout = TimeSpan.FromSeconds(70);
+
     /// <summary>How long a read of a working server's plan usage is waited for.</summary>
     public static readonly TimeSpan UsageWait = TimeSpan.FromSeconds(100);
+
+    /// <summary>How long a page said to be on screen is taken to be, without hearing from it.</summary>
+    internal const long presenceTTL = 60_000;
 
     /// <summary>How many of the latest events a browser is given as it connects (snapshot.events), and so how many
     /// hooks of tools are kept (toolHooks).</summary>
     internal const int recentEvents = 200;
 
+    internal const string defaultAgentKey = "default_agent";
+
+    // Claude Code's defaults; those of an agent that lists its models are agentDefaultKeys.
+    internal const string defaultEffortKey = "default_effort";
+    internal const string defaultModelKey = "default_model";
+
+    /// <summary>Holds the kinds of notification the screens show on their home, as a JSON array; absent: all.</summary>
+    internal const string homeKindsKey = "home_notification_kinds";
+
+    /// <summary>Why an answer to a question that Claude Code now asks in the terminal is refused.</summary>
+    internal const string unanswerable = "この質問は Gasho から答えられなくなりました。端末で答えてください。";
+
+    internal const string filesTooOld = "この working server の gasho-daemon は古いため、ファイルを扱えません。gasho-daemon を 0.11.0 以上に更新してください。";
+
     /// <summary>Why commands are held while the Gasho server updates itself.</summary>
     public const string Updating = "Gasho サーバーを更新しています。起動し直したら、もう一度試してください。";
+
+    /// <summary>Where the defaults of an agent that lists its models (AgentDefault) are kept in meta, by agent and field.
+    /// </summary>
+    internal static readonly Dictionary<string, Dictionary<string, string>> agentDefaultKeys = new(StringComparer.Ordinal)
+    {
+        ["codex"] = new(StringComparer.Ordinal) { ["model"] = "default_model_codex", ["effort"] = "default_effort_codex" },
+        ["antigravity"] = new(StringComparer.Ordinal) { ["model"] = "default_model_antigravity", ["effort"] = "default_effort_antigravity" },
+    };
+
+    // The versions of gasho-daemon that first did these.
+    internal static readonly long[] sessionActionsSince = [0, 9];
+    internal static readonly long[] folderActionsSince = [0, 10];
+    internal static readonly long[] filesSince = [0, 11];
 
     /// <summary>Why a Gasho server run from a clone of its repository cannot be updated from Gasho
     /// (self_update::repo_info of the Rust gasho-hub; package selfupdate says it too).</summary>
@@ -169,6 +218,9 @@ public static partial class relay
 
         /// <summary>Why commands wait (the Gasho server updates itself), or "".</summary>
         internal string holding = "";
+
+        /// <summary>Counts the timers set (usage.go's generations of a read).</summary>
+        internal ulong timers;
 
         List<outgoing> outbox = [];
         long inFlight;

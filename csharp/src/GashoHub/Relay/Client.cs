@@ -15,6 +15,26 @@ using Gasho.Hub.Store;
 
 public static partial class relay
 {
+    internal const string noAnswer = "working server から応答がありません。";
+
+    /// <summary>How long a command waits for its working server's result.</summary>
+    internal static TimeSpan commandTimeout(string t) => t switch
+    {
+        "session.launch" or "session.resume" => launchTimeout,
+        "session.input" => inputTimeout,
+        "session.interrupt" or "session.stopTask" => stopTimeout,
+        "session.rename" => renameTimeout,
+        "session.fork" => forkTimeout,
+        "session.remove" or "session.end" => removeTimeout,
+        "repo.clone" => cloneTimeout,
+        "repo.cloneable" => cloneableTimeout,
+        "worktree.remove" => worktreeRemoveTimeout,
+        "account.login.start" or "account.login.cancel" or "account.logout" or "account.api.add" => accountTimeout,
+        "account.login.code" => loginCodeTimeout,
+        "account.default.set" => defaultAccountTimeout,
+        _ => requestTimeout,
+    };
+
     public sealed partial class Hub
     {
         internal static readonly bool pingTaken = Client(static (h, m) => h.send(m.Conn, obj(("type", "pong"))), "ping");
@@ -161,6 +181,25 @@ public static partial class relay
                     onPluginDaemonClose(id);
                 }
             }
+        }
+
+        // ---- helpers ----
+
+        /// <summary>A session of a working server, as it last told it; undefined when there is none.</summary>
+        internal object? session(string machine, object? sessionID)
+        {
+            if (!defined(sessionID))
+            {
+                return undefined;
+            }
+            foreach (var s in array(get(machines.GetValueOrDefault(machine), "sessions")) ?? [])
+            {
+                if (jsEq(get(s, "sessionId"), sessionID))
+                {
+                    return s;
+                }
+            }
+            return undefined;
         }
 
         // ---- the steps the features fill in ----
