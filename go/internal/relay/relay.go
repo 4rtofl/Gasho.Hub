@@ -178,6 +178,9 @@ type pendingCommand struct {
 	machine         any
 	// kind is the command's type.
 	kind string
+	// secret is what the command carried that its answer must not tell back (account.api.add's key), or "". It is
+	// held in memory only, until the answer or the time-out.
+	secret string
 }
 
 type presence struct {

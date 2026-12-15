@@ -103,7 +103,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		delete(h.commands, rid)
 		result := get(msg, "result")
 		if isAccountCommand(cmd.kind) {
-			result = accountResultOf(result)
+			result = accountResultOf(result, cmd.secret)
 		}
 		h.send(cmd.client, obj("type", "command.result", "requestId", cmd.clientRequestID, "machine", id, "result", result))
 	case "transcript.page":
@@ -274,7 +274,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true

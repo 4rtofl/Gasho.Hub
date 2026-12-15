@@ -289,7 +289,7 @@ var commandTypes = []string{
 	"session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
-	"account.logout", "account.default.set", "automation.set", "automation.runs",
+	"account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs",
 }
 
 func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
@@ -703,7 +703,7 @@ func commandTimeout(t string) time.Duration {
 		return cloneableTimeout
 	case "worktree.remove":
 		return worktreeRemoveTimeout
-	case "account.login.start", "account.login.cancel", "account.logout":
+	case "account.login.start", "account.login.cancel", "account.logout", "account.api.add":
 		return accountTimeout
 	case "account.login.code":
 		return loginCodeTimeout
@@ -773,6 +773,13 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	}
 	rid := newID()
 	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t}
+	out := clone(cmd)
+	if t == "account.api.add" {
+		// The key goes to gasho-daemon and nowhere else: it is kept only while the answer is awaited, to take it out of
+		// the answer should gasho-daemon tell it back (4rtofl/Gasho.Epic#777).
+		out = apiAddCommand(cmd)
+		pc.secret = strOr(cmd["key"])
+	}
 	h.commands[rid] = pc
 	h.after(commandTimeout(t), func() {
 		if h.commands[rid] == pc {
@@ -781,7 +788,6 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 				"machine", nullUndefined(pc.machine), "result", failed(noAnswer)))
 		}
 	})
-	out := clone(cmd)
 	out["requestId"] = rid
 	h.send(daemon, out)
 	return nil
@@ -1112,10 +1118,22 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 		return old("スキルの候補を出せません。gasho-daemon を更新してください。")
 	case "account.login.start", "account.login.code", "account.login.cancel", "account.logout", "account.default.set":
-		if !known || truthy(mf("canManageAccounts")) {
+		if !known {
+			return ""
+		}
+		// Antigravity's accounts need a gasho-daemon that handles them: an older one knows only Claude's and Codex's.
+		if strOr(cmd["agent"]) == "antigravity" && !truthy(mf("canManageAntigravityAccounts")) {
+			return old(antigravityAccountsTooOld)
+		}
+		if truthy(mf("canManageAccounts")) {
 			return ""
 		}
 		return old(accountsTooOld)
+	case "account.api.add":
+		if !known || truthy(mf("canAddApiAccount")) {
+			return ""
+		}
+		return old(addAPITooOld)
 	case "automation.set", "automation.runs":
 		if !known || truthy(mf("canAutomations")) {
 			return ""

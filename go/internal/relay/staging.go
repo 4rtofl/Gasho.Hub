@@ -25,7 +25,8 @@ var humanInputs = map[string]bool{
 	"session.resume": true, "session.wake": true, "session.end": true, "permission.answer": true,
 	"folder.create": true, "repo.clone": true, "repo.register": true, "repo.unregister": true, "file.write": true,
 	"worktree.remove": true, "daemon.update": true, "account.login.start": true, "account.login.code": true,
-	"account.login.cancel": true, "account.logout": true, "account.default.set": true, "automation.set": true,
+	"account.login.cancel": true, "account.logout": true, "account.default.set": true, "account.api.add": true,
+	"automation.set": true,
 	// The Gasho server's own settings and the screen's arrangement.
 	"beta.set": true, "hub.update": true, "server.channel.set": true, "defaultAgent.set": true,
 	"homeNotificationKinds.set": true, "defaultEffort.set": true, "defaultModel.set": true, "agentDefault.set": true,

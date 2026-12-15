@@ -3,6 +3,7 @@ package beta_test
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -182,6 +183,38 @@ func TestTheSidebarItemsAreAFeatureOfTheScreens(t *testing.T) {
 		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"sidebar-items": false}},
 	} {
 		if got := beta.Defined.Enabled(s); len(got) != 0 {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// The accounts of a machine in one list, added from ＋ (4rtofl/Gasho.Epic#777, 4rtofl/Gasho.Hub#201), are a feature on
+// trial of the screens and gasho-daemon: enabled on the Beta channel only for a page and every gasho-daemon of 1.89.0
+// or later that know it; never on Stable.
+func TestTheUnifiedAccountsAreAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
+	f, ok := beta.Defined.Find("unified-accounts")
+	if !ok || f.Epic != "4rtofl/Gasho.Epic#777" || f.Status != beta.Trial || !f.Default ||
+		!strings.HasPrefix(f.Description, "アカウントを機械ごとの 1 つの一覧にし、＋からプロバイダを選んで登録します。") ||
+		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.89.0", beta.Daemon: "1.89.0"}) {
+		t.Fatalf("unified-accounts: %+v (%v)", f, ok)
+	}
+	web := &beta.Part{Version: "1.89.0", Features: []string{"unified-accounts"}}
+	daemon := func(version string, ids ...string) []beta.DaemonPart {
+		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
+	}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.89.0", "unified-accounts")}
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, "unified-accounts") {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.89.0", "unified-accounts")},
+		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.88.0", Features: []string{"unified-accounts"}}, Daemons: daemon("1.89.0", "unified-accounts")},
+		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.88.0", "unified-accounts")},
+		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.89.0")},
+		"with no daemon connected": {Channel: beta.ChannelBeta, Web: web},
+		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.89.0", "unified-accounts"), Choices: map[string]bool{"unified-accounts": false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "unified-accounts") {
 			t.Errorf("%s: %v", name, got)
 		}
 	}

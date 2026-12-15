@@ -1,12 +1,13 @@
 package relay
 
-// The accounts of Claude and Codex on a working server (4rtofl/Gasho.Epic#161): the commands that log in, log out and
-// choose the default one, and what the relay keeps of the accounts a gasho-daemon tells (capabilities → MachineInfo).
-// Only the fields the protocol names are kept, so that nothing else a gasho-daemon sends (a token above all) gets to a
-// browser.
+// The accounts of Claude, Codex and Antigravity on a working server (4rtofl/Gasho.Epic#161, #777): the commands that log
+// in, log out, choose the default one and add an API connection, and what the relay keeps of the accounts a gasho-daemon
+// tells (capabilities → MachineInfo). Only the fields the protocol names are kept, so that nothing else a gasho-daemon
+// sends (a token above all) gets to a browser.
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 )
 
@@ -22,15 +23,29 @@ const (
 	maxAPIName     = 64
 	maxAPIModel    = 200
 	accountsTooOld = "アカウントを扱えません。gasho-daemon を更新してください。"
+	// antigravityAccountsTooOld is why a command about Antigravity's accounts is refused for a gasho-daemon that does
+	// not say canManageAntigravityAccounts (the Beta feature unified-accounts, 4rtofl/Gasho.Epic#777).
+	antigravityAccountsTooOld = "Antigravity のアカウントを扱えません。gasho-daemon を更新してください。"
+	// addAPITooOld is why account.api.add is refused for a gasho-daemon that does not say canAddApiAccount.
+	addAPITooOld = "API 接続を登録できません。gasho-daemon を更新してください。"
+	// What account.api.add may carry, as gasho-daemon account add-api checks it (Gasho.Daemon's accounts/api.rs).
+	maxAPIURL           = 2048
+	maxAPIKey           = 4096
+	maxAPIContextTokens = 100_000_000
 )
 
-// accountAgents are the agents whose accounts Gasho handles. Antigravity is not one: agy keeps its own login
-// (`agy acp --login`), which Gasho neither reads nor carries (4rtofl/Gasho.Epic#79).
-var accountAgents = []string{"claude", "codex"}
+// accountAgents are the agents whose accounts Gasho handles. Antigravity's are handled by a gasho-daemon that says
+// canManageAntigravityAccounts (4rtofl/Gasho.Epic#777); an older one leaves agy's own login alone.
+var accountAgents = []string{"claude", "codex", "antigravity"}
+
+// usageAgents are the agents whose usage Gasho reads, account by account: Antigravity's is not read
+// (4rtofl/Gasho.Epic#777 leaves the usage as it was).
+var usageAgents = []string{"claude", "codex"}
 
 // accountCommands are the commands about accounts; each answers with command.result.
 var accountCommands = []string{
 	"account.login.start", "account.login.code", "account.login.cancel", "account.logout", "account.default.set",
+	"account.api.add",
 }
 
 func isAccountCommand(t string) bool { return oneOf(t, accountCommands) }
@@ -90,8 +105,170 @@ func validateAccountCommand(cmd any) string {
 			return "force の指定が正しくありません。"
 		}
 		return account()
+	case "account.api.add":
+		return apiAddError(cmd)
 	}
 	return ""
+}
+
+// apiAddError checks an API connection to add (account.api.add) as gasho-daemon account add-api does: an error message,
+// or "". No message tells the key, nor any part of it.
+func apiAddError(cmd any) string {
+	v := func(k string) any { return get(cmd, k) }
+	if _, ok := apiTextOf(v("name"), maxAPIName); !ok {
+		return fmt.Sprintf("名前は、制御文字を含まない 1〜%d 文字にしてください。", maxAPIName)
+	}
+	url, ok := str(v("url"))
+	if !ok {
+		return "URL が正しくありません。"
+	}
+	if e := apiURLError(url); e != "" {
+		return e
+	}
+	if _, ok := apiTextOf(v("model"), maxAPIModel); !ok {
+		return fmt.Sprintf("モデル名は、制御文字を含まない 1〜%d 文字にしてください。", maxAPIModel)
+	}
+	if n := v("contextTokens"); defined(n) {
+		if tokens, ok := safeInteger(n); !ok || tokens < 1 || tokens > maxAPIContextTokens {
+			return fmt.Sprintf("コンテキストのトークン数は、1〜%d にしてください。", maxAPIContextTokens)
+		}
+	}
+	if !isAPIKey(v("key")) {
+		return fmt.Sprintf("API キーは、空白と制御文字を含まない 1〜%d バイトの 1 行にしてください。", maxAPIKey)
+	}
+	return ""
+}
+
+// apiTextOf is a name or a model of an API connection: trimmed, 1 to max characters, without control characters.
+func apiTextOf(v any, max int) (string, bool) {
+	s, ok := str(v)
+	if !ok {
+		return "", false
+	}
+	s = jsTrim(s)
+	if s == "" || jsLen(s) > max || hasControl(s) {
+		return "", false
+	}
+	return s, true
+}
+
+// isAPIKey is an API key: trimmed, 1 to maxAPIKey bytes of visible characters.
+func isAPIKey(v any) bool {
+	s, ok := str(v)
+	if !ok {
+		return false
+	}
+	s = jsTrim(s)
+	return s != "" && len(s) <= maxAPIKey && !hasControl(s) && !hasSpace(s)
+}
+
+// apiURLError checks the URL an API connection's sessions send its key to: https, or http to this machine, a private
+// address or a Tailscale address; without a user name or password. An error message, or "".
+func apiURLError(url string) string {
+	url = jsTrim(url)
+	bad := "URL が正しくありません。"
+	if len(url) > maxAPIURL || hasControl(url) || hasSpace(url) {
+		return bad
+	}
+	https, rest := true, ""
+	switch {
+	case strings.HasPrefix(url, "https://"):
+		rest = url[len("https://"):]
+	case strings.HasPrefix(url, "http://"):
+		https, rest = false, url[len("http://"):]
+	default:
+		return "URL は https:// か http:// で始めてください。"
+	}
+	authority := rest
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		authority = rest[:i]
+	}
+	if strings.Contains(authority, "@") {
+		return "ユーザー名やパスワードを含む URL は使えません。"
+	}
+	host, ok := apiHostOf(authority)
+	if !ok {
+		return bad
+	}
+	if !https && !isNearHost(host) {
+		return "http の URL は、このマシン・プライベートアドレス・Tailscale のアドレスだけに使えます。ほかは https にしてください。"
+	}
+	return ""
+}
+
+// apiHostOf is the host of host[:port] (an IPv6 address in brackets), in lowercase.
+func apiHostOf(authority string) (string, bool) {
+	host, port, hasPort := authority, "", false
+	if r, ok := strings.CutPrefix(authority, "["); ok {
+		end := strings.Index(r, "]")
+		if end < 0 {
+			return "", false
+		}
+		host = r[:end]
+		port, hasPort = strings.CutPrefix(r[end+1:], ":")
+	} else if i := strings.LastIndex(authority, ":"); i >= 0 {
+		host, port, hasPort = authority[:i], authority[i+1:], true
+	}
+	if hasPort {
+		if port == "" || len(port) > 5 || strings.ContainsFunc(port, func(r rune) bool { return r < '0' || r > '9' }) {
+			return "", false
+		}
+	}
+	host = strings.ToLower(host)
+	if host == "" {
+		return "", false
+	}
+	if a, err := netip.ParseAddr(host); err == nil && a.Zone() == "" {
+		return host, true
+	}
+	for i := 0; i < len(host); i++ {
+		if c := host[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.') {
+			return "", false
+		}
+	}
+	return host, true
+}
+
+// isNearHost is this machine, a private address, or one of Tailscale's (its addresses, and the names of its MagicDNS).
+func isNearHost(host string) bool {
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".ts.net") {
+		return true
+	}
+	a, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	if a.Is4() {
+		b := a.As4()
+		// Tailscale's addresses are in 100.64.0.0/10.
+		return a.IsLoopback() || a.IsPrivate() || b[0] == 100 && b[1]&0xc0 == 64
+	}
+	// Loopback, unique local (fc00::/7, Tailscale's fd7a:115c:a1e0::/48 among them).
+	return a == netip.IPv6Loopback() || a.As16()[0]&0xfe == 0xfc
+}
+
+// apiAddCommand is what account.api.add carries to gasho-daemon: the fields the protocol names, nothing else.
+func apiAddCommand(cmd map[string]any) map[string]any {
+	out := map[string]any{"type": "account.api.add"}
+	for _, k := range []string{"name", "url", "model", "contextTokens", "key"} {
+		if v := get(cmd, k); defined(v) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// withoutSecret is a message a gasho-daemon answered with, without the secret a command carried (account.api.add's
+// key), should it have told it back: so that it is not shown, nor relayed.
+func withoutSecret(s, secret string) string {
+	if secret == "" {
+		return s
+	}
+	if k := jsTrim(secret); k != "" {
+		s = strings.ReplaceAll(s, k, "…")
+	}
+	return strings.ReplaceAll(s, secret, "…")
 }
 
 // cannotSetDefault is the error for a command that makes an API connection the default account, or "": the default
@@ -129,6 +306,11 @@ func (h *Hub) cannotPickAccount(machine string, cmd map[string]any) string {
 	}
 	can := func(k string) bool { return truthy(get(h.machines[machine], k)) }
 	switch agent {
+	case "antigravity":
+		if can("canPickAntigravityAccount") {
+			return ""
+		}
+		return "この working server では、Antigravity のセッションのアカウントを選べません。gasho-daemon を更新してください。"
 	case "", "claude":
 		if can("canPickAccount") {
 			return ""
@@ -144,7 +326,8 @@ func (h *Hub) cannotPickAccount(machine string, cmd map[string]any) string {
 }
 
 // accountSummary is what the audit trail says of a command about accounts. The code a browser sends to finish a login
-// is not written down.
+// is not written down, nor the URL and the key of an API connection added: what the operations log says reaches every
+// browser and hub.db, and the URL and the key stay on the working server (4rtofl/Gasho.Epic#715, #777).
 func (h *Hub) accountSummary(machine string, cmd map[string]any) string {
 	agent := strOr(cmd["agent"])
 	switch strOr(cmd["type"]) {
@@ -158,6 +341,10 @@ func (h *Hub) accountSummary(machine string, cmd map[string]any) string {
 			force = " [force]"
 		}
 		return fmt.Sprintf("[%s] %s%s", agent, h.accountName(machine, agent, strOr(cmd["account"])), force)
+	case "account.api.add":
+		name, _ := apiTextOf(cmd["name"], maxAPIName)
+		model, _ := apiTextOf(cmd["model"], maxAPIModel)
+		return fmt.Sprintf("[api] %s (%s)", name, model)
 	}
 	return ""
 }
@@ -301,17 +488,25 @@ func accountLoginOf(v any) any {
 	return login
 }
 
-// accountResultOf is a working server's answer to a command about accounts (CommandResult), kept to what is expected.
-func accountResultOf(r any) any {
+// accountResultOf is a working server's answer to a command about accounts (CommandResult), kept to what is expected:
+// account is the id of an API connection added (account.api.add). secret is what the command carried that must not be
+// told back (account.api.add's key), or "".
+func accountResultOf(r any, secret string) any {
 	if !isObject(r) {
 		return r
 	}
 	kept := map[string]any{"ok": isTrue(get(r, "ok"))}
 	if e, ok := str(get(r, "error")); ok {
-		kept["error"] = e
+		kept["error"] = withoutSecret(e, secret)
 	}
 	if login := accountLoginOf(get(r, "login")); defined(login) {
+		if e, ok := str(get(login, "error")); ok {
+			login.(map[string]any)["error"] = withoutSecret(e, secret)
+		}
 		kept["login"] = login
+	}
+	if id, ok := idOf(get(r, "account"), maxAccountID); ok && withoutSecret(id, secret) == id {
+		kept["account"] = id
 	}
 	if n, ok := safeInteger(get(r, "stoppedTurns")); ok && n >= 0 {
 		kept["stoppedTurns"] = n
