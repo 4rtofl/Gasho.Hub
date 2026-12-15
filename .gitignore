@@ -5,6 +5,8 @@
 node_modules/
 # What a failing parity scenario recorded (tests/parity/lib/scenario.ts).
 tests/parity/.out/
+# What tests/perf/run.ts measured.
+tests/perf/.out/
 # What the scripts fetch and build for themselves (scripts/gasho-web.ts, next-release.ts).
 /target/
 /native/
