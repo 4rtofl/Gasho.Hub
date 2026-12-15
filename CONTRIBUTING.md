@@ -39,7 +39,7 @@ node --test scripts/*.test.ts scripts/*/*.test.ts
 (cd infra/install && npm test)       # install-worker の job と同じ
 ```
 
-C# 版（`csharp/`）に触れたときは、次も流します。CI の `csharp` の job と同じで、.NET の SDK は `global.json` の版（11.0）が要ります。NativeAOT の publish（clang と zlib1g-dev が要る）と、Go 版との比べは CI が行います（[csharp/README.md](csharp/README.md)）。
+C# 版（`csharp/`）に触れたときは、次も流します。CI の `csharp` の job と同じで、.NET の SDK は `global.json` の版（11.0）が要ります。常駐の試験は、unit を `scripts/fake-systemd/` で動かすので Node.js 24 以上が要ります（無いと、手元では飛ばし、CI では落ちる）。NativeAOT の publish（clang と zlib1g-dev が要る）と、Go 版との比べは CI が行います（[csharp/README.md](csharp/README.md)）。
 
 ```sh
 dotnet build csharp                  # 警告はすべてエラー
