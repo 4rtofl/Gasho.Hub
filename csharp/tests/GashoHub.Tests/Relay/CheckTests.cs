@@ -152,6 +152,14 @@ public sealed class CheckTests
         }
     }
 
+    // Qwen Code names a model with its auth type in parentheses (4rtofl/Gasho.Epic#837).
+    [Fact]
+    public void TestAQwenCodeModelWithItsAuthTypeInParenthesesIsKept()
+    {
+        Assert.Equal("""[{"defaultEffort":"high","efforts":["none","low","high"],"id":"qwen4-35b(openai)","name":"Qwen4"}]""", utf8.Decode(encode(agentModelsOf(js("""[{"id":"qwen4-35b(openai)","name":"Qwen4","efforts":["none","low","high"],"defaultEffort":"high"}]""")))));
+        Assert.False(isAgentModel("(openai)"));
+    }
+
     [Fact]
     public void TestWhatWorkingServersTellIsKeptToWhatIsExpected()
     {
