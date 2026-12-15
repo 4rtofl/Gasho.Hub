@@ -6,10 +6,10 @@
 // each recorded in the migrations table in the same transaction), with the same names, so that the Go gasho-hub and
 // this one each take the file the other migrated.
 //
-// The first is the tables of schema 7 of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57, apps/hub/src/store.ts), made
-// only where they are not there yet, so that an existing hub.db is opened as it is (Gasho.Hub#4, plan A). user_version
-// is raised to 7 and never lowered: below 2, the TypeScript gasho-hub would drop the machines, the events and the
-// notifications.
+// The first is the tables of schema 7 of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57, apps/hub/src/store.ts),
+// made only where they are not there yet, so that an existing hub.db is opened as it is (Gasho.Hub#4, plan A).
+// user_version is raised to 7 and never lowered: below 2, the TypeScript gasho-hub would drop the machines, the events
+// and the notifications.
 //
 // Those after it only add (Gasho.Hub#4, "版の決まり"): each raises user_version, and an earlier gasho-hub, the
 // TypeScript one included, still opens the file.

@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Package netallow is who may connect at all, by source address: netallow.ts of the TypeScript gasho-hub (4rtofl/Gasho
-// 3cbef57) and src/netallow.rs of the Rust one. Registration (package auth) decides what they may do. It does not
-// depend on Laravel Go.
+// Package netallow is who may connect at all, by source address: netallow.ts of the TypeScript gasho-hub
+// (4rtofl/Gasho.Legacy 3cbef57) and src/netallow.rs of the Rust one. Registration (package auth) decides what they may
+// do. It does not depend on Laravel Go.
 //
 // go/internal/netallow/netallow.go. The networks are read as Go's net/netip reads them (ParseAddr), which takes less
 // than .NET's IPAddress.Parse does ("10.1", "010.0.0.1", "[::1]").

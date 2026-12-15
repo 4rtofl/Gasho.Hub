@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // The command line of gasho-hub on Laravel Go (Gasho.Hub#13), as src/main.rs of the Rust gasho-hub (and cli.ts of
-// the TypeScript one, 4rtofl/Gasho 3cbef57) has it: `start` (the default) serves; `version` and `check-db` are what an
-// update asks of a version before it switches to it; `pair`, `devices` and `revoke` register devices and take them
-// off; `plugin` adds, lists and removes the installed plugins. The commands that work on hub.db run in Laravel Go's
-// console (App.Call), on an application made on that database; Laravel Go's own commands (serve, migrate, ...) are
+// the TypeScript one, 4rtofl/Gasho.Legacy 3cbef57) has it: `start` (the default) serves; `version` and `check-db` are
+// what an update asks of a version before it switches to it; `pair`, `devices` and `revoke` register devices and take
+// them off; `plugin` adds, lists and removes the installed plugins. The commands that work on hub.db run in Laravel
+// Go's console (App.Call), on an application made on that database; Laravel Go's own commands (serve, migrate, ...) are
 // not gasho-hub's, and are not offered. `install` and `service` put a release in its folder and keep it running
 // (package installer).
 package main

@@ -5,9 +5,10 @@
 // Package install is how this gasho-hub was installed: built from a clone of the repository (go build), or by
 // install.sh (`gasho-hub install`) in a folder of its own per version (Layout), which Gasho can update: src/install.rs
 // of the Rust gasho-hub, modeled on gasho-daemon's. The folders, the files beside them and the service's command are
-// shared with the TypeScript gasho-hub (npm's 0.y.z, install.ts and launcher.ts of 4rtofl/Gasho 3cbef57) and the Rust
-// one, so that each can run from what another set up: a folder of `versions` holds a release flat (gasho-hub and web/
-// side by side, as its tarball has them), or the npm package of the TypeScript one (node_modules/@4rtofl/gasho-hub).
+// shared with the TypeScript gasho-hub (npm's 0.y.z, install.ts and launcher.ts of 4rtofl/Gasho.Legacy 3cbef57) and the
+// Rust one, so that each can run from what another set up: a folder of `versions` holds a release flat (gasho-hub and
+// web/ side by side, as its tarball has them), or the npm package of the TypeScript one
+// (node_modules/@4rtofl/gasho-hub).
 //
 // This file is go/internal/install/install.go.
 

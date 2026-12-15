@@ -55,7 +55,7 @@ func TestBadNetworksAreRefused(t *testing.T) {
 	}
 }
 
-// apps/hub/test/auth.test.ts:39 (4rtofl/Gasho 3cbef57).
+// apps/hub/test/auth.test.ts:39 (4rtofl/Gasho.Legacy 3cbef57).
 func TestAllowListLanByDefaultTailscaleOnRequestPublicAddressesRefused(t *testing.T) {
 	lan := mustNew(t, ParseNets(""))
 	for _, a := range []string{"127.0.0.1", "::1", "::ffff:192.168.1.5", "192.168.1.5", "10.1.2.3", "172.20.0.1", "fe80::1", "fd00::1"} {

@@ -61,7 +61,7 @@ public sealed class SendTests : IDisposable
         return plain[..^1];
     }
 
-    // apps/hub/test/push.test.ts:82 (4rtofl/Gasho 3cbef57).
+    // apps/hub/test/push.test.ts:82 (4rtofl/Gasho.Legacy 3cbef57).
     [Fact]
     public void TestTheEncryptionIsWhatABrowserDecrypts()
     {
@@ -99,7 +99,7 @@ public sealed class SendTests : IDisposable
         return (header, claims);
     }
 
-    // apps/hub/test/push.test.ts:91 (4rtofl/Gasho 3cbef57), with the clock given.
+    // apps/hub/test/push.test.ts:91 (4rtofl/Gasho.Legacy 3cbef57), with the clock given.
     [Fact]
     public void TestTheVAPIDHeaderIsAJWTForThePushServicesOriginSignedWithTheKeyBrowsersSubscribeWith()
     {
@@ -136,7 +136,7 @@ public sealed class SendTests : IDisposable
         Assert.Equal(want, got);
     }
 
-    // apps/hub/test/push.test.ts:354 (4rtofl/Gasho 3cbef57).
+    // apps/hub/test/push.test.ts:354 (4rtofl/Gasho.Legacy 3cbef57).
     [Fact]
     public void TestTheLockScreenShowsAPluginsTitleAndGashosFixedWordsForTheOthers()
     {
@@ -190,7 +190,7 @@ public sealed class SendTests : IDisposable
 
     static List<string> endpoints(List<push.Subscription> subs) => [.. subs.Select(s => s.DeviceID + " " + s.Endpoint)];
 
-    // push.test.ts:124 (4rtofl/Gasho 3cbef57), what the database keeps.
+    // push.test.ts:124 (4rtofl/Gasho.Legacy 3cbef57), what the database keeps.
     [Fact]
     public void TestSubscriptionsAreKeptPerBrowserMovedWithTheirEndpointAndOnlyTheNewestFew()
     {

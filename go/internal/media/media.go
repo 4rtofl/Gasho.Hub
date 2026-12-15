@@ -3,13 +3,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package media serves the files Claude sends to the person in a session (Claude Code's SendUserFile) to registered
-// browsers over HTTP, as media.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57) and src/media.rs of the Rust one do:
-// GET /media/<machine>/<session>?path=<the file's path on the working server>[&download=1]. An image or a video is shown
-// in the browser (inline); any other file, and any file with download=1 (as application/octet-stream), is saved
-// (attachment), so that no HTML or other page of a session runs on gasho-hub's origin (4rtofl/Gasho.Epic#73). The Gasho
-// server asks the working server for the file part by part (the relay's media.get), as the browser reads it, and
-// answers Range requests: a video then starts to play at once and can be sought, and Safari plays a video only from a
-// server that answers them.
+// browsers over HTTP, as media.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57) and src/media.rs of the
+// Rust one do: GET /media/<machine>/<session>?path=<the file's path on the working server>[&download=1]. An image or a
+// video is shown in the browser (inline); any other file, and any file with download=1 (as application/octet-stream),
+// is saved (attachment), so that no HTML or other page of a session runs on gasho-hub's origin (4rtofl/Gasho.Epic#73).
+// The Gasho server asks the working server for the file part by part (the relay's media.get), as the browser reads it,
+// and answers Range requests: a video then starts to play at once and can be sought, and Safari plays a video only from
+// a server that answers them.
 //
 // The parts come from a working server, not from a file here, so http.ServeContent (package files) is not used: the
 // Range header is read as the TypeScript gasho-hub reads it (byteRange), and several ranges get the whole file.

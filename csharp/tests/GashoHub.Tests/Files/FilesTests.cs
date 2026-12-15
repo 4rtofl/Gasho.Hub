@@ -60,8 +60,8 @@ public sealed class FilesTests : IDisposable
         return httptest.Serve(f.ServeHTTP, c);
     }
 
-    // plugins.test.ts:119 (4rtofl/Gasho 3cbef57): a plugin's files, to registered browsers only, and nothing outside the
-    // plugin's version.
+    // plugins.test.ts:119 (4rtofl/Gasho.Legacy 3cbef57): a plugin's files, to registered browsers only, and nothing
+    // outside the plugin's version.
     [Fact]
     public async Task TestAPluginsFilesGoToRegisteredBrowsersOnly()
     {

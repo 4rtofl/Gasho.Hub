@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package store is what gasho-hub remembers across restarts, in hub.db: the reads and writes of store.ts of the
-// TypeScript gasho-hub (4rtofl/Gasho 3cbef57) and src/store.rs of the Rust one, with the same rows, so that either
-// reads what the other wrote. The schema itself is the migrations'. Each function works on the database of ctx (the
-// application's, through Laravel Go's db package).
+// TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57) and src/store.rs of the Rust one, with the same rows, so that
+// either reads what the other wrote. The schema itself is the migrations'. Each function works on the database of ctx
+// (the application's, through Laravel Go's db package).
 //
 // Devices, pairing codes and meta are here; what the relay keeps (machines, events, notifications, token days,
 // worktree names) is in relay.go. Web Push subscriptions and plugins are not here yet.

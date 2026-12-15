@@ -4,7 +4,7 @@
 
 package relay
 
-// The relay's checks of what browsers and gasho-daemons send (hub.ts of the TypeScript gasho-hub, 4rtofl/Gasho
+// The relay's checks of what browsers and gasho-daemons send (hub.ts of the TypeScript gasho-hub, 4rtofl/Gasho.Legacy
 // 3cbef57; src/relay/check.rs of the Rust one): the commands it relays, and what it keeps of what working servers
 // tell. The words are its own.
 

@@ -92,7 +92,7 @@ public sealed class CatalogTests : IDisposable
         return output;
     }
 
-    // apps/hub/test/catalog.test.ts:173 (4rtofl/Gasho 3cbef57).
+    // apps/hub/test/catalog.test.ts:173 (4rtofl/Gasho.Legacy 3cbef57).
     [Fact]
     public void TestParseCatalogKeepsTheRightEntriesAndNamesTheOthers()
     {
@@ -118,7 +118,7 @@ public sealed class CatalogTests : IDisposable
 
     static bool entryEqual(Entry a, Entry b) => utf8.Decode(json.Marshal(a)) == utf8.Decode(json.Marshal(b));
 
-    // apps/hub/test/catalog.test.ts:183 (4rtofl/Gasho 3cbef57).
+    // apps/hub/test/catalog.test.ts:183 (4rtofl/Gasho.Legacy 3cbef57).
     [Fact]
     public void TestParseCatalogKeepsTheGenresInTheirOrderAndAPluginsGenreWhenItIsOfTheRightForm()
     {

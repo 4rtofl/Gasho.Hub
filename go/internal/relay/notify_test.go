@@ -11,7 +11,7 @@ func session(t *testing.T) any {
 	return js(t, `{"sessionId":"s1","cwd":"/home/rg/repos/Bobert","title":"プラグインの整理","status":"idle","rcMode":"server","prLinks":[],"managed":true}`)
 }
 
-// apps/hub/test/hub.test.ts:309 (4rtofl/Gasho 3cbef57); src/notify.rs.
+// apps/hub/test/hub.test.ts:309 (4rtofl/Gasho.Legacy 3cbef57); src/notify.rs.
 func TestNotificationForCoversPermissionIdleAndErrorsAndIgnoresOtherEvents(t *testing.T) {
 	s := session(t)
 	kind := func(ev string, id string) any {

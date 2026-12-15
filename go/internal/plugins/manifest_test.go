@@ -43,7 +43,7 @@ func TestVersionsAreOrdered(t *testing.T) {
 		want int
 	}{
 		{"1.2.0", "1.10.0", -1}, {"1.2.0-beta.1", "1.2.0", -1}, {"1.2.0", "1.2.0", 0}, {"1.2.0-a", "1.2.0-b", -1},
-		// apps/hub/test/catalog.test.ts:111 (4rtofl/Gasho 3cbef57).
+		// apps/hub/test/catalog.test.ts:111 (4rtofl/Gasho.Legacy 3cbef57).
 		{"2.0.0", "1.99.99", 1}, {"1.0.0", "1.0.0", 0}, {"1.0.0-beta.1", "1.0.0", -1},
 	} {
 		if got := CompareVersions(c.a, c.b); got != c.want {
@@ -74,7 +74,7 @@ func TestAManifestIsChecked(t *testing.T) {
 	}
 }
 
-// apps/hub/test/plugins.test.ts:109 (4rtofl/Gasho 3cbef57).
+// apps/hub/test/plugins.test.ts:109 (4rtofl/Gasho.Legacy 3cbef57).
 func TestSettingProblemChecksValuesAgainstTheirSettings(t *testing.T) {
 	n := value(t, `{"type":"number","scope":"server","label":"n","min":0,"max":10}`)
 	if SettingProblem(n, value(t, "5"), true) != "" || !strings.Contains(SettingProblem(n, value(t, "11"), true), "10 以下") ||
@@ -138,8 +138,8 @@ func indexOf(list []string, s string) int {
 	return -1
 }
 
-// apps/hub/test/plugins.test.ts:55 (4rtofl/Gasho 3cbef57). undefined in the TypeScript test is null here: the key is
-// left out.
+// apps/hub/test/plugins.test.ts:55 (4rtofl/Gasho.Legacy 3cbef57). undefined in the TypeScript test is null here: the
+// key is left out.
 func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing.T) {
 	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js")
 	ok, err := CheckManifest(value(t, manifest), "hello", all)

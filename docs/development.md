@@ -98,7 +98,7 @@ tag がまだ無いときは、ソースの版で出します（x.y が系列と
 
 ## リリース
 
-`.github/workflows/release.yml`（workflow_dispatch で始める。4rtofl/Gasho の Worker が 15 分ごとに起動する）が、main の先頭ではなく、4rtofl/Gasho.Epic の main の submodule `Gasho.Hub` が指すコミット（gitlink）から出します（4rtofl/Gasho.Epic#232）。main にマージしたプルリクエストは、それを取り込む Gasho.Epic のプルリクエストがマージされて gitlink が進んだときに出ます。
+`.github/workflows/release.yml`（workflow_dispatch で始める。4rtofl/Gasho.Epic の `infra/release-trigger` の Worker が 15 分ごとに起動する）が、main の先頭ではなく、4rtofl/Gasho.Epic の main の submodule `Gasho.Hub` が指すコミット（gitlink）から出します（4rtofl/Gasho.Epic#232）。main にマージしたプルリクエストは、それを取り込む Gasho.Epic のプルリクエストがマージされて gitlink が進んだときに出ます。
 
 gitlink は `https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub` の `.sha` から読みます（`GH_TOKEN` か `GITHUB_TOKEN` があれば付ける）。環境変数 `GASHO_GITLINK_URL` に http(s) の URL か `file:` の URL（中身は 40 桁の sha か `{"sha": "..."}`）を渡すと、そこから読みます（手元で plan を試すとき）。
 

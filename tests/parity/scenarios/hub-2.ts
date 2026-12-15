@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Scenarios from 4rtofl/Gasho's apps/hub/test/hub.test.ts, lines 819 to the end (P in Gasho.Hub#4's list of scenes).
-// The tests of validateCommand and agentsOf, functions of the TypeScript gasho-hub, are made into the messages that
-// reach them: a command from a browser, the capabilities of a gasho-daemon. Where only what is not sent shows the
+// Scenarios from 4rtofl/Gasho.Legacy's apps/hub/test/hub.test.ts, lines 819 to the end (P in Gasho.Hub#4's list of
+// scenes). The tests of validateCommand and agentsOf, functions of the TypeScript gasho-hub, are made into the messages
+// that reach them: a command from a browser, the capabilities of a gasho-daemon. Where only what is not sent shows the
 // outcome, the scenario sends and waits for the server to fall quiet (settle): what it sent meanwhile is recorded. Left
 // out: 1204 and 1677 (R: unit tests of gasho-hub, go/), 1401 and 1437 (I: they need the updater of the Gasho server).
 import { machineUpdate, result, serverResult, session, setup } from "../lib/fixtures.ts";

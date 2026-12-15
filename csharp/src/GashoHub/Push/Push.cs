@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Package push is Web Push to the browsers that asked for it: push.ts of the TypeScript gasho-hub (4rtofl/Gasho
+// Package push is Web Push to the browsers that asked for it: push.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy
 // 3cbef57) and src/push.rs of the Rust one, as go/internal/push. The VAPID keys (RFC 8292) are kept in hub.db's meta as
 // the TypeScript gasho-hub keeps them (a JWK of the P-256 private key, under "vapid"), and the browsers' subscriptions
 // in push_subscriptions. Each function works on the database ctx.
