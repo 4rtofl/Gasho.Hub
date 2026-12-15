@@ -318,6 +318,29 @@ public sealed class RelayTests
         Assert.Equal("working server との接続が切れました。", (await browser.next("transcript.page"))["error"]);
     }
 
+    // Text that is not UTF-8 is a frame the relay cannot take: the connection is closed with 1007, as the Rust
+    // gasho-hub's WebSocket closed it (relay/conn.go); a working server's so is gone offline. Binary is read as JSON as
+    // text is.
+    [Fact]
+    public async Task TestTextThatIsNotUTF8IsClosedWith1007()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var h = await hubT.start();
+        var (_, daemon, browser, cookie) = await h.registered("0.41.0");
+        await browser.c.SendAsync(new byte[] { 0x7B, 0xFF, 0x7D }, WebSocketMessageType.Text, true, ct);
+        Assert.Equal((1007, ""), await browser.closed());
+
+        var other = await h.dial("/ws/client", cookie);
+        await other.next("snapshot");
+        await other.c.SendAsync(Encoding.UTF8.GetBytes("{\"type\":\"ping\"}"), WebSocketMessageType.Binary, true, ct);
+        await other.next("pong");
+        await daemon.c.SendAsync(new byte[] { 0xC3 }, WebSocketMessageType.Text, true, ct);
+        Assert.Equal((1007, ""), await daemon.closed());
+        // The close handshake done (the relay waits for it, as coder/websocket's Close does), the machine is offline.
+        await daemon.c.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", ct);
+        Assert.Equal(false, d((await other.next("machine"))["machine"])["connected"]);
+    }
+
     // The hooks of tools are not kept in hub.db (4rtofl/Gasho.Epic#44). While gasho-hub runs, a browser that connects is
     // given them among the other events, by their time; once it restarts they are gone, and the other hooks and the
     // operations are still there.

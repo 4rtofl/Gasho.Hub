@@ -377,8 +377,9 @@ public static partial class serve
     }
 
     /// <summary>Kestrel on the socket Bind took, answering every request with handler: no Server header, the request's
-    /// headers within 10 s (net/http's ReadHeaderTimeout), no limit of a body (net/http has none), WebSockets without
-    /// keep-alive pings (coder/websocket sends none).</summary>
+    /// headers within 10 s (net/http's ReadHeaderTimeout), no limit of a body (net/http has none), a target net/http
+    /// cannot read answered with 400 before handler (http.ValidTarget). WebSockets are accepted by package websocket
+    /// itself, on the connection Kestrel upgrades.</summary>
     internal static WebApplication server(Socket listener, RequestDelegate handler)
     {
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
@@ -394,8 +395,8 @@ public static partial class serve
         });
         builder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(o => o.ShutdownTimeout = shutdownTimeout);
         var web = builder.Build();
-        web.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.Zero });
-        web.Run(handler);
+        // A target net/http cannot read is answered before any handler, as net/http answers it.
+        web.Run(context => http.ValidTarget(context.Request) ? handler(context) : http.BadRequest(context));
         return web;
     }
 
