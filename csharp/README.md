@@ -118,3 +118,5 @@ public static void Set(db.DB ctx, Channel c) => throw new NotImplementedExceptio
 - WebSocket のテキストのメッセージで、.NET は UTF-8 として正しいかを確かめます（Go 版は確かめない）。
 - Kestrel は、パスの `..` や `.` を、ハンドラーに渡す前に正規化します。
 - ポートを開けないときのエラーの文は、Go の `net.Listen` ではなく、.NET の `SocketException` の文です。
+- リリースや gasho-web に尋ねて届かなかったときの文（release・latest・webrelease）は、Go の `Get "…": dial tcp …: connect: connection refused` の終わりの、システムの文（`connection refused`）だけです。ほかの失敗は .NET の `HttpRequestException` の文です。時間切れは、Go と同じ `context deadline exceeded` です。
+- 子のプロセスがシグナルで終わったとき、Go は `signal: killed` と言いますが、.NET は終了コード（128 ＋ シグナルの番号）しか知らないので、`exit status 137` のようになります。時間切れでこちらが止めたときは、Go と同じ文です。
