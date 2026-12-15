@@ -25,6 +25,7 @@ var All = []db.Migration{
 	{Name: "2026_12_08_000000_events_event", Run: eventsEvent},
 	{Name: "2026_12_08_120000_worktree_headings", Run: worktreeHeadings},
 	{Name: "2026_12_09_000000_beta_features", Run: betaFeatures},
+	{Name: "2026_12_15_000000_sidebar_items", Run: sidebarItems},
 }
 
 const schema7SQL = `
@@ -124,6 +125,22 @@ func betaFeatures(ctx context.Context) error {
 	}
 	if version < 10 {
 		_, err = db.Unprepared(ctx, "PRAGMA user_version = 10")
+	}
+	return err
+}
+
+// sidebarItems adds the arrangement of the sidebar's items (package sidebaritems, 4rtofl/Gasho.Epic#768): one row by
+// id of each list (order, hidden), with its position in the list. With no row, the screens show their default order.
+func sidebarItems(ctx context.Context) error {
+	if _, err := db.Unprepared(ctx, "CREATE TABLE sidebar_items (list TEXT NOT NULL, position INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (list, id));"); err != nil {
+		return err
+	}
+	version, err := db.SelectOne[int64](ctx, "PRAGMA user_version")
+	if err != nil {
+		return err
+	}
+	if version < 11 {
+		_, err = db.Unprepared(ctx, "PRAGMA user_version = 11")
 	}
 	return err
 }

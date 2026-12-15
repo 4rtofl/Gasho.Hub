@@ -125,17 +125,14 @@ func TestAFeatureIsEnabledOnBetaWhenOnAndEveryPartItRequiresIsThere(t *testing.T
 }
 
 // The 23 features of the list became regular ones on 2026-12-14 (4rtofl/Gasho.Epic#750, 4rtofl/Gasho.Hub#194): the list
-// this Gasho server is built with has no feature on trial, and each of them is concluded as ga, so none is enabled or
-// told as a feature, on any channel.
+// this Gasho server is built with has each of them concluded as ga, so none is enabled or told as a feature, on any
+// channel.
 func TestTheFeaturesOfTheListAreConcludedAsGA(t *testing.T) {
 	ga := []string{"session-paging", "plugin-page-popout", "skill-tags", "attachment-thumbnails", "settings-sidebar",
 		"plugins-card-grid", "ai-response-cards", "github-automations", "kanban-plugin-chat", "notification-read-all",
 		"clone-palette", "devices-cards", "session-accounts", "codex-account-servers", "account-usage",
 		"activity-while-working", "reply-images", "reply-visuals", "just-chat-pickers", "beta-screen-columns",
 		"work-steps", "api-accounts", "review-request-automations"}
-	if len(beta.Defined.Features) != 0 {
-		t.Fatalf("features: %+v", beta.Defined.Features)
-	}
 	var concluded []string
 	for _, c := range beta.Defined.Concluded {
 		if c.Result == beta.GA && strings.Contains(c.Reason, "4rtofl/Gasho.Epic#750") {
@@ -153,6 +150,39 @@ func TestTheFeaturesOfTheListAreConcludedAsGA(t *testing.T) {
 	for _, id := range ga {
 		if _, ok := beta.Defined.Find(id); ok {
 			t.Errorf("%s: still a feature", id)
+		}
+	}
+}
+
+// The sidebar's items, put in order and hidden in 「その他のツール」 (4rtofl/Gasho.Epic#768, 4rtofl/Gasho.Hub#198), are
+// a feature on trial of the screens only: told in the list, and enabled on the Beta channel for a page of gasho-web
+// 1.89.0 or later that knows it, with no gasho-daemon needed; never on Stable.
+func TestTheSidebarItemsAreAFeatureOfTheScreens(t *testing.T) {
+	f, ok := beta.Defined.Find("sidebar-items")
+	if !ok || f.Name != "サイドバーの項目の並べ替えとその他のツール" || f.Epic != "4rtofl/Gasho.Epic#768" || f.Status != beta.Trial ||
+		!f.Default || !reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.89.0"}) {
+		t.Fatalf("sidebar-items: %+v (%v)", f, ok)
+	}
+	web := &beta.Part{Version: "1.89.0", Features: []string{"sidebar-items"}}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web}
+	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{"sidebar-items"}) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	listed := false
+	for _, st := range beta.Defined.States(s).Features {
+		listed = listed || (st.ID == "sidebar-items" && st.Enabled)
+	}
+	if !listed {
+		t.Fatalf("not told: %+v", beta.Defined.States(s))
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":            {Channel: beta.ChannelStable, Web: web},
+		"for an older page":    {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.88.0", Features: []string{"sidebar-items"}}},
+		"for a page unknowing": {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.89.0", Features: []string{}}},
+		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"sidebar-items": false}},
+	} {
+		if got := beta.Defined.Enabled(s); len(got) != 0 {
+			t.Errorf("%s: %v", name, got)
 		}
 	}
 }
