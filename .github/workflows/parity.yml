@@ -135,14 +135,16 @@ jobs:
           global-json-file: global.json
       - if: steps.ready.outputs.run == 'true'
         run: npm run parity:build-csharp
+      # The path in full: tests/parity/lib/hub.test.ts checks that the Hub runs the program it was given, as it resolves
+      # it.
       - if: steps.ready.outputs.run == 'true'
         env:
-          PARITY_RECORD_BIN: csharp/bin/parity/gasho-hub
-          PARITY_HUB_BIN: csharp/bin/parity/gasho-hub
+          PARITY_RECORD_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
+          PARITY_HUB_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
         run: npm run parity:lib
       - if: steps.ready.outputs.run == 'true'
         env:
-          PARITY_HUB_BIN: csharp/bin/parity/gasho-hub
+          PARITY_HUB_BIN: ${{ github.workspace }}/csharp/bin/parity/gasho-hub
         run: npm run parity:check
       - if: failure() && steps.ready.outputs.run == 'true'
         uses: actions/upload-artifact@v4
