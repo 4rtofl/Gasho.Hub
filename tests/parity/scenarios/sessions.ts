@@ -105,7 +105,10 @@ scenario("relay/relay_test.go:1742", "a session at work is told when its work st
   work = await send(session("s1", "waiting", 200), session("s2", "busy", 30), session("s3", "busy", 9, "codex"));
   s.fact("the same work while waiting", work.s1?.startedAt === started);
   const later = await s.client(hub, b, { name: "browser:later" });
+  // Closed, its closing handshake done, before the restart: the restart would otherwise end it on the way (1006, not
+  // 1005).
   later.close();
+  await later.closed;
 
   // Through a restart of gasho-hub, from the list kept in hub.db, and on as the working server tells it again.
   await hub.restart();

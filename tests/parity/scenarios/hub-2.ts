@@ -21,6 +21,8 @@ scenario("hub.test.ts:819", "a worktree's name is kept by the Gasho server for e
     a.send({ type: "worktree.name", requestId, machine, path, ...(n === undefined ? {} : { name: n }) });
   // Also while the working server is offline (it has connected once: one that never has is not among the machines yet).
   const first = await s.daemon(hub, m, { version: "0.37.0", name: "daemon-first" });
+  // Closed once it has what its hello is sent, to the last (plugins): a close sent on the welcome may cut that short.
+  await first.next("plugins");
   first.close();
   await machineUpdate(other, (x) => x.connected === false);
   name("r1", "/w/issue-254", "  #254 accordion ");

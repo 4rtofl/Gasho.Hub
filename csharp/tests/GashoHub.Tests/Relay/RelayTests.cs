@@ -10,6 +10,7 @@ namespace Gasho.Hub.Tests.Relay;
 using System.Net.WebSockets;
 using System.Text;
 using Gasho.Hub.App;
+using Gasho.Hub.Beta;
 using Gasho.Hub.Db;
 using Gasho.Hub.Files;
 using Gasho.Hub.Json;
@@ -93,8 +94,7 @@ sealed class hubT : IAsyncDisposable
         return new peer(c);
     }
 
-    /// <summary>A working server said hello and a browser connected, both registered. Go's waits for the plugins the
-    /// gasho-daemon is told after its hello too; they are 4rtofl/Gasho.Hub#215's (onPluginDaemonReady).</summary>
+    /// <summary>A working server said hello and a browser connected, both registered.</summary>
     internal async Task<(string Machine, peer Daemon, peer Browser, string Cookie)> registered(string version)
     {
         var (machine, token) = this.machine("ubuntu");
@@ -106,6 +106,7 @@ sealed class hubT : IAsyncDisposable
         var daemon = await dial("/ws/daemon");
         await daemon.send(peer.m(("type", "hello"), ("machineId", machine), ("token", token), ("daemonVersion", version)));
         await daemon.next("welcome");
+        await daemon.next("plugins");
         await b.next("machine");
         return (machine, daemon, b, cookie);
     }
@@ -1471,8 +1472,6 @@ public sealed class RelayTests
         Assert.True(!Equals(work["s1"]!["startedAt"], started) && work["s1"]!["outputTokens"] is 260.0, $"the next work: {peer.asJSON(work["s1"])}");
     }
 
-    // relay_test.go's TestNothingIsSentOnceTheRelayStops, without the plugins told after the hello (plugins.go,
-    // 4rtofl/Gasho.Hub#215).
     [Fact]
     public async Task TestNothingIsSentOnceTheRelayStops()
     {
@@ -1485,21 +1484,22 @@ public sealed class RelayTests
         await daemon.send(m(("type", "hello"), ("machineId", machine), ("token", token), ("daemonVersion", "0.37.0")));
         await daemon.next("welcome");
         await browser.next("machine");
+        await browser.next("plugins");
 
         h.Hub.Stop();
         daemon.c.Abort();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => browser.nextText(TimeSpan.FromMilliseconds(500)));
     }
 
-    // The snapshot is written as Go writes a map: its keys in order. What the features give (plugins, pluginEvents, beta;
-    // the server's headings and channel) is not there until their files fill it in.
+    // The snapshot is written as Go writes a map: its keys in order. The list of the Beta features is empty here, so that
+    // what is told of them does not follow features.json.
     [Fact]
     public async Task TestTheSnapshotIsAnObjectWithItsKeysInOrder()
     {
-        await using var h = await hubT.start();
+        await using var h = await hubT.start(new relay.Sources { Beta = beta.Parse("{\"features\":[],\"concluded\":[]}"u8.ToArray()) });
         var (_, cookie) = h.browser("iPhone");
         var browser = await h.dial("/ws/client", cookie);
-        string want = """{"catalog":{"plugins":[]},"events":[],"heartbeat":true,"machines":[],"memory":{},"notifications":[],"operations":[],"push":{"subscriptions":[]},"server":{"agentDefaults":{},"defaultAgent":"claude","homeNotificationKinds":["done","permission","idle","error"],"pluginApi":"1.30","update":{"canUpdate":false,"reason":"リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"},"version":"VERSION"},"type":"snapshot","usage":{}}""";
+        string want = """{"beta":{"channel":"beta","features":[],"concluded":[]},"catalog":{"plugins":[]},"events":[],"heartbeat":true,"machines":[],"memory":{},"notifications":[],"operations":[],"pluginEvents":[],"plugins":[],"push":{"subscriptions":[]},"server":{"agentDefaults":{},"defaultAgent":"claude","headings":[{"id":"in-progress","title":"進行中"},{"id":"in-review","title":"レビュー待ち"}],"homeNotificationKinds":["done","permission","idle","error"],"pluginApi":"1.30","releaseChannel":"beta","update":{"canUpdate":false,"reason":"リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"},"version":"VERSION"},"type":"snapshot","usage":{}}""";
         Assert.Equal(want.Replace("VERSION", version.Version), await browser.nextText(TimeSpan.FromSeconds(5)));
 
         // A screen that asks for the latest operations only is told when the instructions were sent.

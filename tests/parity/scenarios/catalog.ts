@@ -262,9 +262,13 @@ scenario("catalog.test.ts:374", "a release that is not what the catalog says, or
 
 scenario("catalog.test.ts:394", "a plugin being developed (a link) is not updated from the catalog, and removing it removes only the link", async (s) => {
   const two = release("2.0.0");
-  const src = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-parity-dev-"));
-  s.onDispose(async () => fs.rmSync(src, { recursive: true, force: true }));
-  s.secret(src, "<dev-dir>");
+  // In a folder of its own, as the Gasho server watches the parent of a linked folder with all under it: not the whole
+  // of the temporary folder, where other scenarios make and remove theirs meanwhile.
+  const devDir = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-parity-dev-"));
+  s.onDispose(async () => fs.rmSync(devDir, { recursive: true, force: true }));
+  s.secret(devDir, "<dev-dir>");
+  const src = path.join(devDir, "hello");
+  fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, "web.js"), 'export default { v: "1.0.0" }');
   fs.writeFileSync(path.join(src, "daemon.js"), "export default { methods: {} }");
   fs.writeFileSync(path.join(src, "gasho-plugin.json"), JSON.stringify(manifest("1.0.0")));

@@ -109,6 +109,9 @@ scenario("relay/beta_test.go:232", "a page or a gasho-daemon that does not say w
   const { hub, m, b } = await setup(s);
   const pc = await s.client(hub, b);
   const d = await s.daemon(hub, m, { version: "1.89.0" });
+  // The machine its hello made, then the one its capabilities make: beta.set waits for both, as it comes on another
+  // connection than the capabilities, and the Gasho server may take the two in either order.
+  await pc.next("machine");
   pc.send({ type: "features", features: ["machine.sessions"] });
   d.send({ type: "capabilities" });
   await pc.next("machine");
