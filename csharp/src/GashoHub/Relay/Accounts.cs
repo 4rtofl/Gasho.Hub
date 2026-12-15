@@ -81,16 +81,107 @@ public static partial class relay
     {
         /// <summary>The error for a command that makes an API connection the default account, or "": the default account
         /// is what Gasho reads the plan's usage and Claude Code's state with (4rtofl/Gasho.Epic#715).</summary>
-        internal string cannotSetDefault(string machine, Dictionary<string, object?> cmd) => throw new NotImplementedException("4rtofl/Gasho.Hub#214");
+        internal string cannotSetDefault(string machine, Dictionary<string, object?> cmd)
+        {
+            if (strOr(cmd.GetValueOrDefault("type")) != "account.default.set" ||
+                !defined(apiOf(machine, strOr(cmd.GetValueOrDefault("agent")), strOr(cmd.GetValueOrDefault("account")))))
+            {
+                return "";
+            }
+            return "API 接続は、既定のアカウントにできません。";
+        }
 
         /// <summary>The error for a session asked to run with an account on a working server whose gasho-daemon cannot
-        /// choose one for the session's agent, or "".</summary>
-        internal string cannotPickAccount(string machine, Dictionary<string, object?> cmd) => throw new NotImplementedException("4rtofl/Gasho.Hub#214");
+        /// choose one for the session's agent, or "". Such a gasho-daemon would start the session with the default
+        /// account. A conversation opened again (session.resume) is taken as Claude Code's: the command does not say its
+        /// agent, and gasho-daemon refuses an account it cannot choose for Codex's.</summary>
+        internal string cannotPickAccount(string machine, Dictionary<string, object?> cmd)
+        {
+            string t = strOr(cmd.GetValueOrDefault("type"));
+            if (!defined(get(cmd, "account")) || (t != "session.launch" && t != "session.fork" && t != "session.resume"))
+            {
+                return "";
+            }
+            string agent = strOr(cmd.GetValueOrDefault("agent"));
+            if (t == "session.fork")
+            {
+                agent = strOr(get(session(machine, cmd.GetValueOrDefault("sessionId")), "agent"));
+            }
+            bool can(string k) => truthy(get(machines.GetValueOrDefault(machine), k));
+            switch (agent)
+            {
+                case "antigravity":
+                    if (can("canPickAntigravityAccount"))
+                    {
+                        return "";
+                    }
+                    return "この working server では、Antigravity のセッションのアカウントを選べません。gasho-daemon を更新してください。";
+                case "" or "claude":
+                    if (can("canPickAccount"))
+                    {
+                        return "";
+                    }
+                    return "この working server では、Claude Code のセッションのアカウントを選べません。gasho-daemon を更新してください。";
+                case "codex":
+                    if (can("canPickCodexAccount"))
+                    {
+                        return "";
+                    }
+                    return "この working server では、Codex のセッションのアカウントを選べません。gasho-daemon を更新してください。";
+            }
+            return agentNames.GetValueOrDefault(agent, "") + " のセッションでは、アカウントを選べません。";
+        }
 
         /// <summary>What the audit trail says of a command about accounts.</summary>
         internal string accountSummary(string machine, Dictionary<string, object?> cmd) => throw new NotImplementedException("4rtofl/Gasho.Hub#214");
 
+        /// <summary>How the audit trail names an account: its e-mail address, or the name of its API connection, and its
+        /// id; or its id alone.</summary>
+        internal string accountName(string machine, string agent, string id)
+        {
+            id = jsSlice(id, maxAccountID);
+            if (accountEmail(machine, agent, id) is var email && email != "")
+            {
+                return $"{email} ({id})";
+            }
+            if (strOr(get(apiOf(machine, agent, id), "name")) is var name && name != "")
+            {
+                return $"{name} ({id})";
+            }
+            return id;
+        }
+
         /// <summary>What the audit trail says of the account a session is to run with, or "".</summary>
-        internal string sessionAccountSummary(string machine, string agent, Dictionary<string, object?> cmd) => throw new NotImplementedException("4rtofl/Gasho.Hub#214");
+        internal string sessionAccountSummary(string machine, string agent, Dictionary<string, object?> cmd)
+        {
+            if (str(cmd.GetValueOrDefault("account")) is not string id || id == "")
+            {
+                return "";
+            }
+            if (agent == "")
+            {
+                agent = "claude";
+            }
+            return "[account: " + accountName(machine, agent, id) + "]";
+        }
+
+        /// <summary>The e-mail address of an account the working server told, or "".</summary>
+        internal string accountEmail(string machine, string agent, string id) => strOr(get(account(machine, agent, id), "email"));
+
+        /// <summary>The API connection (AgentAccount's api) of an account the working server told, or undefined.</summary>
+        internal object? apiOf(string machine, string agent, string id) => get(account(machine, agent, id), "api");
+
+        /// <summary>An account the working server told, as it was kept, or undefined.</summary>
+        internal object? account(string machine, string agent, string id)
+        {
+            foreach (var a in array(get(get(get(machines.GetValueOrDefault(machine), "accounts"), agent), "accounts")) ?? [])
+            {
+                if (get(a, "id") is string s && s == id)
+                {
+                    return a;
+                }
+            }
+            return undefined;
+        }
     }
 }
