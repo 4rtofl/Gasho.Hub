@@ -4,7 +4,7 @@
 
 // Package files serves what gasho-hub serves over plain net/http, in front of the Laravel Go application, beside /api/
 // and the WebSocket relay: the installed plugins' files (/plugins/), to registered browsers only, with the part a Range
-// asks for (http.ServeContent). It served the screen too, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho
+// asks for (http.ServeContent). It served the screen too, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy
 // 3cbef57) and src/web.rs of the Rust one did, until gasho-web took it over (4rtofl/Gasho.Epic#4): a browser that
 // opens gasho-hub now is shown where gasho-web is. This package does not depend on Laravel Go.
 package files

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// What the relay does for plugins: plugin-hub.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57), and
+// What the relay does for plugins: plugin-hub.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57), and
 // src/relay/plugins.rs and src/relay/hub_plugins.rs of the Rust one. It tells browsers which plugins are installed and
 // how they stand, tells each gasho-daemon which daemon parts to run (and hands it their code), relays the calls of web
 // parts to daemon parts, and keeps which plugins are enabled, their settings and the values their web parts share

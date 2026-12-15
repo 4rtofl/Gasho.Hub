@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package auth is the secrets for registering devices: pairing codes, device tokens and the browser's cookie (auth.ts
-// of the TypeScript gasho-hub, 4rtofl/Gasho 3cbef57; src/auth.rs of the Rust one). It does not depend on Laravel Go.
+// of the TypeScript gasho-hub, 4rtofl/Gasho.Legacy 3cbef57; src/auth.rs of the Rust one). It does not depend
+// on Laravel Go.
 package auth
 
 import (

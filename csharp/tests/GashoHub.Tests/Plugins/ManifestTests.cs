@@ -46,7 +46,7 @@ public sealed class ManifestTests
         foreach (var (a, b, want) in new (string, string, int)[]
         {
             ("1.2.0", "1.10.0", -1), ("1.2.0-beta.1", "1.2.0", -1), ("1.2.0", "1.2.0", 0), ("1.2.0-a", "1.2.0-b", -1),
-            // apps/hub/test/catalog.test.ts:111 (4rtofl/Gasho 3cbef57).
+            // apps/hub/test/catalog.test.ts:111 (4rtofl/Gasho.Legacy 3cbef57).
             ("2.0.0", "1.99.99", 1), ("1.0.0", "1.0.0", 0), ("1.0.0-beta.1", "1.0.0", -1),
         })
         {
@@ -68,7 +68,7 @@ public sealed class ManifestTests
         Assert.Equal("1 以上にしてください。", SettingProblem(value("""{"type":"number","min":1}"""), value("0"), true));
     }
 
-    // apps/hub/test/plugins.test.ts:109 (4rtofl/Gasho 3cbef57).
+    // apps/hub/test/plugins.test.ts:109 (4rtofl/Gasho.Legacy 3cbef57).
     [Fact]
     public void TestSettingProblemChecksValuesAgainstTheirSettings()
     {
@@ -125,8 +125,8 @@ public sealed class ManifestTests
         return output;
     }
 
-    // apps/hub/test/plugins.test.ts:55 (4rtofl/Gasho 3cbef57). undefined in the TypeScript test is null here: the key is
-    // left out.
+    // apps/hub/test/plugins.test.ts:55 (4rtofl/Gasho.Legacy 3cbef57). undefined in the TypeScript test is null here:
+    // the key is left out.
     [Fact]
     public void TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne()
     {

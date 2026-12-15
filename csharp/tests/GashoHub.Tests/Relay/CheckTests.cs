@@ -90,7 +90,7 @@ public sealed class CheckTests
         Assert.True(isBase64("aGk=") && !isBase64("a=b=") && base64Bytes("aGk=") == 2, "base64");
     }
 
-    // apps/hub/test/hub.test.ts:1204 (4rtofl/Gasho 3cbef57); src/relay/check.rs.
+    // apps/hub/test/hub.test.ts:1204 (4rtofl/Gasho.Legacy 3cbef57); src/relay/check.rs.
     [Fact]
     public void TestValidateCommandChecksAnAnswerToAPermissionRequest()
     {

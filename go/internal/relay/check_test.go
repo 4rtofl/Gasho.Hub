@@ -206,7 +206,7 @@ func TestBase64(t *testing.T) {
 	}
 }
 
-// apps/hub/test/hub.test.ts:1204 (4rtofl/Gasho 3cbef57); src/relay/check.rs.
+// apps/hub/test/hub.test.ts:1204 (4rtofl/Gasho.Legacy 3cbef57); src/relay/check.rs.
 func TestValidateCommandChecksAnAnswerToAPermissionRequest(t *testing.T) {
 	with := func(extra string) string {
 		c := js(t, `{"type":"permission.answer","sessionId":"s1","permissionId":"p1","decision":"allow"}`).(map[string]any)

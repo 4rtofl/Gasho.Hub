@@ -2,9 +2,10 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Package relay is the WebSocket relay of gasho-hub (the Hub class of hub.ts of the TypeScript gasho-hub, 4rtofl/Gasho
-// 3cbef57; src/relay/ of the Rust one): working servers' gasho-daemons on /ws/daemon, browsers on /ws/client. It runs
-// on the connections package ws takes, and reaches hub.db through the application's context (package store).
+// Package relay is the WebSocket relay of gasho-hub (the Hub class of hub.ts of the TypeScript gasho-hub,
+// 4rtofl/Gasho.Legacy 3cbef57; src/relay/ of the Rust one): working servers' gasho-daemons on /ws/daemon, browsers on
+// /ws/client. It runs on the connections package ws takes, and reaches hub.db through the application's context
+// (package store).
 //
 // Everything that happens (a message read, a connection opened or closed, a timer, a device revoked) is taken by one
 // goroutine, one at a time, in the order it happened, as the TypeScript gasho-hub's single thread took it. What one

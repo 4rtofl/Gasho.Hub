@@ -3,15 +3,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package selfupdate updates the Gasho server from Gasho (hub.update): src/self_update.rs of the Rust gasho-hub, as
-// gasho-daemon updates itself and as the TypeScript gasho-hub did (self-update.ts and launcher.ts of 4rtofl/Gasho
-// 3cbef57). Each version is installed in a folder of its own (install.Layout) and the service runs the one `current`
-// links to. An update installs the new version beside the running one (from the releases, package release, or as it
-// is when it is there already: that is how Gasho goes back to the version before, the TypeScript one too); runs it once
-// to see that it starts and says its version; checks that it opens (migrating) a copy of the database (`check-db`);
-// holds new commands and waits for those under way (their answers would be lost); copies the database aside
-// (hub.db.before-<version>); writes the trial and switches `current`; and ends with UpdateExitCode, for the service
-// manager (systemd: Restart=on-failure, launchd: KeepAlive) to start the new version. Until the switch nothing
-// changes, so a failed update leaves the running version as it was.
+// gasho-daemon updates itself and as the TypeScript gasho-hub did (self-update.ts and launcher.ts of
+// 4rtofl/Gasho.Legacy 3cbef57). Each version is installed in a folder of its own (install.Layout) and the service runs
+// the one `current` links to. An update installs the new version beside the running one (from the releases, package
+// release, or as it is when it is there already: that is how Gasho goes back to the version before, the TypeScript one
+// too); runs it once to see that it starts and says its version; checks that it opens (migrating) a copy of the
+// database (`check-db`); holds new commands and waits for those under way (their answers would be lost); copies the
+// database aside (hub.db.before-<version>); writes the trial and switches `current`; and ends with UpdateExitCode, for
+// the service manager (systemd: Restart=on-failure, launchd: KeepAlive) to start the new version. Until the switch
+// nothing changes, so a failed update leaves the running version as it was.
 //
 // The new version is on trial until it has been up for a while and its checks passed (Confirm). One that ends before
 // that is taken back at its next start, which it makes itself (StartOnTrial): `current` goes back to the version

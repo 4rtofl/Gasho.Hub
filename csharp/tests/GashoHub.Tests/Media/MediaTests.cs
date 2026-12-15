@@ -13,8 +13,8 @@ using Gasho.Hub.Relay;
 public sealed class MediaTests
 {
     [Theory]
-    // apps/hub/test/media.test.ts:194 (4rtofl/Gasho 3cbef57): one range, several or one it does not understand mean the
-    // whole file.
+    // apps/hub/test/media.test.ts:194 (4rtofl/Gasho.Legacy 3cbef57): one range, several or one it does not understand
+    // mean the whole file.
     [InlineData("bytes=0-499", 1000, "part", 0, 499)]
     [InlineData("bytes=500-", 1000, "part", 500, 999)]
     [InlineData("bytes=900-2000", 1000, "part", 900, 999)]

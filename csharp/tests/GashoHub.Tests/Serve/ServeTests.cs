@@ -227,7 +227,8 @@ public sealed class ServeTests : IDisposable
         }
     }
 
-    // apps/hub/test/service.test.ts:186 (4rtofl/Gasho 3cbef57): a port counts as in use while something listens on it.
+    // apps/hub/test/service.test.ts:186 (4rtofl/Gasho.Legacy 3cbef57): a port counts as in use while something
+    // listens on it.
     [Fact]
     public void TestAPortCountsAsInUseWhileSomethingListensOnIt()
     {

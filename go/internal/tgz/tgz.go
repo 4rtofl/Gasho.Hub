@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package tgz reads a plugin's release file (<id>-<version>.tgz: the files of its dist/, as a gzip'd tar) without
-// unpacking anything that must not be: tar.ts of the TypeScript gasho-hub (4rtofl/Gasho 3cbef57; docs/plugins.md, 安全)
-// and src/tar.rs of the Rust one. An archive with an absolute path, "..", a link, or anything but files and folders is
-// refused as a whole, and so is one bigger than the limits. Nothing is written here; the caller writes the files it
-// gets back.
+// unpacking anything that must not be: tar.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57;
+// docs/plugins.md, 安全) and src/tar.rs of the Rust one. An archive with an absolute path, "..", a link, or anything but
+// files and folders is refused as a whole, and so is one bigger than the limits. Nothing is written here; the caller
+// writes the files it gets back.
 package tgz
 
 import (

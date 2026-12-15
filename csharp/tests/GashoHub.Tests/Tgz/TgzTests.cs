@@ -83,7 +83,7 @@ public sealed class TgzTests : IDisposable
 
     static byte[] bytes(string s) => Encoding.UTF8.GetBytes(s);
 
-    // apps/hub/test/catalog.test.ts:61 (4rtofl/Gasho 3cbef57); src/tar.rs.
+    // apps/hub/test/catalog.test.ts:61 (4rtofl/Gasho.Legacy 3cbef57); src/tar.rs.
     [Fact]
     public void TestReadReadsFilesAndFoldersAndRefusesLinksOddPathsAndArchivesOverTheLimits()
     {
@@ -144,7 +144,8 @@ public sealed class TgzTests : IDisposable
         }
     }
 
-    // apps/hub/test/catalog.test.ts:91 (4rtofl/Gasho 3cbef57): what tar makes of a dist folder. Skipped without tar.
+    // apps/hub/test/catalog.test.ts:91 (4rtofl/Gasho.Legacy 3cbef57): what tar makes of a dist folder.
+    // Skipped without tar.
     [Fact]
     public void TestReadReadsWhatTarMakesOfADistFolder()
     {

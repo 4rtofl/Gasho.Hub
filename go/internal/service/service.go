@@ -4,9 +4,10 @@
 
 // Package service keeps the Gasho server running: a systemd user service on Linux
 // (~/.config/systemd/user/gasho-hub.service), a launchd agent on macOS (~/Library/LaunchAgents/local.gasho.hub.plist),
-// the same files as the TypeScript gasho-hub's (service.ts of 4rtofl/Gasho 3cbef57) and the Rust one's (src/service.rs).
-// They run install.ServiceScript, which starts the version `current` links to; systemd starts it again when it ends
-// with a failure (an update ends with 75), without giving up. Settings go in hub.env, never in the service's file.
+// the same files as the TypeScript gasho-hub's (service.ts of 4rtofl/Gasho.Legacy 3cbef57) and the Rust one's
+// (src/service.rs). They run install.ServiceScript, which starts the version `current` links to; systemd starts it
+// again when it ends with a failure (an update ends with 75), without giving up. Settings go in hub.env, never in the
+// service's file.
 package service
 
 import (
@@ -270,7 +271,7 @@ type Step struct {
 
 // LaunchdReplaceCommands are launchd's commands that replace a loaded agent with the one in file: bootout (it may
 // fail: the agent was not loaded yet), then wait until launchd has let the agent go, then bootstrap, tried again a
-// second later when it fails anyway, quietly but for the last try (#87 of 4rtofl/Gasho).
+// second later when it fails anyway, quietly but for the last try (#87 of 4rtofl/Gasho.Legacy).
 func LaunchdReplaceCommands(label, file string, uid int) []Step {
 	domain := fmt.Sprintf("gui/%d", uid)
 	target := domain + "/" + label

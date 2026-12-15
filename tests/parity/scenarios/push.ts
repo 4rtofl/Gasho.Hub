@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Scenarios from 4rtofl/Gasho's apps/hub/test/push.test.ts: the browsers' Web Push subscriptions, and the notifications
-// sent to a fake push service (lib/push-service.ts), decrypted and compared as a browser would read them.
+// Scenarios from 4rtofl/Gasho.Legacy's apps/hub/test/push.test.ts: the browsers' Web Push subscriptions, and the
+// notifications sent to a fake push service (lib/push-service.ts), decrypted and compared as a browser would read them.
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type Browser, type Machine, type Peer, type Scene, scenario } from "../lib/scenario.ts";

@@ -79,7 +79,7 @@ func decrypt(t *testing.T, body []byte, ua *ecdh.PrivateKey, authSecret []byte) 
 	return plain[:len(plain)-1]
 }
 
-// apps/hub/test/push.test.ts:82 (4rtofl/Gasho 3cbef57).
+// apps/hub/test/push.test.ts:82 (4rtofl/Gasho.Legacy 3cbef57).
 func TestTheEncryptionIsWhatABrowserDecrypts(t *testing.T) {
 	ua, _ := ecdh.P256().GenerateKey(rand.Reader)
 	authSecret := make([]byte, 16)
@@ -137,7 +137,7 @@ func verifyVAPID(t *testing.T, h, publicKey string) (header, claims map[string]a
 	return header, claims
 }
 
-// apps/hub/test/push.test.ts:91 (4rtofl/Gasho 3cbef57), with the clock given.
+// apps/hub/test/push.test.ts:91 (4rtofl/Gasho.Legacy 3cbef57), with the clock given.
 func TestTheVAPIDHeaderIsAJWTForThePushServicesOriginSignedWithTheKeyBrowsersSubscribeWith(t *testing.T) {
 	secret, _ := ecdh.P256().GenerateKey(rand.Reader)
 	keys := keysOf(secret)
@@ -186,7 +186,7 @@ func TestTheLockScreenSaysNoMoreThanWhatHappened(t *testing.T) {
 	}
 }
 
-// apps/hub/test/push.test.ts:354 (4rtofl/Gasho 3cbef57).
+// apps/hub/test/push.test.ts:354 (4rtofl/Gasho.Legacy 3cbef57).
 func TestTheLockScreenShowsAPluginsTitleAndGashosFixedWordsForTheOthers(t *testing.T) {
 	n := map[string]any{"id": "1", "machine": "m", "sessionId": "s", "at": 1.0, "kind": "done", "title": "s の応答が終わりました", "body": "会話の中身", "read": false}
 	if got := PayloadOf(n, "s", 0).Body; got != "応答が終わりました" {
@@ -263,7 +263,7 @@ func endpoints(subs []Subscription) []string {
 	return out
 }
 
-// push.test.ts:124 (4rtofl/Gasho 3cbef57), what the database keeps.
+// push.test.ts:124 (4rtofl/Gasho.Legacy 3cbef57), what the database keeps.
 func TestSubscriptionsAreKeptPerBrowserMovedWithTheirEndpointAndOnlyTheNewestFew(t *testing.T) {
 	ctx := hubDB(t)
 	device(t, ctx, "a", false)
