@@ -82,6 +82,25 @@ func TestCommands(t *testing.T) {
 	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"s","text":"/effort ultracode on"}`)); got != "" {
 		t.Error(got)
 	}
+	// Fast is switched by the tools button (4rtofl/Gasho.Epic#780): a boolean is passed, /fast is refused with or
+	// without on|off, as gasho-daemon does, and a word that only starts with fast is not.
+	const fastRefused = "Fast は、入力欄のツールのボタンで切り替えてください。ツールのボタンなら、このセッションだけに効き、切り替えられなかったときも知らせます。"
+	for text, want := range map[string]string{
+		`{"type":"session.input","sessionId":"s","text":"x","fast":true}`:  "",
+		`{"type":"session.input","sessionId":"s","text":"x","fast":false}`: "",
+		`{"type":"session.input","sessionId":"s","text":"x","fast":"on"}`:  "Fast の指定が正しくありません。",
+		`{"type":"session.input","sessionId":"s","text":"x","fast":null}`:  "Fast の指定が正しくありません。",
+		`{"type":"session.input","sessionId":"s","text":"/fast"}`:          fastRefused,
+		`{"type":"session.input","sessionId":"s","text":" /fast on"}`:      fastRefused,
+		`{"type":"session.input","sessionId":"s","text":"/FAST off"}`:      fastRefused,
+		`{"type":"session.input","sessionId":"s","text":"/fast\nどうぞ"}`:     fastRefused,
+		`{"type":"session.input","sessionId":"s","text":"/faster"}`:        "",
+		`{"type":"session.input","sessionId":"s","text":"速く /fast on"}`:    "",
+	} {
+		if got := validateCommand(js(t, text)); got != want {
+			t.Errorf("%s: %q", text, got)
+		}
+	}
 	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"s","text":" ! "}`)); got != "「!」のあとに、実行するコマンドを入れてください。" {
 		t.Error(got)
 	}
@@ -174,8 +193,8 @@ func TestAnswerSummaryAndPosixJoin(t *testing.T) {
 }
 
 func TestWhatWorkingServersTellIsKeptToWhatIsExpected(t *testing.T) {
-	agents := agentsOf(js(t, `{"claude":{"status":"available","version":"2.1.0-beta.1","canLaunch":true,"operations":["model","x","model"]},"codex":{"status":"nope"},"antigravity":{"status":"loginRequired","version":"1.5.26","canLaunch":true,"operations":["effort","files","skills","ultracode","chat","talk","chat"]},"gemini":{"status":"available"}}`))
-	if got := string(encode(agents)); got != `{"antigravity":{"canLaunch":true,"operations":["effort","files","skills","ultracode","chat"],"status":"loginRequired","version":"1.5.26"},"claude":{"canLaunch":true,"operations":["model"],"status":"available","version":"2.1.0-beta.1"}}` {
+	agents := agentsOf(js(t, `{"claude":{"status":"available","version":"2.1.0-beta.1","canLaunch":true,"operations":["model","x","model"]},"codex":{"status":"nope"},"antigravity":{"status":"loginRequired","version":"1.5.26","canLaunch":true,"operations":["effort","files","skills","ultracode","fast","chat","talk","chat"]},"gemini":{"status":"available"}}`))
+	if got := string(encode(agents)); got != `{"antigravity":{"canLaunch":true,"operations":["effort","files","skills","ultracode","fast","chat"],"status":"loginRequired","version":"1.5.26"},"claude":{"canLaunch":true,"operations":["model"],"status":"available","version":"2.1.0-beta.1"}}` {
 		t.Error(got)
 	}
 	if got := string(encode(agentModelsOf(js(t, `[{"id":"gpt-5.6-luna","name":"GPT-5.6-Luna","efforts":["low","x y"],"defaultEffort":"X"},{"id":"-a","name":"A","efforts":[]},{"id":"b","name":"","efforts":[]},{"id":"c","name":"C"}]`)))); got != `[{"efforts":["low"],"id":"gpt-5.6-luna","name":"GPT-5.6-Luna"}]` {

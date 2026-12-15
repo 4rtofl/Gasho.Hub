@@ -933,6 +933,55 @@ func TestASessionIsResumedAndWokenThroughTheRelay(t *testing.T) {
 	}
 }
 
+// Fast (4rtofl/Gasho.Epic#780, 4rtofl/Gasho.Hub#202): a working server that can switches it is told so in its features
+// and Claude Code's operations, a session's fast reaches the screens, an input with fast is sent only to a gasho-daemon
+// that can, and it is written in the record's summary with Ultracode.
+func TestFastIsToldRelayedAndRecordedOnlyForAGashoDaemonThatCan(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.11.0")
+	claude := map[string]any{"status": "available", "canLaunch": true, "operations": []any{"model", "effort", "ultracode"}}
+	daemon.send(map[string]any{"type": "capabilities", "features": []any{"model", "effort", "ultracode"}, "agents": map[string]any{"claude": claude}})
+	browser.next("machine")
+	session := map[string]any{"sessionId": "c1", "cwd": "/home/rg", "status": "idle", "managed": true, "fast": true}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{session}})
+	if s := browser.next("machine")["machine"].(map[string]any)["sessions"].([]any)[0].(map[string]any); s["fast"] != true {
+		t.Fatalf("session: %v", s)
+	}
+	input := map[string]any{"type": "session.input", "requestId": "a", "machine": machine, "sessionId": "c1", "text": "直して", "fast": true}
+	browser.send(input)
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、次のものを扱えません：Fast。gasho-daemon を更新してください。" {
+		t.Fatalf("an old gasho-daemon: %v", r)
+	}
+
+	claude["operations"] = []any{"model", "effort", "ultracode", "fast"}
+	daemon.send(map[string]any{"type": "capabilities", "features": []any{"model", "effort", "ultracode", "fast"}, "agents": map[string]any{"claude": claude}})
+	m := browser.next("machine")["machine"].(map[string]any)
+	if got := asJSON(m["features"]); got != `["model","effort","ultracode","fast"]` {
+		t.Fatalf("features: %s", got)
+	}
+	if got := asJSON(m["agents"].(map[string]any)["claude"].(map[string]any)["operations"]); got != `["model","effort","ultracode","fast"]` {
+		t.Fatalf("operations: %s", got)
+	}
+	input["requestId"], input["ultracode"] = "b", false
+	browser.send(input)
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "直して [ultracode: off] [fast: on] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	if got := daemon.next("session.input"); got["fast"] != true || got["ultracode"] != false || got["text"] != "直して" {
+		t.Fatalf("relayed: %v", got)
+	}
+	input["requestId"], input["fast"] = "c", "on"
+	browser.send(input)
+	if r := browser.next("command.result"); r["requestId"] != "c" || r["result"].(map[string]any)["error"] != "Fast の指定が正しくありません。" {
+		t.Fatalf("not a boolean: %v", r)
+	}
+	input["requestId"], input["fast"], input["text"] = "d", false, "/fast on"
+	browser.send(input)
+	if r := browser.next("command.result"); r["requestId"] != "d" || !strings.HasPrefix(r["result"].(map[string]any)["error"].(string), "Fast は、入力欄のツールのボタンで切り替えてください。") {
+		t.Fatalf("/fast: %v", r)
+	}
+}
+
 func TestAModelOfAnAgentsListIsSentOnlyToAGashoDaemonThatListsThem(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, _ := h.registered("1.11.0")
