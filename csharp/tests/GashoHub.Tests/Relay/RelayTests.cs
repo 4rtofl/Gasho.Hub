@@ -255,6 +255,10 @@ public sealed class RelayTests
 {
     static Dictionary<string, object?> m(params (string Key, object? Value)[] pairs) => peer.m(pairs);
 
+    static Dictionary<string, object?> d(object? v) => (Dictionary<string, object?>)v!;
+
+    static List<object?> l(object? v) => (List<object?>)v!;
+
     [Fact]
     public async Task TestTheRelay()
     {
@@ -274,20 +278,372 @@ public sealed class RelayTests
         var browser = await h.dial("/ws/client", cookie);
         // A working server registered after the relay started is known once it says hello, as in the Rust gasho-hub.
         var snapshot = await browser.next("snapshot");
-        Assert.Empty((List<object?>)snapshot["machines"]!);
+        Assert.Empty(l(snapshot["machines"]));
+        // Offline: answered at once.
+        await browser.send(m(("type", "transcript.get"), ("machine", machine), ("sessionId", "s1"), ("limit", 50)));
+        Assert.Equal("working server がオフラインです。", (await browser.next("transcript.page"))["error"]);
 
         var daemon = await h.dial("/ws/daemon");
         await daemon.send(m(("type", "hello"), ("machineId", machine), ("token", token), ("daemonVersion", "0.41.0")));
         await daemon.next("welcome");
-        var got = (Dictionary<string, object?>)(await browser.next("machine"))["machine"]!;
-        Assert.Equal(true, got["connected"]);
-        Assert.Equal("0.41.0", got["daemonVersion"]);
-        Assert.Equal("ubuntu", got["name"]);
+        var got = d((await browser.next("machine"))["machine"]);
+        Assert.True(got["connected"] is true && (string?)got["daemonVersion"] == "0.41.0", peer.asJSON(got));
+        await daemon.send(m(("type", "sessions"), ("sessions", new List<object?> { m(("sessionId", "s1"), ("cwd", "/x"), ("status", "idle")) })));
+        Assert.Single(l(d((await browser.next("machine"))["machine"])["sessions"]));
 
-        // The working server goes.
+        // A hook reaches the browser with its machine.
+        await daemon.send(m(("type", "hook"), ("event", m(("sessionId", "s1"), ("event", "PreToolUse"), ("at", 1765000000000), ("toolName", "Bash")))));
+        var @event = d((await browser.next("event"))["event"]);
+        Assert.True((string?)@event["machine"] == machine && (string?)@event["toolName"] == "Bash", peer.asJSON(@event));
+
+        // transcript.get to the working server, and its page back, 15 MB included.
+        string big = new('a', 15 << 20);
+        await browser.send(m(("type", "transcript.get"), ("machine", machine), ("sessionId", "s1"), ("limit", 9999), ("before", 10)));
+        var get = await daemon.next("transcript.get");
+        Assert.True(get["limit"] is 500.0 && get["before"] is 10.0 && (string?)get["sessionId"] == "s1" && get["requestId"] is not null, peer.asJSON(get));
+        var entry = m(("uuid", "u1"), ("role", "assistant"), ("blocks", new List<object?> { m(("type", "text"), ("text", big)) }));
+        await daemon.send(m(("type", "transcript.page"), ("requestId", get["requestId"]), ("sessionId", "s1"), ("entries", new List<object?> { entry }), ("start", 0), ("total", 1)));
+        var page = await browser.nextWithin(TimeSpan.FromSeconds(20), "transcript.page");
+        Assert.True((string?)page["machine"] == machine && !page.ContainsKey("requestId") && (string?)d(l(d(l(page["entries"])[0])["blocks"])[0])["text"] == big,
+            $"transcript.page: {l(page["entries"]).Count} entries");
+        await browser.send(m(("type", "transcript.get"), ("machine", machine), ("sessionId", "s1"), ("limit", 1.5)));
+        Assert.Equal("読む範囲の指定が正しくありません。", (await browser.next("transcript.page"))["error"]);
+
+        // A request under way when the working server goes is answered.
+        await browser.send(m(("type", "transcript.get"), ("machine", machine), ("sessionId", "s1"), ("limit", 5)));
+        await daemon.next("transcript.get");
         await daemon.c.CloseAsync(WebSocketCloseStatus.NormalClosure, "", TestContext.Current.CancellationToken);
-        got = (Dictionary<string, object?>)(await browser.next("machine"))["machine"]!;
-        Assert.Equal(false, got["connected"]);
+        Assert.Equal(false, d((await browser.next("machine"))["machine"])["connected"]);
+        Assert.Equal("working server との接続が切れました。", (await browser.next("transcript.page"))["error"]);
+    }
+
+    // The hooks of tools are not kept in hub.db (4rtofl/Gasho.Epic#44). While gasho-hub runs, a browser that connects is
+    // given them among the other events, by their time; once it restarts they are gone, and the other hooks and the
+    // operations are still there.
+    [Fact]
+    public async Task TestHooksOfToolsAreGivenWhileTheRelayRunsButNotKept()
+    {
+        await using var h = await hubT.start();
+        var (machine, daemon, browser, cookie) = await h.registered("0.41.0");
+        const long at = 1765000000000;
+        async Task hook(string @event, long at)
+        {
+            await daemon.send(m(("type", "hook"), ("event", m(("sessionId", "s1"), ("event", @event), ("at", at)))));
+            var got = d((await browser.next("event"))["event"]);
+            Assert.True((string?)got["event"] == @event && (string?)got["machine"] == machine, peer.asJSON(got));
+        }
+        await hook("UserPromptSubmit", at);
+        await hook("PreToolUse", at + 1);
+        // An operation, as a relayed command records it.
+        store.AddEvent(h.App.DB, m(("machine", machine), ("sessionId", "s1"), ("event", "Gasho:session.input"), ("at", at + 2)));
+        await hook("PostToolUse", at + 3);
+        // Told after the Stop, though it happened before it.
+        await hook("Stop", at + 5);
+        await hook("PostToolUseFailure", at + 4);
+
+        static string[] names(object? events) => [.. l(events).Select(e => (string)d(e)["event"]!)];
+        async Task<Dictionary<string, object?>> snapshot() => await (await h.dial("/ws/client", cookie)).next("snapshot");
+        Assert.Equal(["UserPromptSubmit", "Gasho:session.input", "Stop"], db.Select<string>(h.App.DB, "SELECT event FROM events ORDER BY at"));
+        Assert.Equal(["UserPromptSubmit", "PreToolUse", "Gasho:session.input", "PostToolUse", "PostToolUseFailure", "Stop"], names((await snapshot())["events"]));
+
+        await h.restart();
+        var again = await snapshot();
+        Assert.Equal(["UserPromptSubmit", "Gasho:session.input", "Stop"], names(again["events"]));
+        Assert.Equal(["Gasho:session.input"], names(again["operations"]));
+    }
+
+    // A screen that asks for the latest operations only (?operations=latest) is sent 20 of them, and the times of the
+    // instructions of 48 hours (sentAt): counted as the screen counts them (sentTrend of Gasho.Web), they are what it
+    // counted among the operations of 48 hours, which a screen that does not ask is still sent (4rtofl/Gasho.Epic#45).
+    [Fact]
+    public async Task TestAScreenThatAsksForTheLatestOperationsCountsTheInstructionsFromTheirTimes()
+    {
+        await using var h = await hubT.start();
+        var (machine, _, _, cookie) = await h.registered("0.41.0");
+        const long hour = 3_600_000;
+        long @base = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        void add(string @event, long at) => store.AddEvent(h.App.DB, m(("machine", machine), ("sessionId", "s1"), ("event", @event), ("at", at)));
+        var inputs = new List<long>();
+        // One too old to count, one of the 24 hours before, then six of the last 24 hours.
+        foreach (long ago in (long[])[50 * hour, 30 * hour, 23 * hour + 30 * 60_000, 21 * hour, 15 * hour, 9 * hour, 3 * hour, hour])
+        {
+            add("Gasho:session.input", @base - ago);
+            if (ago < 48 * hour)
+            {
+                inputs.Add(@base - ago);
+            }
+        }
+        for (long i = 0; i < 30; i++)
+        {
+            add("Gasho:session.rename", @base - 50 * 60_000 + i * 60_000);
+        }
+        add("Stop", @base - 10 * 60_000);
+
+        async Task<Dictionary<string, object?>> snapshot(string path) => await (await h.dial(path, cookie)).next("snapshot");
+        var whole = await snapshot("/ws/client");
+        var latest = await snapshot("/ws/client?operations=latest");
+
+        var all = l(whole["operations"]);
+        Assert.True(!whole.ContainsKey("sentAt") && all.Count == 37, $"a screen that does not ask: {all.Count} operations");
+        Assert.Equal(peer.asJSON(all[^20..]), peer.asJSON(latest["operations"]));
+        var sentAt = l(latest["sentAt"]).Select(at => (long)(double)at!).ToList();
+        Assert.Equal(inputs, sentAt);
+
+        var counted = all.Select(d).Where(e => (string?)e["event"] == "Gasho:session.input").Select(e => (long)(double)e["at"]!).ToList();
+        // At the snapshot, and as the screen's clock goes on (the steps move with it).
+        foreach (long now in (long[])[@base, @base + 90 * 60_000, @base + 5 * hour])
+        {
+            var (want, wantPrevious) = sentTrend(counted, now);
+            var (got, gotPrevious) = sentTrend(sentAt, now);
+            Assert.True(want.SequenceEqual(got) && wantPrevious == gotPrevious, $"at +{now - @base}ms: {string.Join(",", got)} {gotPrevious}, counted among the operations {string.Join(",", want)} {wantPrevious}");
+        }
+        var (trend, previous) = sentTrend(sentAt, @base);
+        Assert.Equal([1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1], trend);
+        Assert.Equal(1, previous);
+    }
+
+    /// <summary>sentTrend of Gasho.Web's home screen: the instructions of the last 24 hours in twelve 2-hour steps, and
+    /// those of the 24 hours before.</summary>
+    static (int[] Trend, int Previous) sentTrend(List<long> sent, long now)
+    {
+        const long hour = 3_600_000;
+        var trend = new int[12];
+        int previous = 0;
+        long start = now - 24 * hour;
+        foreach (long at in sent)
+        {
+            if (at >= start && at < now)
+            {
+                trend[(at - start) / (2 * hour)]++;
+            }
+            else if (at >= now - 48 * hour && at < start)
+            {
+                previous++;
+            }
+        }
+        return (trend, previous);
+    }
+
+    [Fact]
+    public async Task TestCommandsAreCheckedRelayedRecordedAndAnswered()
+    {
+        await using var h = await hubT.start();
+        var (machine, daemon, browser, _) = await h.registered("0.41.0");
+        var session = m(("sessionId", "s1"), ("cwd", "/home/rg/repos/Bobert"), ("title", "整理"), ("status", "idle"), ("managed", true));
+        await daemon.send(m(("type", "sessions"), ("sessions", new List<object?> { session })));
+        await browser.next("machine");
+
+        // Wrong: answered at once, not relayed.
+        await browser.send(m(("type", "session.input"), ("requestId", "a"), ("machine", machine), ("sessionId", "s1"), ("text", "  ")));
+        var r = await browser.next("command.result");
+        Assert.True((string?)r["requestId"] == "a" && (string?)d(r["result"])["error"] == "入力が空です。", peer.asJSON(r));
+        await browser.send(m(("type", "session.input"), ("requestId", "b"), ("machine", "nowhere"), ("sessionId", "s1"), ("text", "x")));
+        Assert.Equal("この working server はオフラインです。", d((await browser.next("command.result"))["result"])["error"]);
+
+        // Relayed with a request id of the relay's, recorded in the operations log, and its result goes back.
+        await browser.send(m(("type", "session.input"), ("requestId", "c"), ("machine", machine), ("sessionId", "s1"), ("text", "直して"), ("model", "opus")));
+        var @event = d((await browser.next("event"))["event"]);
+        Assert.True((string?)@event["event"] == "Gasho:session.input" && ((string)@event["summary"]!).StartsWith("直して [model: opus] (by ", StringComparison.Ordinal), peer.asJSON(@event));
+        var input = await daemon.next("session.input");
+        Assert.True((string?)input["requestId"] != "c" && !input.ContainsKey("machine") && (string?)input["text"] == "直して", peer.asJSON(input));
+        await daemon.send(m(("type", "command.result"), ("requestId", input["requestId"]), ("result", m(("ok", true)))));
+        r = await browser.next("command.result");
+        Assert.True((string?)r["requestId"] == "c" && (string?)r["machine"] == machine && d(r["result"])["ok"] is true, peer.asJSON(r));
+
+        // The default effort is kept, told to every browser and gasho-daemon, and given to launches.
+        await browser.send(m(("type", "defaultEffort.set"), ("requestId", "d"), ("effort", "high")));
+        Assert.Equal("high", d((await browser.next("server"))["server"])["defaultEffort"]);
+        Assert.Equal("high", (await daemon.next("launch.defaults"))["effort"]);
+        r = await browser.next("server.result");
+        Assert.True((string?)r["requestId"] == "d" && d(r["result"])["ok"] is true, peer.asJSON(r));
+        await browser.send(m(("type", "session.launch"), ("requestId", "e"), ("machine", machine), ("cwd", "/home/rg")));
+        var launch = await daemon.next("session.launch");
+        Assert.Equal("high", launch["effort"]);
+        await daemon.send(m(("type", "command.result"), ("requestId", launch["requestId"]), ("result", m(("ok", true)))));
+        await browser.next("command.result");
+
+        // While the Gasho server updates itself, commands wait; listings go on.
+        h.Hub.Hold(relay.Updating);
+        await browser.send(m(("type", "session.interrupt"), ("requestId", "f"), ("machine", machine), ("sessionId", "s1")));
+        Assert.Equal(relay.Updating, d((await browser.next("command.result"))["result"])["error"]);
+        h.Hub.Hold("");
+
+        // A hook is kept, and a Stop of a session Gasho started is a notification, which can be read.
+        await daemon.send(m(("type", "hook"), ("event", m(("sessionId", "s1"), ("event", "Stop"), ("at", 1000), ("summary", "終わりました")))));
+        await browser.next("event");
+        var n = d((await browser.next("notification"))["notification"]);
+        Assert.True((string?)n["title"] == "整理 の応答が終わりました" && (string?)n["body"] == "終わりました" && n["read"] is false, peer.asJSON(n));
+        await browser.send(m(("type", "notification.read"), ("ids", new List<object?> { n["id"] })));
+        await browser.next("notification.read");
+        Assert.Equal(1L, db.SelectOne<long>(h.App.DB, "SELECT read FROM notifications WHERE id = ?", n["id"]));
+
+        // A command under way when the working server's registration is revoked fails; the machine goes.
+        await browser.send(m(("type", "session.interrupt"), ("requestId", "g"), ("machine", machine), ("sessionId", "s1")));
+        await daemon.next("session.interrupt");
+        h.Hub.DeviceRevoked(machine);
+        r = await browser.next("command.result");
+        Assert.True((string?)r["requestId"] == "g" && (string?)d(r["result"])["error"] == "working server の登録が外されました。", peer.asJSON(r));
+        Assert.Equal(machine, (await browser.next("machine.removed"))["id"]);
+        Assert.Equal(4001, (await daemon.closed()).Code);
+    }
+
+    // A question whose hook ran out (or never reached gasho-daemon) is one Claude Code asks in the terminal: gasho-daemon
+    // marks it unanswerable, the browsers are told so, and an answer to it from Gasho is refused, not relayed to go
+    // nowhere. A question without the mark is answered as before (4rtofl/Gasho.Hub#102, docs/questions.md).
+    [Fact]
+    public async Task TestAQuestionThatCanNoLongerBeAnsweredFromGashoIsToldAndItsAnswersAreRefused()
+    {
+        await using var h = await hubT.start();
+        var (machine, daemon, old, cookie) = await h.registered("1.27.2");
+        var browser = await h.dial("/ws/client", cookie);
+        await browser.next("snapshot");
+        await browser.send(m(("type", "features"), ("features", new List<object?> { "machine.sessions" })));
+        await browser.send(m(("type", "ping")));
+        await browser.next("pong");
+        static Dictionary<string, object?> question(object? unanswerable)
+        {
+            var q = m(("id", "p1"), ("toolName", "AskUserQuestion"), ("input", "{}"), ("at", 1000), ("summary", "どちら？"),
+                ("questions", new List<object?> { m(("question", "どちら？"), ("options", new List<object?> { m(("label", "赤")), m(("label", "青")) })) }));
+            if (unanswerable is not null)
+            {
+                q["unanswerable"] = unanswerable;
+            }
+            return q;
+        }
+        Task asking(Dictionary<string, object?> q) => daemon.send(m(("type", "sessions"), ("sessions", new List<object?>
+        {
+            m(("sessionId", "s1"), ("cwd", "/x"), ("status", "waiting"), ("managed", true), ("terminal", "Bobert-s1"), ("permissionRequests", new List<object?> { q })),
+        })));
+        static object? told(Dictionary<string, object?> m) => d(l(d(l(m["sessions"])[0])["permissionRequests"])[0]).GetValueOrDefault("unanswerable");
+        Task answer(string id, string decision) => browser.send(m(("type", "permission.answer"), ("requestId", id), ("machine", machine), ("sessionId", "s1"),
+            ("permissionId", "p1"), ("decision", decision), ("answers", new List<object?> { m(("picked", new List<object?> { 0 })) })));
+
+        // Without the mark (an older gasho-daemon), an answer goes to gasho-daemon as before.
+        await asking(question(null));
+        Assert.Null(told(d((await old.next("machine"))["machine"])));
+        await browser.next("machine.sessions");
+        await answer("a", "allow");
+        await browser.next("event");
+        var relayed = await daemon.next("permission.answer");
+        await daemon.send(m(("type", "command.result"), ("requestId", relayed["requestId"]), ("result", m(("ok", true)))));
+        var r = await browser.next("command.result");
+        Assert.True((string?)r["requestId"] == "a" && d(r["result"])["ok"] is true, peer.asJSON(r));
+
+        // Marked: told as it is, to the browsers that take the whole machine and to those that take what changed.
+        await asking(question("expired"));
+        Assert.Equal("expired", told(d((await old.next("machine"))["machine"])));
+        var changed = await browser.next("machine.sessions");
+        Assert.Equal("expired", told(changed));
+        // With the name of the session's terminal, for the screen to say how to answer there.
+        Assert.Equal("Bobert-s1", d(l(changed["sessions"])[0])["terminal"]);
+        // Any answer, a deny too, is refused and not relayed or recorded.
+        int i = 0;
+        foreach (string decision in (string[])["allow", "always", "deny"])
+        {
+            string id = "b" + i++;
+            await answer(id, decision);
+            r = await browser.next("command.result", "event");
+            Assert.True((string?)r["type"] == "command.result" && (string?)r["requestId"] == id
+                && (string?)d(r["result"])["error"] == "この質問は Gasho から答えられなくなりました。端末で答えてください。", $"{decision}: {peer.asJSON(r)}");
+        }
+
+        // A reason this gasho-hub does not know refuses it too; an empty one does not.
+        await asking(question("later"));
+        await browser.next("machine.sessions");
+        await answer("c", "allow");
+        Assert.Equal(false, d((await browser.next("command.result"))["result"])["ok"]);
+        await asking(question(""));
+        await browser.next("machine.sessions");
+        await browser.send(m(("type", "permission.answer"), ("requestId", "d"), ("machine", machine), ("sessionId", "s1"),
+            ("permissionId", "p1"), ("decision", "deny"), ("message", "やめて")));
+        await browser.next("event");
+        // The first answer gasho-daemon gets since the one answered before: none of those refused reached it.
+        Assert.Equal("やめて", (await daemon.next("permission.answer"))["message"]);
+    }
+
+    // The kinds of notification the screens show on their home are the Gasho server's: all until they are changed, told
+    // to every browser when one changes them, and kept over a restart (4rtofl/Gasho.Epic#165).
+    [Fact]
+    public async Task TestTheKindsOfNotificationOnTheHomeAreToldToEveryBrowserAndKept()
+    {
+        await using var h = await hubT.start();
+        var (_, _, pc, cookie) = await h.registered("0.41.0");
+        Task<peer> connect() => h.dial("/ws/client", cookie);
+        static string kinds(Dictionary<string, object?> m) => peer.asJSON(d(m["server"]).GetValueOrDefault("homeNotificationKinds"));
+        static async Task<Dictionary<string, object?>> result(peer p, string requestID)
+        {
+            var r = await p.next("server.result");
+            Assert.Equal(requestID, r["requestId"]);
+            return d(r["result"]);
+        }
+        var phone = await connect();
+        Assert.Equal("""["done","permission","idle","error"]""", kinds(await phone.next("snapshot")));
+
+        await pc.send(m(("type", "homeNotificationKinds.set"), ("requestId", "a"), ("kinds", new List<object?> { "error", "permission", "error" })));
+        foreach (var p in (peer[])[pc, phone])
+        {
+            Assert.Equal("""["permission","error"]""", kinds(await p.next("server")));
+        }
+        Assert.Equal(true, (await result(pc, "a"))["ok"]);
+
+        // A list with something else in it, or no list, changes nothing.
+        await pc.send(m(("type", "homeNotificationKinds.set"), ("requestId", "b"), ("kinds", new List<object?> { "done", "plugin" })));
+        await pc.send(m(("type", "homeNotificationKinds.set"), ("requestId", "c"), ("kinds", "done")));
+        foreach (string id in (string[])["b", "c"])
+        {
+            Assert.Equal("通知の種類の指定が正しくありません。", (await result(pc, id))["error"]);
+        }
+
+        await h.restart();
+        Assert.Equal("""["permission","error"]""", kinds(await (await connect()).next("snapshot")));
+
+        // None is kept as none, not taken for never changed.
+        var again = await connect();
+        await again.next("snapshot");
+        await again.send(m(("type", "homeNotificationKinds.set"), ("requestId", "d"), ("kinds", new List<object?>())));
+        Assert.Equal("[]", kinds(await again.next("server")));
+        Assert.Equal("[]", kinds(await (await connect()).next("snapshot")));
+    }
+
+    // The home's button that reads all its notifications at once (4rtofl/Gasho.Epic#342) sends their ids in one
+    // notification.read: every browser is told, they are kept read, and the ones it left out (of kinds the home does not
+    // show) stay unread.
+    [Fact]
+    public async Task TestNotificationsReadTogetherAreToldToEveryBrowserAndTheOthersStayUnread()
+    {
+        await using var h = await hubT.start();
+        var (_, daemon, pc, cookie) = await h.registered("1.24.0");
+        var sessions = new List<object?>();
+        foreach (string id in (string[])["s1", "s2", "s3"])
+        {
+            sessions.Add(m(("sessionId", id), ("cwd", "/x/" + id), ("title", id), ("status", "idle"), ("managed", true)));
+        }
+        await daemon.send(m(("type", "sessions"), ("sessions", sessions)));
+        await pc.next("machine");
+        var phone = await h.dial("/ws/client", cookie);
+        await phone.next("snapshot");
+
+        var ids = new Dictionary<string, object?>();
+        foreach (var (session, @event) in new (string, string)[] { ("s1", "Stop"), ("s2", "Stop"), ("s3", "StopFailure") })
+        {
+            await daemon.send(m(("type", "hook"), ("event", m(("sessionId", session), ("event", @event), ("at", 1000), ("summary", "x")))));
+            ids[session] = d((await pc.next("notification"))["notification"])["id"];
+            await phone.next("notification");
+        }
+
+        var read = new List<object?> { ids["s1"], ids["s2"] };
+        await pc.send(m(("type", "notification.read"), ("ids", read)));
+        foreach (var p in (peer[])[pc, phone])
+        {
+            Assert.Equal(peer.asJSON(read), peer.asJSON((await p.next("notification.read"))["ids"]));
+        }
+        var later = await h.dial("/ws/client", cookie);
+        var unread = new Dictionary<string, bool>();
+        foreach (var n in l((await later.next("snapshot"))["notifications"]))
+        {
+            unread[(string)d(n)["id"]!] = d(n)["read"] is false;
+        }
+        Assert.True(!unread[(string)ids["s1"]!] && !unread[(string)ids["s2"]!] && unread[(string)ids["s3"]!] && unread.Count == 3, peer.asJSON(unread));
     }
 
     // relay_test.go's TestNothingIsSentOnceTheRelayStops, without the plugins told after the hello (plugins.go,
