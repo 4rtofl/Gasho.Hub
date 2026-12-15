@@ -19,7 +19,7 @@ public static partial class relay
     /// <summary>The commands about automations; each answers with command.result.</summary>
     internal static readonly string[] automationCommands = ["automation.set", "automation.runs"];
 
-    internal static bool isAutomationCommand(string t) => throw new NotImplementedException("4rtofl/Gasho.Hub#214");
+    internal static bool isAutomationCommand(string t) => oneOf(t, automationCommands);
 
     /// <summary>Checks a command about automations: an error message, or "".</summary>
     internal static string validateAutomationCommand(object? cmd) => throw new NotImplementedException("4rtofl/Gasho.Hub#214");
