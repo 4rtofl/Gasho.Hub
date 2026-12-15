@@ -260,6 +260,118 @@ public static class filepath
 
     /// <summary>filepath.Abs: path joined to the working directory unless it is absolute, cleaned.</summary>
     public static string Abs(string path) => Clean(path.StartsWith('/') ? path : Join(Directory.GetCurrentDirectory(), path));
+
+    /// <summary>filepath.EvalSymlinks: path with every link in it followed, cleaned (Go's walkSymlinks on Unix). A
+    /// relative path stays relative (to the working directory). It fails when a name of path is not there (lstat
+    /// &lt;path&gt;: no such file or directory), a name before the last is not a folder (not a directory), or more than
+    /// 255 links are followed.</summary>
+    public static string EvalSymlinks(string path)
+    {
+        int volLen = path.StartsWith('/') ? 1 : 0;
+        string vol = path[..volLen];
+        string dest = vol;
+        int linksWalked = 0;
+        for (int start = volLen, end = volLen; start < path.Length; start = end)
+        {
+            while (start < path.Length && path[start] == '/')
+            {
+                start++;
+            }
+            end = start;
+            while (end < path.Length && path[end] != '/')
+            {
+                end++;
+            }
+            if (end == start)
+            {
+                break;
+            }
+            string name = path[start..end];
+            if (name == ".")
+            {
+                continue;
+            }
+            int r;
+            if (name == "..")
+            {
+                // Back to the name before, unless there is none or it is a ".." kept.
+                for (r = dest.Length - 1; r >= volLen; r--)
+                {
+                    if (dest[r] == '/')
+                    {
+                        break;
+                    }
+                }
+                if (r < volLen || dest[(r + 1)..] == "..")
+                {
+                    if (dest.Length > volLen)
+                    {
+                        dest += "/";
+                    }
+                    dest += "..";
+                }
+                else
+                {
+                    dest = dest[..r];
+                }
+                continue;
+            }
+            if (dest.Length > 0 && dest[^1] != '/')
+            {
+                dest += "/";
+            }
+            dest += name;
+            string? link;
+            try
+            {
+                link = new FileInfo(dest).LinkTarget;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new GoError("lstat " + dest + ": " + syscall.ErrorText(e), e);
+            }
+            if (link is null)
+            {
+                bool dir = Directory.Exists(dest);
+                if (!dir && !File.Exists(dest))
+                {
+                    throw new GoError("lstat " + dest + ": " + syscall.Text(syscall.ENOENT));
+                }
+                if (!dir && end < path.Length)
+                {
+                    throw new syscall.Errno(syscall.ENOTDIR);
+                }
+                continue;
+            }
+            if (++linksWalked > 255)
+            {
+                throw new GoError("EvalSymlinks: too many links");
+            }
+            path = link + path[end..];
+            if (link.StartsWith('/'))
+            {
+                // A link to an absolute path: from the root again.
+                dest = "/";
+                end = 1;
+                vol = "/";
+                volLen = 1;
+            }
+            else
+            {
+                // A link to a relative path: in place of the last name of dest.
+                for (r = dest.Length - 1; r >= volLen; r--)
+                {
+                    if (dest[r] == '/')
+                    {
+                        break;
+                    }
+                }
+                dest = r < volLen ? vol : dest[..r];
+                end = 0;
+            }
+        }
+        return Clean(dest);
+    }
 }
 
 /// <summary>Go's os: the environment.</summary>

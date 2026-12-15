@@ -405,6 +405,10 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache: false
+      # The service's tests run the unit under scripts/fake-systemd, on Node.js 24 (they fail on CI without it).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       # NativeAOT links with clang.
       - run: sudo apt-get install -y --no-install-recommends clang zlib1g-dev
       - run: dotnet build csharp

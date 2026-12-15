@@ -1,0 +1,17 @@
+[Unit]
+Description=Gasho サーバー（gasho-hub）
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/home/u/Gasho 100%%
+ExecStart="/opt/node 24/bin/node" "say \"hi\" \\ back 100%% $$1" start
+Environment="PATH=/opt/node 24/bin:/usr/bin"
+# GASHO_HUB_PORT などは、ここではなく ~/.config/gasho/hub.env に書く（Gasho サーバーが起動するときに読む）
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
