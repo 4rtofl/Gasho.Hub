@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,6 +44,8 @@ type hubT struct {
 	src relay.Sources
 	// dbFile is the file of hub.db.
 	dbFile string
+	// stop stops the relay running (serve).
+	stop func()
 }
 
 func start(t *testing.T) *hubT {
@@ -61,28 +66,50 @@ func startWith(t *testing.T, src relay.Sources) *hubT {
 	if _, err := app.Migrate(context.Background(), a); err != nil {
 		t.Fatal(err)
 	}
-	ctx := a.Context(context.Background())
-	h, err := relay.New(ctx, src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := httptest.NewServer(serve.Handler(a, &ws.Relay{Serve: h.Serve}, &files.Files{WebPort: 7740}))
-	t.Cleanup(s.Close)
-	return &hubT{t, s.URL, ctx, h, a, src, dbFile}
+	h := &hubT{t: t, ctx: a.Context(context.Background()), app: a, src: src, dbFile: dbFile}
+	h.serve(src)
+	return h
 }
 
-// restart is the relay started again on the same hub.db, as when gasho-hub restarts; the one before stops. The list of
-// the Beta features stays.
-func (h *hubT) restart() {
+// serve starts the relay on hub.db with src, as gasho-hub starts it. It is stopped as the test ends, before hub.db is
+// closed and its folder removed, as gasho-hub stops it (serve.stop): its connections end, and what they leave the relay
+// to write to hub.db is written. A write left over would race the folder's removal (4rtofl/Gasho.Hub#269).
+func (h *hubT) serve(src relay.Sources) {
 	h.t.Helper()
-	h.hub.Stop()
-	hub, err := relay.New(h.ctx, relay.Sources{Beta: h.src.Beta})
+	hub, err := relay.New(h.ctx, src)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	s := httptest.NewServer(serve.Handler(h.app, &ws.Relay{Serve: hub.Serve}, &files.Files{WebPort: 7740}))
-	h.t.Cleanup(s.Close)
-	h.url, h.hub = s.URL, hub
+	relayCtx, endConnections := context.WithCancel(context.Background())
+	r := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
+	s := httptest.NewServer(serve.Handler(h.app, r, &files.Files{WebPort: 7740}))
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			deadline, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			hub.Stop()
+			endConnections()
+			if err := r.Wait(deadline); err != nil {
+				h.t.Errorf("the relay's connections did not end: %v", err)
+			}
+			if err := hub.Wait(deadline); err != nil {
+				h.t.Errorf("the relay did not take what its connections left: %v", err)
+			}
+			// The requests (hijacked connections aside) have ended.
+			s.Close()
+		})
+	}
+	h.t.Cleanup(stop)
+	h.url, h.hub, h.stop = s.URL, hub, stop
+}
+
+// restart is the relay started again on the same hub.db, as when gasho-hub restarts: the one before stops, its
+// connections ended, and what they left written. The list of the Beta features stays.
+func (h *hubT) restart() {
+	h.t.Helper()
+	h.stop()
+	h.serve(relay.Sources{Beta: h.src.Beta})
 }
 
 func (h *hubT) code() string {
@@ -188,6 +215,68 @@ func (p *peer) closed() websocket.StatusCode {
 	for {
 		if _, _, err := p.c.Read(ctx); err != nil {
 			return websocket.CloseStatus(err)
+		}
+	}
+}
+
+// Wait, as the Gasho server stops, stops the relay and ends it once what is left is taken; it gives up as its context
+// ends while an event is still being taken. Called before Stop, or again, it does the same (4rtofl/Gasho.Hub#269).
+func TestWaitEndsTheRelayOnceWhatIsLeftIsTakenOrGivesUpAsItsContextEnds(t *testing.T) {
+	var holding atomic.Bool
+	held, hold := make(chan struct{}, 1), make(chan struct{})
+	h := startWith(t, relay.Sources{Latest: func() (any, bool) {
+		if holding.Load() {
+			select {
+			case held <- struct{}{}:
+			default:
+			}
+			<-hold
+		}
+		return nil, false
+	}})
+	// Let go before the relay is stopped as the test ends, should it end first.
+	release := sync.OnceFunc(func() { close(hold) })
+	t.Cleanup(release)
+	machine, _, browser, cookie := h.registered("1.40.0")
+	// All the browser was sent so far is read.
+	browser.send(map[string]any{"type": "ping"})
+	browser.next("pong")
+	// The snapshot of a page that connects is held, and the event loop with it.
+	holding.Store(true)
+	page, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-held
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := h.hub.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("while held: %v", err)
+	}
+	release()
+	for i := range 2 {
+		if err := h.hub.Wait(context.Background()); err != nil {
+			t.Fatalf("wait %d: %v", i, err)
+		}
+	}
+	// What asks the event loop is answered at once: it has ended.
+	if got := h.hub.Media(machine, "s1", "/tmp/a.png", 0, 0); got.Status != 503 || got.Error != relay.ErrStopped.Error() {
+		t.Fatalf("media: %+v", got)
+	}
+	if _, err := h.hub.Idle(context.Background()); !errors.Is(err, relay.ErrStopped) {
+		t.Fatalf("idle: %v", err)
+	}
+	if _, err := h.hub.DaemonsNotFollowing(context.Background()); !errors.Is(err, relay.ErrStopped) {
+		t.Fatalf("not following: %v", err)
+	}
+	// Stopped: the snapshot is not sent, nor anything after it is taken.
+	browser.send(map[string]any{"type": "ping"})
+	for _, p := range []*peer{page, browser} {
+		read, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		_, data, err := p.c.Read(read)
+		cancel()
+		if err == nil {
+			t.Fatalf("sent after Wait: %s", data)
 		}
 	}
 }

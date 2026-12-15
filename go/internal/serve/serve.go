@@ -333,7 +333,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	return stop(application, server, func() {
 		hub.Stop()
 		stopRelay()
-	}, relay, running)
+	}, relay, hub.Wait, running)
 }
 
 // screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/, read through the relay),
@@ -376,12 +376,15 @@ func Timers() []timers.Timer {
 	}
 }
 
-func stop(application *laravel.App, server *http.Server, stopRelay func(), relay *ws.Relay, running *timers.Running) error {
+// stop stops the Gasho server within its shutdown timeout: the requests, the relay's connections, and then what their
+// end left the relay to write to hub.db (relayEvents, relay.Hub.Wait), before the caller closes hub.db; the timers'
+// runs beside them.
+func stop(application *laravel.App, server *http.Server, stopRelay func(), relay *ws.Relay, relayEvents func(context.Context) error, running *timers.Running) error {
 	timeout := application.Config().Server.ShutdownTimeout
 	hublog.Logf("stopping (waiting up to %s)", timeout)
 	deadline, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	var requests, connections, runs error
+	var requests, connections, events, runs error
 	var wait sync.WaitGroup
 	wait.Go(func() {
 		if requests = server.Shutdown(deadline); requests != nil {
@@ -391,11 +394,14 @@ func stop(application *laravel.App, server *http.Server, stopRelay func(), relay
 	wait.Go(func() {
 		stopRelay()
 		connections = relay.Wait(deadline)
+		// Each connection, as it ends, leaves an event that writes to hub.db (a working server's last time seen): taken
+		// before hub.db is closed, not cut by it (4rtofl/Gasho.Hub#269).
+		events = relayEvents(deadline)
 	})
 	wait.Go(func() { runs = running.Stop(deadline) })
 	wait.Wait()
-	if requests != nil || connections != nil || runs != nil {
-		hublog.Logf("stopped with work still in progress (requests: %v, connections: %v, timers: %v)", requests, connections, runs)
+	if requests != nil || connections != nil || events != nil || runs != nil {
+		hublog.Logf("stopped with work still in progress (requests: %v, connections: %v, relay: %v, timers: %v)", requests, connections, events, runs)
 	} else {
 		hublog.Log("stopped")
 	}

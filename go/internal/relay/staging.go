@@ -59,7 +59,8 @@ type Idle struct {
 	BusySessions int
 }
 
-// Idle tells when a person last did something and how many sessions are at work, as the event loop has them.
+// Idle tells when a person last did something and how many sessions are at work, as the event loop has them; once the
+// relay has ended (Wait), ErrStopped at once.
 func (h *Hub) Idle(ctx context.Context) (Idle, error) {
 	busy := make(chan int, 1)
 	h.enqueue(func() error {
@@ -80,6 +81,14 @@ func (h *Hub) Idle(ctx context.Context) (Idle, error) {
 	select {
 	case n := <-busy:
 		return Idle{LastUserInputAt: h.lastUserInput.Load(), BusySessions: n}, nil
+	case <-h.done:
+		// The event loop has ended (Wait): what it answered before, if anything.
+		select {
+		case n := <-busy:
+			return Idle{LastUserInputAt: h.lastUserInput.Load(), BusySessions: n}, nil
+		default:
+			return Idle{}, ErrStopped
+		}
 	case <-t.C:
 		return Idle{}, context.DeadlineExceeded
 	case <-ctx.Done():

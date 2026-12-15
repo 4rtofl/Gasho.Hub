@@ -20,9 +20,14 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
+	"github.com/4rtofl/Gasho.Hub/go/internal/store"
+	"github.com/4rtofl/Gasho.Hub/go/internal/timers"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
 )
@@ -270,5 +275,150 @@ func TestStoppingEndsTheConnections(t *testing.T) {
 	}
 	if _, _, err := conn.Read(deadline); err == nil {
 		t.Fatal("the connection is still open")
+	}
+}
+
+// What the relay writes to hub.db as a gasho-daemon's connection ends (its sessions with their latest tokens, and when
+// it was last seen) is there once the Gasho server has stopped, hub.db closed as Start closes it: the relay takes what
+// its connections left before (4rtofl/Gasho.Hub#269). Nothing more is sent to the browsers meanwhile, and the stop
+// takes far less than its timeout.
+func TestWhatTheRelayWritesAsItsConnectionsEndIsKeptWhenTheServerStops(t *testing.T) {
+	dbFile := filepath.Join(t.TempDir(), "hub.db")
+	application, err := app.New(dbFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Migrate(context.Background(), application); err != nil {
+		t.Fatal(err)
+	}
+	appCtx := application.Context(context.Background())
+	hub, err := relay.New(appCtx, relay.Sources{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	relayCtx, stopRelay := context.WithCancel(context.Background())
+	defer stopRelay()
+	r := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
+	server := &http.Server{Handler: Handler(application, r, &files.Files{WebPort: 7740})}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(listener) }()
+	url := "http://" + listener.Addr().String()
+
+	pair := func(kind string) (map[string]any, http.Header) {
+		t.Helper()
+		p, err := store.CreatePairingCode(appCtx, "cli", time.Now().UnixMilli())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]any{"code": p.Code, "kind": kind, "name": kind})
+		res, err := http.Post(url+"/api/pair", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var m map[string]any
+		if err := json.NewDecoder(res.Body).Decode(&m); err != nil || res.StatusCode != http.StatusCreated {
+			t.Fatalf("pair %s: %d %v %v", kind, res.StatusCode, m, err)
+		}
+		return m, res.Header
+	}
+	machine, _ := pair("machine")
+	_, headers := pair("browser")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	next := func(c *websocket.Conn, typ string) map[string]any {
+		t.Helper()
+		for {
+			_, data, err := c.Read(ctx)
+			if err != nil {
+				t.Fatalf("waiting for %s: %v", typ, err)
+			}
+			var m map[string]any
+			if err := json.Unmarshal(data, &m); err != nil {
+				t.Fatal(err)
+			}
+			if m["type"] == typ {
+				return m
+			}
+		}
+	}
+	send := func(c *websocket.Conn, m map[string]any) {
+		t.Helper()
+		b, _ := json.Marshal(m)
+		if err := c.Write(ctx, websocket.MessageText, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	browser, _, err := dial(t, url+"/ws/client", http.Header{"Cookie": {strings.Split(headers.Get("Set-Cookie"), ";")[0]}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer browser.CloseNow()
+	next(browser, "snapshot")
+	daemon, _, err := dial(t, url+"/ws/daemon", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer daemon.CloseNow()
+	send(daemon, map[string]any{"type": "hello", "machineId": machine["deviceId"], "token": machine["token"], "daemonVersion": "1.40.0"})
+	next(daemon, "welcome")
+	next(browser, "machine")
+	session := func(tokens int) map[string]any {
+		return map[string]any{"type": "sessions", "sessions": []any{map[string]any{"sessionId": "s1", "cwd": "/x", "status": "busy",
+			"tokens": map[string]any{"input": tokens}, "tokenHours": []any{[]any{0, map[string]any{"input": tokens}}}}}}
+	}
+	// A new session is written at once; its tokens alone are not, until the gasho-daemon goes away.
+	send(daemon, session(1))
+	next(browser, "machine")
+	send(daemon, session(2))
+	next(browser, "machine")
+	// All the browser was sent so far is read.
+	send(browser, map[string]any{"type": "ping"})
+	next(browser, "pong")
+	before := time.Now().UnixMilli()
+
+	var log bytes.Buffer
+	restore := hublog.WriteTo(&log)
+	started := time.Now()
+	err = stop(application, server, func() {
+		hub.Stop()
+		stopRelay()
+	}, r, hub.Wait, timers.Start(appCtx, hublog.Slog()))
+	took := time.Since(started)
+	restore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := application.Close(); err != nil {
+		t.Fatal(err)
+	}
+	timeout := application.Config().Server.ShutdownTimeout
+	if !strings.Contains(log.String(), "stopped\n") || strings.Contains(log.String(), "still in progress") || took >= timeout {
+		t.Fatalf("stopped in %s (timeout %s): %s", took, timeout, log.String())
+	}
+	t.Logf("stopped in %s (timeout %s)", took, timeout)
+	// The browser was sent nothing after the stop: not the working server going offline.
+	for {
+		_, data, err := browser.Read(ctx)
+		if err != nil {
+			break
+		}
+		t.Fatalf("sent after the stop: %s", data)
+	}
+
+	again, err := app.New(dbFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	kept, err := db.SelectOne[struct {
+		LastSeen int64  `db:"last_seen"`
+		Sessions string `db:"sessions"`
+	}](again.Context(context.Background()), "SELECT last_seen, sessions FROM machines WHERE id = ?", machine["deviceId"])
+	if err != nil || !strings.Contains(kept.Sessions, `"input":2`) || kept.LastSeen < before {
+		t.Fatalf("kept: %+v %v (stopped after %d)", kept, err, before)
 	}
 }
