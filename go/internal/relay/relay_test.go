@@ -2014,3 +2014,132 @@ func TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead(t *testin
 	}
 	browser.notSent("event")
 }
+
+// The Reactions (4rtofl/Gasho.Epic#823, docs/automations.md): a browser makes one, renames it or changes its emoji,
+// removes it, runs it now and has its conversation started again, through a gasho-daemon that says canReactions; what
+// is wrong is answered without being relayed, an older gasho-daemon is not asked, and the runs it tells as they are
+// added and filled in reach the browsers.
+func TestReactionsAreMadeChangedRemovedRunAndTheirRunsTold(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.51.0")
+	result := func(id string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != id {
+			t.Fatalf("result of %s: %v", id, r)
+		}
+		return r["result"].(map[string]any)
+	}
+
+	// A gasho-daemon that answers only automation.set and automation.runs is not sent the others (were they relayed,
+	// the gasho-daemon would find them before those below, named "old").
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canAutomations": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canAutomations"] != true || m["canReactions"] != nil {
+		t.Fatalf("machine: %v", m)
+	}
+	tooOld := "この working server の gasho-daemon は古いため、Reactions を扱えません。gasho-daemon を更新してください。"
+	for i, c := range []map[string]any{
+		{"type": "automation.create", "name": "old"}, {"type": "automation.edit", "id": "old", "name": "old"},
+		{"type": "automation.remove", "id": "old"}, {"type": "automation.run", "id": "old"}, {"type": "automation.chat", "id": "old"},
+	} {
+		c["requestId"], c["machine"] = "old"+strconv.Itoa(i), machine
+		browser.send(c)
+		if r := result("old" + strconv.Itoa(i)); r["error"] != tooOld {
+			t.Fatalf("%s too old: %v", c["type"], r)
+		}
+	}
+
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canAutomations": true, "canReactions": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canReactions"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+
+	// Made: a wrong name is answered at once; a right one is recorded and relayed, and the gasho-daemon answers with
+	// the Reaction and its conversation's session.
+	browser.send(map[string]any{"type": "automation.create", "requestId": "a", "machine": machine, "name": " ", "emoji": "🔧"})
+	if r := result("a"); r["error"] != "名前は 1〜80 文字で入れてください。" {
+		t.Fatalf("wrong name: %v", r)
+	}
+	browser.send(map[string]any{"type": "automation.create", "requestId": "b", "machine": machine, "name": "ci-fix", "emoji": "🔧🔧"})
+	if r := result("b"); r["error"] != "絵文字の指定が正しくありません。" {
+		t.Fatalf("wrong emoji: %v", r)
+	}
+	browser.send(map[string]any{"type": "automation.create", "requestId": "c", "machine": machine, "name": "ci-fix", "emoji": "🔧"})
+	if e := browser.next("event")["event"].(map[string]any); e["event"] != "Gasho:automation.create" || !strings.HasPrefix(e["summary"].(string), "[create] ci-fix [emoji: 🔧] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	create := daemon.next("automation.create")
+	if create["name"] != "ci-fix" || create["emoji"] != "🔧" || create["requestId"] == "c" {
+		t.Fatalf("relayed: %v", create)
+	}
+	draft := map[string]any{"id": "a2", "name": "ci-fix", "emoji": "🔧", "draft": true, "enabled": false, "createdAt": 1, "activeSince": 1, "chatSessionId": "s9"}
+	daemon.send(map[string]any{"type": "automations", "automations": []any{draft}})
+	got, _ := json.Marshal(browser.next("machine")["machine"].(map[string]any)["automations"])
+	if want, _ := json.Marshal([]any{draft}); string(got) != string(want) {
+		t.Fatalf("draft: %s", got)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": create["requestId"], "result": map[string]any{"ok": true, "automationId": "a2", "sessionId": "s9"}})
+	if r := result("c"); r["ok"] != true || r["automationId"] != "a2" || r["sessionId"] != "s9" {
+		t.Fatalf("made: %v", r)
+	}
+	// Its conversation's session says the Reaction it is of.
+	chat := map[string]any{"sessionId": "s9", "cwd": "/home/rg", "status": "idle", "managed": true, "automationId": "a2"}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{chat}})
+	if s := browser.next("machine")["machine"].(map[string]any)["sessions"].([]any)[0].(map[string]any); s["automationId"] != "a2" {
+		t.Fatalf("session: %v", s)
+	}
+
+	// Renamed, and the emoji taken away with null: recorded with the name it had.
+	browser.send(map[string]any{"type": "automation.edit", "requestId": "d", "machine": machine, "id": "a2", "name": "ci", "emoji": nil})
+	if e := browser.next("event")["event"].(map[string]any); !strings.HasPrefix(e["summary"].(string), "[edit] ci-fix (a2) [name: ci] [emoji: none] (by ") {
+		t.Fatalf("audit: %v", e)
+	}
+	edit := daemon.next("automation.edit")
+	if emoji, has := edit["emoji"]; edit["id"] != "a2" || edit["name"] != "ci" || !has || emoji != nil {
+		t.Fatalf("relayed: %v", edit)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": edit["requestId"], "result": map[string]any{"ok": true}})
+	if r := result("d"); r["ok"] != true {
+		t.Fatalf("edited: %v", r)
+	}
+
+	// Run now, its conversation started again and removed: each recorded and relayed, and the answer comes back.
+	for _, c := range []struct{ typ, summary string }{
+		{"automation.run", "[run] ci-fix (a2)"}, {"automation.chat", "[chat] ci-fix (a2)"}, {"automation.remove", "[remove] ci-fix (a2)"},
+	} {
+		browser.send(map[string]any{"type": c.typ, "requestId": c.typ, "machine": machine})
+		if r := result(c.typ); r["error"] != "自動処理の指定が正しくありません。" {
+			t.Fatalf("%s without an id: %v", c.typ, r)
+		}
+		browser.send(map[string]any{"type": c.typ, "requestId": c.typ, "machine": machine, "id": "a2"})
+		if e := browser.next("event")["event"].(map[string]any); e["event"] != "Gasho:"+c.typ || !strings.HasPrefix(e["summary"].(string), c.summary+" (by ") {
+			t.Fatalf("audit: %v", e)
+		}
+		relayed := daemon.next(c.typ)
+		if relayed["id"] != "a2" {
+			t.Fatalf("relayed: %v", relayed)
+		}
+		answer := map[string]any{"ok": true}
+		if c.typ != "automation.remove" {
+			answer["sessionId"] = "s10"
+		}
+		daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": answer})
+		if r := result(c.typ); r["ok"] != true || r["sessionId"] != answer["sessionId"] {
+			t.Fatalf("%s: %v", c.typ, r)
+		}
+	}
+
+	// A run told as it is added or filled in goes to every browser with its working server, not kept; a summary longer
+	// than 4000 is cut there, and what is not a run is not told.
+	run := map[string]any{"id": "r1", "automationId": "a2", "name": "ci-fix", "at": 5, "sessionId": "s1", "finishedAt": 9,
+		"summary": strings.Repeat("あ", 4001), "event": map[string]any{"kind": "manual", "at": 5}}
+	daemon.send(map[string]any{"type": "automationRun", "run": run})
+	told := browser.next("automationRun")
+	r := told["run"].(map[string]any)
+	if told["machine"] != machine || r["id"] != "r1" || r["finishedAt"] != float64(9) || r["summary"] != strings.Repeat("あ", 4000) || r["event"].(map[string]any)["kind"] != "manual" {
+		t.Fatalf("run: %v", told)
+	}
+	daemon.send(map[string]any{"type": "automationRun", "run": map[string]any{"id": "r2"}})
+	daemon.send(map[string]any{"type": "automationRun", "run": "r3"})
+	browser.notSent("automationRun")
+}

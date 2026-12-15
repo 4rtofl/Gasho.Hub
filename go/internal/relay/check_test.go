@@ -141,6 +141,62 @@ func TestCommands(t *testing.T) {
 			t.Error(wrong, got)
 		}
 	}
+	// The Reactions (4rtofl/Gasho.Epic#823): a name of 1 to 80, one emoji or none, the id as automation.set has it. An
+	// edit takes emoji: null to take the emoji away; a new one is made without one by leaving it out.
+	const wrongID, wrongName, wrongEmoji = "自動処理の指定が正しくありません。", "名前は 1〜80 文字で入れてください。", "絵文字の指定が正しくありません。"
+	for c, want := range map[string]string{
+		`{"type":"automation.create","name":"ci-fix"}`:                          "",
+		`{"type":"automation.create","name":"ci-fix","emoji":"🔧"}`:              "",
+		`{"type":"automation.create","name":"` + strings.Repeat("あ", 80) + `"}`: "",
+		`{"type":"automation.create","name":"` + strings.Repeat("あ", 81) + `"}`: wrongName,
+		`{"type":"automation.create"}`:                                          wrongName,
+		`{"type":"automation.create","name":"  "}`:                              wrongName,
+		`{"type":"automation.create","name":"a\nb"}`:                            wrongName,
+		`{"type":"automation.create","name":1}`:                                 wrongName,
+		`{"type":"automation.create","name":"ci-fix","emoji":""}`:               wrongEmoji,
+		`{"type":"automation.create","name":"ci-fix","emoji":null}`:             wrongEmoji,
+		`{"type":"automation.create","name":"ci-fix","emoji":"🔧🔨"}`:             wrongEmoji,
+		`{"type":"automation.create","name":"ci-fix","emoji":"ci"}`:             wrongEmoji,
+		`{"type":"automation.edit","id":"a1"}`:                                  "",
+		`{"type":"automation.edit","id":"a1","name":"ci","emoji":"🛠️"}`:         "",
+		`{"type":"automation.edit","id":"a1","emoji":null}`:                     "",
+		`{"type":"automation.edit","id":"a1","emoji":""}`:                       wrongEmoji,
+		`{"type":"automation.edit","id":"a1","emoji":7}`:                        wrongEmoji,
+		`{"type":"automation.edit","id":"a1","name":""}`:                        wrongName,
+		`{"type":"automation.edit","id":"a1","name":null}`:                      wrongName,
+		`{"type":"automation.edit","name":"ci"}`:                                wrongID,
+		`{"type":"automation.remove","id":"a1"}`:                                "",
+		`{"type":"automation.remove"}`:                                          wrongID,
+		`{"type":"automation.run","id":"a1"}`:                                   "",
+		`{"type":"automation.run","id":"` + strings.Repeat("a", 101) + `"}`:     wrongID,
+		`{"type":"automation.chat","id":"a1"}`:                                  "",
+		`{"type":"automation.chat","id":""}`:                                    wrongID,
+	} {
+		if got := validateCommand(js(t, c)); got != want {
+			t.Errorf("%s: %q", c, got)
+		}
+	}
+}
+
+// One emoji, as a Reaction has it (4rtofl/Gasho.Epic#823): with its variation selector, skin tone, ZWJ, keycap and tags;
+// not two, not a letter or a word.
+func TestEmoji(t *testing.T) {
+	for _, e := range []string{
+		"🔧", "❤️", "☺", "‼️", "™️", "⬆️", "👍🏽", "👨‍👩‍👧‍👦", "🏳️‍🌈", "🇯🇵", "1️⃣", "#⃣", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "©️", "㊗️", "🫠",
+		strings.Repeat("👨‍", 10) + "👨",
+	} {
+		if !isEmoji(e) {
+			t.Errorf("%q is one", e)
+		}
+	}
+	for _, e := range []any{
+		"", "a", "あ", "ci", "🔧🔧", "🇯", "🇯🇵🇯", "1", "1⃣⃣", "🔧 ", " 🔧", "\u200D🔧", "🔧\u200D", "🏽", "\uFE0F", "🔧\n", "\u200B", "\u2060", "\u2014",
+		strings.Repeat("👨‍", 11) + "👨", nil, 1,
+	} {
+		if isEmoji(e) {
+			t.Errorf("%q is not one", e)
+		}
+	}
 }
 
 // src/relay/check.rs: base64.
