@@ -39,7 +39,7 @@ npm run parity:check    # 録音と比べる（PARITY_HUB_BIN を変えれば、
 
 場面（`tests/parity/scenarios/*.ts`）は、1 つの試験から 1 つずつ作ります。元は、Go 版の `go/internal` の試験（`e6c6433` の時点）か、消した TypeScript 版の `apps/hub/test` の試験です。`scenario("relay/staging_test.go:24", …)` のように、元の試験のファイルと行で名前を付けます。録音は `recordings/<ファイル>/<行>.json` に置きます。場面のファイルを読み込むと、その場面が流れます。場面を読み込むだけの確かめはできません。node:test が読み込みと同時に流すからです。
 
-Go 版の変わった答えを録音に入れるときは、`COMMIT` をそのコミットに進め、録り直して、録音と一緒にコミットします（Go 版の変更は 4rtofl/Gasho.Hub#218 でまとめて追う）。CI の `parity`（`.github/workflows/parity.yml`）は、まず `COMMIT` の Go 版を、コミットした録音と比べます。そのあと同じ Go 版で録り直して、どの場面も 2 回の録音が同じになるかを確かめます。録り直したファイルは、コミットしたものとは比べません。録音は、受け取ったものと送ったものを見えた順に混ぜて残しますが、その順は走らせるたびに変わるからです。比べるときは、相手ごとに、受け取ったものと送ったものを分けて順を比べます。必須のチェックではありません。比べる前にそろえるもの（時刻・ID・ポートなど）と、Go 版と C# 版のわざとの違いは、`tests/parity/differences.md` に書きます。落ちた場面が出したものは `tests/parity/.out/` に残ります。CI では artifact に上げます。
+Go 版の変わった答えを録音に入れるときは、`COMMIT` をそのコミットに進め、録り直して、録音と一緒にコミットします（Go 版の変更は 4rtofl/Gasho.Hub#218 でまとめて追う）。CI の `parity`（`.github/workflows/parity.yml`）は、まず `COMMIT` の Go 版を、コミットした録音と比べます。そのあと同じ Go 版で録り直して、どの場面も 2 回の録音が同じになるかを確かめます。録り直したファイルは、コミットしたものとは比べません。録音は、受け取ったものと送ったものを見えた順に混ぜて残しますが、その順は走らせるたびに変わるからです。比べるときは、相手ごとに、受け取ったものと送ったものを分けて順を比べます。必須のチェックではありません。流れるのは、手で起動したときと、`csharp/`・`tests/parity/`・`scripts/parity-go.ts`・`package.json`・`package-lock.json`・`parity.yml` を変える PR と main への push です。`go/` だけを変える PR では流しません。流しても、同じ `COMMIT` の Go 版を確かめるだけになるからです（4rtofl/Gasho.Hub#206）。比べる前にそろえるもの（時刻・ID・ポートなど）と、Go 版と C# 版のわざとの違いは、`tests/parity/differences.md` に書きます。落ちた場面が出したものは `tests/parity/.out/` に残ります。CI では artifact に上げます。
 
 C# 版を比べる job（`parity (csharp)`）は、npm の script `parity:build-csharp` で C# 版をビルドして流します。`csharp/` かこの script が無いうちは、飛ばして成功で終えます。script は、次の形でビルドします（4rtofl/Gasho.Hub#216 で足す）。
 

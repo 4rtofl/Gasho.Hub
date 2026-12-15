@@ -5,26 +5,28 @@
 # The parity tests (4rtofl/Gasho.Epic#788): a gasho-hub is run from outside (HTTP, WebSocket and its command line) by
 # tests/parity/lib/hub.ts, in a folder of its own on a free port, and what it says is compared with the recordings
 # (tests/parity/recordings). The recordings are made with the Laravel Go gasho-hub (go/ at the commit in
-# tests/parity/recordings/COMMIT), and the C# one (csharp/) is to answer the same. It runs by hand, and for a pull request or a push to main that changes a gasho-hub or these
-# tests; it is not a required check.
+# tests/parity/recordings/COMMIT), and the C# one (csharp/) is to answer the same. It runs by hand, and for a pull
+# request or a push to main that changes the C# gasho-hub, these tests or what builds the Go one for them; not for one
+# that changes go/ alone, which would play back the same commit's Go gasho-hub again (4rtofl/Gasho.Hub#206). It is not
+# a required check.
 name: Parity
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
-      - go/**
       - csharp/**
       - tests/parity/**
+      - scripts/parity-go.ts
       - package.json
       - package-lock.json
       - .github/workflows/parity.yml
   push:
     branches: [main]
     paths:
-      - go/**
       - csharp/**
       - tests/parity/**
+      - scripts/parity-go.ts
       - package.json
       - package-lock.json
       - .github/workflows/parity.yml
