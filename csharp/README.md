@@ -125,5 +125,6 @@ public static void Set(db.DB ctx, Channel c) => throw new NotImplementedExceptio
 - ポートを開けないときのエラーの文は、Go の `net.Listen` ではなく、.NET の `SocketException` の文です。
 - 命令がシグナルで終わったとき、Go 版は「signal: 15」と書きますが、C# 版は「exit status: 143」と書きます。.NET は、シグナルで終わったことを、終了コード（128 にシグナルの番号を足したもの）と分けて伝えません。
 - ファイルのエラーの文（Go の `*os.PathError` の後ろの文）は、.NET が errno を残さないものだけ違います。ファイルを開くときの ENOTDIR は「no such file or directory」に、フォルダーをファイルとして開いたときは「permission denied」になります（`syscall.ErrorText`）。
+- プラグインのフォルダーを読むとき、リンクでもフォルダーでもないもの（FIFO・ソケット・デバイス）も普通のファイルとして読みます（Go 版は普通のファイルだけを読む）。.NET がそれらを普通のファイルと見分けないためです。長さ 0 のものは開かずに空のファイルとして読むので、FIFO を開いて止まることはありません。
 - リリースや gasho-web に尋ねて届かなかったときの文（release・latest・webrelease）は、Go の `Get "…": dial tcp …: connect: connection refused` の終わりの、システムの文（`connection refused`）だけです。ほかの失敗は .NET の `HttpRequestException` の文です。時間切れは、Go と同じ `context deadline exceeded` です。
 - webrelease・selfupdate が動かす子のプロセス（gasho-web・入れた版の gasho-hub）がシグナルで終わったとき、Go は `signal: killed` と言いますが、.NET は終了コード（128 ＋ シグナルの番号）しか知らないので、`exit status 137` のようになります。時間切れでこちらが止めたときは、Go と同じ文です。
