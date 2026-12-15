@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of where a conversation's appends go (docs/transcripts.md, 4rtofl/Gasho.Epic#43): to the pages that show
 // the conversation (transcript.watch), and to every page that never said what it shows. From
 // go/internal/relay/relay_test.go.

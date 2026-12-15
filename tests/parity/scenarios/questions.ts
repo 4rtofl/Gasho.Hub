@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the questions that can no longer be answered from Gasho (docs/questions.md, 4rtofl/Gasho.Epic#228):
 // marked by gasho-daemon (unanswerable), told to the browsers as they are, and their answers refused. From
 // go/internal/relay/relay_test.go.

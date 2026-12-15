@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the clone palette (docs/clone-palette.md): the repositories a working server's gh can clone, asked of a
 // gasho-daemon that says it can and not of an older one, and not recorded as an operation. From
 // go/internal/relay/relay_test.go.

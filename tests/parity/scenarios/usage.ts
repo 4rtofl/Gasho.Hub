@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the plan usage of the working servers' accounts (go/internal/relay/usage.go, docs/accounts.md,
 // 4rtofl/Gasho.Epic#500): read when a browser asks and what is known is too old, kept apart by working server, agent
 // and account; that of Claude Code's default account told to every browser and in the snapshot, the others only to

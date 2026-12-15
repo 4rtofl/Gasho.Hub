@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the terminal (docs/terminal.md, 4rtofl/Gasho.Epic#84), from go/internal/relay/terminal_test.go: a shell
 // of a session's folder, opened from a plugin's screen, relayed between the browser that opened it and gasho-daemon
 // only. Left out: TestATerminalsOutputHoldsUpNothingElse (R: what is dropped for a browser that reads slowly depends

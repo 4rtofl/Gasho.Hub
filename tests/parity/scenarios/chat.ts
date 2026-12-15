@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the chat (docs/chat.md, 4rtofl/Gasho.Epic#176): a session launched with the profile "chat", only on a
 // gasho-daemon that says it knows it, and marked for the browsers; and a session resumed and woken as a plugin's
 // useResumeSession asks (plugin API 1.24). From go/internal/relay/relay_test.go.

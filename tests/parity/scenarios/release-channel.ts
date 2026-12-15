@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the release channel (docs/release-channel.md): Beta until a browser sets it, kept in hub.db, and told
 // to the browsers and the gasho-daemons. From go/internal/relay/channel_test.go; /api/health tells it too
 // (go/internal/app).

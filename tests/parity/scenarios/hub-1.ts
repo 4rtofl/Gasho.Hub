@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios from 4rtofl/Gasho's apps/hub/test/hub.test.ts, lines 53 to 747 (P in Gasho.Hub#4's list of scenes). That
 // file drives the Hub class in its process; these drive a running Gasho server from outside, with the same messages.
 // What it did with the store or the Hub directly is done the way a person does it: HTTP (/api/devices), the command

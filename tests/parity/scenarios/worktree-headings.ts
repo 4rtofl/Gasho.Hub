@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the headings of the worktrees and the heading each worktree is in (docs/worktree-headings.md,
 // 4rtofl/Gasho.Hub#99): kept in hub.db and told to every browser; and what the plugin Worktree Status writes, moved to
 // them until they are changed. From go/internal/relay/headings_test.go. Left out: TestNoWorktreeIsForgottenPast300 (R:

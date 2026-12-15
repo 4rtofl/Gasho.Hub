@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the sidebar's items (docs/sidebar-items.md, 4rtofl/Gasho.Hub#198): their order and those hidden, the
 // Gasho server's, told to every browser and kept in hub.db. From go/internal/relay/sidebaritems_test.go.
 import { setup } from "../lib/fixtures.ts";

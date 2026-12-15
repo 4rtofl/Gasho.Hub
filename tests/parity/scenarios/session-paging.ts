@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the session paging (docs/session-paging.md): the inputs waiting in a session, one taken back
 // (session.cancelInput) only on a gasho-daemon that says it can, and the turns of a conversation, asked for with its
 // page and sent to the pages that show it. From go/internal/relay/relay_test.go.

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the automations of a working server (docs/automations.md, 4rtofl/Gasho.Hub#114): its gasho-daemon's
 // list reaches the browsers, a browser pauses one and reads what they started through the gasho-daemon that has them,
 // and a gasho-daemon that does not say it answers them is not asked. From go/internal/relay/relay_test.go.

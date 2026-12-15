@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the Beta features (docs/beta-features.md, 4rtofl/Gasho.Hub#118): their On/Off, kept in hub.db and told
 // to every page and gasho-daemon that says what it is; none enabled on Stable. From go/internal/relay/beta_test.go, with
 // the list this Gasho server is built with (go/internal/beta/features.json at e6c6433) in place of the tests' own:

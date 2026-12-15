@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios from 4rtofl/Gasho's apps/hub/test/server.test.ts (P in Gasho.Hub#4's list of scenes).
 import assert from "node:assert/strict";
 import fs from "node:fs";

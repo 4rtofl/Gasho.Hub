@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios from 4rtofl/Gasho's apps/hub/test/plugins.test.ts (P in Gasho.Hub#4's list of scenes): the installed
 // plugins as browsers and gasho-daemons see them, their files, calls, settings, shared values and events. The plugins
 // are folders written into the Gasho server's plugins folder (GASHO_PLUGINS_DIR), before it starts or while it runs (it

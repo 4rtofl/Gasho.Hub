@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios from 4rtofl/Gasho's apps/hub/test/hub.test.ts, lines 819 to the end (P in Gasho.Hub#4's list of scenes).
 // The tests of validateCommand and agentsOf, functions of the TypeScript gasho-hub, are made into the messages that
 // reach them: a command from a browser, the capabilities of a gasho-daemon. Where only what is not sent shows the

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the staging stage (docs/staging.md, 4rtofl/Gasho.Epic#614): with GASHO_STAGING=1, GET /staging/idle
 // tells when a person last did something on a screen, and how many sessions an agent is taking a turn in; without it,
 // there is no such path. From go/internal/relay/staging_test.go and go/internal/serve/staging_test.go.

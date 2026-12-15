@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios from 4rtofl/Gasho's apps/hub/test/service.test.ts (P in Gasho.Hub#4's list of scenes): hub.env, the Gasho
 // server's own settings. Left out: 186 (R), 141 (X), and the service's files (I: they come with step 5).
 import fs from "node:fs";

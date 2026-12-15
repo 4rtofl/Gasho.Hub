@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios from 4rtofl/Gasho's apps/hub/test/push.test.ts: the browsers' Web Push subscriptions, and the notifications
 // sent to a fake push service (lib/push-service.ts), decrypted and compared as a browser would read them.
 import path from "node:path";

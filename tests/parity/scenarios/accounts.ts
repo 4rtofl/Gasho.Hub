@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the accounts of a working server (docs/accounts.md, 4rtofl/Gasho.Epic#498, #499, #715 and #777): the
 // commands about them, checked and relayed to a gasho-daemon that handles them; the accounts, kept to what is expected;
 // a session launched with one; an API connection added from a screen, its key reaching the working server only. From

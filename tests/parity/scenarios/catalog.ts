@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios from 4rtofl/Gasho's apps/hub/test/catalog.test.ts (P in Gasho.Hub#4's list of scenes): plugins added,
 // updated and removed from the catalog of GashoPlugins, by browsers. The releases come from a fake gh (GASHO_GH_BIN), a
 // script that serves files from a folder of the scenario as `gh release download` would. Left out: 61, 91, 111, 173 and

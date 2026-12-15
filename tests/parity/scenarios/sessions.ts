@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios of the sessions of a working server (docs/sessions.md, 4rtofl/Gasho.Epic#42 and #220): the sessions that
 // changed, told to the browsers that take them (machine.sessions) with a sequence number, and the work of a session
 // at work (when it started, and the tokens it had written then). From go/internal/relay/relay_test.go.

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Scenarios from 4rtofl/Gasho's apps/hub/test/update.test.ts (P in Gasho.Hub#4's list of scenes): updating
 // gasho-daemon from Gasho, as the Gasho server sees it: what each working server says about it, and the update command
 // relayed only to one that can take it. The tests of updateInfoOf, updateInfoFor and versionAfter, functions of the
