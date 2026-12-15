@@ -1023,6 +1023,58 @@ func TestAModelOfAnAgentsListIsSentOnlyToAGashoDaemonThatListsThem(t *testing.T)
 	}
 }
 
+// Qwen Code (4rtofl/Gasho.Epic#793) is launched as Antigravity is: only on a gasho-daemon that says it can, with its
+// thinking off ("none") if asked, and with no account; its defaults are kept as Antigravity's are.
+func TestAQwenCodeSessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	result := func(requestID string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("command.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+	launch := map[string]any{"type": "session.launch", "requestId": "a", "machine": machine, "cwd": "/home/rg", "agent": "qwen", "effort": "none"}
+
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "agents": map[string]any{"claude": map[string]any{"status": "available", "canLaunch": true}}})
+	browser.next("machine")
+	browser.send(launch)
+	if r := result("a"); r["error"] != "この working server では Qwen Code を使えません。Qwen Code を入れ、Beta 機能「Qwen Code」を On にして、gasho-daemon を更新してください。" {
+		t.Fatalf("not told: %v", r)
+	}
+
+	qwen := map[string]any{"status": "loginRequired", "version": "0.30.0", "canLaunch": true, "operations": []any{"effort", "files", "skills"}}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "agents": map[string]any{"qwen": qwen}})
+	if m := browser.next("machine")["machine"].(map[string]any); asJSON(m["agents"]) != `{"qwen":{"canLaunch":true,"operations":["effort","files","skills"],"status":"loginRequired","version":"0.30.0"}}` {
+		t.Fatalf("agents: %v", m["agents"])
+	}
+	launch["requestId"] = "b"
+	browser.send(launch)
+	browser.next("event")
+	if got := daemon.next("session.launch"); got["agent"] != "qwen" || got["effort"] != "none" || got["model"] != nil {
+		t.Fatalf("relayed: %v", got)
+	}
+
+	// "none" is Qwen Code's alone; and Qwen Code has no accounts.
+	browser.send(map[string]any{"type": "session.launch", "requestId": "c", "machine": machine, "cwd": "/home/rg", "effort": "none"})
+	if r := result("c"); r["error"] != "Effort の指定が正しくありません。" {
+		t.Fatalf("claude none: %v", r)
+	}
+	launch["requestId"], launch["account"] = "d", "home"
+	browser.send(launch)
+	if r := result("d"); r["error"] != "Qwen Code のセッションでは、アカウントを選べません。" {
+		t.Fatalf("account: %v", r)
+	}
+
+	browser.send(map[string]any{"type": "agentDefault.set", "requestId": "e", "agent": "qwen", "field": "effort", "value": "none"})
+	browser.next("server.result")
+	if d := daemon.next("agent.defaults"); asJSON(d["defaults"]) != `{"qwen":{"effort":"none"}}` {
+		t.Fatalf("defaults: %v", d)
+	}
+}
+
 // Antigravity (4rtofl/Gasho.Epic#79) is launched as Codex is: only on a gasho-daemon that says it can, since an older one
 // would launch Claude Code in its place, and without Claude Code's defaults, which are not its own.
 func TestAnAntigravitySessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt(t *testing.T) {

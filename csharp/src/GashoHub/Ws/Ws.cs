@@ -61,6 +61,11 @@ public static class ws
         /// <summary>When it ends, every connection ends (the server stops); none when default.</summary>
         public CancellationToken Context { get; init; }
 
+        /// <summary>How often each connection is pinged, and how long its answer is waited for before it is cut: the
+        /// heartbeat of package relay (30 seconds), which pings its connections itself in Go (relay.pings). Zero: none.
+        /// </summary>
+        public TimeSpan Heartbeat { get; init; } = TimeSpan.FromSeconds(30);
+
         /// <summary>Whether a page of origin may open /ws/client on host (the request's Host): package origins's
         /// Policy.Permits. When null, only gasho-hub's own origin may.</summary>
         public Func<string, string, bool>? Permits { get; init; }
@@ -126,7 +131,7 @@ public static class ws
                 {
                     return;
                 }
-                var conn = await websocket.Accept(context);
+                var conn = await websocket.Accept(context, Heartbeat);
                 try
                 {
                     conn.SetReadLimit(MaxMessage);

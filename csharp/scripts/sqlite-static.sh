@@ -39,6 +39,12 @@ int sqlite3_rekey(void *db, const void *key, int n) { return 1; }
 int sqlite3_rekey_v2(void *db, const char *name, const void *key, int n) { return 1; }
 C
 
+# For the oldest macOS .NET's NativeAOT links for (14.0), not the runner's own: the linker warns of objects built for a
+# newer one.
+if [ "$(uname -s)" = Darwin ]; then
+  export MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-14.0}
+fi
+
 # The options of e_sqlite3 (strings of SQLitePCLRaw.lib.e_sqlite3's libe_sqlite3.a for linux-x64).
 ${CC:-clang} -O2 -fPIC -c "$work/sqlite-amalgamation-$version/sqlite3.c" -o "$work/sqlite3.o" \
   -DSQLITE_THREADSAFE=1 -DSQLITE_DQS=0 -DSQLITE_DEFAULT_FOREIGN_KEYS=1 -DSQLITE_TEMP_STORE=1 \
