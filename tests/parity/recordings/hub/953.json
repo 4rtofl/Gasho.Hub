@@ -781,6 +781,18 @@
         }
       },
       {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
         "out": {
           "sessions": [
             {
@@ -816,18 +828,6 @@
             "summary": "started"
           },
           "type": "hook"
-        }
-      },
-      {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
-        }
-      },
-      {
-        "in": {
-          "plugins": [],
-          "type": "plugins"
         }
       },
       {

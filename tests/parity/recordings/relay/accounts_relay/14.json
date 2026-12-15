@@ -599,15 +599,6 @@
         }
       },
       {
-        "out": {
-          "account": "u2",
-          "agent": "claude",
-          "machine": "<uuid-1>",
-          "requestId": "e",
-          "type": "account.default.set"
-        }
-      },
-      {
         "in": {
           "event": {
             "at": "<time>",
@@ -617,6 +608,15 @@
             "summary": "[login: l1] (by <uuid-2>)"
           },
           "type": "event"
+        }
+      },
+      {
+        "out": {
+          "account": "u2",
+          "agent": "claude",
+          "machine": "<uuid-1>",
+          "requestId": "e",
+          "type": "account.default.set"
         }
       },
       {

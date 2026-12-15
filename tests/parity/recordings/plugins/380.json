@@ -4431,6 +4431,17 @@
         }
       },
       {
+        "out": {
+          "data": {
+            "n": 1
+          },
+          "plugin": "hello",
+          "retain": true,
+          "topic": "state",
+          "type": "plugin.event"
+        }
+      },
+      {
         "in": {
           "plugins": [
             {
@@ -4443,17 +4454,6 @@
             }
           ],
           "type": "plugins"
-        }
-      },
-      {
-        "out": {
-          "data": {
-            "n": 1
-          },
-          "plugin": "hello",
-          "retain": true,
-          "topic": "state",
-          "type": "plugin.event"
         }
       },
       {

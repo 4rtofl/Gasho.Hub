@@ -637,6 +637,12 @@
         }
       },
       {
+        "out": {
+          "canLaunch": true,
+          "type": "capabilities"
+        }
+      },
+      {
         "in": {
           "channel": "beta",
           "type": "release.channel"
@@ -646,12 +652,6 @@
         "in": {
           "plugins": [],
           "type": "plugins"
-        }
-      },
-      {
-        "out": {
-          "canLaunch": true,
-          "type": "capabilities"
         }
       },
       {

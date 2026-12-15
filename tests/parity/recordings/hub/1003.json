@@ -599,15 +599,6 @@
         }
       },
       {
-        "out": {
-          "machine": "<uuid-1>",
-          "requestId": "x2",
-          "sessionId": "s1",
-          "type": "session.remove",
-          "via": "github-review"
-        }
-      },
-      {
         "in": {
           "event": {
             "at": "<time>",
@@ -617,6 +608,15 @@
             "summary": "Bobert-gasho (by <uuid-2>)"
           },
           "type": "event"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "x2",
+          "sessionId": "s1",
+          "type": "session.remove",
+          "via": "github-review"
         }
       },
       {

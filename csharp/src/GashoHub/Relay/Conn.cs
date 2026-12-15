@@ -239,7 +239,8 @@ public static partial class relay
                 // 1007. (One over the largest message is closed with 1009 by Read itself.)
                 if (typ == websocket.MessageText && !System.Text.Unicode.Utf8.IsValid(data))
                 {
-                    hublog.Log($"{(c.daemon ? "daemon" : "browser")} connection error: text that is not UTF-8");
+                    string who = c.daemon ? "daemon" : c.senju ? "senju" : "browser";
+                    hublog.Log($"{who} connection error: text that is not UTF-8");
                     await socket.Close(websocket.StatusInvalidFramePayloadData, "").ConfigureAwait(false);
                     break;
                 }

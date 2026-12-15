@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 Go 版の gasho-hub（`go/`）を、C# と NativeAOT に移したものです（4rtofl/Gasho.Epic#788）。まだリリースに入れていません（`release.yml` と `scripts/release.ts` は `go/` をビルドする）。
 
-手本は Go 版のコードと試験で、基準のコミットは `e6c6433` です。そのあとの Go 版の変更は、`0b26329` まで入れてあります（4rtofl/Gasho.Hub#218）。Go 版にあるふるまい・文言・JSON のキーの並び・エラーの文はそのまま写し、Go 版に無いものは足しません。
+手本は Go 版のコードと試験で、基準のコミットは `e6c6433` です。そのあとの Go 版の変更は、`8e8b50c` まで入れてあります（4rtofl/Gasho.Hub#218）。Go 版にあるふるまい・文言・JSON のキーの並び・エラーの文はそのまま写し、Go 版に無いものは足しません。
 
 ## ビルドと試験
 

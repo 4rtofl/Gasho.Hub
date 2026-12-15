@@ -1543,17 +1543,6 @@
         }
       },
       {
-        "out": {
-          "cols": 80,
-          "machine": "<uuid-1>",
-          "plugin": "shell",
-          "requestId": "b1",
-          "rows": 24,
-          "sessionId": "s1",
-          "type": "terminal.open"
-        }
-      },
-      {
         "in": {
           "event": {
             "at": "<time>",
@@ -1563,6 +1552,17 @@
             "summary": "Shell：/home/rg/repos/Bobert (by <uuid-2> via shell)"
           },
           "type": "event"
+        }
+      },
+      {
+        "out": {
+          "cols": 80,
+          "machine": "<uuid-1>",
+          "plugin": "shell",
+          "requestId": "b1",
+          "rows": 24,
+          "sessionId": "s1",
+          "type": "terminal.open"
         }
       },
       {
@@ -2412,17 +2412,6 @@
         }
       },
       {
-        "out": {
-          "cols": 80,
-          "machine": "<uuid-1>",
-          "plugin": "shell",
-          "requestId": "c1",
-          "rows": 24,
-          "sessionId": "s1",
-          "type": "terminal.open"
-        }
-      },
-      {
         "in": {
           "event": {
             "at": "<time>",
@@ -2432,6 +2421,17 @@
             "summary": "Shell：/home/rg/repos/Bobert (by <uuid-2> via shell)"
           },
           "type": "event"
+        }
+      },
+      {
+        "out": {
+          "cols": 80,
+          "machine": "<uuid-1>",
+          "plugin": "shell",
+          "requestId": "c1",
+          "rows": 24,
+          "sessionId": "s1",
+          "type": "terminal.open"
         }
       },
       {

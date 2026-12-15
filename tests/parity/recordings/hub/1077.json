@@ -460,6 +460,15 @@
         }
       },
       {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "ws",
+          "parent": "/home/rg/repos",
+          "requestId": "f0",
+          "type": "folder.create"
+        }
+      },
+      {
         "in": {
           "machine": {
             "connected": true,
@@ -477,15 +486,6 @@
         "in": {
           "plugins": [],
           "type": "plugins"
-        }
-      },
-      {
-        "out": {
-          "machine": "<uuid-1>",
-          "name": "ws",
-          "parent": "/home/rg/repos",
-          "requestId": "f0",
-          "type": "folder.create"
         }
       },
       {

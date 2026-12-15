@@ -474,17 +474,17 @@
         }
       },
       {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
         "out": {
           "machine": "<uuid-1>",
           "path": "/home/rg/repos/app",
           "requestId": "r0",
           "type": "repo.register"
-        }
-      },
-      {
-        "in": {
-          "plugins": [],
-          "type": "plugins"
         }
       },
       {

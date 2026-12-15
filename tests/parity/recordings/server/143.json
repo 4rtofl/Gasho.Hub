@@ -500,6 +500,18 @@
         }
       },
       {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
         "out": {
           "type": "sessions"
         }
@@ -518,18 +530,6 @@
           "bytes": [
             255
           ]
-        }
-      },
-      {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
-        }
-      },
-      {
-        "in": {
-          "plugins": [],
-          "type": "plugins"
         }
       },
       {

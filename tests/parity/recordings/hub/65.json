@@ -570,18 +570,6 @@
         }
       },
       {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
-        }
-      },
-      {
-        "in": {
-          "plugins": [],
-          "type": "plugins"
-        }
-      },
-      {
         "out": {
           "sessions": [
             {
@@ -606,6 +594,18 @@
             "summary": "終わりました"
           },
           "type": "hook"
+        }
+      },
+      {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
         }
       },
       {

@@ -460,6 +460,14 @@
         }
       },
       {
+        "out": {
+          "machine": "<uuid-1>",
+          "path": "",
+          "sessionId": "s1",
+          "type": "dir.get"
+        }
+      },
+      {
         "in": {
           "machine": {
             "connected": true,
@@ -477,14 +485,6 @@
         "in": {
           "plugins": [],
           "type": "plugins"
-        }
-      },
-      {
-        "out": {
-          "machine": "<uuid-1>",
-          "path": "",
-          "sessionId": "s1",
-          "type": "dir.get"
         }
       },
       {

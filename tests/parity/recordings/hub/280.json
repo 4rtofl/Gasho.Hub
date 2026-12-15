@@ -543,6 +543,18 @@
         }
       },
       {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
         "out": {
           "sessions": [
             {
@@ -556,18 +568,6 @@
             }
           ],
           "type": "sessions"
-        }
-      },
-      {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
-        }
-      },
-      {
-        "in": {
-          "plugins": [],
-          "type": "plugins"
         }
       },
       {

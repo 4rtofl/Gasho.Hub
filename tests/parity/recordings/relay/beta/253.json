@@ -460,6 +460,12 @@
         }
       },
       {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
         "out": {
           "beta": [
             "hello"
@@ -469,12 +475,6 @@
           ],
           "type": "features",
           "web": "1.89.0"
-        }
-      },
-      {
-        "in": {
-          "plugins": [],
-          "type": "plugins"
         }
       },
       {

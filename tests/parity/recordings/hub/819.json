@@ -1550,6 +1550,15 @@
         }
       },
       {
+        "out": {
+          "machine": "<uuid-1>",
+          "name": "  #254 accordion ",
+          "path": "/w/issue-254",
+          "requestId": "r1",
+          "type": "worktree.name"
+        }
+      },
+      {
         "in": {
           "machine": {
             "connected": false,
@@ -1561,15 +1570,6 @@
             "sessionsSeq": 0
           },
           "type": "machine"
-        }
-      },
-      {
-        "out": {
-          "machine": "<uuid-1>",
-          "name": "  #254 accordion ",
-          "path": "/w/issue-254",
-          "requestId": "r1",
-          "type": "worktree.name"
         }
       },
       {

@@ -705,6 +705,18 @@
         }
       },
       {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
         "out": {
           "sessions": [
             {
@@ -837,18 +849,6 @@
             "sessionId": "s2"
           },
           "type": "hook"
-        }
-      },
-      {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
-        }
-      },
-      {
-        "in": {
-          "plugins": [],
-          "type": "plugins"
         }
       }
     ],

@@ -557,14 +557,14 @@
         }
       },
       {
-        "out": {
-          "type": "capabilities"
-        }
-      },
-      {
         "in": {
           "plugins": [],
           "type": "plugins"
+        }
+      },
+      {
+        "out": {
+          "type": "capabilities"
         }
       },
       {

@@ -1213,14 +1213,6 @@
         }
       },
       {
-        "out": {
-          "betaFeatures": [
-            "senju"
-          ],
-          "type": "capabilities"
-        }
-      },
-      {
         "in": {
           "channel": "beta",
           "type": "release.channel"
@@ -1230,6 +1222,14 @@
         "in": {
           "plugins": [],
           "type": "plugins"
+        }
+      },
+      {
+        "out": {
+          "betaFeatures": [
+            "senju"
+          ],
+          "type": "capabilities"
         }
       },
       {

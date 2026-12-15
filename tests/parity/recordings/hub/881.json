@@ -610,22 +610,6 @@
         }
       },
       {
-        "out": {
-          "files": [
-            {
-              "data": "YQ==",
-              "name": "a.txt"
-            }
-          ],
-          "machine": "<uuid-1>",
-          "model": "opus",
-          "requestId": "model 1.0.0",
-          "sessionId": "s1",
-          "text": "見て",
-          "type": "session.input"
-        }
-      },
-      {
         "in": {
           "machine": {
             "canLaunch": true,
@@ -639,6 +623,22 @@
             "sessionsSeq": 0
           },
           "type": "machine"
+        }
+      },
+      {
+        "out": {
+          "files": [
+            {
+              "data": "YQ==",
+              "name": "a.txt"
+            }
+          ],
+          "machine": "<uuid-1>",
+          "model": "opus",
+          "requestId": "model 1.0.0",
+          "sessionId": "s1",
+          "text": "見て",
+          "type": "session.input"
         }
       },
       {

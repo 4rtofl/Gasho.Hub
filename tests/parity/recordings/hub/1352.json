@@ -460,6 +460,16 @@
         }
       },
       {
+        "out": {
+          "content": "メモ",
+          "machine": "<uuid-1>",
+          "path": "notes/a.md",
+          "requestId": "w0",
+          "sessionId": "s1",
+          "type": "file.write"
+        }
+      },
+      {
         "in": {
           "machine": {
             "connected": true,
@@ -471,16 +481,6 @@
             "sessionsSeq": 0
           },
           "type": "machine"
-        }
-      },
-      {
-        "out": {
-          "content": "メモ",
-          "machine": "<uuid-1>",
-          "path": "notes/a.md",
-          "requestId": "w0",
-          "sessionId": "s1",
-          "type": "file.write"
         }
       },
       {

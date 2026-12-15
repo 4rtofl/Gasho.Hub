@@ -460,14 +460,6 @@
         }
       },
       {
-        "out": {
-          "machine": "<uuid-1>",
-          "requestId": "r0",
-          "sessionId": "s1",
-          "type": "session.skills"
-        }
-      },
-      {
         "in": {
           "machine": {
             "connected": true,
@@ -485,6 +477,14 @@
         "in": {
           "plugins": [],
           "type": "plugins"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "r0",
+          "sessionId": "s1",
+          "type": "session.skills"
         }
       },
       {

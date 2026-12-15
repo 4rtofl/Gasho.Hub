@@ -529,6 +529,16 @@
         }
       },
       {
+        "out": {
+          "effort": "huge",
+          "machine": "<uuid-1>",
+          "requestId": "huge",
+          "sessionId": "s1",
+          "text": "考えて",
+          "type": "session.input"
+        }
+      },
+      {
         "in": {
           "event": {
             "at": "<time>",
@@ -538,16 +548,6 @@
             "summary": "考えて [effort: xhigh] [ultracode: on] (by <uuid-2>)"
           },
           "type": "event"
-        }
-      },
-      {
-        "out": {
-          "effort": "huge",
-          "machine": "<uuid-1>",
-          "requestId": "huge",
-          "sessionId": "s1",
-          "text": "考えて",
-          "type": "session.input"
         }
       },
       {
@@ -695,15 +695,6 @@
         }
       },
       {
-        "out": {
-          "machine": "<uuid-1>",
-          "requestId": "/model",
-          "sessionId": "s1",
-          "text": "/model",
-          "type": "session.input"
-        }
-      },
-      {
         "in": {
           "event": {
             "at": "<time>",
@@ -713,6 +704,15 @@
             "summary": "/effort-estimate この課題 (by <uuid-2>)"
           },
           "type": "event"
+        }
+      },
+      {
+        "out": {
+          "machine": "<uuid-1>",
+          "requestId": "/model",
+          "sessionId": "s1",
+          "text": "/model",
+          "type": "session.input"
         }
       },
       {

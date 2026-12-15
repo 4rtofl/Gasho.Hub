@@ -944,12 +944,6 @@
         }
       },
       {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
-        }
-      },
-      {
         "out": {
           "canLaunch": true,
           "folders": [],
@@ -966,6 +960,12 @@
             ],
             "previous": "0.20.0"
           }
+        }
+      },
+      {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
         }
       },
       {
@@ -987,6 +987,12 @@
         }
       },
       {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
         "out": {
           "canLaunch": true,
           "folders": [],
@@ -1003,12 +1009,6 @@
             ],
             "previous": "0.20.0"
           }
-        }
-      },
-      {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
         }
       },
       {
@@ -1132,12 +1132,6 @@
         }
       },
       {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
-        }
-      },
-      {
         "out": {
           "canLaunch": true,
           "folders": [],
@@ -1154,6 +1148,12 @@
             ],
             "previous": "0.20.0"
           }
+        }
+      },
+      {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
         }
       },
       {

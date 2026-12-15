@@ -1216,6 +1216,18 @@
         }
       },
       {
+        "in": {
+          "channel": "beta",
+          "type": "release.channel"
+        }
+      },
+      {
+        "in": {
+          "plugins": [],
+          "type": "plugins"
+        }
+      },
+      {
         "out": {
           "accounts": {
             "claude": {
@@ -1253,18 +1265,6 @@
           "canManageAccounts": true,
           "canResume": true,
           "type": "capabilities"
-        }
-      },
-      {
-        "in": {
-          "channel": "beta",
-          "type": "release.channel"
-        }
-      },
-      {
-        "in": {
-          "plugins": [],
-          "type": "plugins"
         }
       },
       {

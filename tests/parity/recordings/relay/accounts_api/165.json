@@ -655,6 +655,15 @@
         }
       },
       {
+        "out": {
+          "account": "g2",
+          "agent": "antigravity",
+          "machine": "<uuid-1>",
+          "requestId": "u",
+          "type": "account.logout"
+        }
+      },
+      {
         "in": {
           "event": {
             "at": "<time>",
@@ -664,15 +673,6 @@
             "summary": "[antigravity] h@example.com (g2) (by <uuid-2>)"
           },
           "type": "event"
-        }
-      },
-      {
-        "out": {
-          "account": "g2",
-          "agent": "antigravity",
-          "machine": "<uuid-1>",
-          "requestId": "u",
-          "type": "account.logout"
         }
       },
       {
