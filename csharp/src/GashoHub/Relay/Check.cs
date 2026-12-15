@@ -45,9 +45,9 @@ public static partial class relay
     internal static readonly string[] features = ["model", "effort", "ultracode", "fast", "files"];
     internal static readonly string[] notifyKinds = ["done", "permission", "idle", "error"];
 
-    /// <summary>The agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79).
-    /// </summary>
-    internal static readonly string[] agentKinds = ["claude", "codex", "antigravity"];
+    /// <summary>The agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79),
+    /// qwen is Qwen Code (`qwen --acp`, 4rtofl/Gasho.Epic#793).</summary>
+    internal static readonly string[] agentKinds = ["claude", "codex", "antigravity", "qwen"];
 
     /// <summary>The settings a session can be launched with (session.launch's profile): "chat" for a chat that belongs
     /// to no folder (4rtofl/Gasho.Epic#176).</summary>
@@ -69,6 +69,7 @@ public static partial class relay
     {
         ["codex"] = "Codex",
         ["antigravity"] = "Antigravity",
+        ["qwen"] = "Qwen Code",
     };
 
     /// <summary>What to do when a working server does not tell such an agent at all: it is not installed, or
@@ -77,6 +78,7 @@ public static partial class relay
     {
         ["codex"] = "Codex を入れて、gasho-daemon を更新してください。",
         ["antigravity"] = "agy を入れて、gasho-daemon を更新してください。",
+        ["qwen"] = "Qwen Code を入れ、Beta 機能「Qwen Code」を On にして、gasho-daemon を更新してください。",
     };
 
     /// <summary>A string of the list.</summary>
@@ -1075,7 +1077,8 @@ public static partial class relay
                 {
                     return "エージェントの指定が正しくありません。";
                 }
-                if (has("effort") && !isEffort(v("effort")))
+                // Qwen Code also takes "none": thinking off (4rtofl/Gasho.Epic#793).
+                if (has("effort") && !isEffort(v("effort")) && !(strOr(v("agent")) == "qwen" && strOr(v("effort")) == "none"))
                 {
                     return "Effort の指定が正しくありません。";
                 }
@@ -1159,6 +1162,16 @@ public static partial class relay
                 return absolute(v("path"), 1024) ? "" : "フォルダーを絶対パスで指定してください。";
             case "session.rename":
                 return nameError(v("name"), true);
+            case "session.pin":
+                if (!has("sessionId"))
+                {
+                    return "セッションの指定が正しくありません。";
+                }
+                if (!isBool(v("pinned")))
+                {
+                    return "固定の指定が正しくありません。";
+                }
+                return "";
             case "session.fork":
                 {
                     string e = nameError(v("name"), false);

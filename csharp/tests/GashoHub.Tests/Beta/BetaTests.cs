@@ -260,4 +260,66 @@ public sealed class BetaTests
         }
         Assert.True(wrong.Count == 0, string.Join("\n", wrong));
     }
+
+    // Removing a worktree in the background (4rtofl/Gasho.Epic#804, 4rtofl/Gasho.Hub#232) is a feature on trial of the
+    // screen only: gasho-daemon already removes it in the background, so it is enabled on the Beta channel for a page of
+    // gasho-web 1.90.0 or later that knows it; never on Stable.
+    [Fact]
+    public void TestRemovingAWorktreeInTheBackgroundIsAFeatureOfTheScreen()
+    {
+        var found = beta.Defined.Find("worktree-remove-background");
+        Assert.True(found is { } f && f.Name == "worktree の削除を裏で進める" && f.Epic == "4rtofl/Gasho.Epic#804" && f.Status == beta.Trial &&
+            f.Default && same(f.Requires, new() { [beta.Web] = "1.90.0" }), $"worktree-remove-background: {json.StringifyString(found)}");
+        var web = new beta.Part { Version = "1.90.0", Features = ["worktree-remove-background"] };
+        Assert.Equal(["worktree-remove-background"], beta.Defined.Enabled(new beta.Situation { Channel = beta.ChannelBeta, Web = web }));
+        var wrong = new List<string>();
+        foreach (var (name, other) in new (string, beta.Situation)[]
+        {
+            ("on Stable", new() { Channel = beta.ChannelStable, Web = web }),
+            ("for an older page", new() { Channel = beta.ChannelBeta, Web = new beta.Part { Version = "1.89.0", Features = ["worktree-remove-background"] } }),
+            ("for a page unknowing", new() { Channel = beta.ChannelBeta, Web = new beta.Part { Version = "1.90.0", Features = ["prompt-tools"] } }),
+            ("when Off", new() { Channel = beta.ChannelBeta, Web = web, Choices = new() { ["worktree-remove-background"] = false } }),
+        })
+        {
+            if (beta.Defined.Enabled(other) is var got && got.Contains("worktree-remove-background"))
+            {
+                wrong.Add($"{name}: {string.Join(",", got)}");
+            }
+        }
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
+
+    // The Reactions (4rtofl/Gasho.Epic#823, 4rtofl/Gasho.Hub#248) are a feature on trial of the screens and gasho-daemon:
+    // enabled on the Beta channel only for a page and every gasho-daemon of 1.91.0 or later that know it; never on
+    // Stable. The relay passes their messages whether it is enabled or not (docs/automations.md).
+    [Fact]
+    public void TestTheReactionsAreAFeatureOfTheScreensAndGashoDaemon()
+    {
+        var found = beta.Defined.Find("reactions");
+        Assert.True(found is { } f && f.Name == "Reactions" && f.Epic == "4rtofl/Gasho.Epic#823" && f.Status == beta.Trial && f.Default &&
+            same(f.Requires, new() { [beta.Web] = "1.91.0", [beta.Daemon] = "1.91.0" }), $"reactions: {json.StringifyString(found)}");
+        var web = new beta.Part { Version = "1.91.0", Features = ["reactions"] };
+        static List<beta.DaemonPart> daemon(string version, params string[] ids) =>
+            [new beta.DaemonPart { Part = new beta.Part { Version = version, Features = [.. ids] }, Machine = "m", Name = "m" }];
+        var s = new beta.Situation { Channel = beta.ChannelBeta, Web = web, Daemons = daemon("1.91.0", "reactions") };
+        Assert.Equal(["reactions"], beta.Defined.Enabled(s));
+        var wrong = new List<string>();
+        foreach (var (name, other) in new (string, beta.Situation)[]
+        {
+            ("on Stable", new() { Channel = beta.ChannelStable, Web = web, Daemons = daemon("1.91.0", "reactions") }),
+            ("for an older page", new() { Channel = beta.ChannelBeta, Web = new beta.Part { Version = "1.90.0", Features = ["reactions"] }, Daemons = daemon("1.91.0", "reactions") }),
+            ("for a page unknowing", new() { Channel = beta.ChannelBeta, Web = new beta.Part { Version = "1.91.0", Features = [] }, Daemons = daemon("1.91.0", "reactions") }),
+            ("with an older daemon", new() { Channel = beta.ChannelBeta, Web = web, Daemons = daemon("1.90.0", "reactions") }),
+            ("with a daemon unknowing", new() { Channel = beta.ChannelBeta, Web = web, Daemons = daemon("1.91.0") }),
+            ("with no daemon connected", new() { Channel = beta.ChannelBeta, Web = web }),
+            ("when Off", new() { Channel = beta.ChannelBeta, Web = web, Daemons = daemon("1.91.0", "reactions"), Choices = new() { ["reactions"] = false } }),
+        })
+        {
+            if (beta.Defined.Enabled(other) is var got && got.Contains("reactions"))
+            {
+                wrong.Add($"{name}: {string.Join(",", got)}");
+            }
+        }
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
 }

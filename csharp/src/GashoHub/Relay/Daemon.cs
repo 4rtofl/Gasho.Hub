@@ -216,7 +216,7 @@ public static partial class relay
             set(m, "claudeSubscriptionType", str(get(msg, "claudeSubscriptionType")) is { } sub && isSubscriptionType(sub) ? sub : undefined);
             set(m, "modelsAt", finite(get(msg, "modelsAt")) is not null ? get(msg, "modelsAt") : undefined);
             set(m, "features", featuresOf(get(msg, "features")));
-            foreach (string key in (string[])["canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount"])
+            foreach (string key in (string[])["canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions"])
             {
                 set(m, key, isTrue(get(msg, key)) ? true : undefined);
             }

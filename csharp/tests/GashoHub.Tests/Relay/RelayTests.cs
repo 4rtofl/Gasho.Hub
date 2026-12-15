@@ -850,6 +850,52 @@ public sealed class RelayTests
         Assert.True((string?)r["requestId"] == "c" && (string?)d(r["result"])["error"] == "Effort の指定が正しくありません。", peer.asJSON(r));
     }
 
+    // Qwen Code (4rtofl/Gasho.Epic#793) is launched as Antigravity is: only on a gasho-daemon that says it can, with its
+    // thinking off ("none") if asked, and with no account; its defaults are kept as Antigravity's are.
+    [Fact]
+    public async Task TestAQwenCodeSessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt()
+    {
+        await using var h = await hubT.start();
+        var (machine, daemon, browser, _) = await h.registered("1.24.0");
+        async Task<Dictionary<string, object?>> result(string requestID)
+        {
+            var r = await browser.next("command.result");
+            Assert.True((string?)r["requestId"] == requestID, $"command.result: {peer.asJSON(r)}");
+            return d(r["result"]);
+        }
+        var launch = m(("type", "session.launch"), ("requestId", "a"), ("machine", machine), ("cwd", "/home/rg"), ("agent", "qwen"), ("effort", "none"));
+
+        await daemon.send(m(("type", "capabilities"), ("canLaunch", true), ("agents", m(("claude", m(("status", "available"), ("canLaunch", true)))))));
+        await browser.next("machine");
+        await browser.send(launch);
+        var told = await result("a");
+        Assert.True((string?)told["error"] == "この working server では Qwen Code を使えません。Qwen Code を入れ、Beta 機能「Qwen Code」を On にして、gasho-daemon を更新してください。", $"not told: {peer.asJSON(told)}");
+
+        var qwen = m(("status", "loginRequired"), ("version", "0.30.0"), ("canLaunch", true), ("operations", new List<object?> { "effort", "files", "skills" }));
+        await daemon.send(m(("type", "capabilities"), ("canLaunch", true), ("agents", m(("qwen", qwen)))));
+        var mm = d((await browser.next("machine"))["machine"]);
+        Assert.Equal("""{"qwen":{"canLaunch":true,"operations":["effort","files","skills"],"status":"loginRequired","version":"0.30.0"}}""", peer.asJSON(mm["agents"]));
+        launch["requestId"] = "b";
+        await browser.send(launch);
+        await browser.next("event");
+        var got = await daemon.next("session.launch");
+        Assert.True((string?)got["agent"] == "qwen" && (string?)got["effort"] == "none" && got.GetValueOrDefault("model") is null, $"relayed: {peer.asJSON(got)}");
+
+        // "none" is Qwen Code's alone; and Qwen Code has no accounts.
+        await browser.send(m(("type", "session.launch"), ("requestId", "c"), ("machine", machine), ("cwd", "/home/rg"), ("effort", "none")));
+        var r = await result("c");
+        Assert.True((string?)r["error"] == "Effort の指定が正しくありません。", $"claude none: {peer.asJSON(r)}");
+        (launch["requestId"], launch["account"]) = ("d", "home");
+        await browser.send(launch);
+        r = await result("d");
+        Assert.True((string?)r["error"] == "Qwen Code のセッションでは、アカウントを選べません。", $"account: {peer.asJSON(r)}");
+
+        await browser.send(m(("type", "agentDefault.set"), ("requestId", "e"), ("agent", "qwen"), ("field", "effort"), ("value", "none")));
+        await browser.next("server.result");
+        var defaults = await daemon.next("agent.defaults");
+        Assert.True(peer.asJSON(defaults["defaults"]) == """{"qwen":{"effort":"none"}}""", $"defaults: {peer.asJSON(defaults)}");
+    }
+
     // Antigravity (4rtofl/Gasho.Epic#79) is launched as Codex is: only on a gasho-daemon that says it can, since an older one
     // would launch Claude Code in its place, and without Claude Code's defaults, which are not its own.
     [Fact]
@@ -1296,6 +1342,37 @@ public sealed class RelayTests
         // One without its turn is not relayed.
         await daemon.send(m(("type", "transcript.turn"), ("sessionId", "s1")));
         await browser.notSent("transcript.turn");
+    }
+
+    // The Beta feature session-tab-pin (docs/session-tab-pin.md): a session's pinned reaches the browsers as gasho-daemon
+    // tells it, and pinning is relayed to a gasho-daemon that says it can, and recorded with the session's name.
+    [Fact]
+    public async Task TestPinningASessionIsRelayed()
+    {
+        await using var h = await hubT.start();
+        var (machine, daemon, browser, _) = await h.registered("1.90.0");
+        var session = m(("sessionId", "s1"), ("cwd", "/x"), ("status", "idle"), ("managed", true), ("name", "指示"), ("pinned", true));
+        await daemon.send(m(("type", "sessions"), ("sessions", new List<object?> { session })));
+        var got = d((await browser.next("machine"))["machine"]);
+        Assert.True(Equals(d(l(got["sessions"])[0])["pinned"], true), $"pinned reaches the browser: {peer.asJSON(got)}");
+
+        // An older gasho-daemon, which does not say it can, is not sent it: it would not answer.
+        var pin = m(("type", "session.pin"), ("requestId", "a"), ("machine", machine), ("sessionId", "s1"), ("pinned", false));
+        await browser.send(pin);
+        var r = await browser.next("command.result");
+        Assert.True((string?)d(r["result"])["error"] == "この working server の gasho-daemon は古いため、タブを固定できません。gasho-daemon を更新してください。", $"older: {peer.asJSON(r)}");
+        await daemon.send(m(("type", "capabilities"), ("canLaunch", true), ("canPinSessions", true)));
+        var mm = d((await browser.next("machine"))["machine"]);
+        Assert.True(Equals(mm.GetValueOrDefault("canPinSessions"), true), $"capabilities: {peer.asJSON(mm)}");
+        pin["requestId"] = "b";
+        await browser.send(pin);
+        var e = d((await browser.next("event"))["event"]);
+        Assert.True((string?)e["event"] == "Gasho:session.pin" && ((string)e["summary"]!).StartsWith("指示 [unpin] (by ", StringComparison.Ordinal), $"audit: {peer.asJSON(e)}");
+        var relayed = await daemon.next("session.pin");
+        Assert.True(Equals(relayed["pinned"], false) && (string?)relayed["sessionId"] == "s1" && (string?)relayed["requestId"] != "b", $"relayed: {peer.asJSON(relayed)}");
+        await daemon.send(m(("type", "command.result"), ("requestId", relayed["requestId"]), ("result", m(("ok", true)))));
+        r = await browser.next("command.result");
+        Assert.True((string?)r["requestId"] == "b" && Equals(d(r["result"])["ok"], true), $"result: {peer.asJSON(r)}");
     }
 
     // The clone palette (docs/clone-palette.md): the repositories a working server's gh can clone are asked

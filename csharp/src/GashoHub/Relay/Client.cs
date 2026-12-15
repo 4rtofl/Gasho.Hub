@@ -30,11 +30,12 @@ public static partial class relay
     /// <summary>The commands relayed to working servers.</summary>
     internal static readonly string[] commandTypes =
     [
-        "session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.fork",
-        "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
+        "session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
+        "session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
         "permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "file.write",
         "worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
-        "account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs",
+        "account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs", "automation.create",
+        "automation.edit", "automation.remove", "automation.run", "automation.chat",
     ];
 
     internal enum requestKind
@@ -118,6 +119,10 @@ public static partial class relay
     internal static TimeSpan commandTimeout(string t) => t switch
     {
         "session.launch" or "session.resume" => launchTimeout,
+        // A Reaction is made, run or has its conversation started again with a session gasho-daemon launches; removing
+        // one ends its conversation's session.
+        "automation.create" or "automation.run" or "automation.chat" => launchTimeout,
+        "automation.remove" => removeTimeout,
         "session.input" => inputTimeout,
         "session.interrupt" or "session.stopTask" => stopTimeout,
         "session.rename" => renameTimeout,
@@ -943,6 +948,17 @@ public static partial class relay
                     return jsSlice(s("path"), 300);
                 case "session.rename":
                     return jsTrim(s("name"));
+                case "session.pin":
+                {
+                    string pin = isTrue(v("pinned")) ? "[pin]" : "[unpin]";
+                    var found = session(machine, v("sessionId"));
+                    string name = pick(found, "name");
+                    if (name == "")
+                    {
+                        name = pick(found, "title");
+                    }
+                    return join(name, pin);
+                }
                 case "session.fork":
                 {
                     string agent = strOr(get(session(machine, v("sessionId")), "agent"));
@@ -1140,6 +1156,8 @@ public static partial class relay
                     return !known || truthy(mf("canRemoveWorktree")) ? "" : old("worktree を削除できません。gasho-daemon を更新してください。");
                 case "session.end":
                     return !known || truthy(mf("canEnd")) ? "" : old("Gasho の外で開いている会話を終了できません。gasho-daemon を更新してください。");
+                case "session.pin":
+                    return !known || truthy(mf("canPinSessions")) ? "" : old("タブを固定できません。gasho-daemon を更新してください。");
                 case "session.cancelInput":
                     return !known || truthy(mf("canCancelInput")) ? "" : old("送った指示を取り消せません。gasho-daemon を更新してください。");
                 case "repo.cloneable":
@@ -1162,6 +1180,8 @@ public static partial class relay
                     return !known || truthy(mf("canAddApiAccount")) ? "" : old(addAPITooOld);
                 case "automation.set" or "automation.runs":
                     return !known || truthy(mf("canAutomations")) ? "" : old(automationsTooOld);
+                case "automation.create" or "automation.edit" or "automation.remove" or "automation.run" or "automation.chat":
+                    return !known || truthy(mf("canReactions")) ? "" : old(reactionsTooOld);
                 case "session.history" or "session.resume":
                     return !known || truthy(mf("canResume")) ? "" : old("過去の会話を一覧にも開き直しもできません。gasho-daemon を更新してください。");
                 case "permission.answer":

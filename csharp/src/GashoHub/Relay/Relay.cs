@@ -105,6 +105,7 @@ public static partial class relay
     {
         ["codex"] = new(StringComparer.Ordinal) { ["model"] = "default_model_codex", ["effort"] = "default_effort_codex" },
         ["antigravity"] = new(StringComparer.Ordinal) { ["model"] = "default_model_antigravity", ["effort"] = "default_effort_antigravity" },
+        ["qwen"] = new(StringComparer.Ordinal) { ["model"] = "default_model_qwen", ["effort"] = "default_effort_qwen" },
     };
 
     // The versions of gasho-daemon that first did these.
