@@ -70,6 +70,7 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"memory", h.memory,
 		"usage", h.defaultUsage(),
 		"beta", h.betaInfo(c),
+		"senju", h.senjuSnapshot(),
 	))
 	h.clients = append(h.clients, c)
 	return nil
@@ -295,6 +296,7 @@ var commandTypes = []string{
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
 	"account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs", "automation.create",
 	"automation.edit", "automation.remove", "automation.run", "automation.chat",
+	"screen.grant", "screen.revoke",
 }
 
 func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
@@ -323,6 +325,10 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		h.betaSaid(c, msg)
 	case "beta.set":
 		return h.betaSet(c, msg)
+	case "senju.policy.set":
+		if rid, ok := requestID(); ok {
+			return h.senjuSetPolicy(c, rid, msg)
+		}
 	case "machine.get":
 		if m := h.machines[strOr(get(msg, "machine"))]; m != nil {
 			h.send(c, map[string]any{"type": "machine", "machine": m})
@@ -782,6 +788,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 		h.kept("events", store.AddEvent(h.ctx, event))
 		h.broadcast(map[string]any{"type": "event", "event": event})
 	}
+	h.recordScreenOperation(daemon, machineID, cmd)
 	rid := newID()
 	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t}
 	out := clone(cmd)
@@ -959,6 +966,12 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		return join(name, tagged("via", "[via: %s]"))
 	case "permission.answer":
 		return answerSummary(cmd, h.permissionRequest(machine, v("sessionId"), v("permissionId")))
+	case "screen.grant", "screen.revoke":
+		device := s("device")
+		if x := h.senjus[device]; x != nil {
+			device = x.name
+		}
+		return join(s("sessionId"), device, s("level"))
 	case "session.resume":
 		return join(s("sessionId"), h.sessionAccountSummary(machine, "", cmd))
 	case "session.wake":
@@ -1076,6 +1089,14 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 	}
 	switch t {
+	case "screen.grant", "screen.revoke":
+		if h.senjus[strOr(cmd["device"])] == nil {
+			return "この Senju は登録されていません。"
+		}
+		if d := h.daemons[machine]; known && d != nil && !d.senjuTold {
+			return "この working server の gasho-daemon は、Senju の画面の許可を扱えません。Beta 機能「Senju」を On にして、gasho-daemon を更新してください。"
+		}
+		return ""
 	case "daemon.update":
 		update := mf("update")
 		if truthy(get(update, "canUpdate")) {
@@ -1293,7 +1314,7 @@ func (h *Hub) onClientClose(c *conn) {
 // checkRevocations closes connections of devices revoked elsewhere (the command line), and takes their machines off
 // the browsers.
 func (h *Hub) checkRevocations() error {
-	ids := slices.Clone(h.order)
+	ids := slices.Concat(h.order, h.senjuOrder)
 	for _, c := range h.clients {
 		if !slices.Contains(ids, c.device) {
 			ids = append(ids, c.device)
@@ -1308,9 +1329,11 @@ func (h *Hub) checkRevocations() error {
 
 func (h *Hub) disconnectRevoked(ids []string) error {
 	for _, id := range ids {
+		h.senjuRevoked(id)
 		if d := h.daemons[id]; d != nil {
 			delete(h.daemons, id)
 			delete(h.followsHub, id)
+			h.forgetScreenMachine(id)
 			if h.daemonConns[d] {
 				h.close(d, CloseInvalidCredentials, "registration revoked")
 			}

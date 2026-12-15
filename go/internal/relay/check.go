@@ -901,6 +901,17 @@ func validateCommand(cmd any) string {
 		return validateAutomationCommand(cmd)
 	}
 	switch strOr(v("type")) {
+	case "screen.grant", "screen.revoke":
+		if !has("sessionId") {
+			return "セッションの指定が正しくありません。"
+		}
+		if d, ok := str(v("device")); !ok || d == "" || jsLen(d) > 100 {
+			return "Senju の指定が正しくありません。"
+		}
+		if v("type") == "screen.grant" && !oneOf(v("level"), screenLevels) {
+			return "段の指定が正しくありません（view か operate）。"
+		}
+		return ""
 	case "session.launch":
 		if !absolute(v("cwd"), 1024) {
 			return "フォルダーを絶対パスで指定してください。"

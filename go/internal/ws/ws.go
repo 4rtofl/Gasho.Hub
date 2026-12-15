@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Package ws is the WebSocket relay of gasho-hub (/ws/daemon for the working servers, /ws/client for the browsers),
+// Package ws is the WebSocket relay of gasho-hub (/ws/daemon for the working servers, /ws/client for the browsers,
+// /ws/senju for the Senjus),
 // put in front of the Laravel Go application as plain net/http: Laravel Go offers WebSockets only as Reverb (the
 // Pusher protocol), and its own WebSocket code is internal. This package does not depend on Laravel Go. The library
 // is github.com/coder/websocket.
@@ -29,6 +30,8 @@ const (
 	Daemon Kind = iota
 	// Client is a browser (/ws/client).
 	Client
+	// Senju is a gasho-senju (/ws/senju; the Beta feature senju, docs/senju.md).
+	Senju
 )
 
 // Serve runs one connection until it closes. ctx ends when the server stops.
@@ -69,12 +72,15 @@ func (relay *Relay) Wait(ctx context.Context) error {
 	}
 }
 
-// ServeHTTP takes /ws/daemon and /ws/client; any other path is refused with 403, as the Rust gasho-hub refuses it.
+// ServeHTTP takes /ws/daemon, /ws/client and /ws/senju; any other path is refused with 403, as the Rust gasho-hub
+// refuses it. /ws/senju is as /ws/daemon: Origin is not looked at.
 func (relay *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var kind Kind
 	switch r.URL.Path {
 	case "/ws/daemon":
 		kind = Daemon
+	case "/ws/senju":
+		kind = Senju
 	case "/ws/client":
 		// Cross-site WebSocket hijacking guard; the SameSite=Strict cookie is the main protection. A browser always
 		// sends Origin; a request without one is not a browser's page.

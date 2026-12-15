@@ -62,6 +62,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.91.0", "daemon": "1.91.0" }
+    },
+    {
+      "id": "senju",
+      "name": "Senju で画面を見て操作する",
+      "description": "Gasho.Senju（gasho-senju）を入れた機械を端末として登録し、セッションがその機械の画面を撮り、押し、文字を打てるようにします。端末ごとに、使わせない・毎回聞く・見るのは聞かない・聞かずに操作させる、を選べます。毎回聞くときは、最初に見るときと操作するときに、確認のカードで聞きます。Gasho サーバーは、端末の設定か人の許可が認めた命令だけを Senju に渡します。Senju の止めるスイッチを入れると、すべての命令を断り、その端末の許可を消します。",
+      "epic": "4rtofl/Gasho.Epic#782",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.91.0", "daemon": "1.91.0" }
     }
   ],
   "concluded": [

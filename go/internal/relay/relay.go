@@ -40,6 +40,8 @@ const (
 	CloseInvalidCredentials websocket.StatusCode = 4001
 	CloseReplaced           websocket.StatusCode = 4002
 	CloseUnauthorized       websocket.StatusCode = 4401
+	// CloseSenjuDisabled closes a gasho-senju's connection while the Beta feature senju is not enabled (docs/senju.md).
+	CloseSenjuDisabled websocket.StatusCode = 4003
 )
 
 // PluginAPI is the plugin API this Gasho server gives (plugins.ts).
@@ -254,6 +256,19 @@ type Hub struct {
 	betaChoices map[string]bool
 	// betaList is the list of the Beta features (Sources.Beta).
 	betaList *beta.List
+
+	// The Senjus (senju.go): those registered, in the order they were, by device id; the connections of gasho-senjus;
+	// the person's grants and answers "allow" recorded; the screen commands waiting for their Senju's answer.
+	senjus         map[string]*senju
+	senjuOrder     []string
+	senjuConns     map[*conn]bool
+	screenGrants   map[screenGrantKey]string
+	screenAllows   map[string]*screenAllow
+	screenRequests map[string]*screenRequest
+	// senjuOn is whether the Senjus were taken, as of the last time the Beta features were told (senjuEnabled).
+	senjuOn bool
+	// senjuLast is the senju told last (broadcastSenju).
+	senjuLast []byte
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -263,6 +278,10 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		return nil, err
 	}
 	choices, err := beta.Choices(ctx)
+	if err != nil {
+		return nil, err
+	}
+	senjus, err := store.ListSenjus(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -279,10 +298,16 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		terminals:   map[string]*terminal{},
 		betaChoices: choices,
 		betaList:    &beta.Defined,
+		senjus:      map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
+		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
 	}
 	if src.Beta != nil {
 		h.betaList = src.Beta
 	}
+	for _, d := range senjus {
+		h.addSenju(d)
+	}
+	h.senjuOn = h.senjuEnabled()
 	for _, m := range machines {
 		id := m["id"].(string)
 		// What an earlier gasho-hub kept is told to browsers while the working server is offline.
@@ -331,6 +356,7 @@ func (h *Hub) DeviceRenamed(id, name string) {
 			m["name"] = name
 			h.broadcastMachine(id)
 		}
+		h.senjuRenamed(id, name)
 		return nil
 	})
 }

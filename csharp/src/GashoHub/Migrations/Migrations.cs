@@ -30,6 +30,7 @@ public static class migrations
         new("2026_12_08_120000_worktree_headings", worktreeHeadings),
         new("2026_12_09_000000_beta_features", betaFeatures),
         new("2026_12_15_000000_sidebar_items", sidebarItems),
+        new("2026_12_15_120000_senju_policies", senjuPolicies),
     ];
 
     const string schema7SQL = """
@@ -119,5 +120,15 @@ public static class migrations
     {
         Unprepared(ctx, "CREATE TABLE sidebar_items (list TEXT NOT NULL, position INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (list, id));");
         raiseUserVersion(ctx, 11);
+    }
+
+    /// <summary>Adds what each Senju lets sessions do without asking (the Beta feature senju, docs/senju.md): one row by
+    /// device, policy off, ask, view or operate. A Senju with no row is "ask". The same migration as the Go gasho-hub's,
+    /// so that either opens what the other migrated; this gasho-hub does not take Senjus yet (4rtofl/Gasho.Epic#788).
+    /// </summary>
+    static void senjuPolicies(DB ctx)
+    {
+        Unprepared(ctx, "CREATE TABLE senju_policies (device_id TEXT PRIMARY KEY, policy TEXT NOT NULL);");
+        raiseUserVersion(ctx, 12);
     }
 }

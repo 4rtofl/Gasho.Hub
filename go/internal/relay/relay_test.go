@@ -215,7 +215,7 @@ func TestPairingRegistersAMachineWithItsTokenAndABrowserWithACookie(t *testing.T
 		error   string
 	}{
 		{map[string]any{"code": used, "kind": "browser", "name": "b"}, nil, 400, "the code is wrong, used or expired"},
-		{map[string]any{"code": h.code(), "kind": "robot", "name": "b"}, nil, 400, "kind must be browser or machine"},
+		{map[string]any{"code": h.code(), "kind": "robot", "name": "b"}, nil, 400, "kind must be browser, machine or senju"},
 		{map[string]any{"code": h.code(), "kind": "browser", "name": "   "}, nil, 400, "name must be 1-60 characters"},
 		{map[string]any{"code": h.code(), "kind": "browser", "name": strings.Repeat("x", 61)}, nil, 400, "name must be 1-60 characters"},
 		{nil, nil, 500, "internal error"},
