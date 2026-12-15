@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package relay
 
 // Which hook events become notifications, and which notifications only repeat what the user knows (notify.ts of the

@@ -1,4 +1,9 @@
 #!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 # Makes a macOS runner a machine without gasho-hub again, between the checks of the darwin-arm64 job of CI
 # (.github/workflows/ci.yml), each of which wants one (scripts/check-install.sh, scripts/check-update.sh): the
 # services (gasho-hub's and gasho-web's) are stopped and taken out of launchd, and what was installed is removed. Everything is in the runner's own

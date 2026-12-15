@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // A scenario of the parity tests: it drives a Gasho server from outside (HTTP, WebSocket, its command line) and
 // records what each party saw, one list per party (an HTTP client, the command line, each WebSocket peer, and the facts
 // the scenario derives). Lists are per party because the order between parties is not fixed; within one it is.

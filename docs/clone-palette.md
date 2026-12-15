@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # 1 本の入力欄で順に選ぶ clone の画面（protocol）
 
 「リポジトリを clone」を、1 本の入力欄でリポジトリ・置き場所・名前の順に選ぶ形にするため（4rtofl/Gasho.Epic#335、4rtofl/Gasho.Hub#138）、working server の GitHub CLI（gh）で clone できるリポジトリの一覧を返すコマンドを protocol に足しました。Beta 機能 `clone-palette`（[beta-features.md](beta-features.md)）として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。clone そのものは、今の `repo.clone` と `repo.register` で行います。

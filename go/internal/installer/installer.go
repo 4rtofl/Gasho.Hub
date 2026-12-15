@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package installer is `gasho-hub install`: what install.sh runs once it has downloaded a release, checked it and
 // unpacked it (src/installer.rs of the Rust gasho-hub, as gasho-daemon's). It puts the release in its folder of the
 // layout (versions/<version>/, flat, as the tarball has it), links ~/.local/bin/gasho-hub to `current`'s, writes the

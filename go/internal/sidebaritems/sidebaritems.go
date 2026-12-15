@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package sidebaritems is the arrangement of the sidebar's items (4rtofl/Gasho.Epic#768): the order the person put the
 // items in (order: the items' ids) and the items a plugin added that they hid (hidden: ids), kept in hub.db so that
 // every browser and every screen (Web, GPUI) shows the same sidebar.

@@ -1,4 +1,9 @@
 #!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 # Installs gasho-hub (the Gasho server, 1.x, built with Laravel Go), or switches a machine from the TypeScript
 # gasho-hub (npm's 0.x) to it:
 #

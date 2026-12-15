@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package hubself is how a Gasho server tells itself from another through the URL it is reached at (Gasho.Hub#36): a
 // relay (Tailscale Serve and the like) between gasho-web's GASHO_HUB_URL and this Gasho server's port gives no port to
 // compare. Each start has a random mark, kept in memory only; a request to /api/health carrying it in Header is

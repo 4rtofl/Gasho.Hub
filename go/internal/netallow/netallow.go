@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package netallow is who may connect at all, by source address: netallow.ts of the TypeScript gasho-hub (4rtofl/Gasho
 // 3cbef57) and src/netallow.rs of the Rust one. Registration (package auth) decides what they may do. It does not
 // depend on Laravel Go.

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package hublog writes gasho-hub's log: a line each on standard error, as the TypeScript and Rust gasho-hub write
 // it. The service (systemd, launchd) adds the time.
 package hublog

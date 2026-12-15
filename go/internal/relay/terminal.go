@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 package relay
 
 // The pty terminals of sessions' folders (4rtofl/Gasho.Epic#84, Gasho.Hub#72): a plugin's web part with the permission

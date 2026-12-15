@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package install is how this gasho-hub was installed: built from a clone of the repository (go build), or by
 // install.sh (`gasho-hub install`) in a folder of its own per version (Layout), which Gasho can update: src/install.rs
 // of the Rust gasho-hub, modeled on gasho-daemon's. The folders, the files beside them and the service's command are

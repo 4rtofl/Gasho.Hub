@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // src/service.rs's tests of the Rust gasho-hub. The files and commands of both systems are checked on either, through
 // goos.
 package service

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Package app is the Laravel Go application of gasho-hub: its database, its migrations, its HTTP API (/api/...) and
 // its commands. The WebSocket relay (package ws), the plugins' files (package files) and the timers (package
 // timers) are not part of it: they are plain net/http and Go, put in front of it or beside it (package serve).

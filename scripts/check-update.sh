@@ -1,4 +1,9 @@
 #!/bin/sh
+
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
 # Checks the update of gasho-hub as a machine runs it, from a version that serves the screen itself (1.1.0) to one that
 # leaves it to gasho-web (this source, gashoWeb: Gasho.Hub#29): releases of both and gasho-web's are served by a local
 # HTTP server as gasho.4rtofl.org/hub/ and /web/ serve them (scripts/serve-releases.ts), the first is installed with its

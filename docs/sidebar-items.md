@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
 # サイドバーの項目の並びと隠した項目（protocol）
 
 サイドバーの上の項目（ホーム・プラグインが足した項目・端末・プラグイン・自動処理・Beta 機能）を設定 › サイドバーで並べ替え、プラグインが足した項目を「その他のツール」にしまえるようにするため（4rtofl/Gasho.Epic#768、4rtofl/Gasho.Hub#198）、並びと隠した項目を gasho-hub が hub.db に持ち、すべての画面（Web・GPUI）に配ります。どのブラウザ・どの画面でも、同じ並びになります。

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
 // Builds a release of gasho-web (4rtofl/Gasho.Web) at the commit in tests/gasho-web/COMMIT, for the checks of install.sh
 // and of the update (scripts/check-install.sh, scripts/check-update.sh), which install it as gasho.4rtofl.org/web/ would
 // give it (scripts/serve-releases.ts --web). Its go/ and scripts/ are fetched into target/gasho-web/<commit>/; its own
