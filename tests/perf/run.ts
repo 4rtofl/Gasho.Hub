@@ -45,7 +45,7 @@ import fs from "node:fs";
 import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
-import { performance, type EventLoopUtilization } from "node:perf_hooks";
+import { performance } from "node:perf_hooks";
 import { parseArgs } from "node:util";
 import { Worker } from "node:worker_threads";
 import { BINARY } from "../../scripts/native.ts";
@@ -79,29 +79,38 @@ class Thread {
     this.exited = new Promise((resolve) => this.worker.once("exit", () => resolve()));
   }
 
-  /** Waits until it says `want`; an error it says, or its ending first, throws. */
-  async said(want: "ready" | "done"): Promise<void> {
+  /** Its next message; an error it says, or its ending first, throws. */
+  private async next(what: string): Promise<string | { done: number }> {
     const stop = new AbortController();
     try {
       const [m] = (await Promise.race([
         once(this.worker, "message", { signal: stop.signal }),
         this.exited.then(() => {
-          throw new Error(`a thread of the measuring side ended before it said ${want}`);
+          throw new Error(`a thread of the measuring side ended before it said ${what}`);
         }),
-      ])) as [string | { error: string }];
-      if (m !== want) throw new Error(`a thread of the measuring side: ${typeof m === "string" ? m : m.error}`);
+      ])) as [string | { done: number } | { error: string }];
+      if (typeof m === "object" && "error" in m) throw new Error(`a thread of the measuring side: ${m.error}`);
+      return m;
     } finally {
       stop.abort();
     }
   }
 
-  post(m: string): void {
-    this.worker.postMessage(m);
+  /** Waits until it says it is ready. */
+  async ready(): Promise<void> {
+    const m = await this.next("ready");
+    if (m !== "ready") throw new Error(`a thread of the measuring side said ${JSON.stringify(m)}, not ready`);
   }
 
-  /** Its event loop's utilization, since `from` when given. */
-  elu(from?: EventLoopUtilization): EventLoopUtilization {
-    return this.worker.performance.eventLoopUtilization(from);
+  /** Waits until it says it has done its work: its event loop's utilization over the work. */
+  async done(): Promise<number> {
+    const m = await this.next("done");
+    if (typeof m !== "object") throw new Error(`a thread of the measuring side said ${m}, not done`);
+    return m.done;
+  }
+
+  post(m: string): void {
+    this.worker.postMessage(m);
   }
 
   /** Waits until it has ended (when it has done its job it ends by itself), or stops it after `ms`. */
@@ -139,17 +148,17 @@ async function events(hub: Hub, cookie: string, daemon: Client, browser: Client,
     (_, i) => new Thread({ job: "events", wsUrl: hub.wsUrl, cookie, pages: Math.floor(others / THREADS) + (i < others % THREADS ? 1 : 0), hooks: HOOKS }),
   );
   try {
-    await Promise.all(workers.map((w) => w.said("ready")));
+    await Promise.all(workers.map((w) => w.ready()));
     const mine = countEvents(browser, HOOKS);
-    const elu = workers.map((w) => w.elu());
     const t = performance.now();
-    const done = Promise.all([mine, ...workers.map((w) => w.said("done"))]);
+    const elus = Promise.all(workers.map((w) => w.done()));
+    const done = Promise.all([mine, elus]);
     for (let i = 0; i < HOOKS; i++) daemon.send({ type: "hook", event: { sessionId: "s1", event: i % 2 ? "PostToolUse" : "PreToolUse", at: Date.now(), toolName: "Bash" } });
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`not every browser had ${HOOKS} events in 60 s`)), 60_000)));
     await Promise.race([done, late]).finally(() => clearTimeout(timer));
     const perSec = (HOOKS * BROWSERS) / ((performance.now() - t) / 1000);
-    threads.push(...workers.map((w, i) => w.elu(elu[i]).utilization));
+    threads.push(...(await elus));
     return perSec;
   } finally {
     browser.onRaw = undefined;
@@ -186,14 +195,13 @@ async function api(hub: Hub, cookie: string, threads: number[]): Promise<number>
     () => new Thread({ job: "api", port: hub.port, cookie, warm: API_WARM / THREADS, count: API_COUNT / THREADS, atOnce: API_AT_ONCE / THREADS }),
   );
   try {
-    await Promise.all(workers.map((w) => w.said("ready")));
-    const elu = workers.map((w) => w.elu());
+    await Promise.all(workers.map((w) => w.ready()));
     const t = performance.now();
-    const done = Promise.all(workers.map((w) => w.said("done")));
+    const done = Promise.all(workers.map((w) => w.done()));
     for (const w of workers) w.post("go");
-    await done;
+    const elus = await done;
     const perSec = API_COUNT / ((performance.now() - t) / 1000);
-    threads.push(...workers.map((w, i) => w.elu(elu[i]).utilization));
+    threads.push(...elus);
     return perSec;
   } finally {
     await Promise.all(workers.map((w) => w.end()));

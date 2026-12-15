@@ -8,8 +8,10 @@
 // request with little work. In one thread, either kept the event loop of the measuring side busy all the time, so that
 // the number was the measuring side's.
 //
-// Each job says "ready" when it is set up, and "done" when its work is: the events job counts from when it says ready,
-// the API job starts when told "go". An error is said as { error }.
+// Each job says "ready" when it is set up, and { done } when its work is, with its event loop's utilization over the
+// work (measured here: once done, a thread ends, and an ended thread's is not there to read). The events job counts
+// from when it says ready, the API job starts when told "go". An error is said as { error }.
+import { performance } from "node:perf_hooks";
 import { parentPort, workerData, type MessagePort } from "node:worker_threads";
 import { countEvents, HttpConn, page } from "./client.ts";
 
@@ -23,10 +25,11 @@ async function events(port: MessagePort, job: Extract<Job, { job: "events" }>): 
   try {
     const all = Promise.all(pages.map((c) => countEvents(c, job.hooks)));
     port.postMessage("ready");
+    const elu = performance.eventLoopUtilization();
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error(`not every browser had ${job.hooks} events in 60 s`)), 60_000)));
     await Promise.race([all, late]).finally(() => clearTimeout(timer));
-    port.postMessage("done");
+    port.postMessage({ done: performance.eventLoopUtilization(elu).utilization });
   } finally {
     await Promise.all(pages.map((c) => c.end()));
   }
@@ -50,8 +53,9 @@ async function api(port: MessagePort, job: Extract<Job, { job: "api" }>): Promis
     const go = new Promise((r) => port.once("message", r));
     port.postMessage("ready");
     await go;
+    const elu = performance.eventLoopUtilization();
     await many(job.count);
-    port.postMessage("done");
+    port.postMessage({ done: performance.eventLoopUtilization(elu).utilization });
   } finally {
     for (const c of conns) c.close();
   }
