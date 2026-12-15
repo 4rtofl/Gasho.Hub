@@ -46,6 +46,9 @@ public static partial class db
     {
         /// <summary>SQLite's (extended) result code.</summary>
         public int SqliteCode { get; } = sqliteCode;
+
+        /// <summary>The database's own error, without the query: Laravel Go's QueryError.Err.</summary>
+        public string Err { get; init; } = message;
     }
 
     /// <summary>A query expecting a row found none: Laravel Go's db.NotFoundError.</summary>
@@ -462,7 +465,7 @@ public static partial class db
             string errstr = raw.sqlite3_errstr(e.SqliteErrorCode).utf8_to_string() ?? "";
             string errmsg = raw.sqlite3_errmsg(c.Handle).utf8_to_string() ?? "";
             string message = errmsg == "" || errmsg == errstr ? $"{errstr} ({code})" : $"{errstr}: {errmsg} ({code})";
-            return new QueryError($"{message} (SQL: {sql})", code, e);
+            return new QueryError($"{message} (SQL: {sql})", code, e) { Err = message };
         }
 
         /// <summary>Closes the connections; a transaction's DB closes nothing.</summary>

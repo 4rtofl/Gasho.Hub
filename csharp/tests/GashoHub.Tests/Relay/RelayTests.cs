@@ -311,14 +311,14 @@ public sealed class RelayTests
     }
 
     // The snapshot is written as Go writes a map: its keys in order. What the features give (plugins, pluginEvents, beta;
-    // the server's defaults, headings, channel) is not there until their files fill it in.
+    // the server's headings and channel) is not there until their files fill it in.
     [Fact]
     public async Task TestTheSnapshotIsAnObjectWithItsKeysInOrder()
     {
         await using var h = await hubT.start();
         var (_, cookie) = h.browser("iPhone");
         var browser = await h.dial("/ws/client", cookie);
-        string want = """{"catalog":{"plugins":[]},"events":[],"heartbeat":true,"machines":[],"memory":{},"notifications":[],"operations":[],"push":{"subscriptions":[]},"server":{"pluginApi":"1.30","update":{"canUpdate":false,"reason":"リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"},"version":"VERSION"},"type":"snapshot","usage":{}}""";
+        string want = """{"catalog":{"plugins":[]},"events":[],"heartbeat":true,"machines":[],"memory":{},"notifications":[],"operations":[],"push":{"subscriptions":[]},"server":{"agentDefaults":{},"defaultAgent":"claude","homeNotificationKinds":["done","permission","idle","error"],"pluginApi":"1.30","update":{"canUpdate":false,"reason":"リポジトリの clone からビルドして動かしているので、Gasho からは更新できません。git pull して go build し直し、Gasho サーバーを動かし直してください。"},"version":"VERSION"},"type":"snapshot","usage":{}}""";
         Assert.Equal(want.Replace("VERSION", version.Version), await browser.nextText(TimeSpan.FromSeconds(5)));
 
         // A screen that asks for the latest operations only is told when the instructions were sent.
