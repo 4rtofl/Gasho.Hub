@@ -8,8 +8,10 @@
 // (X-Request-Id). The WebSocket relay (package ws), the plugins' files (package files) and the timers (package timers)
 // are not part of it: they are put in front of it or beside it (package serve).
 //
-// /api/health, the routes and the answers are here already (4rtofl/Gasho.Hub#205); the rest of the API, CORS and the
-// commands are 4rtofl/Gasho.Hub#210's.
+// What Laravel Go's kernel and its middleware do for the API, as the Go gasho-hub has them, is here too: the routes see
+// the path without its trailing slashes, every proxy is trusted for X-Forwarded-Proto and X-Forwarded-Host, and the
+// pages of the origins allowed get the CORS headers of Laravel Go's HandleCORS (cors). The pairing of devices and the
+// API of the devices are in Pair.cs and Devices.cs, the copies of hub.db in Copy.cs.
 
 namespace Gasho.Hub.App;
 
@@ -25,7 +27,9 @@ using Gasho.Hub.Json;
 using Gasho.Hub.Migrations;
 using Gasho.Hub.Origins;
 using Gasho.Hub.Version;
+using Gasho.Hub.Ws;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Primitives;
 
 public static partial class app
 {
@@ -38,17 +42,20 @@ public static partial class app
         /// <summary>hub.db: the ctx of what the application does (a.Context(ctx) in Go).</summary>
         public db.DB DB { get; }
 
-        /// <summary>Answers a request to the API, as Laravel Go's kernel does: the route's answer, with the request id.
-        /// </summary>
-        public Task ServeHTTP(HttpContext context)
+        /// <summary>Answers a request to the API, as Laravel Go's kernel does: the proxies' headers read (every proxy is
+        /// trusted), the path without its trailing slashes, the global middleware (cors), the route's answer, with the
+        /// request id.</summary>
+        public async Task ServeHTTP(HttpContext context)
         {
-            var r = new Request(context, DB, new Dictionary<string, string>(StringComparer.Ordinal));
-            var res = respond(r);
+            string id = requestID(header(context.Request.Headers, RequestIDHeader));
+            bool secure = proxies(context.Request);
+            var r = new Request(context, DB, new Dictionary<string, string>(StringComparer.Ordinal), secure);
+            var res = await cors(r, respond);
             if (!res.Header.ContainsKey(RequestIDHeader))
             {
-                res.Header[RequestIDHeader] = requestID(context.Request.Headers[RequestIDHeader].ToString());
+                res.Header[RequestIDHeader] = id;
             }
-            return res.Write(context);
+            await res.Write(context);
         }
 
         public void Dispose() => DB.Dispose();
@@ -82,7 +89,7 @@ public static partial class app
     // ---- the answers ----
 
     /// <summary>A request to the API: Laravel Go's *web.Request.</summary>
-    public sealed class Request(HttpContext http, db.DB ctx, Dictionary<string, string> parameters)
+    public sealed class Request(HttpContext http, db.DB ctx, Dictionary<string, string> parameters, bool secure)
     {
         public HttpContext Http { get; } = http;
 
@@ -91,6 +98,19 @@ public static partial class app
 
         public string Method => Http.Request.Method;
 
+        /// <summary>r.URL.Path: the path, without the slashes that end it (Laravel Go's kernel trims them: /users/ is
+        /// routed as /users).</summary>
+        public string Path { get; } = trimTrailingSlashes(http.Request.Path.Value ?? "/");
+
+        /// <summary>r.Host: the request's host, or X-Forwarded-Host's (proxies).</summary>
+        public string Host => Http.Request.Host.Value ?? "";
+
+        /// <summary>r.Header.Get(name): the first value of the header, "" when there is none.</summary>
+        public string Header(string name) => header(Http.Request.Headers, name);
+
+        /// <summary>Whether the request came over HTTPS, as a proxy says it (X-Forwarded-Proto).</summary>
+        public bool IsSecure() => secure;
+
         /// <summary>A parameter of the route ({id}); "" when it has none of the name.</summary>
         public string Param(string name) => parameters.GetValueOrDefault(name) ?? "";
 
@@ -98,7 +118,25 @@ public static partial class app
     }
 
     /// <summary>A route of the API: Laravel Go's handler func(*web.Request) *web.Response.</summary>
-    public delegate Response Handler(Request r);
+    public delegate Task<Response> Handler(Request r);
+
+    /// <summary>http.Header.Get: the first value of a header, "" when there is none.</summary>
+    static string header(IHeaderDictionary headers, string name)
+    {
+        var v = headers[name];
+        return v.Count > 0 ? v[0] ?? "" : "";
+    }
+
+    /// <summary>The path as Laravel Go's kernel routes it: /users/ as /users.</summary>
+    static string trimTrailingSlashes(string path)
+    {
+        if (path.Length <= 1 || !path.EndsWith('/'))
+        {
+            return path;
+        }
+        string trimmed = path.TrimEnd('/');
+        return trimmed == "" ? "/" : trimmed;
+    }
 
     /// <summary>An answer: Laravel Go's *web.Response.</summary>
     public sealed class Response
@@ -106,7 +144,7 @@ public static partial class app
         public int Status { get; set; } = StatusCodes.Status200OK;
 
         /// <summary>The headers, in the order they were set.</summary>
-        public Dictionary<string, string> Header { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, StringValues> Header { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public byte[] Body { get; set; } = [];
 
@@ -197,6 +235,221 @@ public static partial class app
 
     static Response notFound(Request r) => Error(StatusCodes.Status404NotFound, "not found");
 
+    // ---- Laravel Go's kernel and middleware ----
+
+    /// <summary>The headers a proxy sends of the request it passes on (web.Proxies).</summary>
+    static readonly string[] forwardedHeaders =
+        ["Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Port", "X-Forwarded-Prefix", "X-Forwarded-Proto"];
+
+    /// <summary>What Laravel Go's kernel reads of a proxy, every proxy being trusted (the Go gasho-hub's Proxies "*"):
+    /// whether the request came over HTTPS (X-Forwarded-Proto: http or https), and its host (X-Forwarded-Host, when it
+    /// is a host). The TypeScript gasho-hub reads X-Forwarded-Proto from anyone, to mark the device cookie Secure behind
+    /// an HTTPS proxy (Tailscale serve and the like). A request from no address has them taken away; a host that is not
+    /// one is localhost. Who sent a request for the limits stays the socket's address (peer).</summary>
+    static bool proxies(HttpRequest r)
+    {
+        bool secure = r.IsHttps;
+        if (r.HttpContext.Connection.RemoteIpAddress is null)
+        {
+            foreach (var name in forwardedHeaders)
+            {
+                r.Headers.Remove(name);
+            }
+        }
+        else
+        {
+            string scheme = firstForwarded(r.Headers, "X-Forwarded-Proto");
+            if (scheme.Equals("http", StringComparison.OrdinalIgnoreCase) || scheme.Equals("https", StringComparison.OrdinalIgnoreCase))
+            {
+                secure = scheme.Equals("https", StringComparison.OrdinalIgnoreCase);
+            }
+            string host = firstForwarded(r.Headers, "X-Forwarded-Host");
+            if (isValidHost(host))
+            {
+                r.Host = new HostString(host);
+            }
+        }
+        // A host such as example.com:@evil.com would pass for example.com in a host check while every URL built from it
+        // pointed at evil.com.
+        if (!isValidHost(r.Host.Value ?? ""))
+        {
+            r.Host = new HostString("localhost");
+        }
+        return secure;
+    }
+
+    /// <summary>A forwarded header's first value: behind a chain of proxies each hop adds one, and the first is what
+    /// the visitor used.</summary>
+    static string firstForwarded(IHeaderDictionary headers, string name) => strings.TrimSpace(strings.Cut(header(headers, name), ",").Before);
+
+    /// <summary>Whether value is a host, with or without a port: a name, an IPv4 address, or an IPv6 one in brackets.
+    /// </summary>
+    static bool isValidHost(string value)
+    {
+        if (value == "")
+        {
+            return false;
+        }
+        string host = value, port = "";
+        if (value.StartsWith('['))
+        {
+            var (address, after, closed) = strings.Cut(value[1..], "]");
+            if (!closed || !isAddress(address))
+            {
+                return false;
+            }
+            host = "";
+            port = after;
+        }
+        else if (value.LastIndexOf(':') is var colon and >= 0)
+        {
+            host = value[..colon];
+            port = value[colon..];
+            if (host == "")
+            {
+                return false;
+            }
+        }
+        foreach (char c in host)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_'))
+            {
+                return false;
+            }
+        }
+        if (port == "")
+        {
+            return true;
+        }
+        string digits = strings.TrimPrefix(port, ":");
+        if (!port.StartsWith(':') || digits.Length is < 1 or > 5)
+        {
+            return false;
+        }
+        foreach (char c in digits)
+        {
+            if (c is < '0' or > '9')
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>netip.ParseAddr succeeds: an IPv4 address of four decimal numbers (no leading zeros), or an IPv6 one.
+    /// </summary>
+    static bool isAddress(string s)
+    {
+        if (s.Contains(':', StringComparison.Ordinal))
+        {
+            return System.Net.IPAddress.TryParse(s, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+        }
+        var parts = s.Split('.');
+        if (parts.Length != 4)
+        {
+            return false;
+        }
+        foreach (var part in parts)
+        {
+            if (part.Length is < 1 or > 3 || part.Length > 1 && part[0] == '0' || !part.All(char.IsAsciiDigit) || int.Parse(part, System.Globalization.CultureInfo.InvariantCulture) > 255)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>Who may use the API from another origin, as the Go gasho-hub sets Laravel Go's HandleCORS (the Go
+    /// rs/cors under it): the paths api/*, with credentials, a preflight kept PreflightMaxAge; every method of HTTP's
+    /// usual ones and every header. Each origin it is given is allowed (cors decides first).</summary>
+    static readonly string[] corsMethods = [HttpMethods.Get, HttpMethods.Head, HttpMethods.Post, HttpMethods.Put, HttpMethods.Patch, HttpMethods.Delete, HttpMethods.Options];
+
+    /// <summary>The Go gasho-hub's cors: the pages of the origins allowed (gasho-web's, and those added) get Laravel
+    /// Go's HandleCORS, with credentials: a preflight before the routes, and the Access-Control-* headers on the answer.
+    /// HandleCORS takes the origins it allows as a list or patterns, not by the request's Host (gasho-web's origin is the
+    /// host name the screen was opened at, on its own port), so this decides first whom it answers. Another origin gets
+    /// no such headers (a browser does not let the page read the answer), and is refused when it carries a cookie
+    /// (origins.Policy.Refuses).</summary>
+    static async Task<Response> cors(Request r, Handler next)
+    {
+        string origin = r.Header("Origin");
+        if (origin == "" || !isAPIPath(r.Path))
+        {
+            return await next(r);
+        }
+        switch (allowed.Check(origin, r.Host))
+        {
+            case origins.Allowed:
+                return await allowedCORS(r, next);
+            case origins.Refused:
+                if (allowed.Refuses(r.Http.Request))
+                {
+                    // As checkSameOrigin says it.
+                    if (ws.URLHost(origin) is null)
+                    {
+                        return Error(StatusCodes.Status403Forbidden, "bad origin");
+                    }
+                    return Error(StatusCodes.Status403Forbidden, "cross-origin request");
+                }
+                break;
+        }
+        return await next(r);
+    }
+
+    /// <summary>r.Is("api/*"): the path, without its slashes at either end, under api/.</summary>
+    static bool isAPIPath(string path) => path.Trim('/').StartsWith("api/", StringComparison.Ordinal);
+
+    /// <summary>Laravel Go's HandleCORS of the Go gasho-hub (rs/cors's HandlerFunc): a preflight (OPTIONS with
+    /// Access-Control-Request-Method) is answered 204 at once, with what it asked for allowed; any other request gets
+    /// the Access-Control-* headers on its answer, which keeps its own (but Vary, which keeps both).</summary>
+    static async Task<Response> allowedCORS(Request r, Handler next)
+    {
+        var h = r.Http.Request.Headers;
+        var cors = new Dictionary<string, StringValues>(StringComparer.OrdinalIgnoreCase);
+        if (r.Method == HttpMethods.Options && r.Header("Access-Control-Request-Method") != "")
+        {
+            cors["Vary"] = "Origin, Access-Control-Request-Method, Access-Control-Request-Headers";
+            if (corsMethods.Contains(r.Header("Access-Control-Request-Method"), StringComparer.Ordinal))
+            {
+                cors["Access-Control-Allow-Origin"] = h["Origin"];
+                cors["Access-Control-Allow-Methods"] = h["Access-Control-Request-Method"];
+                var requested = h["Access-Control-Request-Headers"];
+                if (requested.Count > 0 && !string.IsNullOrEmpty(requested[0]))
+                {
+                    cors["Access-Control-Allow-Headers"] = requested;
+                }
+                cors["Access-Control-Allow-Credentials"] = "true";
+                cors["Access-Control-Max-Age"] = strconv.Itoa((long)origins.PreflightMaxAge.TotalSeconds);
+            }
+            var preflight = new Response { Status = StatusCodes.Status204NoContent };
+            foreach (var (k, v) in cors)
+            {
+                preflight.Header[k] = v;
+            }
+            return preflight;
+        }
+        cors["Vary"] = "Origin";
+        if (corsMethods.Contains(r.Method, StringComparer.Ordinal))
+        {
+            cors["Access-Control-Allow-Origin"] = h["Origin"];
+            cors["Access-Control-Allow-Credentials"] = "true";
+        }
+        var res = await next(r);
+        foreach (var (k, v) in cors)
+        {
+            if (k == "Vary")
+            {
+                // The response varies by what each layer read, so CORS's Vary is kept with the handler's.
+                res.Header[k] = StringValues.Concat(v, res.Header.GetValueOrDefault(k));
+            }
+            else if (!res.Header.ContainsKey(k))
+            {
+                res.Header[k] = v;
+            }
+        }
+        return res;
+    }
+
     // ---- the API ----
 
     /// <summary>The routes of the API (/api/...), as Laravel Go's router takes them: a path, its parameters in braces.
@@ -215,9 +468,9 @@ public static partial class app
     const string apiPrefix = "/api";
 
     /// <summary>The answer of the route the request's path matches, or not found.</summary>
-    static Response respond(Request r)
+    static Task<Response> respond(Request r)
     {
-        string path = r.Http.Request.Path.Value ?? "";
+        string path = r.Path;
         if (path.StartsWith(apiPrefix + "/", StringComparison.Ordinal))
         {
             string rest = path[apiPrefix.Length..];
@@ -229,7 +482,7 @@ public static partial class app
                 }
             }
         }
-        return notFound(r);
+        return Task.FromResult(notFound(r));
     }
 
     /// <summary>Whether path is the pattern's, its parameters set when it is.</summary>
@@ -275,7 +528,9 @@ public static partial class app
 
     /// <summary>Answers with the version too: an update checks that the new version answers. A screen compares protocol
     /// with the range it can use.</summary>
-    static Response health(Request r)
+    static Task<Response> health(Request r) => Task.FromResult(healthOf(r));
+
+    static Response healthOf(Request r)
     {
         if (r.Method != HttpMethods.Get)
         {
@@ -294,18 +549,6 @@ public static partial class app
         }
         return JSON(StatusCodes.Status200OK, new healthBody(true, version.Version, version.Protocol, ch.Value), types.healthBody);
     }
-
-    static Response pair(Request r) => throw new NotImplementedException("4rtofl/Gasho.Hub#210");
-
-    static Response me(Request r) => throw new NotImplementedException("4rtofl/Gasho.Hub#210");
-
-    static Response logout(Request r) => throw new NotImplementedException("4rtofl/Gasho.Hub#210");
-
-    static Response devices(Request r) => throw new NotImplementedException("4rtofl/Gasho.Hub#210");
-
-    static Response pairingCodes(Request r) => throw new NotImplementedException("4rtofl/Gasho.Hub#210");
-
-    static Response device(Request r) => throw new NotImplementedException("4rtofl/Gasho.Hub#210");
 
     // ---- the commands ----
 
