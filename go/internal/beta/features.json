@@ -1,5 +1,15 @@
 {
-  "features": [],
+  "features": [
+    {
+      "id": "sidebar-items",
+      "name": "サイドバーの項目の並べ替えとその他のツール",
+      "description": "設定 › サイドバーで、サイドバーの項目を並べ替えます。プラグインが足した項目を隠すと、「設定」の上の「その他のツール」から開けます。並びはどのブラウザでも同じです。",
+      "epic": "4rtofl/Gasho.Epic#768",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.89.0" }
+    }
+  ],
   "concluded": [
     {
       "id": "session-paging",
