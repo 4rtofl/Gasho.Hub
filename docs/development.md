@@ -35,6 +35,13 @@ go -C go build -trimpath -ldflags '-X github.com/4rtofl/Gasho.Hub/go/internal/ve
 node --test tests/parity/lib/*.test.ts   # 起動して /api/health が答え、止めると後が残らない
 ```
 
+C# 版の gasho-hub（4rtofl/Gasho.Epic#788）は `csharp/` にあり、まだリリースに入れていません。ビルドと試験、決まり（フォルダーと名前空間、型の写し方、ほかの作業の受け持ち）は [csharp/README.md](../csharp/README.md) にあります。CI の `csharp` の job が、ビルド（警告はすべてエラー）と試験、linux-x64 の NativeAOT の publish（trim と AOT の警告が 0）、Go 版の hub.db を交互に開く確かめ、大きさと起動の時間の測定を流します。`darwin-arm64` の job も、C# 版に触れる PR では osx-arm64 の publish を流します（Go 版に触れない PR では、Go の手順を飛ばす）。
+
+```sh
+dotnet build csharp
+dotnet test csharp
+```
+
 ## 版
 
 gasho-hub の版は `go/internal/version/version.go` の `var Version = "x.y.z"` の行です（`scripts/version.ts` が読み書きする）。1.x で、TS 版（npm の 0.x）の続きです。プルリクエストでは版を変えません。リリースのときに `scripts/release.ts` がビルドの前に書き込み（コミットはしない）、元にしたコミットに `hub-v<版>` の tag を付けます。main には何も push しないので、main のソースの版は古いままです（tag が優先）。

@@ -1,0 +1,102 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
+# C# 版の gasho-hub
+
+Go 版の gasho-hub（`go/`）を、C# と NativeAOT に移したものです（4rtofl/Gasho.Epic#788）。まだリリースに入れていません（`release.yml` と `scripts/release.ts` は `go/` をビルドする）。
+
+手本は Go 版のコードと試験で、基準のコミットは `e6c6433` です。Go 版にあるふるまい・文言・JSON のキーの並び・エラーの文はそのまま写し、Go 版に無いものは足しません。
+
+## ビルドと試験
+
+.NET の SDK は `global.json` の版（11.0.101 以降の 11.0）を使います。
+
+```sh
+dotnet build csharp                 # 警告はすべてエラー
+dotnet test csharp                  # xUnit v3（Microsoft.Testing.Platform）
+dotnet test csharp --filter-class 'Gasho.Hub.Tests.Store.*'   # 一部だけ
+dotnet publish csharp/src/GashoHub -c Release -r linux-x64 -o out   # NativeAOT。clang と zlib1g-dev が要る
+```
+
+- NativeAOT の publish は、trim と AOT の警告が 0 であることを CI の `csharp` の job が確かめます。
+- SQLite（e_sqlite3）は、バイナリに静的にリンクします。
+  - Linux：SQLitePCLRaw.lib.e_sqlite3 の `libe_sqlite3.a` を使います。
+  - macOS：そのパッケージには dylib しか無いので、`scripts/sqlite-static.sh` が同じ版・同じオプションでビルドし、`-p:SqliteStaticLibrary=<.a>` で渡します。
+- `-p:GashoTargetFramework=net10.0` で、.NET 10 でもビルドできます（CI が 11 と比べるため）。
+- 手元で `gasho-hub start` を試すときは、Go 版と同じく、`HOME`・`GASHO_DB`・`GASHO_HUB_PORT` を一時フォルダーと別のポートに向けます。
+
+CI で使うスクリプト：
+
+- `scripts/check-db.sh <Go 版> <C# 版>`：Go 版が作った hub.db を C# 版で開き、Go 版に戻しても開けるか。C# 版が作った hub.db を Go 版で開けるか。表・migrations・`user_version` が Go 版と同じか。
+- `scripts/measure.py <名前>=<バイナリ> ...`：大きさ、起動から `/api/health` が答えるまでの時間、そのときのメモリ、`/api/health` の往復の時間。
+- `scripts/sqlite-static.sh <フォルダー>`：macOS 用の `libe_sqlite3.a`。
+
+## フォルダーと名前空間
+
+- Go のパッケージごとに、フォルダーを分けます。
+  - 本体：`src/GashoHub/<Package>/`。名前空間は `Gasho.Hub.<Package>`。
+  - 試験：`tests/GashoHub.Tests/<Package>/`。名前空間は `Gasho.Hub.Tests.<Package>`。
+  - `<Package>` は Go のパッケージ名を Pascal にしたものです（`hubdb` は `HubDb`、`ws` は `Ws`）。
+  - 例：`go/internal/store/relay.go` は `src/GashoHub/Store/Relay.cs` に、`relay_test.go` は `tests/GashoHub.Tests/Store/RelayTests.cs` に写します。
+- ファイルの先頭のコメントに、写した元の Go のファイルを書きます。
+- Go 版が使う外のパッケージは、同じ形で写します。
+  - Go の標準ライブラリ：`Go/`（名前空間 `Gasho.Hub.Go`。`Directory.Build.props` が、すべてのファイルに読み込む）。`errors`・`strings`・`strconv`・`filepath`・`os`・`utf8`・`slog`・`fmt`・`http` があります。
+  - `encoding/json`：`Json/`。Go 1.27 の v2 と同じ文字の escape と数の書き方にします。
+  - `go.laravel.com/db`：`Db/`。
+  - `github.com/coder/websocket`：`WebSocket/`。
+
+## 型の写し方
+
+- Go のパッケージは、パッケージと同じ名前の、小文字の static class にします（`store`、`config`、`ws`、`db`）。関数はその static のメンバーに、型はその中に入れ子にします。こうすると、呼び出しが Go と同じ形で読めます（`store.CreateDevice(ctx, ...)`、`config.Config`、`db.DB`、`json.RawMessage`）。CS8981（小文字の型の名前）は `Directory.Build.props` で抑えています。
+- 名前は Go のままにします。公開するものは Go と同じく大文字で、パッケージの中だけのものは小文字の `internal` にします。
+- Go の型は、次のように写します。
+
+| Go | C# |
+|---|---|
+| `type X string`（`const` の値を持つ） | `readonly record struct X(string Value)` と、`static readonly` の値（`store.Browser`、`channel.Beta`） |
+| `type X int` と `iota` | `enum` と、`const` の別名（`ws.Daemon`） |
+| `struct`（値で渡す） | `record struct`。JSON にするものは、キーを `[JsonPropertyName]` で Go の名前と並びにする |
+| `(T, bool)` | `T?`（無ければ `null`） |
+| `(T, error)` | `T` を返し、失敗は投げる |
+| `error`（`errors.New` の sentinel や、エラーの型） | `GoError` を継ぐ、入れ子の例外の型。`errors.Is` と `errors.As` で見分ける |
+| `interface` | `interface`。関数 1 つなら `delegate` |
+
+- JSON は、reflection を使いません（NativeAOT）。`JsonSerializerContext` を作るか、`json.Marshaler` を実装します。
+
+## ctx とエラー
+
+- Go の `ctx` には、2 つの役があります。C# では分けて渡します。
+  - データベース：DB を使う関数は `db.DB ctx` を受けます（hub.db、またはトランザクションの中の DB）。
+  - 止める知らせ：ネットワークの処理は `CancellationToken` を受けます。
+- エラーは、Go の文と同じ文の例外にします。Go 版が返すエラーの文を、そのまま `Message` にします。
+
+## ほかの作業の受け持ち（stub）
+
+ほかの作業が中身を書くものは、公開の型と関数の形だけを置き、中身を `NotImplementedException` にしています。
+
+```cs
+/// <summary>Keeps the channel in hub.db.</summary>
+public static void Set(db.DB ctx, Channel c) => throw new NotImplementedException("4rtofl/Gasho.Hub#209");
+```
+
+- 例外の文は、受け持ちの sub-issue です。`grep -rn 'Gasho.Hub#209' csharp/src` で、受け持ちの残りが見つかります。
+- 中身を書くときは、形を Go 版に合わせて直してかまいません。形を変えたら、呼ぶ側も同じ PR で直します。
+
+## 試験
+
+- Go 版の試験は、名前もそのまま写します（`TestTheRecordsOfOperationsAreReadThroughTheirIndex` は `[Fact] public void TestTheRecordsOfOperationsAreReadThroughTheirIndex()`）。表で回す試験は `[Theory]` にします。
+- 試験の部品は `tests/GashoHub.Tests/` の直下にあります。
+  - `Testing.cs`：Go の `testing.T` の代わり（`t.TempDir()`、`t.Setenv()`）。環境変数を変える試験は `[Collection(EnvCollection.Name)]` を付け、並べて流しません。
+  - `Servers.cs`：Go の `httptest.Server` の代わり。`serve.server` と同じ Kestrel で動かします。
+- 待つ処理には、`TestContext.Current.CancellationToken` を渡します（xUnit1051）。
+
+## Go 版と違うところ
+
+.NET か Kestrel が先に答えるところで、Go 版と違います。
+
+- WebSocket のテキストのメッセージで、.NET は UTF-8 として正しいかを確かめます（Go 版は確かめない）。
+- Kestrel は、パスの `..` や `.` を、ハンドラーに渡す前に正規化します。
+- ポートを開けないときのエラーの文は、Go の `net.Listen` ではなく、.NET の `SocketException` の文です。

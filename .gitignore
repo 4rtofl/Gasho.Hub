@@ -10,3 +10,6 @@ tests/parity/.out/
 /native/
 /dist/
 /go/bin/
+# What dotnet builds (csharp/).
+/csharp/**/bin/
+/csharp/**/obj/

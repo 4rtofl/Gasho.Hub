@@ -1,0 +1,24 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+<!-- The versions of every package of the C# gasho-hub, fixed here (central package management), for every work of
+     4rtofl/Gasho.Epic#788 alike: a project names a package without its version. -->
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- hub.db: Microsoft.Data.Sqlite on SQLitePCLRaw, with e_sqlite3 linked into the binary (src/GashoHub/GashoHub.csproj). -->
+    <PackageVersion Include="Microsoft.Data.Sqlite.Core" Version="11.0.1" />
+    <PackageVersion Include="SQLitePCLRaw.core" Version="3.0.5" />
+    <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="3.0.5" />
+    <!-- e_sqlite3 itself: its static library (libe_sqlite3.a) for Linux, and the shared one for the tests. -->
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
+    <!-- The tests. -->
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
+  </ItemGroup>
+</Project>
