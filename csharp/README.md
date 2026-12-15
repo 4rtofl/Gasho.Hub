@@ -21,7 +21,7 @@ dotnet test csharp --filter-class 'Gasho.Hub.Tests.Store.*'   # 一部だけ
 dotnet publish csharp/src/GashoHub -c Release -r linux-x64 -o out   # NativeAOT。clang と zlib1g-dev が要る
 ```
 
-- NativeAOT の publish は、trim と AOT の警告が 0 であることを CI の `csharp` の job が確かめます。
+- NativeAOT の publish は、trim と AOT の警告が 0 であることを CI の `csharp` の job が確かめます。試作の測定は `csharp (probe)` の job が出します（失敗しても job は通る）。
 - SQLite（e_sqlite3）は、バイナリに静的にリンクします。
   - Linux：SQLitePCLRaw.lib.e_sqlite3 の `libe_sqlite3.a` を使います。
   - macOS：そのパッケージには dylib しか無いので、`scripts/sqlite-static.sh` が同じ版・同じオプションでビルドし、`-p:SqliteStaticLibrary=<.a>` で渡します。
@@ -33,6 +33,8 @@ CI で使うスクリプト：
 - `scripts/check-db.sh <Go 版> <C# 版>`：Go 版が作った hub.db を C# 版で開き、Go 版に戻しても開けるか。C# 版が作った hub.db を Go 版で開けるか。表・migrations・`user_version` が Go 版と同じか。
 - `scripts/measure.py <名前>=<バイナリ> ...`：大きさ、起動から `/api/health` が答えるまでの時間、そのときのメモリ、`/api/health` の往復の時間。
 - `scripts/sqlite-static.sh <フォルダー>`：macOS 用の `libe_sqlite3.a`。
+- `scripts/probe-system.sh <名前> <バイナリ>`：つながるライブラリ、求める glibc の版、実行時に読むライブラリ（Linux の .NET は暗号に OpenSSL を読む）、`$DISTROS` のどのディストリで起動するか。
+- `scripts/publish-in.sh <出し先> <publish の引数>`：コンテナーの中で、runner の bin・obj を使わずに publish する。
 
 ## フォルダーと名前空間
 
