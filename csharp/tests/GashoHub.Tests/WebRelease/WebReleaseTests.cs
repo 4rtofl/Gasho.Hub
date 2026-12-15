@@ -2,8 +2,7 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// go/internal/webrelease/webrelease_test.go: gasho-web got ready in web-release/. The layout and the machine's name are
-// package install's (4rtofl/Gasho.Hub#212): the tests wait for it.
+// go/internal/webrelease/webrelease_test.go: gasho-web got ready in web-release/.
 
 namespace Gasho.Hub.Tests.WebRelease;
 
@@ -103,7 +102,7 @@ public sealed class WebReleaseTests : IAsyncDisposable
         return install.LayoutIn(t.TempDir());
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestTheLatestGashoWebIsPutInWebReleaseOnceItStarts()
     {
         var l = layout();
@@ -121,7 +120,7 @@ public sealed class WebReleaseTests : IAsyncDisposable
         Assert.Equal(p, webrelease.Find(l));
     }
 
-    [Theory(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Theory]
     [InlineData("no release", "ok", "1.0.0", null, "gasho-web のリリースがまだありません")]
     [InlineData("no screen", "ok", "1.0.0", true, "gasho-web 1.0.0 の tarball に、gasho-web と web/index.html がそろっていません。")]
     [InlineData("another version", "ok", "1.0.1", false, "取ってきた gasho-web が 1.0.0 ではなく 1.0.1 でした。")]
@@ -137,7 +136,7 @@ public sealed class WebReleaseTests : IAsyncDisposable
         Assert.Null(webrelease.Find(l));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestAGashoWebThatDoesNotAnswerIsNotReady()
     {
         var was = webrelease.StartTimeout;

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // go/internal/selfupdate/web_test.go: the update that moves the Gasho server off port 7740, gasho-web taking the screen
-// over. The layout is package install's (4rtofl/Gasho.Hub#212): the tests that make one wait for it.
+// over.
 
 namespace Gasho.Hub.Tests.SelfUpdate;
 
@@ -91,7 +91,7 @@ public sealed class WebTests : IAsyncDisposable
 
     static string failedError(selfupdate.Updater u) => (string)((Dictionary<string, object?>)u.Info()["failed"]!)["error"]!;
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestAnUpdateThatMovesToGashoWebGetsItReadyBeforeTheSwitch()
     {
         var s = webSetup();
@@ -111,7 +111,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.Equal(["1.0.0"], names(webrelease.Dir(s.layout)));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestAnUpdateThatMovesToGashoWebWaitsForTheGashoDaemonsThatCannotFollow()
     {
         var s = webSetup();
@@ -133,7 +133,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.False(exists(webrelease.Dir(s.layout)));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestAGashoDaemonThatConnectsDuringTheUpdateIsAskedAboutToo()
     {
         var s = webSetup();
@@ -150,7 +150,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.False(exists(webrelease.Dir(s.layout)));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestAnUpdateThatMovesToGashoWebStopsWhenGashoWebIsNotReady()
     {
         var s = webSetup();
@@ -170,7 +170,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.Equal(-1, r.r.settled());
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestAnUpdateThatMovesToGashoWebStopsForAPortHubEnvSaysThatGashoWebWants()
     {
         var s = webSetup();
@@ -184,7 +184,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.Equal(0, Interlocked.Read(ref r.asked));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestAGashoServerThatKeepsItsPortNeedsNoGashoDaemonToFollow()
     {
         var s = webSetup();
@@ -198,7 +198,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.Equal(1, Interlocked.Read(ref r.prepared));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestGoingBackOrToAVersionThatServesTheScreenAsksNothingOfGashoWeb()
     {
         var s = webSetup();
@@ -213,7 +213,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.Equal(["stop"], r.r.web.calls());
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAVersionInstalledAlreadyMovesToGashoWebWhenItHasNoScreen()
     {
         var s = webSetup();
@@ -287,7 +287,7 @@ public sealed class WebTests : IAsyncDisposable
         return (s, newRun(s, new opts { version = "1.2.0" }));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestGoingBackToAVersionThatServesTheScreenStopsGashoWebFirst()
     {
         var (s, r) = screenless();
@@ -298,7 +298,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.Equal("1.1.0", selfupdate.CurrentVersion(s.layout));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestGoingBackStopsWhenGashoWebDoesNotStop()
     {
         var (s, r) = screenless();
@@ -313,7 +313,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.Equal([selfupdate.Holding, ""], r.held());
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAnUpdateToANewerVersionLeavesGashoWebAsItIs()
     {
         var (s, r) = screenless();
@@ -335,7 +335,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.True(r.u.OnTrial());
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAVersionThatServesNoScreenDoesNotTakeOverWithoutGashoWeb()
     {
         var (s, r) = screenless();
@@ -360,7 +360,7 @@ public sealed class WebTests : IAsyncDisposable
         r.u.NotReadyForWeb();
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAVersionThatServesNoScreenOnTrialAfterAnotherSuchNeedsNothingReady()
     {
         var (s, r) = screenless();
@@ -369,7 +369,7 @@ public sealed class WebTests : IAsyncDisposable
         r.u.NotReadyForWeb();
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestGashoWebThatDoesNotStartOnTrialIsRecordedAndStopped()
     {
         var (s, r) = screenless();
@@ -394,7 +394,7 @@ public sealed class WebTests : IAsyncDisposable
         Assert.Equal(want, back.Value.Error);
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestGoingBackByItselfToAVersionThatServesTheScreenStopsGashoWeb()
     {
         Assert.SkipUnless(runtime.GOOS == "linux", "systemctl stands in for the service manager");
@@ -421,7 +421,7 @@ public sealed class WebTests : IAsyncDisposable
 
     // gasho-web is started by the Gasho server on trial, and once after a version that serves the screen went back to
     // it; otherwise it starts by itself as a service, and one its user stopped is left stopped.
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestGashoWebIsStartedOnTrialAndOnceAfterGoingBackOnly()
     {
         var (s, r) = screenless();

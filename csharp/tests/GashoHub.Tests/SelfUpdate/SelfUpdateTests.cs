@@ -2,8 +2,7 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// go/internal/selfupdate/selfupdate_test.go: the update and the trial. The layout, the install.sh install and the
-// service's file are package install's and service's (4rtofl/Gasho.Hub#212): the tests that make them wait for it.
+// go/internal/selfupdate/selfupdate_test.go: the update and the trial.
 
 namespace Gasho.Hub.Tests.SelfUpdate;
 
@@ -41,7 +40,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.Equal(60_000, selfupdate.TrialMsOf("99999999", true));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestOnlyAGashoHubInstalledByInstallShAndRunAsItsServiceCanBeUpdated()
     {
         var s = newSetup(t);
@@ -66,7 +65,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.Equal(literal(@"{""ok"": false, ""error"": ""すでに 1.0.0 で動いています。""}"), asJSON(r.u.Start("1.0.0")));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestAnUpdateDownloadsTheVersionChecksItHoldsNewCommandsAndSwitchesOnTrial()
     {
         var s = newSetup(t);
@@ -114,7 +113,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.True(selfupdate.WholeRelease(install.VersionDir(s.layout, "1.0.1")));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAVersionOnTrialSaysSoIsConfirmedAndThenRemovesWhatIsNoLongerNeeded()
     {
         var s = newSetup(t);
@@ -164,7 +163,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.False(exists(s.layout.LastErrorFile));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestGoingBackToTheTypeScriptVersionBeforeDownloadsNothingAndGoesThroughTheSameTrial()
     {
         var s = newSetup(t);
@@ -191,7 +190,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.Equal("// the launcher\n", File.ReadAllText(s.layout.Launcher));
     }
 
-    [Theory(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Theory]
     [InlineData("the download does not match", "1.0.1", false, true, false, true, "の SHA-256 が manifest.json と合いません", false, false)]
     [InlineData("it is another version", "9.9.9", false, true, false, false, "入れた Gasho サーバーが 1.0.1 ではなく 9.9.9 でした。", false, false)]
     [InlineData("its screen is missing", "1.0.1", false, false, false, false, "gasho-hub と web/index.html がそろっていません", false, false)]
@@ -232,7 +231,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         r.settled();
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAnUpdateToAGoVersionNeedsTheServicesFileThatStartsOne()
     {
         var s = newSetup(t);
@@ -252,7 +251,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.True(selfupdate.WholeRelease(install.VersionDir(s.layout, "1.0.1")));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public async Task TestATypeScriptVersionThatIsNotThereIsNotDownloaded()
     {
         var s = newSetup(t);
@@ -262,7 +261,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.Contains("1.x ではない", err.Message, StringComparison.Ordinal);
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAVersionThatWentBackByItselfSaysWhyForAWeek()
     {
         var s = newSetup(t);
@@ -294,7 +293,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.Equal(selfupdate.PlanRollback, selfupdate.PlanStartOf(trial, true, "1.0.0", "1.0.0"));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAVersionOnTrialThatEndedGoesBackToTheTypeScriptOneWithWhy()
     {
         var s = newSetup(t);
@@ -332,7 +331,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.False(exists(s.layout.TrialFile));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestTheTypeScriptGashoHubsFilesAreReadAsItWritesThem()
     {
         var s = newSetup(t);
@@ -348,7 +347,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.Null(selfupdate.ReadTrial(s.layout.TrialFile));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAfterGoingBackTheStartOfTheVersionBeforeKeepsTheCopyOfTheDatabaseFromBeforeTheUpdate()
     {
         var s = newSetup(t);
@@ -367,7 +366,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.Equal("before 1.1.0", File.ReadAllText(selfupdate.DBCopyBefore(s.db, "1.1.0")));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestAConfirmKeepsTheCopyOfTheVersionThatWentBackLast()
     {
         var s = newSetup(t);
@@ -386,7 +385,7 @@ public sealed class SelfUpdateTests : IAsyncDisposable
         Assert.False(exists(selfupdate.DBCopyBefore(s.db, "1.0.0")));
     }
 
-    [Fact(Skip = "waits for 4rtofl/Gasho.Hub#212")]
+    [Fact]
     public void TestCurrentIsNeverSwitchedToAVersionThatIsNotWhole()
     {
         var s = newSetup(t);
