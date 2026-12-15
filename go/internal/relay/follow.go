@@ -43,7 +43,8 @@ func (h *Hub) followsHubSaid(m, msg map[string]any) {
 // ErrNoAnswer: the relay did not take the question in time (it is stopping, or too busy).
 var ErrNoAnswer = errors.New("Gasho サーバーの中継から答えがありませんでした。")
 
-// DaemonsNotFollowing is the connected gasho-daemons that do not say canFollowHub: true, by name.
+// DaemonsNotFollowing is the connected gasho-daemons that do not say canFollowHub: true, by name; once the relay has
+// ended (Wait), ErrStopped at once.
 func (h *Hub) DaemonsNotFollowing(ctx context.Context) ([]NotFollowing, error) {
 	answer := make(chan []NotFollowing, 1)
 	h.enqueue(func() error {
@@ -70,6 +71,14 @@ func (h *Hub) DaemonsNotFollowing(ctx context.Context) ([]NotFollowing, error) {
 	select {
 	case list := <-answer:
 		return list, nil
+	case <-h.done:
+		// The event loop has ended (Wait): what it answered before, if anything.
+		select {
+		case list := <-answer:
+			return list, nil
+		default:
+			return nil, ErrStopped
+		}
 	case <-ctx.Done():
 		return nil, ErrNoAnswer
 	}

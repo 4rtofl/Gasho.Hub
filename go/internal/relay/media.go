@@ -40,14 +40,26 @@ type pendingMedia struct {
 }
 
 // Media reads a part of a file Claude sent in a session on a working server (media.get), for /media/: length bytes
-// from offset (none, to learn the file's type, size and version). It waits for the answer, for requestTimeout at most.
+// from offset (none, to learn the file's type, size and version). It waits for the answer, for requestTimeout at most;
+// once the relay has ended (Wait), it answers 503 at once.
 func (h *Hub) Media(machine, sessionID, file string, offset, length int64) MediaAnswer {
 	done := make(chan MediaAnswer, 1)
 	h.enqueue(func() error {
 		h.media(machine, sessionID, file, offset, length, done)
 		return nil
 	})
-	return <-done
+	select {
+	case a := <-done:
+		return a
+	case <-h.done:
+		// The event loop has ended (Wait): what it answered before, if anything.
+		select {
+		case a := <-done:
+			return a
+		default:
+			return mediaFailed(503, ErrStopped.Error())
+		}
+	}
 }
 
 func (h *Hub) media(machine, sessionID, file string, offset, length int64, done chan<- MediaAnswer) {

@@ -20,6 +20,7 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -206,6 +207,9 @@ type Hub struct {
 	mu     sync.Mutex
 	events []func() error
 	wake   chan struct{}
+	// ending is set by Wait: the event loop ends once no event is left to take. done is closed as it ends.
+	ending bool
+	done   chan struct{}
 	// stopped is set by Stop: nothing is sent any more.
 	stopped atomic.Bool
 
@@ -287,7 +291,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		return nil, err
 	}
 	h := &Hub{
-		ctx: ctx, src: src, wake: make(chan struct{}, 1),
+		ctx: ctx, src: src, wake: make(chan struct{}, 1), done: make(chan struct{}),
 		machines: map[string]map[string]any{}, memory: map[string]any{}, usage: map[usageKey]any{},
 		usageReads: map[usageKey]uint64{}, usageAnswered: map[usageKey]int64{}, tellTokenDays: map[string]bool{},
 		leftOutSessions: map[string]int{},
@@ -325,12 +329,17 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		return nil, err
 	}
 	go h.run()
-	// Devices revoked from the command line (another process) are found here.
+	// Devices revoked from the command line (another process) are found here, until the event loop ends.
 	go func() {
 		every := time.NewTicker(heartbeat)
 		defer every.Stop()
-		for range every.C {
-			h.enqueue(h.checkRevocations)
+		for {
+			select {
+			case <-every.C:
+				h.enqueue(h.checkRevocations)
+			case <-h.done:
+				return
+			}
 		}
 	}()
 	return h, nil
@@ -343,6 +352,34 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 // still be told of to the other (the machine offline), which the TypeScript gasho-hub never sends.
 func (h *Hub) Stop() {
 	h.stopped.Store(true)
+}
+
+// ErrStopped is what is answered, once the event loop has ended (Wait), to what waits for it: the Gasho server stops.
+var ErrStopped = errors.New("Gasho サーバーを止めているところです。")
+
+// Wait is called as the Gasho server stops, once its connections have ended (ws.Relay.Wait) and before hub.db is
+// closed: the events they left are taken, which write what the relay keeps (a working server's last time seen and its
+// sessions, as it goes offline), and then the event loop and the relay's own timer end. It stops the relay first
+// (Stop): nothing is sent any more. It returns once the event loop has ended, or as ctx ends (and says why): what is
+// left is not waited for then. It may be called again.
+func (h *Hub) Wait(ctx context.Context) error {
+	h.Stop()
+	h.mu.Lock()
+	h.ending = true
+	h.mu.Unlock()
+	h.wakeUp()
+	select {
+	case <-h.done:
+		return nil
+	case <-ctx.Done():
+		// Ended all the same, as ctx ended.
+		select {
+		case <-h.done:
+			return nil
+		default:
+			return ctx.Err()
+		}
+	}
 }
 
 // DeviceRevoked closes the connections of a device revoked (/api/devices), and takes its machine off the browsers.
@@ -407,18 +444,29 @@ func (h *Hub) enqueue(f func() error) {
 	h.mu.Lock()
 	h.events = append(h.events, f)
 	h.mu.Unlock()
+	h.wakeUp()
+}
+
+// wakeUp tells the event loop that there is something to take (or that it is to end, Wait).
+func (h *Hub) wakeUp() {
 	select {
 	case h.wake <- struct{}{}:
 	default:
 	}
 }
 
-// run takes what happens, one at a time, for as long as the process runs.
+// run takes what happens, one at a time, until Wait ends it: as the Gasho server stops, once all that is left is
+// taken.
 func (h *Hub) run() {
+	defer close(h.done)
 	for {
 		h.mu.Lock()
 		if len(h.events) == 0 {
+			ending := h.ending
 			h.mu.Unlock()
+			if ending {
+				return
+			}
 			<-h.wake
 			continue
 		}
