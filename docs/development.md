@@ -26,6 +26,15 @@ npm ci && node --test scripts/*.test.ts scripts/*/*.test.ts   # リリースの 
 
 `gasho-hub start` を手元で試すときは、動いている Gasho サーバーのデータベースを使わないように、`HOME`・`XDG_DATA_HOME`・`XDG_CONFIG_HOME`・`GASHO_HUB_PORT` を一時フォルダーと別のポートに向けます。
 
+動作の一致の試験（4rtofl/Gasho.Epic#788。Go 版で録り、C# 版で再生して比べる）は `tests/parity/` にあります。`tests/parity/lib/hub.ts` が、gasho-hub のバイナリを一時フォルダーと空いているポートで起動し、外から（HTTP・WebSocket・コマンドライン）だけ動かします。どちらのバイナリも同じ環境で起動し、どちらかで分かれるところはありません。録るとき（`PARITY_MODE=record`）は `PARITY_RECORD_BIN`（Go 版）を、比べるときは `PARITY_HUB_BIN` を動かし、どちらも決めなければ `go/bin/parity/gasho-hub` です。`Hub.create({ bin })` で、ほかのバイナリも動かせます（`tests/perf` が 2 つを交互に動かす）。
+
+録音は Gasho サーバーの版を、どこに出ても `<hub-version>` に置き換えます。1.0.0 は試験のプラグインの版と同じなので、試験の Go 版は CI（`parity.yml`）と同じく、版を `1.0.0-dev` にしてビルドします（`-ldflags -X` で渡すので、ソースは変えない）。
+
+```sh
+go -C go build -trimpath -ldflags '-X github.com/4rtofl/Gasho.Hub/go/internal/version.Version=1.0.0-dev' -o bin/parity/gasho-hub ./cmd/gasho-hub
+node --test tests/parity/lib/*.test.ts   # 起動して /api/health が答え、止めると後が残らない
+```
+
 ## 版
 
 gasho-hub の版は `go/internal/version/version.go` の `var Version = "x.y.z"` の行です（`scripts/version.ts` が読み書きする）。1.x で、TS 版（npm の 0.x）の続きです。プルリクエストでは版を変えません。リリースのときに `scripts/release.ts` がビルドの前に書き込み（コミットはしない）、元にしたコミットに `hub-v<版>` の tag を付けます。main には何も push しないので、main のソースの版は古いままです（tag が優先）。
