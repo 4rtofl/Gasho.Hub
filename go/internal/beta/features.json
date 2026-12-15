@@ -17,6 +17,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.89.0", "daemon": "1.89.0" }
+    },
+    {
+      "id": "prompt-tools",
+      "name": "入力欄のツールのボタン（Ultracode と Fast）",
+      "description": "Claude Code のセッションの入力欄で、Effort のボタンの右にツールのボタンを出します。押すと、Ultracode と Fast をスイッチで切り替えられ、次に送るときに切り替わります。Fast は、そのセッションだけ出力を速くし、使用量のクレジットを使います。モデルが Sonnet か Haiku のときは Fast を出しません。Off のときは、今までどおり Effort のメニューの中で Ultracode を切り替えます。",
+      "epic": "4rtofl/Gasho.Epic#780",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.89.0" }
     }
   ],
   "concluded": [

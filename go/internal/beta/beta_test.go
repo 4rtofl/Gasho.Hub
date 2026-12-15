@@ -219,3 +219,37 @@ func TestTheUnifiedAccountsAreAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 		}
 	}
 }
+
+// The tools button of the prompt input, with Ultracode and Fast (4rtofl/Gasho.Epic#780, 4rtofl/Gasho.Hub#202), is a
+// feature on trial of the screens only: told in the list, and enabled on the Beta channel for a page of gasho-web
+// 1.89.0 or later that knows it, with no gasho-daemon needed (whether a working server can is told by its features and
+// operations); never on Stable.
+func TestThePromptToolsAreAFeatureOfTheScreens(t *testing.T) {
+	f, ok := beta.Defined.Find("prompt-tools")
+	if !ok || f.Name != "入力欄のツールのボタン（Ultracode と Fast）" || f.Epic != "4rtofl/Gasho.Epic#780" || f.Status != beta.Trial ||
+		!f.Default || !reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.89.0"}) {
+		t.Fatalf("prompt-tools: %+v (%v)", f, ok)
+	}
+	web := &beta.Part{Version: "1.89.0", Features: []string{"prompt-tools"}}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web}
+	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{"prompt-tools"}) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	listed := false
+	for _, st := range beta.Defined.States(s).Features {
+		listed = listed || (st.ID == "prompt-tools" && st.Enabled)
+	}
+	if !listed {
+		t.Fatalf("not told: %+v", beta.Defined.States(s))
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":            {Channel: beta.ChannelStable, Web: web},
+		"for an older page":    {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.88.0", Features: []string{"prompt-tools"}}},
+		"for a page unknowing": {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.89.0", Features: []string{"sidebar-items"}}},
+		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"prompt-tools": false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "prompt-tools") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

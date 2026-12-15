@@ -877,12 +877,14 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]"),
 			tagged("agentModel", "[model: %s]"), tagged("agentEffort", "[effort: %s]"),
 		}
-		if u := v("ultracode"); defined(u) {
-			onOff := "off"
-			if truthy(u) {
-				onOff = "on"
+		for _, k := range []string{"ultracode", "fast"} {
+			if u := v(k); defined(u) {
+				onOff := "off"
+				if truthy(u) {
+					onOff = "on"
+				}
+				parts = append(parts, "["+k+": "+onOff+"]")
 			}
-			parts = append(parts, "[ultracode: "+onOff+"]")
 		}
 		files, _ := array(v("files"))
 		for _, f := range files {
@@ -1223,6 +1225,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		{defined(get(cmd, "agentModel")), agentCan("model"), "モデル"},
 		{defined(get(cmd, "agentEffort")), agentCan("effort"), "Effort"},
 		{defined(get(cmd, "ultracode")), slices.Contains(have, "ultracode"), "Ultracode"},
+		{defined(get(cmd, "fast")), slices.Contains(have, "fast"), "Fast"},
 		{len(files) > 0, slices.Contains(have, "files"), "ファイルの添付"},
 	} {
 		if x.asked && !x.can && !slices.Contains(missing, x.name) {

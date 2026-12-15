@@ -39,7 +39,7 @@ const (
 var (
 	models      = []string{"default", "opus", "fable", "sonnet", "haiku"}
 	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
-	features    = []string{"model", "effort", "ultracode", "files"}
+	features    = []string{"model", "effort", "ultracode", "fast", "files"}
 	notifyKinds = []string{"done", "permission", "idle", "error"}
 	// agentKinds are the agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79).
 	agentKinds = []string{"claude", "codex", "antigravity"}
@@ -49,7 +49,7 @@ var (
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	// agentOperations are what an agent can do (AgentInfo.operations); "chat" says gasho-daemon launches the agent as a
 	// chat (session.launch's profile "chat"), as it does Antigravity under just-chat-pickers (4rtofl/Gasho.Epic#649).
-	agentOperations = []string{"model", "effort", "ultracode", "files", "fork", "background", "skills", "shell", "chat"}
+	agentOperations = []string{"model", "effort", "ultracode", "fast", "files", "fork", "background", "skills", "shell", "chat"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
 	// agentNames are the names, for people, of the agents a session is launched with only on a gasho-daemon that says it
 	// can (AgentInfo.canLaunch): one that does not know the agent would launch Claude Code in its place.
@@ -1101,6 +1101,9 @@ func validateInput(cmd any) string {
 	if has("ultracode") && !isBool(v("ultracode")) {
 		return "Ultracode の指定が正しくありません。"
 	}
+	if has("fast") && !isBool(v("fast")) {
+		return "Fast の指定が正しくありません。"
+	}
 	if has("agentModel") && !isAgentModel(v("agentModel")) {
 		return "モデルの指定が正しくありません。"
 	}
@@ -1117,6 +1120,11 @@ func validateInput(cmd any) string {
 	}
 	if startsWithCommand(text, "effort") && !isEffortUltracode(text) {
 		return "Effort は、入力欄の Effort のボタンで切り替えてください。/effort で切り替えると、これから始めるすべてのセッションの既定の Effort も変わります（/effort ultracode on と off は、このセッションだけなので送れます）。"
+	}
+	// /fast is refused with or without on|off: Fast is switched by the tools button of the prompt input, for this session
+	// only, and told when it could not be (as gasho-daemon's refused_command does, 4rtofl/Gasho.Epic#780).
+	if startsWithCommand(text, "fast") {
+		return "Fast は、入力欄のツールのボタンで切り替えてください。ツールのボタンなら、このセッションだけに効き、切り替えられなかったときも知らせます。"
 	}
 	if rest, ok := strings.CutPrefix(jsTrimStart(text), "!"); ok {
 		if jsTrim(rest) == "" {
