@@ -42,11 +42,12 @@ test("beyond: only ranges that do not overlap are a difference, the better side 
   assert.equal(beyond("binaryKb", [100, 100], [90, 90]), "b");
 });
 
-test("format: delays to the 100th of a ms, the others whole", () => {
+test("format: delays to the 100th of a ms, shares of a core to the 10th, the others whole", () => {
   assert.equal(format("rttP50Ms", 0.1749), "0.17");
   assert.equal(format("cpuMs", 1234.5), "1235");
   assert.equal(format("eventsPerSec", 5946.4), "5946");
   assert.equal(format("peakRssKb", 113168.2), "113168");
+  assert.equal(format("machinesCpuPct", 12.345), "12.3");
 });
 
 test("compare: every measure with both medians and ranges, and a mark only beyond the spread", () => {
