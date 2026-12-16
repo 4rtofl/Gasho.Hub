@@ -80,6 +80,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.91.0", "daemon": "1.91.0" }
+    },
+    {
+      "id": "settings-modal",
+      "name": "設定を Modal で開く",
+      "description": "設定を、今の画面の上に Modal で開きます。Esc・Modal の外・× で閉じると、開く前の画面に戻ります。分類の一覧はアイコンと名前だけにし、中身の項目はカードで囲まずに線で分け、画面から分かる説明書きを削ります。Claude Code・Codex・Antigravity の分類を「既定」の 1 つの画面にまとめ、既定のエージェントと、エージェントごとのモデル・Effort をそこで選びます。モデルは、API の価格（入力・出力、100 万トークンあたり）を見ながら選べます。Off のときは、今までどおりの設定の画面です。",
+      "epic": "4rtofl/Gasho.Epic#876",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.93.0" }
     }
   ],
   "concluded": [
