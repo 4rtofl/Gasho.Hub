@@ -6,9 +6,9 @@ SPDX-License-Identifier: MPL-2.0
 
 # セッションの一覧の差分（protocol）
 
-gasho-daemon は、セッションのどれかが変わるたびに、一覧を丸ごと送ります（`sessions`）。Claude が作業しているあいだは、変化のほとんどがトークンの数です。gasho-hub は前の一覧と比べ、差分を受けると伝えた画面には、変わったセッションだけを送ります（4rtofl/Gasho.Epic#42）。
+gasho-daemon は、セッションのどれかが変わるたびに、一覧を丸ごと送ります（`sessions`）。Claude が作業しているあいだは、変化のほとんどがトークンの数です。gasho-hub は前の一覧と比べ、差分を受けると伝えた画面には、変わったセッションだけを送ります（4rtofl/Gasho.Epic#42）。差分を受けると gasho-hub が伝えた gasho-daemon は、変わったセッションだけを送ります（`sessions.changed`。下の「gasho-daemon からの差分」、4rtofl/Gasho.Epic#927）。
 
-この文書と gasho-hub の実装（`go/internal/relay/sessions.go`）と試験（`relay_test.go`）が、このメッセージの正です。Gasho.Web の `packages/protocol` と Gasho.Daemon の `protocol/schema/protocol.ts` は、これに合わせて同じ形を足します。
+この文書と gasho-hub の実装（`go/internal/relay/sessions.go`）と試験（`relay_test.go`・`sessions_test.go`）が、このメッセージの正です。Gasho.Web の `packages/protocol` と Gasho.Daemon の `protocol/schema/protocol.ts` は、これに合わせて同じ形を足します。
 
 ## メッセージ
 
@@ -38,6 +38,34 @@ gasho-daemon は、セッションのどれかが変わるたびに、一覧を�
 ## 差分を受けない画面
 
 `features` を送らない画面（古い画面・Gasho.Mobile・Gasho.GPUI）には、今までどおり一覧が変わるたびに `machine` を送ります。
+
+## gasho-daemon からの差分
+
+gasho-daemon から gasho-hub へも、変わったセッションだけを送れます（4rtofl/Gasho.Epic#927）。画面とのあいだと同じく、受けられることを受け手（gasho-hub）が先に伝えます。
+
+### gasho-hub → gasho-daemon
+
+| type | フィールド | 意味 |
+|---|---|---|
+| `hub.features` | `features`（文字列の配列） | この gasho-hub が受けられるもの。`"sessions.changed"` があれば、その接続では `sessions.changed` を送ってよい。`welcome` のすぐ後に、接続のたびに送る |
+| `sessions.get` | なし | 一覧の全体を `sessions` で送り直してほしい。`sessions.changed` を一覧に当てられないときに送る |
+
+古い gasho-daemon は、どちらも知らない type として読み飛ばし、今までどおり `sessions` だけを送ります。
+
+### gasho-daemon → gasho-hub
+
+| type | フィールド | 意味 |
+|---|---|---|
+| `sessions.changed` | `ids?`（文字列の配列）・`sessions` | `sessions` は、前に送った一覧から追加か変更があったセッションだけ。`ids` は、一覧の並びか集合が変わったときだけ付け、付いたら一覧の全てのセッションの ID を一覧の順に並べ、それが一覧の並びと集合を決める。`ids` に無いセッションは消えた。`ids` が無ければ、並びと集合は前のまま |
+
+### 当て方
+
+- gasho-hub は、`sessions.changed` を今の一覧に当てて全体の一覧を組み立て、`sessions` で全体を受けたときと同じ道（セッションの確かめ・`sessionsSeq`・画面への `machine.sessions` と `machine`・hub.db の写し・`work`）に渡します。画面が受けるものは、全体を受けたときと同じです
+- 当てる元は、その接続で受けた一覧です。gasho-daemon は、つないだ直後に一度は全体（`sessions`）を送ります。その接続でまだ全体を受けていないうちの `sessions.changed` は当てず、`sessions.get` を送ります
+- 次のときは、一覧を変えずに `sessions.get` を送ります：`ids` に、`sessions` にも今の一覧にも無い ID がある。`ids` が無いのに、今の一覧に無いセッションが `sessions` にある。`sessions` のセッションに `sessionId` が無い。`sessions` か `ids` が配列でない
+- `sessions.get` を送ってから全体を受けるまでの `sessions.changed` は、当てず、`sessions.get` も送り直しません。全体を受けたら、そのあとの `sessions.changed` をまた当てます
+- 確かめで外したセッション（`sessionId` や `cwd` の無いもの。4rtofl/Gasho.Epic#46）は、`ids` に載っていても、体が来るまで外したままにし、`sessions.get` は送りません。正しい体が来たら、`ids`（無ければ前の並び）の位置に入ります
+- 受けられると伝えたことは、接続ごとです。gasho-daemon は、つなぎ直すたびに忘れ、`hub.features` を受けるまで全体だけを送ります
 
 ## hub.db
 
