@@ -61,7 +61,7 @@ gasho-daemon は、セッションのどれかが変わるたびに、一覧を�
 
 ## 待ちの知らせ（`awaiting`）
 
-エージェントが `gasho-daemon session wait --for … --then …` で待ちを知らせたターンを、画面が完了にせず、待っている内容を Activity の「いまの様子」に出すため（4rtofl/Gasho.Epic#548）、gasho-daemon は `SessionInfo` に次を載せ、次のターンが始まると消します。
+エージェントが `gasho-daemon session wait --for … --then …` で待ちを知らせたターンを、画面が完了にせず、待っている内容を Activity の「いまの様子」に出すため（4rtofl/Gasho.Epic#548）、gasho-daemon は `SessionInfo` に次を載せ、次のターンが始まると消します。Beta 機能 `activity-while-working` として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。
 
 ```ts
 awaiting?: { for: string; then: string; at: number }; // 何を待つか・終わったら何をするか・知らせた時刻のミリ秒

@@ -53,7 +53,7 @@ var (
 	sessionProfiles = []string{"chat"}
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	// agentOperations are what an agent can do (AgentInfo.operations); "chat" says gasho-daemon launches the agent as a
-	// chat (session.launch's profile "chat"), as it does Antigravity (4rtofl/Gasho.Epic#649).
+	// chat (session.launch's profile "chat"), as it does Antigravity under just-chat-pickers (4rtofl/Gasho.Epic#649).
 	agentOperations = []string{"model", "effort", "ultracode", "fast", "files", "fork", "background", "skills", "shell", "chat"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
 	// agentNames are the names, for people, of the agents a session is launched with only on a gasho-daemon that says it
