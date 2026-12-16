@@ -6,7 +6,8 @@
 // (4rtofl/Gasho.Epic#788: two builds of the Laravel Go gasho-hub, say). Each is started as the parity tests start one
 // (tests/parity/lib/hub.ts): a temporary folder, a free port of the loopback, the same environment.
 //
-//   node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label a] [--b-label b] [--runs 5] [--out <file>]
+//   node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label a] [--b-label b] [--runs 5]
+//                          [--machines-per-sec 20] [--machines-sec 5] [--out <file>]
 //
 // The two must say the same version (`version`): /api/health and the snapshot carry it, so that a longer one would be
 // more to send. They are measured a, b, a, b, … (--runs times each), so that what changes on the machine meanwhile (its
@@ -27,8 +28,8 @@
 //                 collector ran moved it by 20 % from run to run)
 // - cpuMs         the CPU time it spent (user and system, every thread) from the first round trip to the last 15 MB page
 // - machinesCpuPct the working server's list of 58 sessions (sessions.ts: the whole machine is about 72 KB) sent again
-//   machineKb      20 times a second for 5 s, a session's tokens changed each time, as a gasho-daemon sends it while
-//                  Claude works, to 10 more browsers that offer permessage-deflate as a browser does, each sent the whole
+//   machineKb      20 times a second for 5 s (--machines-per-sec, --machines-sec), a session's tokens changed each
+//                  time, as a gasho-daemon sends it while Claude works, to 10 more browsers that offer permessage-deflate as a browser does, each sent the whole
 //                  machine every time: the share of a CPU core it spent meanwhile (100 is one core all the time), and the
 //                  KiB that came over the connection of one of them for each machine (4rtofl/Gasho.Epic#924). The other
 //                  browsers of the load do not offer permessage-deflate, so that what they measure is not changed by a
@@ -75,8 +76,8 @@ const API_AT_ONCE = 10;
 const BIG_COUNT = 30;
 const BIG_BYTES = 15 * 1024 * 1024;
 const MACHINE_PAGES = 10;
-const MACHINE_PER_SEC = 20;
-const MACHINE_COUNT = 100;
+/** How often the working server sends its list in machines, and for how long: --machines-per-sec, --machines-sec. */
+const machineLoad = { perSec: 20, seconds: 5 };
 /** The worker threads the browsers of the events and the requests of the API are split over (worker.ts). */
 const THREADS = 2;
 
@@ -220,7 +221,7 @@ async function api(hub: Hub, cookie: string, threads: number[]): Promise<number>
 }
 
 /**
- * MACHINE_COUNT lists of the working server's sessions, MACHINE_PER_SEC a second, to MACHINE_PAGES browsers that offer
+ * The working server's list of sessions, machineLoad.perSec a second for machineLoad.seconds, to MACHINE_PAGES browsers that offer
  * permessage-deflate, until each has had the whole machine every time: the share of a CPU core the Gasho server spent
  * meanwhile, and the KiB of one browser's connection for each machine.
  */
@@ -229,27 +230,30 @@ async function machines(hub: Hub, cookie: string, daemon: Client, proc: Proc): P
   daemon.send({ type: "sessions", sessions: sessions() });
   await sleep(500);
   const pages = await Promise.all(Array.from({ length: MACHINE_PAGES }, () => page(hub.wsUrl, cookie, { compress: true })));
+  const count = machineLoad.perSec * machineLoad.seconds;
   try {
-    const all = Promise.all(pages.map((c) => countOf(c, "machine", MACHINE_COUNT)));
+    const all = Promise.all(pages.map((c) => countOf(c, "machine", count)));
     const first = pages[0] as Client;
     const read = first.bytesRead();
     const t = performance.now();
     const cpu = proc.cpuMs();
     let sent = 0;
     const timer = setInterval(() => {
-      if (sent < MACHINE_COUNT) daemon.send({ type: "sessions", sessions: sessions(++sent) });
-    }, 1000 / MACHINE_PER_SEC);
+      if (sent < count) daemon.send({ type: "sessions", sessions: sessions(++sent) });
+    }, 1000 / machineLoad.perSec);
     let late: NodeJS.Timeout | undefined;
     try {
       await Promise.race([
         all,
-        new Promise<never>((_, reject) => (late = setTimeout(() => reject(new Error(`not every browser had ${MACHINE_COUNT} machines in 60 s`)), 60_000))),
+        new Promise<never>(
+          (_, reject) => (late = setTimeout(() => reject(new Error(`not every browser had ${count} machines in ${machineLoad.seconds + 60} s`)), (machineLoad.seconds + 60) * 1000)),
+        ),
       ]);
     } finally {
       clearInterval(timer);
       clearTimeout(late);
     }
-    return { machinesCpuPct: ((proc.cpuMs() - cpu) / (performance.now() - t)) * 100, machineKb: (first.bytesRead() - read) / MACHINE_COUNT / 1024 };
+    return { machinesCpuPct: ((proc.cpuMs() - cpu) / (performance.now() - t)) * 100, machineKb: (first.bytesRead() - read) / count / 1024 };
   } finally {
     await Promise.all(pages.map((c) => c.end()));
   }
@@ -380,7 +384,7 @@ function line(label: string, i: number, count: number, r: Run): string {
 }
 
 if (import.meta.main) {
-  const usage = "usage: node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label <name>] [--b-label <name>] [--runs 5] [--out <file>]";
+  const usage = "usage: node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label <name>] [--b-label <name>] [--runs 5] [--machines-per-sec 20] [--machines-sec 5] [--out <file>]";
   const { values } = parseArgs({
     options: {
       a: { type: "string" },
@@ -388,11 +392,16 @@ if (import.meta.main) {
       "a-label": { type: "string", default: "a" },
       "b-label": { type: "string", default: "b" },
       runs: { type: "string", default: "5" },
+      "machines-per-sec": { type: "string", default: "20" },
+      "machines-sec": { type: "string", default: "5" },
       out: { type: "string" },
     },
   });
   const count = Number(values.runs);
-  if (!values.a || !values.b || !Number.isInteger(count) || count < 1) {
+  machineLoad.perSec = Number(values["machines-per-sec"]);
+  machineLoad.seconds = Number(values["machines-sec"]);
+  const positive = (n: number) => Number.isInteger(n) && n >= 1;
+  if (!values.a || !values.b || !positive(count) || !positive(machineLoad.perSec) || !positive(machineLoad.seconds)) {
     console.error(usage);
     process.exit(2);
   }

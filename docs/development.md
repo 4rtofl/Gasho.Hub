@@ -52,7 +52,7 @@ Go 版の変わった答えを録音に入れるときは、`COMMIT` をその�
 - `bigP50Ms`：15 MB の `transcript.page` の往復（30 回の中央値）
 - `peakRssKb`：その回のいちばん大きいメモリ
 - `cpuMs`：最初の往復から最後の 15 MB までに、Gasho サーバーが使った CPU 時間（負荷の量は決まっているので、同じ仕事に要る CPU）
-- `machinesCpuPct`・`machineKb`：作業サーバーが 58 のセッションの一覧（`tests/perf/sessions.ts`。machine を丸ごとで約 72 KB）を、1 つのセッションのトークンを変えながら毎秒 20 回・5 秒送り、permessage-deflate を申し出る 10 のブラウザーへ毎回 machine を丸ごと配るあいだに、Gasho サーバーが使った CPU（1 コアを使い切って 100）と、ブラウザー 1 つの接続に machine 1 つあたりに届いたバイト（KiB。縮めたところは縮めたまま）（4rtofl/Gasho.Epic#924）。ほかの負荷のブラウザーは permessage-deflate を申し出ないので、ほかの項目は圧縮で変わらない
+- `machinesCpuPct`・`machineKb`：作業サーバーが 58 のセッションの一覧（`tests/perf/sessions.ts`。machine を丸ごとで約 72 KB）を、1 つのセッションのトークンを変えながら毎秒 20 回・5 秒（`--machines-per-sec`・`--machines-sec` で変えられる）送り、permessage-deflate を申し出る 10 のブラウザーへ毎回 machine を丸ごと配るあいだに、Gasho サーバーが使った CPU（1 コアを使い切って 100）と、ブラウザー 1 つの接続に machine 1 つあたりに届いたバイト（KiB。縮めたところは縮めたまま）（4rtofl/Gasho.Epic#924）。ほかの負荷のブラウザーは permessage-deflate を申し出ないので、ほかの項目は圧縮で変わらない
 - `binaryKb`・`tarballKb`：バイナリと、リリースの形（`scripts/pack.ts` と同じ）の tarball の大きさ
 
 各回には、測っているあいだの load average、ほかのプロセスが使っていた CPU（コアの数）、Linux では I/O を待っていた時間の割合（PSI）と、負荷をかける側（Node）の CPU と、いちばん忙しかった thread の event loop の使い方も残します。event loop が 90 % を超えた負荷は、その数が Gasho サーバーではなく負荷をかける側の限りかもしれないので、表に出します。Linux はメモリと CPU 時間を `/proc` から、macOS は `ps` から読みます（macOS にはいちばん大きいメモリが無いので、100 ms ごとに読んだうちのいちばん大きいもの）。
