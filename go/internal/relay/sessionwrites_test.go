@@ -20,9 +20,6 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
 
-// sessionsWriteWait is how long a change that need not be written at once waits (relay.sessionsWriteWait).
-const sessionsWriteWait = 5 * time.Second
-
 // watchWrites records each write of the machines of hub.db from now on; the function it gives is the lists written
 // for a working server, in the order they were.
 func (h *hubT) watchWrites() func(machine string) []any {
@@ -93,14 +90,16 @@ func writtenSession(id, status string, context int) map[string]any {
 }
 
 // A change of a session's details alone (its context), however many come, is not written at once: the list as it is
-// 5 seconds after the first is written once, as told whole or as the sessions that changed. One written at once
-// meanwhile (a status) leaves nothing to write then. A working server removed meanwhile is not made again in hub.db.
+// once the time is up (5 seconds after the first) is written once, as told whole or as the sessions that changed. One
+// written at once meanwhile (a status) leaves nothing to write then. A working server removed meanwhile is not made
+// again in hub.db. The time is up when the test says it is (relay's export_test.go), not by the clock.
 func TestChangesOfTheDetailsOfSessionsAreWrittenOnceTogether(t *testing.T) {
 	s := startSessions(t)
 	h := s.h
-	writes := h.watchWrites()
 	cleared, clearedDaemon := h.another("cleared")
 	removed, removedDaemon := h.another("removed")
+	// From here: the hellos wrote each machine.
+	writes := h.watchWrites()
 
 	s.daemon.send(map[string]any{"type": "sessions", "sessions": []any{writtenSession("s1", "idle", 0), writtenSession("s2", "idle", 0)}})
 	clearedDaemon.send(map[string]any{"type": "sessions", "sessions": []any{writtenSession("c1", "idle", 0)}})
@@ -114,19 +113,24 @@ func TestChangesOfTheDetailsOfSessionsAreWrittenOnceTogether(t *testing.T) {
 		}
 	}
 
-	// 20 a second, of the context alone: half as the whole list, half as the sessions that changed.
-	first := time.Now()
+	// The context alone, 60 times: half as the whole list, half as the sessions that changed.
 	clearedDaemon.send(map[string]any{"type": "sessions", "sessions": []any{writtenSession("c1", "idle", 1)}})
 	removedDaemon.send(map[string]any{"type": "sessions", "sessions": []any{writtenSession("r1", "idle", 1)}})
-	for i := 1; i <= 20; i++ {
+	for i := 1; i <= 60; i++ {
 		if i%2 == 0 {
 			s.daemon.send(map[string]any{"type": "sessions.changed", "sessions": []any{writtenSession("s1", "idle", i)}})
 		} else {
 			s.daemon.send(map[string]any{"type": "sessions", "sessions": []any{writtenSession("s1", "idle", i), writtenSession("s2", "idle", 0)}})
 		}
-		time.Sleep(50 * time.Millisecond)
 	}
-	taken(t, s.daemon)
+	for _, d := range []*peer{s.daemon, clearedDaemon, removedDaemon} {
+		taken(t, d)
+	}
+	for _, m := range []string{s.machine, cleared, removed} {
+		if n := len(writes(m)); n != 1 {
+			t.Fatalf("%s: the context alone was written: %d write(s)", m, n)
+		}
+	}
 	// A status is written at once, with the context before it.
 	clearedDaemon.send(map[string]any{"type": "sessions", "sessions": []any{writtenSession("c1", "busy", 2)}})
 	taken(t, clearedDaemon)
@@ -139,27 +143,18 @@ func TestChangesOfTheDetailsOfSessionsAreWrittenOnceTogether(t *testing.T) {
 	}
 	h.hub.DeviceRevoked(removed)
 	removedDaemon.closed()
-	if n := len(writes(s.machine)); n != 1 || time.Since(first) >= sessionsWriteWait {
-		t.Fatalf("written %d time(s) within %v", n, time.Since(first))
-	}
 
-	// Once, 5 seconds after the first, as the list is then.
-	deadline := time.Now().Add(sessionsWriteWait + 5*time.Second)
-	for len(writes(s.machine)) < 2 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if after := time.Since(first); after < sessionsWriteWait {
-		t.Fatalf("written %v after the first", after)
-	}
-	time.Sleep(time.Second)
+	// Once, as the list is when the time is up; not again.
+	h.hub.SessionsWriteTimeUp()
+	h.hub.SessionsWriteTimeUp()
 	w := writes(s.machine)
 	if len(w) != 2 {
 		t.Fatalf("written %d time(s): %v", len(w), w)
 	}
-	if c := contextOf(w[1]); c["s1"].(map[string]any)["percent"] != float64(20) || c["s2"] == nil {
+	if c := contextOf(w[1]); c["s1"].(map[string]any)["percent"] != float64(60) || c["s2"] == nil {
 		t.Fatalf("written: %v", w[1])
 	}
-	if c := contextOf(s.kept()); c["s1"].(map[string]any)["percent"] != float64(20) {
+	if c := contextOf(s.kept()); c["s1"].(map[string]any)["percent"] != float64(60) {
 		t.Fatalf("kept: %v", c)
 	}
 	// Nothing left to write of the one written at once; the one removed is not made again.
@@ -168,6 +163,17 @@ func TestChangesOfTheDetailsOfSessionsAreWrittenOnceTogether(t *testing.T) {
 	}
 	if n, err := db.SelectOne[int64](h.ctx, "SELECT count(*) FROM machines WHERE id = ?", removed); err != nil || n != 0 {
 		t.Fatalf("removed: %d row(s) %v", n, err)
+	}
+
+	// What changes after that waits again, and is written once its time is up.
+	s.daemon.send(map[string]any{"type": "sessions.changed", "sessions": []any{writtenSession("s1", "idle", 61)}})
+	taken(t, s.daemon)
+	if n := len(writes(s.machine)); n != 2 {
+		t.Fatalf("written at once: %d write(s)", n)
+	}
+	h.hub.SessionsWriteTimeUp()
+	if w := writes(s.machine); len(w) != 3 || contextOf(w[2])["s1"].(map[string]any)["percent"] != float64(61) {
+		t.Fatalf("written: %v", w)
 	}
 }
 

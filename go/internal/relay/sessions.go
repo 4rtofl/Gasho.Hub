@@ -22,6 +22,9 @@ import (
 // those that follow it (takeSessions).
 const sessionsWriteWait = 5 * time.Second
 
+// sessionsWriteAfter is sessionsWriteWait, but in the tests (export_test.go): they say when the time is up.
+var sessionsWriteAfter = sessionsWriteWait
+
 // unsavedSessions is a working server's list waiting to be written to hub.db: due while what is kept there is behind
 // the list (takeSessions). Each working server has one at a time, for its one timer (sessionsWriteWait).
 type unsavedSessions struct {
@@ -91,15 +94,18 @@ func (h *Hub) saveLater(id string) {
 	}
 	u := &unsavedSessions{due: true}
 	h.unsaved[id] = u
-	h.after(sessionsWriteWait, func() {
-		if h.unsaved[id] != u {
-			return
-		}
-		delete(h.unsaved, id)
-		if m := h.machines[id]; m != nil && u.due && !h.stopped.Load() {
-			h.kept("machines", store.SaveMachine(h.ctx, m))
-		}
-	})
+	h.after(sessionsWriteAfter, func() { h.saveUnsaved(id, u) })
+}
+
+// saveUnsaved is the time of a working server's list waiting to be written up (saveLater).
+func (h *Hub) saveUnsaved(id string, u *unsavedSessions) {
+	if h.unsaved[id] != u {
+		return
+	}
+	delete(h.unsaved, id)
+	if m := h.machines[id]; m != nil && u.due && !h.stopped.Load() {
+		h.kept("machines", store.SaveMachine(h.ctx, m))
+	}
 }
 
 // changedSessions is the whole list a sessions.changed makes of the list before: the sessions it tells (added or
