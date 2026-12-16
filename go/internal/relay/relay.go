@@ -10,8 +10,10 @@
 // Everything that happens (a message read, a connection opened or closed, a timer, a device revoked) is taken by one
 // goroutine, one at a time, in the order it happened, as the TypeScript gasho-hub's single thread took it. What one
 // event sends goes out once it is taken, in the order it was made: every message is handed to its connection's writer
-// at once (each writer sends its own in order), and the next event waits until they are written (or for WRITE_WAIT
-// each), as the TypeScript gasho-hub wrote what one event sent in one turn.
+// at once (each writer sends its own in order), and the next event waits until they are written (or for writeWait in
+// all), as the TypeScript gasho-hub wrote what one event sent in one turn. A connection that did not write within it
+// is behind: what goes to it is not waited for until it has written all it was handed, and a browser's that has more
+// than maxClientQueued still to write is cut (flush).
 //
 // What other features fill in (the plugin catalog, the plugins, the latest versions, the Gasho server's own info and
 // update, Web Push) comes through Sources; what it does for plugins is in plugins.go. The parts of files for /media/
@@ -35,6 +37,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
 )
 
 // The close codes of the protocol.
@@ -50,8 +53,14 @@ const (
 const PluginAPI = plugins.API
 
 const (
-	// writeWait is how long the relay waits for one message to be written before it goes on to the next.
+	// writeWait is how long the relay waits for what one event sent to be written before it goes on to the next.
 	writeWait = 200 * time.Millisecond
+	// maxClientQueued is what a browser's connection may have still to write: twice the largest message (a page of a
+	// transcript, up to ws.MaxMessage), for one such page read slowly not to cut it. One with more is cut, and catches
+	// up from its snapshot once it connects again.
+	maxClientQueued = 2 * ws.MaxMessage
+	// manyEvents is the events waiting to be taken over which the relay says so in its log, once until all are taken.
+	manyEvents = 1000
 	// heartbeat is how often connections are pinged (one that did not answer is cut), and revocations made from the
 	// command line (another process) are looked for.
 	heartbeat = 30 * time.Second
@@ -209,7 +218,9 @@ type Hub struct {
 	wake   chan struct{}
 	// ending is set by Wait: the event loop ends once no event is left to take. done is closed as it ends.
 	ending bool
-	done   chan struct{}
+	// manyLogged: more than manyEvents were waiting, and it was logged; cleared once all are taken.
+	manyLogged bool
+	done       chan struct{}
 	// stopped is set by Stop: nothing is sent any more.
 	stopped atomic.Bool
 
@@ -443,7 +454,15 @@ func (h *Hub) InFlight() int { return int(h.inFlight.Load()) }
 func (h *Hub) enqueue(f func() error) {
 	h.mu.Lock()
 	h.events = append(h.events, f)
+	n := len(h.events)
+	logged := n > manyEvents && !h.manyLogged
+	if logged {
+		h.manyLogged = true
+	}
 	h.mu.Unlock()
+	if logged {
+		hublog.Logf("the relay has %d events waiting to be taken", n)
+	}
 	h.wakeUp()
 }
 
@@ -473,6 +492,9 @@ func (h *Hub) run() {
 		f := h.events[0]
 		h.events[0] = nil
 		h.events = h.events[1:]
+		if len(h.events) == 0 {
+			h.manyLogged = false
+		}
 		h.mu.Unlock()
 		if err := f(); err != nil {
 			hublog.Logf("relay error %v", err)
@@ -529,33 +551,74 @@ func (h *Hub) broadcastMachine(id string) {
 }
 
 // flush hands what one event sent to the connections' writers, all at once and in the order it was made, then waits
-// until each is written (or took too long). Everything one event sends goes out together, as the TypeScript gasho-hub
-// wrote it to the sockets in one turn: a peer that closes on the first message still gets the rest (a message handed
-// out only once the one before was written would be refused by a peer that closed meanwhile).
+// until each is written, or for writeWait in all. Everything one event sends goes out together, as the TypeScript
+// gasho-hub wrote it to the sockets in one turn: a peer that closes on the first message still gets the rest (a message
+// handed out only once the one before was written would be refused by a peer that closed meanwhile).
+//
+// A connection whose message was not written within writeWait is behind (its peer reads slower than it is sent to, or
+// not at all): what goes to it is not waited for until its writer has written all it was handed, for one slow screen
+// not to hold up every other relay. A browser's connection with more than maxClientQueued still to write is cut.
 func (h *Hub) flush() {
 	all := h.outbox
 	h.outbox = nil
 	if h.stopped.Load() {
 		return
 	}
-	waits := make([]chan struct{}, 0, len(all))
+	type wait struct {
+		c       *conn
+		written chan struct{}
+	}
+	waits := make([]wait, 0, len(all))
 	for _, x := range all {
 		written := make(chan struct{})
 		x.o.written = written
-		// Terminal output, and what goes to a connection with terminal output still to write, is not waited for: a
-		// slow browser's terminal would hold up every other relay (terminal.go).
-		if x.c.push(x.o) && !x.o.terminal && x.c.terminalQueued.Load() == 0 {
-			waits = append(waits, written)
+		if !x.c.push(x.o) {
+			continue
+		}
+		h.cutIfTooFarBehind(x.c)
+		// Terminal output, and what goes to a connection with terminal output still to write, is not waited for
+		// either: a slow browser's terminal would hold up every other relay (terminal.go).
+		if !x.o.terminal && x.c.terminalQueued.Load() == 0 && !x.c.behind.Load() && !x.c.cut.Load() {
+			waits = append(waits, wait{x.c, written})
 		}
 	}
-	for _, written := range waits {
-		t := time.NewTimer(writeWait)
+	if len(waits) == 0 {
+		return
+	}
+	t := time.NewTimer(writeWait)
+	defer t.Stop()
+	for i, w := range waits {
 		select {
-		case <-written:
+		case <-w.written:
+			continue
 		case <-t.C:
 		}
-		t.Stop()
+		for _, w := range waits[i:] {
+			select {
+			case <-w.written:
+			default:
+				w.c.fellBehind()
+			}
+		}
+		return
 	}
+}
+
+// cutIfTooFarBehind cuts a browser's connection that has more than maxClientQueued still to write: it catches up from
+// its snapshot once it connects again. It is closed at once (CloseNow), as a close queued would wait behind the rest;
+// its reader ends, and the relay is told it closed (onClientClose), as when a ping is not answered. Connections of
+// gasho-daemons and gasho-senjus are not cut: what they are sent is small.
+func (h *Hub) cutIfTooFarBehind(c *conn) {
+	if c.daemon || c.senju {
+		return
+	}
+	n := c.queued.Load()
+	if n <= maxClientQueued || !c.cut.CompareAndSwap(false, true) {
+		return
+	}
+	hublog.Logf("cut the connection of browser %q (%s): %d bytes not written yet, over %d", c.deviceName, c.device, n, maxClientQueued)
+	// Not in the event loop: CloseNow waits for a write under way to give up.
+	go func() { _ = c.ws.CloseNow() }()
 }
 
 // ---- helpers ----
