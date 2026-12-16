@@ -86,6 +86,9 @@ func (h *Hub) saveLater(id string) {
 		u.due = true
 		return
 	}
+	if h.unsaved == nil {
+		h.unsaved = map[string]*unsavedSessions{}
+	}
 	u := &unsavedSessions{due: true}
 	h.unsaved[id] = u
 	h.after(sessionsWriteWait, func() {
