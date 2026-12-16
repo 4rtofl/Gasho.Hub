@@ -234,6 +234,8 @@ type Hub struct {
 	tellTokenDays map[string]bool
 	// leftOutSessions is how many sessions each working server last told were left out (sessionsOf).
 	leftOutSessions map[string]int
+	// unsaved are the working servers' lists waiting to be written to hub.db, by machine id (sessions.go).
+	unsaved map[string]*unsavedSessions
 	// daemons are the connections of the working servers said hello, by machine id; daemonConns all daemons' open.
 	daemons     map[string]*conn
 	daemonConns map[*conn]bool
@@ -305,7 +307,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		ctx: ctx, src: src, wake: make(chan struct{}, 1), done: make(chan struct{}),
 		machines: map[string]map[string]any{}, memory: map[string]any{}, usage: map[usageKey]any{},
 		usageReads: map[usageKey]uint64{}, usageAnswered: map[usageKey]int64{}, tellTokenDays: map[string]bool{},
-		leftOutSessions: map[string]int{},
+		leftOutSessions: map[string]int{}, unsaved: map[string]*unsavedSessions{},
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
@@ -669,6 +671,8 @@ func (h *Hub) removeMachine(id string) bool {
 	}
 	delete(h.machines, id)
 	delete(h.leftOutSessions, id)
+	// Its row is deleted (store.RevokeDevice): a write waiting would make it again.
+	delete(h.unsaved, id)
 	h.order = slices.DeleteFunc(h.order, func(x string) bool { return x == id })
 	return true
 }
