@@ -40,17 +40,21 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		if !ok {
 			return nil
 		}
-		// A working server tells its sessions again on every change: the same left out are logged once.
-		if leftOut != h.leftOutSessions[id] {
-			if leftOut > 0 {
-				hublog.Logf("%s: left out %d session(s) without the fields a session must have", strOr(m["name"]), leftOut)
-			}
-			h.leftOutSessions[id] = leftOut
+		c.sessionsTold, c.sessionsAsked = true, false
+		c.sessionIDs, c.leftOutIDs = sessionIDsOf(msg["sessions"])
+		return h.sessionsTaken(id, m, sessions, leftOut)
+	case "sessions.changed":
+		// Only the sessions that changed, from a gasho-daemon told it may (hub.features): applied to the list before,
+		// they make the whole list, taken as the whole list told is. When they cannot make it, or nothing was told on
+		// this connection to apply them to, the list stays as it is and the whole list is asked for. docs/sessions.md.
+		before, _ := array(m["sessions"])
+		sessions, ids, leftOut, ok := changedSessions(before, c.sessionIDs, c.leftOutIDs, msg)
+		if !c.sessionsTold || c.sessionsAsked || !ok {
+			h.askSessions(c)
+			return nil
 		}
-		if err := h.takeSessions(id, m, sessions); err != nil {
-			return err
-		}
-		h.forgetEndedScreenSessions(id)
+		c.sessionIDs, c.leftOutIDs = ids, leftOut
+		return h.sessionsTaken(id, m, sessions, len(leftOut))
 	case "memory":
 		if memory := get(msg, "memory"); isMemory(memory) {
 			h.memory[id] = memory
@@ -211,9 +215,12 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// Said again by its capabilities and plugin.status; an update that ended with the restart is over.
 	delete(m, "update")
 	delete(m, "pluginApi")
-	h.kept("machines", store.SaveMachine(h.ctx, m))
+	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
+	// It may tell only the sessions that changed (sessions.changed); one that does not know it passes it by and tells
+	// the whole list, as before. docs/sessions.md.
+	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed"}})
 	// Always, so that gasho-daemon need not take a channel for granted (one that does not know it passes it by).
 	ch, err := h.storedChannel()
 	if err != nil {
@@ -247,6 +254,33 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 		return err
 	}
 	return h.onPluginDaemonReady(c)
+}
+
+// sessionsTaken takes a working server's whole list of sessions, as it told it (sessions) or as made of the sessions
+// that changed (sessions.changed).
+func (h *Hub) sessionsTaken(id string, m map[string]any, sessions []any, leftOut int) error {
+	// A working server tells its sessions again on every change: the same left out are logged once.
+	if leftOut != h.leftOutSessions[id] {
+		if leftOut > 0 {
+			hublog.Logf("%s: left out %d session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+		}
+		h.leftOutSessions[id] = leftOut
+	}
+	if err := h.takeSessions(id, m, sessions); err != nil {
+		return err
+	}
+	h.forgetEndedScreenSessions(id)
+	return nil
+}
+
+// askSessions asks a gasho-daemon for its whole list of sessions (sessions.get), once until it tells it: what changed
+// that it tells before is not applied, being of a list the whole one tells anew.
+func (h *Hub) askSessions(c *conn) {
+	if c.sessionsAsked {
+		return
+	}
+	c.sessionsAsked = true
+	h.send(c, map[string]any{"type": "sessions.get"})
 }
 
 func stringOrUndefined(v any) any {
@@ -481,7 +515,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		m["lastSeen"] = now()
 		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
 		delete(m, "pluginApi")
-		h.kept("machines", store.SaveMachine(h.ctx, m))
+		h.saveMachine(m)
 		h.broadcastMachine(id)
 	}
 	h.forgetMemory(id)
