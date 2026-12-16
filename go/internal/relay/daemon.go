@@ -215,7 +215,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// Said again by its capabilities and plugin.status; an update that ended with the restart is over.
 	delete(m, "update")
 	delete(m, "pluginApi")
-	h.kept("machines", store.SaveMachine(h.ctx, m))
+	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
 	// It may tell only the sessions that changed (sessions.changed); one that does not know it passes it by and tells
@@ -515,7 +515,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		m["lastSeen"] = now()
 		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
 		delete(m, "pluginApi")
-		h.kept("machines", store.SaveMachine(h.ctx, m))
+		h.saveMachine(m)
 		h.broadcastMachine(id)
 	}
 	h.forgetMemory(id)
