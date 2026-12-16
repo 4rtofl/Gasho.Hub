@@ -33,6 +33,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/channel"
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hubdb"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
@@ -253,6 +254,9 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	if err := store.Prune(appCtx, auth.NowMs()); err != nil {
 		hublog.Logf("hub.db: cannot forget old rows: %v", err)
 	}
+	// Then the free pages they left, when there are many, are given back to the disk, once, before the relay and the
+	// requests reach hub.db (hubdb.Shrink). They too may wait.
+	shrink(appCtx)
 	devices, err := db.SelectOne[int64](appCtx, "SELECT count(*) FROM devices")
 	if err != nil {
 		return err
@@ -363,6 +367,19 @@ func (f *features) files(appCtx context.Context, webPort int) *files.Files {
 		WebPort:    webPort,
 		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(appCtx, r) },
 		PluginFile: f.registry.FilePath,
+	}
+}
+
+// shrink gives back the free pages of hub.db (hubdb.Shrink). It fails (on a full disk, VACUUM has no room for its
+// copy) without stopping the start: it is said, and hub.db is as it was.
+func shrink(ctx context.Context) {
+	started := time.Now()
+	freed, err := hubdb.Shrink(ctx)
+	if freed > 0 {
+		hublog.Logf("hub.db: gave back %.1f MB of free pages in %d ms", float64(freed)/(1<<20), time.Since(started).Milliseconds())
+	}
+	if err != nil {
+		hublog.Logf("hub.db: cannot give back its free pages: %v", err)
 	}
 }
 

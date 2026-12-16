@@ -76,3 +76,39 @@ func Migrate(ctx context.Context, migrations []db.Migration) (int, error) {
 	}
 	return ran, nil
 }
+
+// shrinkAbove is how many bytes of free pages, at the least, Shrink gives back.
+const shrinkAbove = 16 << 20
+
+// Shrink gives back to the disk the pages that deleted rows left free (auto_vacuum is NONE, so the file keeps them),
+// when they are more than half of the file and more than 16 MB: the events of tools that a gasho-hub before
+// 4rtofl/Gasho.Epic#44 wrote, then forgot (4rtofl/Gasho.Epic#932). It is for the start, before any other connection:
+// VACUUM writes the whole database again, into the write-ahead log, which is then emptied. It returns how many bytes
+// the file got smaller by, 0 when it was left as it was.
+func Shrink(ctx context.Context) (int64, error) {
+	pages, err := db.SelectOne[int64](ctx, "PRAGMA page_count")
+	if err != nil {
+		return 0, err
+	}
+	free, err := db.SelectOne[int64](ctx, "PRAGMA freelist_count")
+	if err != nil {
+		return 0, err
+	}
+	size, err := db.SelectOne[int64](ctx, "PRAGMA page_size")
+	if err != nil {
+		return 0, err
+	}
+	if free*2 <= pages || free*size <= shrinkAbove {
+		return 0, nil
+	}
+	if _, err := db.Unprepared(ctx, "VACUUM"); err != nil {
+		return 0, err
+	}
+	after, err := db.SelectOne[int64](ctx, "PRAGMA page_count")
+	if err != nil {
+		return 0, err
+	}
+	// Else the log keeps the size of the whole database until the next checkpoint that truncates it.
+	_, err = db.Unprepared(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+	return (pages - after) * size, err
+}
