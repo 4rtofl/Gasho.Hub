@@ -34,9 +34,10 @@ type conn struct {
 	senju       bool
 	senjuDevice string
 	senjuTold   bool
-	// machine is the working server's id once it said hello; device is the browser's.
-	machine string
-	device  string
+	// machine is the working server's id once it said hello; device is the browser's, deviceName its name.
+	machine    string
+	device     string
+	deviceName string
 	// latestOperations is a browser that asked for the latest operations only (/ws/client?operations=latest): it counts
 	// the instructions from the times of them it is sent (sentAt). A screen that does not ask counts them among the
 	// operations, and is sent those of 48 hours (4rtofl/Gasho.Epic#45).
@@ -57,6 +58,14 @@ type conn struct {
 	queue   []out
 	stopped bool
 	wake    chan struct{}
+
+	// queued is the bytes handed to the writer and not written yet, terminal output with the rest: a browser's
+	// connection over maxClientQueued is cut (flush). behind is set by the event loop as a message to the connection
+	// was not written within writeWait, and cleared by the writer once queued is down to none: what goes to a
+	// connection behind is not waited for. cut is set once it is cut.
+	queued atomic.Int64
+	behind atomic.Bool
+	cut    atomic.Bool
 
 	// terminalQueued is the bytes of terminal output handed to the writer and not written yet (terminal.go): over
 	// maxTerminalQueued, more is dropped. drainWanted asks the writer to call drained once they are down to
@@ -91,12 +100,29 @@ func (c *conn) push(o out) bool {
 		return false
 	}
 	c.queue = append(c.queue, o)
+	c.queued.Add(int64(len(o.text)))
 	c.mu.Unlock()
 	select {
 	case c.wake <- struct{}{}:
 	default:
 	}
 	return true
+}
+
+// unwritten counts n bytes written (or dropped); with none left, the connection has caught up.
+func (c *conn) unwritten(n int64) {
+	if c.queued.Add(-n) == 0 {
+		c.behind.Store(false)
+	}
+}
+
+// fellBehind marks the connection behind, as a message to it took longer than writeWait; unless it caught up
+// meanwhile, the writer clears it as it does.
+func (c *conn) fellBehind() {
+	c.behind.Store(true)
+	if c.queued.Load() == 0 {
+		c.behind.Store(false)
+	}
 }
 
 // stop ends the writer: what is still queued is dropped.
@@ -119,6 +145,7 @@ func (c *conn) write(ctx context.Context) {
 		c.queue = nil
 		c.mu.Unlock()
 		for _, o := range rest {
+			c.unwritten(int64(len(o.text)))
 			o.done()
 		}
 	}()
@@ -129,6 +156,7 @@ func (c *conn) write(ctx context.Context) {
 		c.mu.Unlock()
 		for i, o := range batch {
 			if stopped {
+				c.unwritten(int64(len(o.text)))
 				o.done()
 				continue
 			}
@@ -138,6 +166,7 @@ func (c *conn) write(ctx context.Context) {
 				c.mu.Unlock()
 				o.done()
 				for _, rest := range batch[i+1:] {
+					c.unwritten(int64(len(rest.text)))
 					rest.done()
 				}
 				_ = c.ws.Close(o.code, o.reason)
@@ -145,6 +174,7 @@ func (c *conn) write(ctx context.Context) {
 			}
 			// A failed write is not retried: the connection is ending, and its reader says so.
 			_ = c.ws.Write(ctx, websocket.MessageText, o.text)
+			c.unwritten(int64(len(o.text)))
 			o.done()
 			if o.terminal {
 				c.terminalWritten(int64(len(o.text)))
@@ -182,7 +212,7 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 			_ = socket.Close(CloseUnauthorized, "this browser is not registered")
 			return
 		}
-		c.device = device.ID
+		c.device, c.deviceName = device.ID, device.Name
 		c.latestOperations = r.URL.Query().Get("operations") == "latest"
 	}
 	ctx, cancel := context.WithCancel(ctx)
