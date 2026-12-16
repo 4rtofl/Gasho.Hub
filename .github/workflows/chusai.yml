@@ -12,8 +12,10 @@ on:
   push:
     branches: [main]
   # A branch made from an old main may conflict as soon as it is opened or pushed to.
+  # A stacked pull request only gets main once GitHub retargets its base there (edited) after the one below it is merged;
+  # Chusai skips pull requests whose base is not main, so this is when it can first bring main in.
   pull_request:
-    types: [opened, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
 
 permissions:
   contents: read

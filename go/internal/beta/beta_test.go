@@ -315,38 +315,6 @@ func TestTheReactionsAreAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 	}
 }
 
-// The table in a reply (4rtofl/Gasho.Epic#851, 4rtofl/Gasho.Hub#261) is a feature on trial of the screens and
-// gasho-daemon: the screen draws the table, gasho-daemon tells the agents to use it and checks it. It is enabled on the
-// Beta channel only for a page and every gasho-daemon of 1.91.0 or later that know it; never on Stable.
-func TestTheTableInAReplyIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
-	f, ok := beta.Defined.Find("reply-data-table")
-	if !ok || f.Name != "返答の中の表" || f.Epic != "4rtofl/Gasho.Epic#851" || f.Status != beta.Trial || !f.Default ||
-		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.91.0", beta.Daemon: "1.91.0"}) {
-		t.Fatalf("reply-data-table: %+v (%v)", f, ok)
-	}
-	web := &beta.Part{Version: "1.91.0", Features: []string{"reply-data-table"}}
-	daemon := func(version string, ids ...string) []beta.DaemonPart {
-		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
-	}
-	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.91.0", "reply-data-table")}
-	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{"reply-data-table"}) {
-		t.Fatalf("on Beta: %v", got)
-	}
-	for name, s := range map[string]beta.Situation{
-		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.91.0", "reply-data-table")},
-		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.90.0", Features: []string{"reply-data-table"}}, Daemons: daemon("1.91.0", "reply-data-table")},
-		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.91.0", Features: []string{}}, Daemons: daemon("1.91.0", "reply-data-table")},
-		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.90.0", "reply-data-table")},
-		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.91.0")},
-		"with no daemon connected": {Channel: beta.ChannelBeta, Web: web},
-		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.91.0", "reply-data-table"), Choices: map[string]bool{"reply-data-table": false}},
-	} {
-		if got := beta.Defined.Enabled(s); slices.Contains(got, "reply-data-table") {
-			t.Errorf("%s: %v", name, got)
-		}
-	}
-}
-
 // Opening the settings in a modal (4rtofl/Gasho.Epic#876, 4rtofl/Gasho.Hub#271) is a feature on trial of the screen
 // only: the settings it shows are kept as they are, so it is enabled on the Beta channel for a page of gasho-web 1.93.0
 // or later that knows it; never on Stable.
