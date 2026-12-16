@@ -22,8 +22,18 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 - `install.sh (linux-x64)`
 - `update (linux-x64)`
 - `darwin-arm64`
+- `epic-approved`（下の「Epic の PR の承認を待つ（`epic-approved`）」）
 
 必須のチェックや、下の「手元で確かめる」のコマンドを変えたときは、このファイルを同じ PR で直します。[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) の必須のチェックの表も、同じ親の Issue の中で直します（[この決まりを変えるとき](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#この決まりを変えるとき)）。
+
+### Epic の PR の承認を待つ（`epic-approved`）
+
+`epic-approved` は CI の job ではなく、Gasho.Epic の sub PR の bot（Gasho Triage の App）が PR の head に付けるコミットのステータスです（4rtofl/Gasho.Epic#894）。承認の要る Epic の中身を、Epic の PR の承認より前に main に入れないためのものです。決まりの全体は [Gasho.Epic の README の「承認の要る Epic の sub PR」](https://github.com/4rtofl/Gasho.Epic#承認の要る-epic-の-sub-prepic-approved)にあります。
+
+- 承認の要る Epic（Epic の bot が、その Epic の PR に承認を求めるもの）の sub PR は、Epic の PR が承認されるまで pending のままで、main に入りません。人のマージも止まります。Epic の PR が今の中身で承認されると、Epic の bot が success を付けます
+- ほかの PR（承認の要らない Epic の sub PR、sub PR でない PR）には、`.github/workflows/sub-pr-auto-merge.yml` が動いたときに、bot がすぐ success を付けます
+- fork からの PR には付きません（secret が渡らず、bot が動かないため）。fork からの PR は受け付けない決まりと同じです
+- 積んだ sub PR は、下の sub PR が main に入ると、GitHub が base を main に付け替えます（`pull_request` の `edited`）。そのとき、sub PR の bot が見直し、Chusai（`.github/workflows/chusai.yml`）が main を取り込みます
 
 ## 手元で確かめる
 
