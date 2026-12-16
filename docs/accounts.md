@@ -6,15 +6,15 @@ SPDX-License-Identifier: MPL-2.0
 
 # セッションのアカウントと使用量（protocol）
 
-セッションごとにアカウントを選ぶこと、アカウントごとの使用量、API 接続のアカウントについて、gasho-hub が確かめて中継することを書きます。機能ごとの元の Issue は次の表にあります。
+セッションごとにアカウントを選ぶこと、アカウントごとの使用量、API 接続のアカウントについて、gasho-hub が確かめて中継することを書きます。どれも Beta 機能（[beta-features.md](beta-features.md)）として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。
 
 | 機能 | 元の Issue |
 |---|---|
-| セッションごとに Claude Code のアカウントを選ぶ | 4rtofl/Gasho.Epic#498 |
-| Codex のセッションごとにアカウントを選ぶ | 4rtofl/Gasho.Epic#499 |
-| アカウントごとの使用量 | 4rtofl/Gasho.Epic#500 |
-| API 接続を Claude Code のアカウントとして選ぶ | 4rtofl/Gasho.Epic#715 |
-| 機械ごとのアカウントの一覧と＋からの登録（Beta 機能 `unified-accounts`、[beta-features.md](beta-features.md)） | 4rtofl/Gasho.Epic#777 |
+| セッションごとに Claude Code のアカウントを選ぶ（`session-accounts`） | 4rtofl/Gasho.Epic#498 |
+| Codex のセッションごとにアカウントを選ぶ（`codex-account-servers`） | 4rtofl/Gasho.Epic#499 |
+| アカウントごとの使用量（`account-usage`） | 4rtofl/Gasho.Epic#500 |
+| API 接続を Claude Code のアカウントとして選ぶ（`api-accounts`） | 4rtofl/Gasho.Epic#715 |
+| 機械ごとのアカウントの一覧と＋からの登録（`unified-accounts`、試用中） | 4rtofl/Gasho.Epic#777 |
 
 gasho-hub の実装は `go/internal/relay/accounts.go`・`go/internal/relay/usage.go`、試験は `go/internal/relay/accounts_relay_test.go`・`go/internal/relay/accounts_api_test.go`・`go/internal/relay/accounts_test.go` です。
 
