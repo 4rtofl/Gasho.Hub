@@ -71,15 +71,6 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.91.0", "daemon": "1.91.0" }
-    },
-    {
-      "id": "reply-data-table",
-      "name": "返答の中の表",
-      "description": "エージェントが、返答の中の表を、並べ替えと検索のできる表の部品で出します。列には、文字・数のほか、数の推移（小さな折れ線）と増減（良いほうは緑、悪いほうは赤）を出せます。行が 10 を超えると検索の欄を、20 を超えると「さらに表示」を出し、狭い画面ではカードの形で並べます。Mobile と GPUI では、題と表で出します。On のあいだ、gasho-daemon がエージェントの決まりの文に段落を足し、表にするものは Markdown の表より先にこの部品を使うよう伝えます。Off のときは、今までどおり Markdown の表で書きます。",
-      "epic": "4rtofl/Gasho.Epic#851",
-      "status": "trial",
-      "default": true,
-      "requires": { "web": "1.91.0", "daemon": "1.91.0" }
     }
   ],
   "concluded": [
