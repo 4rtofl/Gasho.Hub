@@ -6,14 +6,14 @@ SPDX-License-Identifier: MPL-2.0
 
 # やりとりを 1 件ずつめくるセッション画面（protocol）
 
-セッション画面を、1 回の指示とその最終回答を 1 ページにしてめくる形にするため（4rtofl/Gasho.Epic#312、4rtofl/Gasho.Hub#128）、待たせている入力の一覧と取り消し、会話のやりとりの一覧、やりとりの見出しを protocol に足しました。Beta 機能 `session-paging`（[beta-features.md](beta-features.md)）として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。
+セッション画面は、1 回の指示とその最終回答を 1 ページにしてめくる形です（4rtofl/Gasho.Epic#312、4rtofl/Gasho.Hub#128。Codex と Antigravity のセッションは 4rtofl/Gasho.Epic#853）。そのため protocol には、待たせている入力の一覧と取り消し、会話のやりとりの一覧、やりとりの見出しがあります。どれも Claude Code・Codex・Antigravity のセッションに同じ形であり、gasho-hub は agent で扱いを分けません。
 
 この文書と gasho-hub の実装（`go/internal/relay/check.go`・`client.go`・`daemon.go`・`watch.go`）と試験（`relay_test.go` の `TestTheMessagesOfTheSessionPagingAreRelayed`、`check_test.go` の `TestCommands`）が、gasho-hub の中継の正です。
 
 ## 型
 
 ```ts
-/** 送ったが、まだ Claude Code に打ち込んでいない入力。 */
+/** 送ったが、まだエージェントに渡していない入力。 */
 interface WaitingInput {
   /** session.cancelInput で指す ID。 */
   id: string;
@@ -23,7 +23,7 @@ interface WaitingInput {
   files?: string[];
   /**
    * true：作業が終わってから、新しい指示として送る（`/`・`!` で始まる入力と、モデルや effort の切り替えを付けた入力）。
-   * false：作業中の Claude Code に打ち込める時（確認に答えたあとなど）に打ち込み、今の作業の続きとして届く。
+   * false：作業中のエージェントに渡せる時（確認に答えたあとなど）に渡し、今の作業の続きとして届く。
    */
   next: boolean;
 }
@@ -49,7 +49,7 @@ interface TranscriptTurn {
 interface TurnTitle {
   /** 20 字ほど。 */
   text: string;
-  /** done：完了。ask：確認（Claude が答えを求めている）。progress：途中（回答の 1 行目が「⏳ 途中:」）。 */
+  /** done：完了。ask：確認（エージェントが答えを求めている）。progress：途中（回答の 1 行目が「⏳ 途中:」）。 */
   state: "done" | "ask" | "progress";
   /** haiku：Claude Code の Haiku が回答から作った。mark：回答の 1 行目の ✅・⏳・❓ から取った。 */
   by: "haiku" | "mark";
@@ -58,12 +58,12 @@ interface TurnTitle {
 
 | どこ | フィールド | 意味 |
 |---|---|---|
-| `SessionInfo`（gasho-daemon → gasho-hub → ブラウザー） | `queuedInputs?: WaitingInput[]` | 待たせている入力。古い順。`pendingInputs` が数えるもののうち、名前の変更で gasho-daemon が打つ `/rename` を除いたもの。Gasho から起動したセッションだけが持ち、古い gasho-daemon は送らない |
+| `SessionInfo`（gasho-daemon → gasho-hub → ブラウザー） | `queuedInputs?: WaitingInput[]` | 待たせている入力。古い順。`pendingInputs` が数えるもののうち、名前の変更で gasho-daemon が打つ `/rename` を除いたもの。Gasho から起動したセッションだけが持ち、古い gasho-daemon は送らない（Codex と Antigravity のセッションでは、4rtofl/Gasho.Daemon#264 より前の gasho-daemon も送らない）。どこまで待たせるかは agent による（下の「agent ごとの違い」） |
 | `capabilities`（gasho-daemon → gasho-hub）と `MachineInfo` | `canCancelInput?: boolean` | `session.cancelInput` を受け付けるか |
-| `TranscriptEntry` | `queued?: boolean` | 作業中に送った文で、Claude がその作業の途中で受け取ったもの（Claude Code の queued_command）。新しいやりとりにならない |
+| `TranscriptEntry` | `queued?: boolean` | 作業中に送った文で、エージェントがその作業の途中で受け取ったもの（Claude Code の queued_command など）。新しいやりとりにならない |
 | `TranscriptEntry` | `stopBlocked?: boolean` | Stop の hook が Claude の終了を止め、Claude が続けた所（Claude Code が会話の記録に書く、本文が `Stop hook feedback:` で始まる isMeta の user の行。hook が exit 2 で止めても、`decision: "block"` で止めても書かれる）。`role: "system"`・`blocks: []` の entry に付く。ページは、この直前の Claude の発言も回答として全文で出す。中身が空なので、この項目を知らない画面は何も描かない。古い gasho-daemon は送らない（4rtofl/Gasho.Epic#469） |
-| `transcript.get`（ブラウザー → gasho-hub → gasho-daemon） | `turns?: boolean` | `true` で、ページに会話の全部のやりとりを付けてもらう |
-| `TranscriptPage`（`transcript.page`） | `turns?: TranscriptTurn[]` | 会話の全部のやりとり、古い順。`turns: true` で頼まれたときだけ付く |
+| `transcript.get`（ブラウザー → gasho-hub → gasho-daemon） | `turns?: boolean` | `true` で、ページに会話の全部のやりとりを付けてもらう。どの agent のセッションでも同じ |
+| `TranscriptPage`（`transcript.page`） | `turns?: TranscriptTurn[]` | 会話の全部のやりとり、古い順。`turns: true` で頼まれたときだけ付く。古い gasho-daemon は付けない（Codex と Antigravity のセッションでは、4rtofl/Gasho.Daemon#264 より前の gasho-daemon も付けない） |
 
 ## メッセージ
 
@@ -91,9 +91,19 @@ interface TurnTitle {
 
 ## gasho-daemon と画面のすること
 
-- gasho-daemon（4rtofl/Gasho.Daemon#166）：待たせている入力を `queuedInputs` で知らせ、`session.cancelInput` で 1 件消す。会話を読むときにやりとりの一覧を作り、`turns` で返す。Gasho から起動したセッションの作業が終わったら（Stop の hook）、回答の 1 行目に ✅・⏳・❓ があればそこから、無ければ Claude Code を `-p` と Haiku で起動して、見出しと完了か確認かを作らせ、保存して `transcript.turn` で送る。見出しを作る Claude Code は、会話を保存せず hooks を動かさず、Gasho のセッションの一覧に出さない。Gasho の外で起動したセッションのやりとりには見出しが付かない
+- gasho-daemon（4rtofl/Gasho.Daemon#166、Codex と Antigravity は 4rtofl/Gasho.Daemon#264）：Claude Code・Codex・Antigravity のセッションで、待たせている入力を `queuedInputs` で知らせ、`session.cancelInput` で 1 件消す。会話を読むときにやりとりの一覧を作り、`turns` で返す。Gasho から起動したセッションの作業が終わったら、回答の 1 行目に ✅・⏳・❓ があればそこから、無ければ Claude Code を `-p` と Haiku で起動して、見出しと完了か確認かを作らせ、保存して `transcript.turn` で送る。見出しを作る Claude Code は、会話を保存せず hooks を動かさず、Gasho のセッションの一覧に出さない。Gasho の外で起動したセッションのやりとりには見出しが付かない
 - 画面（4rtofl/Gasho.Web#152）：`turns` と `transcript.turn` で縦線と一覧を作り、読み込んだ entry を `index` で区切ってページにする。`queuedInputs` を入力欄の中に並べ、「取り消す」で `session.cancelInput` を送る
-- Stop の hook に止められた所（4rtofl/Gasho.Epic#469）：gasho-daemon は `stopBlocked` の entry を送る。画面は、めくる形のページで、止められた所ごとに直前の Claude の発言を回答として全文で出し、間に「Stop の hook で続けました」を出す。PreToolUse など、Stop のほかの hook の止めは送らない
+- Stop の hook に止められた所（Claude Code のセッションだけ。4rtofl/Gasho.Epic#469）：gasho-daemon は `stopBlocked` の entry を送る。画面は、めくる形のページで、止められた所ごとに直前の Claude の発言を回答として全文で出し、間に「Stop の hook で続けました」を出す。PreToolUse など、Stop のほかの hook の止めは送らない
+
+## agent ごとの違い
+
+形は同じで、中身が agent の作りで変わるのは次の所です。gasho-hub はどれも区別せずに流します。
+
+- 作業の終わり：Claude Code は Stop の hook で、Codex と Antigravity は gasho-daemon がその作業の終わりを受けたときに、見出しを作る
+- 見出し：Codex と Antigravity のやりとりも、Claude Code と同じく、回答の 1 行目の ✅・⏳・❓ か、Claude Code の既定のアカウントの Haiku で作る（`by` は `mark` か `haiku`）。Claude Code が無いマシンでは、印のある回答のやりとりにだけ見出しが付く
+- `queuedInputs`：Claude Code は、作業中に打ち込めない入力を待たせる。Codex は、作業中に送った入力をすべて待たせ、作業が終わってから新しい指示として送る（`next: true`）。Antigravity は作業中の入力を agy にそのまま送るので、待たせるのは、agy が作業していないあいだ（起き上がるまで・モデルの切り替えのあいだ）に送ったものだけ。そのうち最初のものが新しいやりとりを始め（`next: true`）、残りはそのやりとりに入る（`next: false`）。どれも、打ち込んだ（Codex と Antigravity では agent に送った）入力は `session.cancelInput` で取り消せず、error で答える
+- `queued`：Claude Code と Antigravity の、作業中に送って作業の途中で受け取った指示に付く。Codex は作業中に送った指示を作業のあとに送るので、付かない
+- `stopBlocked`：Claude Code の Stop の hook だけ
 
 ## protocol の置き場
 

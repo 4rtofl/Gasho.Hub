@@ -44,6 +44,14 @@ type conn struct {
 	latestOperations bool
 	// sessionDiffs: the browser said it takes machine.sessions (sessions.go).
 	sessionDiffs bool
+	// sessionsTold: the gasho-daemon told its whole list of sessions (sessions) on this connection, which what it tells
+	// changed (sessions.changed) is applied to. sessionsAsked: it was asked for the whole list again (sessions.get) and
+	// has not told it yet. sessionIDs are every session's id in the list as it told it, and leftOutIDs those of the
+	// sessions left out of it (sessionsOf), which stay left out of what changed (sessions.go).
+	sessionsTold  bool
+	sessionsAsked bool
+	sessionIDs    []string
+	leftOutIDs    map[string]bool
 	// accountUsage: the browser asked for the usage of an account (usage.get with agent or account), so it reads
 	// machine.usage's agent and account: it is told the usage of every account (usage.go).
 	accountUsage bool

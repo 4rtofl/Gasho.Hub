@@ -4,12 +4,15 @@
 
 // Package files serves what gasho-hub serves over plain net/http, in front of the Laravel Go application, beside /api/
 // and the WebSocket relay: the installed plugins' files (/plugins/), to registered browsers only, with the part a Range
-// asks for (http.ServeContent). It served the screen too, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy
-// 3cbef57) and src/web.rs of the Rust one did, until gasho-web took it over (4rtofl/Gasho.Epic#4): a browser that
-// opens gasho-hub now is shown where gasho-web is. This package does not depend on Laravel Go.
+// asks for (http.ServeContent), gzipped to a browser that accepts it where they are text (web.js, web.css). It served
+// the screen too, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57) and src/web.rs of the Rust one
+// did, until gasho-web took it over (4rtofl/Gasho.Epic#4): a browser that opens gasho-hub now is shown where gasho-web
+// is. This package does not depend on Laravel Go.
 package files
 
 import (
+	"bytes"
+	"compress/gzip"
 	"html"
 	"io"
 	"net"
@@ -20,6 +23,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
@@ -36,7 +40,33 @@ type Files struct {
 	// PluginFile is a file of a version of a plugin (id, hash, the file relative to its folder), to serve: false when
 	// there is no such file. Nil: none is.
 	PluginFile func(id, hash, rel string) (string, bool)
+
+	// mu guards gzipped and gzippedBytes.
+	mu sync.Mutex
+	// gzipped holds the plugins' text files gzipped (by the file's path), so that each is compressed once: a file never
+	// changes under its URL (the hash is the version).
+	gzipped map[string]*gzipped
+	// gzippedBytes is how much gzipped holds.
+	gzippedBytes int
 }
+
+// gzipped is a file of a size and time, gzipped: nil where gzip does not make it smaller.
+type gzipped struct {
+	size    int64
+	mod     time.Time
+	once    sync.Once
+	body    []byte
+	err     error
+	counted bool
+}
+
+const (
+	// gzipLargest is the largest file gzipped (read whole into memory for it); a larger one is sent as it is.
+	gzipLargest = 8 << 20
+	// gzipKept is how much of the gzipped files is kept: past it, the others (as of plugins' versions removed) are let
+	// go of, and gzipped again when asked for.
+	gzipKept = 32 << 20
+)
 
 // ServeHTTP serves the file of the request's path.
 func (f *Files) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -143,11 +173,158 @@ func (f *Files) servePlugin(w http.ResponseWriter, r *http.Request, pathname str
 		Text(w, http.StatusNotFound, "not found")
 		return
 	}
-	SendFile(w, r, file, map[string]string{
+	headers := map[string]string{
 		"Content-Type":           MimeOf(file),
 		"Cache-Control":          "private, max-age=31536000, immutable",
 		"X-Content-Type-Options": "nosniff",
-	})
+	}
+	if !Compressible(headers["Content-Type"]) {
+		SendFile(w, r, file, headers)
+		return
+	}
+	// Added, beside the Vary: Origin of the CORS headers (origins.Policy.Files).
+	w.Header().Add("Vary", "Accept-Encoding")
+	// A Range asks for a part of the file itself, as before.
+	if r.Header.Get("Range") != "" || accepted(r.Header.Values("Accept-Encoding"), "gzip") <= 0 {
+		SendFile(w, r, file, headers)
+		return
+	}
+	f.sendGzipped(w, r, file, headers)
+}
+
+// Compressible says whether a file of a Content-Type is text, which gzip makes smaller: text, JavaScript, JSON, SVG.
+// The others (images, sound, fonts) are compressed in their own formats already.
+func Compressible(contentType string) bool {
+	switch contentType {
+	case "application/json", "application/manifest+json", "image/svg+xml":
+		return true
+	}
+	return strings.HasPrefix(contentType, "text/")
+}
+
+// accepted is the weight (q) that Accept-Encoding gives coding: 0 where it does not accept it, as when there is no
+// Accept-Encoding. "*" gives its weight to the codings it does not name. As gasho-web's (4rtofl/Gasho.Web
+// go/internal/files).
+func accepted(values []string, coding string) float64 {
+	named, others := -1.0, -1.0
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			name, params, _ := strings.Cut(part, ";")
+			q := 1.0
+			for _, param := range strings.Split(params, ";") {
+				if k, v, ok := strings.Cut(param, "="); ok && strings.EqualFold(strings.TrimSpace(k), "q") {
+					var err error
+					if q, err = strconv.ParseFloat(strings.TrimSpace(v), 64); err != nil {
+						q = 0
+					}
+				}
+			}
+			switch strings.ToLower(strings.TrimSpace(name)) {
+			case coding:
+				named = q
+			case "*":
+				others = q
+			}
+		}
+	}
+	if named >= 0 {
+		return named
+	}
+	return max(others, 0)
+}
+
+// sendGzipped sends a file gzipped, with headers and Content-Encoding: gzip; as it is (SendFile) where gzip does not
+// make it smaller, or it is too large to be gzipped in memory. One that cannot be read is answered with 500.
+func (f *Files) sendGzipped(w http.ResponseWriter, r *http.Request, file string, headers map[string]string) {
+	opened, err := os.Open(file)
+	if err != nil {
+		hublog.Logf("cannot read %s: %v", file, err)
+		Text(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	defer opened.Close()
+	body, err := f.gzipFile(file, opened)
+	if err == nil && body == nil {
+		// The file is read from its start again, if it was read to gzip it.
+		_, err = opened.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		hublog.Logf("cannot read %s: %v", file, err)
+		Text(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if body == nil {
+		send(w, r, opened, headers)
+		return
+	}
+	for k, v := range headers {
+		w.Header().Set(k, v)
+	}
+	w.Header().Set("Content-Encoding", "gzip")
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
+}
+
+// gzipFile is the opened file gzipped, compressed the first time it is asked for and kept: nil where gzip does not make it
+// smaller, or it is larger than gzipLargest. A file whose size or time changed is gzipped again.
+func (f *Files) gzipFile(file string, opened *os.File) ([]byte, error) {
+	info, err := opened.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > gzipLargest {
+		return nil, nil
+	}
+	f.mu.Lock()
+	if f.gzipped == nil {
+		f.gzipped = map[string]*gzipped{}
+	}
+	g := f.gzipped[file]
+	if g == nil || g.size != info.Size() || !g.mod.Equal(info.ModTime()) {
+		if g != nil && g.counted {
+			f.gzippedBytes -= len(g.body)
+		}
+		g = &gzipped{size: info.Size(), mod: info.ModTime()}
+		f.gzipped[file] = g
+	}
+	f.mu.Unlock()
+	g.once.Do(func() { g.body, g.err = gzipOf(opened, info.Size()) })
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.gzipped[file] == g {
+		switch {
+		case g.err != nil:
+			// Read again when asked for again.
+			delete(f.gzipped, file)
+		case !g.counted:
+			g.counted = true
+			f.gzippedBytes += len(g.body)
+			if f.gzippedBytes > gzipKept {
+				f.gzipped = map[string]*gzipped{file: g}
+				f.gzippedBytes = len(g.body)
+			}
+		}
+	}
+	return g.body, g.err
+}
+
+// gzipOf is what src holds (size bytes), gzipped: nil where that is not smaller.
+func gzipOf(src io.Reader, size int64) ([]byte, error) {
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	if _, err := io.Copy(z, src); err != nil {
+		return nil, err
+	}
+	if err := z.Close(); err != nil {
+		return nil, err
+	}
+	if int64(b.Len()) >= size {
+		return nil, nil
+	}
+	return b.Bytes(), nil
 }
 
 // SendFile sends a file with headers, the part a Range asks for if it asks for one. One that cannot be opened (removed
@@ -160,6 +337,11 @@ func SendFile(w http.ResponseWriter, r *http.Request, file string, headers map[s
 		return
 	}
 	defer opened.Close()
+	send(w, r, opened, headers)
+}
+
+// send sends an opened file with headers, the part a Range asks for if it asks for one.
+func send(w http.ResponseWriter, r *http.Request, opened *os.File, headers map[string]string) {
 	for k, v := range headers {
 		w.Header().Set(k, v)
 	}
