@@ -346,3 +346,28 @@ func TestTheTableInAReplyIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 		}
 	}
 }
+
+// Sending with Ctrl+Enter (4rtofl/Gasho.Epic#1035, 4rtofl/Gasho.Hub#302) is a feature on trial of the screens only:
+// the switch is a setting of each device, so it is enabled on the Beta channel for a page of gasho-web 1.99.0 or later
+// that knows it, with no gasho-daemon needed; never on Stable.
+func TestSendingWithCtrlEnterIsAFeatureOfTheScreens(t *testing.T) {
+	f, ok := beta.Defined.Find("ctrl-enter-send")
+	if !ok || f.Name != "Ctrl+Enter で送信する設定" || f.Epic != "4rtofl/Gasho.Epic#1035" || f.Status != beta.Trial ||
+		!f.Default || !reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.99.0"}) {
+		t.Fatalf("ctrl-enter-send: %+v (%v)", f, ok)
+	}
+	web := &beta.Part{Version: "1.99.0", Features: []string{"ctrl-enter-send"}}
+	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web}); !reflect.DeepEqual(got, []string{"ctrl-enter-send"}) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":            {Channel: beta.ChannelStable, Web: web},
+		"for an older page":    {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.98.5", Features: []string{"ctrl-enter-send"}}},
+		"for a page unknowing": {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.99.0", Features: []string{"prompt-tools"}}},
+		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"ctrl-enter-send": false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "ctrl-enter-send") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

@@ -80,6 +80,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.91.0", "daemon": "1.91.0" }
+    },
+    {
+      "id": "ctrl-enter-send",
+      "name": "Ctrl+Enter で送信する設定",
+      "description": "設定 › 一般 に「Ctrl+Enter で送信する」のスイッチを出します。オンにすると、入力欄で Enter は改行になり、Ctrl+Enter（macOS は ⌘+Enter）で送信します。オフ（初期値）のときは今までどおり、Enter で送信、Shift+Enter で改行です（タッチ端末では Enter で改行）。設定は端末ごとに保存し、Web と GPUI の入力欄に効きます。IME で変換中の Enter は、どちらでも送信しません。",
+      "epic": "4rtofl/Gasho.Epic#1035",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.99.0" }
     }
   ],
   "concluded": [
