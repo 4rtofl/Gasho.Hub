@@ -55,18 +55,25 @@ func sidebarIDsOf(v any, hidden bool) ([]string, string) {
 	return out, ""
 }
 
-// sidebarItemsSet is a browser's sidebarItems.set: what to answer with server.result.
-func (h *Hub) sidebarItemsSet(msg map[string]any) (map[string]any, error) {
+// sidebarItemsSet is a browser's sidebarItems.set, answered with server.result once every page was told.
+func (h *Hub) sidebarItemsSet(c *conn, rid any, msg map[string]any) error {
 	order, wrong := sidebarIDsOf(get(msg, "order"), false)
 	if wrong != "" {
-		return failed(wrong), nil
+		h.serverResult(c, rid, failed(wrong))
+		return nil
 	}
 	hidden, wrong := sidebarIDsOf(get(msg, "hidden"), true)
 	if wrong != "" {
-		return failed(wrong), nil
+		h.serverResult(c, rid, failed(wrong))
+		return nil
 	}
 	if err := sidebaritems.Set(h.ctx, sidebaritems.Items{Order: order, Hidden: hidden}); err != nil {
-		return nil, err
+		h.serverResult(c, rid, notSaved("サイドバーの項目", err))
+		return err
 	}
-	return succeeded(), h.broadcastServer()
+	if err := h.broadcastServer(); err != nil {
+		return err
+	}
+	h.serverResult(c, rid, succeeded())
+	return nil
 }

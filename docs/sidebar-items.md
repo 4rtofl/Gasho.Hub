@@ -46,6 +46,7 @@ interface ServerInfo {
 - 同じ ID が重なれば、はじめのものだけを残して 1 つにする
 - `hidden` に入れられるのは、`plugin:` で始まる ID だけ（Gasho の項目は隠せない）
 - 断ったときは、何も保存せず、`server` も送り直さない
+- hub.db に書き込めないときは、`{ ok: false, error: "サイドバーの項目を保存できませんでした（hub.db に書き込めません：<hub.db のエラー>）。" }` で答える。このときも `server` を送り直さない
 
 古い gasho-hub は、`sidebarItems.set` を読み飛ばして答えません。
 
