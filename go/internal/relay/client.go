@@ -435,6 +435,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return nil
 		}
 		if err := store.SetMeta(h.ctx, defaultAgentKey, agent); err != nil {
+			h.serverResult(c, rid, notSaved("既定のエージェント", err))
 			return err
 		}
 		if err := h.broadcastServer(); err != nil {
@@ -457,6 +458,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return err
 		}
 		if err := store.SetMeta(h.ctx, homeKindsKey, string(kept)); err != nil {
+			h.serverResult(c, rid, notSaved("ホームの通知の種類", err))
 			return err
 		}
 		if err := h.broadcastServer(); err != nil {
@@ -474,6 +476,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return nil
 		}
 		if err := store.SetMeta(h.ctx, defaultEffortKey, strOr(effort)); err != nil {
+			h.serverResult(c, rid, notSaved("既定の Effort", err))
 			return err
 		}
 		if err := h.broadcastServer(); err != nil {
@@ -498,6 +501,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			kept = ""
 		}
 		if err := store.SetMeta(h.ctx, defaultModelKey, kept); err != nil {
+			h.serverResult(c, rid, notSaved("既定のモデル", err))
 			return err
 		}
 		if err := h.broadcastServer(); err != nil {
@@ -535,6 +539,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return nil
 		}
 		if err := store.SetMeta(h.ctx, key, strOr(value)); err != nil {
+			h.serverResult(c, rid, notSaved("エージェントの既定", err))
 			return err
 		}
 		if err := h.broadcastServer(); err != nil {
@@ -566,11 +571,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		if !ok {
 			return nil
 		}
-		result, err := h.sidebarItemsSet(msg)
-		if err != nil {
-			return err
-		}
-		h.serverResult(c, rid, result)
+		return h.sidebarItemsSet(c, rid, msg)
 	case "plugin.catalog.get":
 		// Every browser hears of the catalog read again (plugin.catalog).
 		if h.src.CatalogRead != nil {

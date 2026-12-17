@@ -155,7 +155,7 @@ interface BetaInfo {
 | `features`（今あるもの） | `web`（文字列）・`beta`（文字列の配列） | 足す 2 つ。`web` は、その画面を配った gasho-web の版（`/web/config.json` の版）。`beta` は、その画面が対応する Beta 機能の ID。対応するものが無くても `beta: []` を送る。`beta` を送ると、以後その接続に `beta` を送る |
 | `beta.set` | `requestId`（1〜100 文字）・`id`・`on`（`true`・`false`・`null`） | On/Off を変える。`null` は選んだ値を忘れて既定に戻す。hub.db に残し、すべての画面と gasho-daemon に配ってから、`server.result`（`{ ok: true }`、または `{ ok: false, error }`）で答える |
 
-`beta.set` は、この gasho-hub の一覧の `features` に無い ID（判定を終えたものを含む）と、`on` が `true`・`false`・`null` でないものを断ります。古い gasho-hub は `beta.set` を読み飛ばして答えず、`features` の `web`・`beta` も読み飛ばします。
+`beta.set` は、この gasho-hub の一覧の `features` に無い ID（判定を終えたものを含む）と、`on` が `true`・`false`・`null` でないものを断ります。hub.db に書き込めないときは、`{ ok: false, error: "Beta 機能の On/Off を保存できませんでした（hub.db に書き込めません：<hub.db のエラー>）。" }` で答え、何も配りません。古い gasho-hub は `beta.set` を読み飛ばして答えず、`features` の `web`・`beta` も読み飛ばします。
 
 ### gasho-hub → 画面
 

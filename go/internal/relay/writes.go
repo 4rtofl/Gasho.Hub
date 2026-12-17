@@ -55,12 +55,7 @@ func (w *dbWrites) failed(t int64, what string, err error) (string, bool) {
 		w.failing[what] = f
 	}
 	f.at = t
-	// The database's own error, without the statement (on lines of its own) that QueryError adds: what says enough.
-	var q *db.QueryError
-	if errors.As(err, &q) {
-		err = q.Err
-	}
-	f.err = jsSlice(err.Error(), 300)
+	f.err = dbError(err)
 	w.unlogged++
 	if w.loggedAt != 0 && t-w.loggedAt < writeLogEvery.Milliseconds() {
 		return "", began
@@ -112,6 +107,22 @@ func (w *dbWrites) info() map[string]any {
 		}
 	}
 	return map[string]any{"since": since, "at": last.at, "error": last.err}
+}
+
+// dbError is the database's own error, without the statement (on lines of its own) that QueryError adds: what says
+// enough.
+func dbError(err error) string {
+	var q *db.QueryError
+	if errors.As(err, &q) {
+		err = q.Err
+	}
+	return jsSlice(err.Error(), 300)
+}
+
+// notSaved answers a browser's request whose choice hub.db could not keep: what was not kept, and the database's own
+// error (4rtofl/Gasho.Epic#450). Until then the request went unanswered, and the screen told of a time-out.
+func notSaved(what string, err error) map[string]any {
+	return failed(fmt.Sprintf("%sを保存できませんでした（hub.db に書き込めません：%s）。", what, dbError(err)))
 }
 
 // kept takes how a write the relay goes on without went (what: its table).
