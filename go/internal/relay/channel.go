@@ -35,6 +35,7 @@ func (h *Hub) setReleaseChannel(c *conn, rid any, msg map[string]any) error {
 		return err
 	}
 	if err := channel.Set(h.ctx, ch); err != nil {
+		h.serverResult(c, rid, notSaved("チャネル", err))
 		return err
 	}
 	if before != ch {

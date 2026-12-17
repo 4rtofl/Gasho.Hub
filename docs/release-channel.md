@@ -60,7 +60,7 @@ interface LatestVersions {
 
 | type | フィールド | 意味 |
 |---|---|---|
-| `server.channel.set` | `requestId`（1〜100 文字）・`channel`（`"beta"` か `"stable"`） | チャネルを変える。`server.result` で `{ ok: true }`、ほかの値は `{ ok: false, error: "チャネルの指定が正しくありません（beta か stable）。" }` |
+| `server.channel.set` | `requestId`（1〜100 文字）・`channel`（`"beta"` か `"stable"`） | チャネルを変える。`server.result` で `{ ok: true }`、ほかの値は `{ ok: false, error: "チャネルの指定が正しくありません（beta か stable）。" }`。hub.db に書き込めないときは `{ ok: false, error: "チャネルを保存できませんでした（hub.db に書き込めません：<hub.db のエラー>）。" }` で、チャネルは変わらない |
 
 古い gasho-hub は、`server.channel.set` を読み飛ばして答えません。
 

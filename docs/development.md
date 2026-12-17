@@ -41,7 +41,7 @@ npm run parity:check    # 録音と比べる（PARITY_HUB_BIN を変えれば、
 
 Go 版の変わった答えを録音に入れるときは、`COMMIT` をそのコミットに進め、録り直して、録音と一緒にコミットします（Go 版の変更は 4rtofl/Gasho.Hub#218 でまとめて追う）。CI の `parity`（`.github/workflows/parity.yml`）は、まず `COMMIT` の Go 版を、コミットした録音と比べます。そのあと同じ Go 版で録り直して、どの場面も 2 回の録音が同じになるかを確かめます。録り直したファイルは、コミットしたものとは比べません。録音は、受け取ったものと送ったものを見えた順に混ぜて残しますが、その順は走らせるたびに変わるからです。比べるときは、相手ごとに、受け取ったものと送ったものを分けて順を比べます。必須のチェックではありません。流れるのは、手で起動したときと、`tests/parity/`・`scripts/parity-go.ts`・`package.json`・`package-lock.json`・`parity.yml` を変える PR と main への push です。`go/` だけを変える PR では流しません。流しても、同じ `COMMIT` の Go 版を確かめるだけになるからです（4rtofl/Gasho.Hub#206）。比べる前にそろえるもの（時刻・ID・ポートなど）と、場面にしていない試験は、`tests/parity/differences.md` に書きます。落ちた場面が出したものは `tests/parity/.out/` に残ります。CI では artifact に上げます。
 
-性能の測定（4rtofl/Gasho.Epic#788。2 つの gasho-hub を同じ負荷で比べる。たとえば、2 つのコミットの Go 版）は `tests/perf/` にあります。突き合わせの試験と同じく `tests/parity/lib/hub.ts` で起動し、`--a` と `--b` の 2 つのバイナリを、同じマシンで a、b、a、b…と交互に 5 回ずつ測ります。2 つは同じ版の文字列で起動します（`/api/health` と snapshot に版が入るので、違うと `run.ts` は測らずに止まる）。1 回ごとに新しく起動して、次の 12 を測ります。
+性能の測定（4rtofl/Gasho.Epic#788。2 つの gasho-hub を同じ負荷で比べる。たとえば、2 つのコミットの Go 版）は `tests/perf/` にあります。突き合わせの試験と同じく `tests/parity/lib/hub.ts` で起動し、`--a` と `--b` の 2 つのバイナリを、同じマシンで a、b、a、b…と交互に 5 回ずつ測ります。2 つは同じ版の文字列で起動します（`/api/health` と snapshot に版が入るので、違うと `run.ts` は測らずに止まる）。1 回ごとに新しく起動して、次の 14 を測ります。
 
 - `startMs`：`start` から `/api/health` が答えるまで
 - `idleRssKb`：作業サーバーとブラウザーがつながり、落ち着いたときのメモリ
@@ -52,6 +52,7 @@ Go 版の変わった答えを録音に入れるときは、`COMMIT` をその�
 - `bigP50Ms`：15 MB の `transcript.page` の往復（30 回の中央値）
 - `peakRssKb`：その回のいちばん大きいメモリ
 - `cpuMs`：最初の往復から最後の 15 MB までに、Gasho サーバーが使った CPU 時間（負荷の量は決まっているので、同じ仕事に要る CPU）
+- `machinesCpuPct`・`machineKb`：作業サーバーが 58 のセッションの一覧（`tests/perf/sessions.ts`。machine を丸ごとで約 72 KB）を、1 つのセッションのトークンを変えながら毎秒 20 回・5 秒（`--machines-per-sec`・`--machines-sec` で変えられる）送り、permessage-deflate を申し出る 10 のブラウザーへ毎回 machine を丸ごと配るあいだに、Gasho サーバーが使った CPU（1 コアを使い切って 100）と、ブラウザー 1 つの接続に machine 1 つあたりに届いたバイト（KiB。縮めたところは縮めたまま）（4rtofl/Gasho.Epic#924）。ほかの負荷のブラウザーは permessage-deflate を申し出ないので、ほかの項目は圧縮で変わらない
 - `binaryKb`・`tarballKb`：バイナリと、リリースの形（`scripts/pack.ts` と同じ）の tarball の大きさ
 
 各回には、測っているあいだの load average、ほかのプロセスが使っていた CPU（コアの数）、Linux では I/O を待っていた時間の割合（PSI）と、負荷をかける側（Node）の CPU と、いちばん忙しかった thread の event loop の使い方も残します。event loop が 90 % を超えた負荷は、その数が Gasho サーバーではなく負荷をかける側の限りかもしれないので、表に出します。Linux はメモリと CPU 時間を `/proc` から、macOS は `ps` から読みます（macOS にはいちばん大きいメモリが無いので、100 ms ごとに読んだうちのいちばん大きいもの）。

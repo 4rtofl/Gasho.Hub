@@ -1423,7 +1423,13 @@ func TestWhatWorkingServersTellReachesTheBrowsers(t *testing.T) {
 // failWrites makes the writes of what the relay keeps of what passes through it fail, as on a full disk, or work again.
 func (h *hubT) failWrites(fail bool) {
 	h.t.Helper()
-	for _, table := range []string{"machines", "devices", "events", "notifications", "token_days"} {
+	h.failWritesOf(fail, "machines", "devices", "events", "notifications", "token_days")
+}
+
+// failWritesOf makes the writes of the tables fail, as on a full disk, or work again.
+func (h *hubT) failWritesOf(fail bool, tables ...string) {
+	h.t.Helper()
+	for _, table := range tables {
 		for _, op := range []string{"INSERT", "UPDATE", "DELETE"} {
 			name := "fail_" + table + "_" + strings.ToLower(op)
 			q := "DROP TRIGGER " + name
@@ -1535,6 +1541,69 @@ func TestTheRelayGoesOnWhileHubDbCannotBeWritten(t *testing.T) {
 	daemon.send(map[string]any{"type": "hook", "event": map[string]any{"sessionId": "s1", "event": "Stop", "at": 2000, "summary": "終わりました"}})
 	if s := browser.next("server")["server"].(map[string]any); s["dbWriteFailed"] != nil {
 		t.Fatalf("server: %v", s)
+	}
+}
+
+// A choice a browser asks hub.db to keep, which it cannot write, is answered with what was not kept and why, not left
+// unanswered (the screen told of a time-out; 4rtofl/Gasho.Epic#450); nothing changes, and no one is told of a change.
+func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
+	h := startBeta(t)
+	_, daemon, browser, cookie := h.registered("1.24.0")
+	browser.send(map[string]any{"type": "features", "features": []any{}, "web": "1.43.0", "beta": []any{"web-only", "both"}})
+	browser.next("beta")
+	h.failWritesOf(true, "meta", "beta_features", "sidebar_items")
+	for _, c := range []struct {
+		what string
+		msg  map[string]any
+	}{
+		{"既定のエージェント", map[string]any{"type": "defaultAgent.set", "agent": "codex"}},
+		{"既定の Effort", map[string]any{"type": "defaultEffort.set", "effort": "high"}},
+		{"既定のモデル", map[string]any{"type": "defaultModel.set", "model": "opus"}},
+		{"エージェントの既定", map[string]any{"type": "agentDefault.set", "agent": "codex", "field": "model", "value": "gpt-5.6-luna"}},
+		{"ホームの通知の種類", map[string]any{"type": "homeNotificationKinds.set", "kinds": []any{"error"}}},
+		{"チャネル", map[string]any{"type": "server.channel.set", "channel": "stable"}},
+		{"Beta 機能の On/Off", map[string]any{"type": "beta.set", "id": "both", "on": true}},
+		{"サイドバーの項目", map[string]any{"type": "sidebarItems.set", "order": []any{"devices"}, "hidden": []any{}}},
+	} {
+		rid := c.msg["type"].(string)
+		c.msg["requestId"] = rid
+		browser.send(c.msg)
+		r := browser.next("server.result", "server", "beta")
+		if r["type"] != "server.result" || r["requestId"] != rid {
+			t.Fatalf("%s: %v", rid, r)
+		}
+		// The database's own error, as the trigger raises it: on a full disk, "database or disk is full (13)".
+		got := r["result"].(map[string]any)
+		e, _ := got["error"].(string)
+		if got["ok"] != false || !strings.HasPrefix(e, c.what+"を保存できませんでした（hub.db に書き込めません：") ||
+			!strings.HasSuffix(e, "database or disk is full (1811)）。") {
+			t.Fatalf("%s: %v", rid, got)
+		}
+	}
+	browser.notSent("server")
+	browser.notSent("beta")
+
+	// Nothing was kept: a browser that connects is told the defaults.
+	s := h.browserOfSnapshot(cookie)["server"].(map[string]any)
+	if s["defaultAgent"] != "claude" || s["defaultEffort"] != nil || s["defaultModel"] != nil || asJSON(s["agentDefaults"]) != "{}" ||
+		s["releaseChannel"] != "beta" || s["sidebarItems"] != nil {
+		t.Fatalf("kept: %v", s)
+	}
+	if got := s["homeNotificationKinds"]; !slices.Equal(got.([]any), []any{"done", "permission", "idle", "error"}) {
+		t.Fatalf("kinds: %v", got)
+	}
+
+	// Once hub.db is written again, the same choice is kept; and it is the first the gasho-daemon is told of.
+	h.failWritesOf(false, "meta", "beta_features", "sidebar_items")
+	browser.send(map[string]any{"type": "defaultEffort.set", "requestId": "again", "effort": "high"})
+	if s := browser.next("server")["server"].(map[string]any); s["defaultEffort"] != "high" {
+		t.Fatalf("server: %v", s)
+	}
+	if r := browser.next("server.result"); r["requestId"] != "again" || r["result"].(map[string]any)["ok"] != true {
+		t.Fatalf("again: %v", r)
+	}
+	if d := daemon.next("launch.defaults", "agent.defaults", "beta", "release.channel"); d["type"] != "launch.defaults" || d["effort"] != "high" || d["model"] != nil {
+		t.Fatalf("daemon: %v", d)
 	}
 }
 

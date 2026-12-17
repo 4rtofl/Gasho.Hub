@@ -6,7 +6,8 @@
 // (4rtofl/Gasho.Epic#788: two builds of the Laravel Go gasho-hub, say). Each is started as the parity tests start one
 // (tests/parity/lib/hub.ts): a temporary folder, a free port of the loopback, the same environment.
 //
-//   node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label a] [--b-label b] [--runs 5] [--out <file>]
+//   node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label a] [--b-label b] [--runs 5]
+//                          [--machines-per-sec 20] [--machines-sec 5] [--out <file>]
 //
 // The two must say the same version (`version`): /api/health and the snapshot carry it, so that a longer one would be
 // more to send. They are measured a, b, a, b, … (--runs times each), so that what changes on the machine meanwhile (its
@@ -26,6 +27,13 @@
 // - peakRssKb     its largest memory over the run, which the 15 MB pages raise (30 of them: with 10, when the garbage
 //                 collector ran moved it by 20 % from run to run)
 // - cpuMs         the CPU time it spent (user and system, every thread) from the first round trip to the last 15 MB page
+// - machinesCpuPct the working server's list of 58 sessions (sessions.ts: the whole machine is about 72 KB) sent again
+//   machineKb      20 times a second for 5 s (--machines-per-sec, --machines-sec), a session's tokens changed each
+//                  time, as a gasho-daemon sends it while Claude works, to 10 more browsers that offer permessage-deflate as a browser does, each sent the whole
+//                  machine every time: the share of a CPU core it spent meanwhile (100 is one core all the time), and the
+//                  KiB that came over the connection of one of them for each machine (4rtofl/Gasho.Epic#924). The other
+//                  browsers of the load do not offer permessage-deflate, so that what they measure is not changed by a
+//                  Gasho server that compresses
 //
 // and, once for each gasho-hub, its size (binaryKb) and that of the tarball a release would have of it (tarballKb, as
 // scripts/pack.ts packs it). The amounts of the load are fixed, so cpuMs is the CPU each needs for the same work.
@@ -52,8 +60,9 @@ import { BINARY } from "../../scripts/native.ts";
 import { Hub } from "../parity/lib/hub.ts";
 import { Scene } from "../parity/lib/scenario.ts";
 import { compare, format, MEASURES, median, medians, percentile, type Driver, type Measures, type Phase, type Result, type Run, type Side } from "./compare.ts";
-import { Client, countEvents, page, sleep } from "./client.ts";
+import { Client, countEvents, countOf, page, sleep } from "./client.ts";
 import { ioStallUs, machineBusyMs, Proc, SUPPORTED } from "./proc.ts";
+import { sessions } from "./sessions.ts";
 import type { Job } from "./worker.ts";
 
 const RTT_WARM = 300;
@@ -66,6 +75,9 @@ const API_COUNT = 5000;
 const API_AT_ONCE = 10;
 const BIG_COUNT = 30;
 const BIG_BYTES = 15 * 1024 * 1024;
+const MACHINE_PAGES = 10;
+/** How often the working server sends its list in machines, and for how long: --machines-per-sec, --machines-sec. */
+const machineLoad = { perSec: 20, seconds: 5 };
 /** The worker threads the browsers of the events and the requests of the API are split over (worker.ts). */
 const THREADS = 2;
 
@@ -208,6 +220,45 @@ async function api(hub: Hub, cookie: string, threads: number[]): Promise<number>
   }
 }
 
+/**
+ * The working server's list of sessions, machineLoad.perSec a second for machineLoad.seconds, to MACHINE_PAGES browsers that offer
+ * permessage-deflate, until each has had the whole machine every time: the share of a CPU core the Gasho server spent
+ * meanwhile, and the KiB of one browser's connection for each machine.
+ */
+async function machines(hub: Hub, cookie: string, daemon: Client, proc: Proc): Promise<Pick<Measures, "machinesCpuPct" | "machineKb">> {
+  // The list the browsers connect to, so that each machine they are sent is one session's tokens away from the last.
+  daemon.send({ type: "sessions", sessions: sessions() });
+  await sleep(500);
+  const pages = await Promise.all(Array.from({ length: MACHINE_PAGES }, () => page(hub.wsUrl, cookie, { compress: true })));
+  const count = machineLoad.perSec * machineLoad.seconds;
+  try {
+    const all = Promise.all(pages.map((c) => countOf(c, "machine", count)));
+    const first = pages[0] as Client;
+    const read = first.bytesRead();
+    const t = performance.now();
+    const cpu = proc.cpuMs();
+    let sent = 0;
+    const timer = setInterval(() => {
+      if (sent < count) daemon.send({ type: "sessions", sessions: sessions(++sent) });
+    }, 1000 / machineLoad.perSec);
+    let late: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        all,
+        new Promise<never>(
+          (_, reject) => (late = setTimeout(() => reject(new Error(`not every browser had ${count} machines in ${machineLoad.seconds + 60} s`)), (machineLoad.seconds + 60) * 1000)),
+        ),
+      ]);
+    } finally {
+      clearInterval(timer);
+      clearTimeout(late);
+    }
+    return { machinesCpuPct: ((proc.cpuMs() - cpu) / (performance.now() - t)) * 100, machineKb: (first.bytesRead() - read) / count / 1024 };
+  } finally {
+    await Promise.all(pages.map((c) => c.end()));
+  }
+}
+
 const cpuOf = (u: NodeJS.CpuUsage) => (u.user + u.system) / 1000;
 
 /** One run of the gasho-hub at `bin`; `sizes` are its own, measured once. */
@@ -269,6 +320,10 @@ async function measure(bin: string, sizes: Pick<Measures, "binaryKb" | "tarballK
     const cpuMs = proc.cpuMs() - cpu0;
     const others = machineBusyMs() - busy0 - cpuMs - cpuOf(process.cpuUsage(node0));
     const io1 = ioStallUs();
+    const t1 = performance.now();
+    const peakRssKb = proc.peakKb();
+    // Last, as it makes the list of the working server, and so every snapshot, as large as a real one.
+    const machine = await part("machines", () => machines(hub, b.cookie, daemon, proc as Proc));
     return {
       measures: {
         startMs,
@@ -277,15 +332,16 @@ async function measure(bin: string, sizes: Pick<Measures, "binaryKb" | "tarballK
         rttP99Ms: percentile(rtt, 99),
         eventsPerSec,
         bigP50Ms: median(bigTook),
-        peakRssKb: proc.peakKb(),
+        peakRssKb,
         cpuMs,
         connectP99Ms: percentile(connect, 99),
         apiReqPerSec,
+        ...machine,
         ...sizes,
       },
       loadavg,
-      otherCores: Math.max(0, others / (performance.now() - t0)),
-      ioWait: io0 === undefined || io1 === undefined ? undefined : (io1 - io0) / ((performance.now() - began) * 1000),
+      otherCores: Math.max(0, others / (t1 - t0)),
+      ioWait: io0 === undefined || io1 === undefined ? undefined : (io1 - io0) / ((t1 - began) * 1000),
       driver,
     };
   } finally {
@@ -328,7 +384,7 @@ function line(label: string, i: number, count: number, r: Run): string {
 }
 
 if (import.meta.main) {
-  const usage = "usage: node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label <name>] [--b-label <name>] [--runs 5] [--out <file>]";
+  const usage = "usage: node tests/perf/run.ts --a <gasho-hub> --b <gasho-hub> [--a-label <name>] [--b-label <name>] [--runs 5] [--machines-per-sec 20] [--machines-sec 5] [--out <file>]";
   const { values } = parseArgs({
     options: {
       a: { type: "string" },
@@ -336,11 +392,16 @@ if (import.meta.main) {
       "a-label": { type: "string", default: "a" },
       "b-label": { type: "string", default: "b" },
       runs: { type: "string", default: "5" },
+      "machines-per-sec": { type: "string", default: "20" },
+      "machines-sec": { type: "string", default: "5" },
       out: { type: "string" },
     },
   });
   const count = Number(values.runs);
-  if (!values.a || !values.b || !Number.isInteger(count) || count < 1) {
+  machineLoad.perSec = Number(values["machines-per-sec"]);
+  machineLoad.seconds = Number(values["machines-sec"]);
+  const positive = (n: number) => Number.isInteger(n) && n >= 1;
+  if (!values.a || !values.b || !positive(count) || !positive(machineLoad.perSec) || !positive(machineLoad.seconds)) {
     console.error(usage);
     process.exit(2);
   }

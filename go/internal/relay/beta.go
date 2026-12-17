@@ -154,6 +154,7 @@ func (h *Hub) betaSet(c *conn, msg map[string]any) error {
 		return nil
 	}
 	if err := beta.Choose(h.ctx, id, on); err != nil {
+		h.serverResult(c, rid, notSaved("Beta 機能の On/Off", err))
 		return err
 	}
 	if on == nil {
