@@ -24,6 +24,8 @@ export const MEASURES = [
   "cpuMs",
   "connectP99Ms",
   "apiReqPerSec",
+  "machinesCpuPct",
+  "machineKb",
   "binaryKb",
   "tarballKb",
 ] as const;
@@ -33,7 +35,7 @@ export type Measures = Record<Measure, number>;
 export const HIGHER_IS_BETTER: ReadonlySet<Measure> = new Set(["eventsPerSec", "apiReqPerSec"]);
 
 /** The parts of a run's load, in their order, and the measures each gives. */
-export const PHASES = ["rtt", "events", "connect", "api", "big"] as const;
+export const PHASES = ["rtt", "events", "connect", "api", "big", "machines"] as const;
 export type Phase = (typeof PHASES)[number];
 export const PHASE_MEASURES: Record<Phase, Measure[]> = {
   rtt: ["rttP50Ms", "rttP99Ms"],
@@ -41,6 +43,7 @@ export const PHASE_MEASURES: Record<Phase, Measure[]> = {
   connect: ["connectP99Ms"],
   api: ["apiReqPerSec"],
   big: ["bigP50Ms"],
+  machines: ["machinesCpuPct", "machineKb"],
 };
 
 /** How the measuring side (the Node process of run.ts) spent a part of the load. */
@@ -108,9 +111,9 @@ export function beyond(measure: Measure, a: number[], b: number[]): "a" | "b" | 
   return undefined;
 }
 
-/** A measure's number as the table shows it: delays to the 100th of a ms, the others whole. */
+/** A measure's number as the table shows it: delays to the 100th of a ms, shares of a core to the 10th, the others whole. */
 export function format(measure: Measure, n: number): string {
-  return n.toFixed(measure.endsWith("Ms") && measure !== "cpuMs" ? 2 : 0);
+  return n.toFixed(measure.endsWith("Ms") && measure !== "cpuMs" ? 2 : measure.endsWith("Pct") ? 1 : 0);
 }
 
 const range = (xs: number[], f: (n: number) => string) => `${f(Math.min(...xs))}–${f(Math.max(...xs))}`;
