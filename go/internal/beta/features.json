@@ -80,6 +80,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.91.0", "daemon": "1.91.0" }
+    },
+    {
+      "id": "scheduled-messages",
+      "name": "メッセージの予約",
+      "description": "セッションの入力欄の「＋」に「メッセージを予約」を出します。日付と 15 分刻みの時刻を選んで送ると、そのメッセージは今は送られず、選んだ日時に gasho-daemon がセッションへ送ります。最初は、使用量の上限がリセットされる時刻が選ばれています。画面を閉じていても送られ、待つあいだに AI は使いません。gasho-daemon が止まっていたあいだに時刻を過ぎた予約と、時刻に送り先のセッションが無かった予約は、送らずに「失敗」として理由を出します。",
+      "epic": "4rtofl/Gasho.Epic#849",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.99.0", "daemon": "1.99.0" }
     }
   ],
   "concluded": [
