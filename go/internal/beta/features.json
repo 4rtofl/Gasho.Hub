@@ -89,6 +89,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.93.0" }
+    },
+    {
+      "id": "plugin-session-run",
+      "name": "プラグインがセッションの環境でエージェントを動かす",
+      "description": "プラグインが、セッションと同じアカウント・接続先の環境で、そのセッションのエージェント（Claude Code・Codex・Antigravity）を 1 回だけ動かせるようにします。KAIMAMI の「覗く」は、これで home 以外のアカウントや API 接続のセッションでも、そのセッションの環境でフォークを動かします。API キーなどの環境は gasho-daemon の中に置き、プラグインには見せません。Off のときは、今までどおりプラグインはセッションの環境でエージェントを動かせません。",
+      "epic": "4rtofl/Gasho.Epic#1043",
+      "status": "trial",
+      "default": true,
+      "requires": { "daemon": "1.101.0" }
     }
   ],
   "concluded": [

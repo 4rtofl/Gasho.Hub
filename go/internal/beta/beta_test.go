@@ -347,6 +347,41 @@ func TestTheTableInAReplyIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 	}
 }
 
+// Running an agent in the environment of a session from a plugin (4rtofl/Gasho.Epic#1043, 4rtofl/Gasho.Hub#304) is a
+// feature on trial of gasho-daemon only: gasho-daemon gives plugins ctx.session.run, and no screen says the id. It is
+// enabled on the Beta channel when every gasho-daemon is 1.101.0 or later and knows it, whatever the page; never on
+// Stable.
+func TestRunningAnAgentInTheEnvironmentOfASessionIsAFeatureOfGashoDaemon(t *testing.T) {
+	f, ok := beta.Defined.Find("plugin-session-run")
+	if !ok || f.Name != "プラグインがセッションの環境でエージェントを動かす" || f.Epic != "4rtofl/Gasho.Epic#1043" ||
+		f.Status != beta.Trial || !f.Default || !reflect.DeepEqual(f.Requires, map[string]string{beta.Daemon: "1.101.0"}) {
+		t.Fatalf("plugin-session-run: %+v (%v)", f, ok)
+	}
+	daemon := func(version string, ids ...string) []beta.DaemonPart {
+		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
+	}
+	page := &beta.Part{Version: "1.100.0", Features: []string{}}
+	for name, s := range map[string]beta.Situation{
+		"with no page":            {Channel: beta.ChannelBeta, Daemons: daemon("1.101.0", "plugin-session-run")},
+		"for a page unknowing it": {Channel: beta.ChannelBeta, Web: page, Daemons: daemon("1.101.0", "plugin-session-run")},
+	} {
+		if got := beta.Defined.Enabled(s); !slices.Contains(got, "plugin-session-run") {
+			t.Errorf("on Beta %s: %v", name, got)
+		}
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":                {Channel: beta.ChannelStable, Daemons: daemon("1.101.0", "plugin-session-run")},
+		"with an older daemon":     {Channel: beta.ChannelBeta, Daemons: daemon("1.100.0", "plugin-session-run")},
+		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Daemons: daemon("1.101.0")},
+		"with no daemon connected": {Channel: beta.ChannelBeta, Web: page},
+		"when Off":                 {Channel: beta.ChannelBeta, Daemons: daemon("1.101.0", "plugin-session-run"), Choices: map[string]bool{"plugin-session-run": false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "plugin-session-run") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 // The bubble from the tab of a session waiting for an answer (4rtofl/Gasho.Epic#958, 4rtofl/Gasho.Hub#286) is a feature
 // on trial of the screen only: it reads the state of the sessions the screen is already told, so it is enabled on the
 // Beta channel for a page of gasho-web 1.93.0 or later that knows it; never on Stable.
