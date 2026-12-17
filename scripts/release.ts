@@ -74,6 +74,7 @@ export const SOURCES = [
   "go/internal",
   "scripts/pack.ts",
   "scripts/native.ts",
+  "scripts/sign.ts",
   "scripts/install.sh",
 ];
 
