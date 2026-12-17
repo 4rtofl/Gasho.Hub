@@ -76,21 +76,22 @@ export function appleSigning(env: NodeJS.ProcessEnv = process.env): { keys: Appl
   };
 }
 
-export type Signing = { mode: "developer-id"; keys: AppleKeys } | { mode: "trial" } | { mode: "ad-hoc"; warning?: string };
+export type Signing = { kind: "developer-id"; keys: AppleKeys } | { kind: "trial" } | { kind: "ad-hoc"; warning?: string };
 
 /** How darwin's build is signed (GASHO_SIGNING, above). */
-export function signing(env: NodeJS.ProcessEnv = process.env): Signing {
+export function signingOf(env: NodeJS.ProcessEnv = process.env): Signing {
   const mode = env.GASHO_SIGNING ?? "";
-  if (mode === "trial") return { mode: "trial" };
-  if (mode === "ad-hoc") return { mode: "ad-hoc" };
+  if (mode === "trial") return { kind: "trial" };
+  if (mode === "ad-hoc") return { kind: "ad-hoc" };
   if (mode !== "") throw new Error(`GASHO_SIGNING is ${mode}: it is trial, ad-hoc or not set`);
   const apple = appleSigning(env);
-  if ("keys" in apple) return { mode: "developer-id", keys: apple.keys };
-  const programs = Object.keys(SIGNED).join(", ");
-  return {
-    mode: "ad-hoc",
-    warning: `::warning title=${programs} is not signed with Developer ID::${apple.missing.join(", ")} ${apple.missing.length === 1 ? "is" : "are"} not set, so ${programs} is left signed ad hoc and not notarized: Gatekeeper stops it when downloaded by a browser (README.md「署名」).`,
-  };
+  return "keys" in apple ? { kind: "developer-id", keys: apple.keys } : { kind: "ad-hoc", warning: unsignedWarning(apple.missing) };
+}
+
+/** The warning of a release left signed ad hoc (a workflow command: GitHub Actions shows it on the run). It names the
+ * secrets missing, never a value. */
+export function unsignedWarning(missing: string[]): string {
+  return `::warning title=gasho-hub is not signed with Developer ID::The Actions secrets ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not set, so darwin-arm64's gasho-hub is released signed ad hoc and not notarized: Gatekeeper stops it when a browser downloaded it (README.md, 署名).`;
 }
 
 /** The designated requirement of a program signed with Developer ID by team, with the identifier. */
@@ -116,11 +117,11 @@ export function trialProblem(requirement: string | undefined, identifier: string
 
 /** What is wrong with a signature as `codesign -dv --verbose=4` says it (its stderr): the hardened runtime for both; and
  * for Developer ID, its certificate, team and Apple's timestamp. */
-export function detailsProblems(details: string, mode: "trial" | "developer-id", team?: string): string[] {
+export function signatureProblems(details: string, developerId: boolean, team?: string): string[] {
   const problems: string[] = [];
   const flags = /^CodeDirectory .*\bflags=(0x[0-9a-f]+)\(([^)]*)\)/m.exec(details);
   if (!flags || (Number.parseInt(flags[1], 16) & 0x10000) === 0) problems.push(`it has no hardened runtime (flags=${flags ? `${flags[1]}(${flags[2]})` : "?"}, not 0x10000(runtime))`);
-  if (mode === "developer-id") {
+  if (developerId) {
     if (!/^Authority=Developer ID Application: /m.test(details)) problems.push("it is not signed by a Developer ID Application certificate (no Authority=Developer ID Application: …)");
     if (!/^Timestamp=/m.test(details)) problems.push("it has no timestamp of Apple's (no Timestamp=…)");
     const said = /^TeamIdentifier=(.*)$/m.exec(details)?.[1];
@@ -147,17 +148,29 @@ export function details(file: string): string {
 export function signedProblems(file: string, identifier: string, mode: "trial" | "developer-id", opts: { team?: string; hash?: string } = {}): string[] {
   const requirement = designated(file);
   const problem = mode === "developer-id" ? developerIdProblem(requirement, identifier, opts.team ?? "") : trialProblem(requirement, identifier, opts.hash);
-  return [...(problem ? [problem] : []), ...detailsProblems(details(file), mode, opts.team)];
+  return [...(problem ? [problem] : []), ...signatureProblems(details(file), mode === "developer-id", opts.team)];
 }
 
 /** codesign's arguments to sign file: the hardened runtime, the identifier, and Apple's timestamp or none. */
-export function codesignArgs(o: { file: string; identifier: string; hash: string; keychain: string; timestamp: boolean }): string[] {
-  return ["--force", "--options", "runtime", o.timestamp ? "--timestamp" : "--timestamp=none", "--identifier", o.identifier, "--keychain", o.keychain, "--sign", o.hash, o.file];
+export function codesignArgs(file: string, identifier: string, hash: string, keychain: string, timestamp: boolean): string[] {
+  return ["--force", "--options", "runtime", timestamp ? "--timestamp" : "--timestamp=none", "--identifier", identifier, "--keychain", keychain, "--sign", hash, file];
 }
 
-/** xcrun's arguments for notarytool's command (submit <zip> …, log <id>), with the API key in keyFile. */
-export function notarytoolArgs(keyFile: string, keys: Pick<AppleKeys, "notaryKeyId" | "notaryIssuer">, ...command: string[]): string[] {
-  return ["notarytool", ...command, "--key", keyFile, "--key-id", keys.notaryKeyId, "--issuer", keys.notaryIssuer];
+/** The App Store Connect API key notarytool signs in with: the .p8's file, its ID and its issuer's. */
+export interface NotaryAuth {
+  key: string;
+  keyId: string;
+  issuer: string;
+}
+
+/** How long notarytool waits for Apple's answer. */
+const NOTARY_TIMEOUT = "30m";
+
+/** xcrun's arguments for notarytool: submit the zip `what` and wait for the answer, or the log of the submission `what`. */
+export function notarytoolArgs(command: "submit" | "log", what: string, auth: NotaryAuth): string[] {
+  const keys = ["--key", auth.key, "--key-id", auth.keyId, "--issuer", auth.issuer];
+  if (command === "log") return ["notarytool", "log", what, ...keys];
+  return ["notarytool", "submit", what, ...keys, "--wait", "--timeout", NOTARY_TIMEOUT, "--output-format", "json"];
 }
 
 /** The submission's ID and status, from what `notarytool submit --output-format json` printed. */
@@ -205,19 +218,19 @@ function trialKey(dir: string): SigningKey {
  * made here), in a keychain of its own that is removed afterwards, and checks each signature (signedProblems). Throws
  * on any failure.
  */
-export function sign(dir: string, how: { mode: "developer-id"; keys: AppleKeys } | { mode: "trial" }): void {
+export function sign(dir: string, how: { kind: "developer-id"; keys: AppleKeys } | { kind: "trial" }): void {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-signing-"));
   const keychain = path.join(tmp, "signing.keychain-db");
   const pass = crypto.randomBytes(16).toString("hex");
   try {
-    const key = how.mode === "developer-id" ? how.keys : trialKey(tmp);
+    const key = how.kind === "developer-id" ? how.keys : trialKey(tmp);
     fs.writeFileSync(path.join(tmp, "signing.p12"), key.p12, { mode: 0o600 });
     security("create-keychain", "-p", pass, keychain);
     security("set-keychain-settings", keychain);
     security("unlock-keychain", "-p", pass, keychain);
     security("import", path.join(tmp, "signing.p12"), "-k", keychain, "-P", key.password, "-T", "/usr/bin/codesign");
     fs.rmSync(path.join(tmp, "signing.p12"));
-    if (how.mode === "developer-id") {
+    if (how.kind === "developer-id") {
       // Without it, a Mac that lacks it puts no chain into the signature. A runner has it: go on without it.
       const ca = path.join(tmp, "DeveloperIDG2CA.cer");
       if (spawnSync("curl", ["-fsS", "-o", ca, DEVELOPER_ID_CA], { stdio: "inherit" }).status === 0) {
@@ -229,8 +242,8 @@ export function sign(dir: string, how: { mode: "developer-id"; keys: AppleKeys }
     // codesign may use the key without asking.
     security("set-key-partition-list", "-S", "apple-tool:,apple:,codesign:", "-s", "-k", pass, keychain);
     const identities = [...security("find-identity", "-p", "codesigning", keychain).matchAll(/^\s*\d+\) ([0-9A-F]{40}) "([^"]*)"/gm)];
-    const identity = how.mode === "developer-id" ? identities.find((m) => m[2].startsWith("Developer ID Application: ")) : identities[0];
-    if (!identity) throw new Error(how.mode === "developer-id" ? "APPLE_DEVELOPER_ID_P12 has no Developer ID Application certificate with its key" : "the trial's .p12 has no certificate for code signing with its key");
+    const identity = how.kind === "developer-id" ? identities.find((m) => m[2].startsWith("Developer ID Application: ")) : identities[0];
+    if (!identity) throw new Error(how.kind === "developer-id" ? "APPLE_DEVELOPER_ID_P12 has no Developer ID Application certificate with its key" : "the trial's .p12 has no certificate for code signing with its key");
     const hash = identity[1];
     // codesign finds a certificate macOS does not trust only in a keychain of the search list (--keychain alone: "no
     // identity found"); the list is put back whatever happens. Meanwhile a signal does not end this process before
@@ -241,7 +254,7 @@ export function sign(dir: string, how: { mode: "developer-id"; keys: AppleKeys }
     try {
       security("list-keychains", "-d", "user", "-s", keychain, ...saved);
       for (const [name, identifier] of Object.entries(SIGNED)) {
-        execFileSync("codesign", codesignArgs({ file: path.join(dir, name), identifier, hash, keychain, timestamp: how.mode === "developer-id" }), { stdio: "inherit" });
+        execFileSync("codesign", codesignArgs(path.join(dir, name), identifier, hash, keychain, how.kind === "developer-id"), { stdio: "inherit" });
       }
     } finally {
       security("list-keychains", "-d", "user", "-s", ...saved);
@@ -250,9 +263,9 @@ export function sign(dir: string, how: { mode: "developer-id"; keys: AppleKeys }
     for (const [name, identifier] of Object.entries(SIGNED)) {
       const file = path.join(dir, name);
       execFileSync("codesign", ["--verify", "--strict", "--verbose=2", file], { stdio: "inherit" });
-      const problems = signedProblems(file, identifier, how.mode, how.mode === "developer-id" ? { team: how.keys.team } : { hash });
+      const problems = signedProblems(file, identifier, how.kind, how.kind === "developer-id" ? { team: how.keys.team } : { hash });
       if (problems.length > 0) throw new Error(`${file} was signed, but ${problems.join("; ")}`);
-      console.log(`signed ${path.relative(process.cwd(), file)} (${how.mode}): ${designated(file)}`);
+      console.log(`signed ${path.relative(process.cwd(), file)} (${how.kind}): ${designated(file)}`);
     }
   } finally {
     try {
@@ -270,6 +283,7 @@ export function notarize(dir: string, keys: AppleKeys): void {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-notary-"));
   try {
     const keyFile = path.join(tmp, "AuthKey.p8");
+    const auth = { key: keyFile, keyId: keys.notaryKeyId, issuer: keys.notaryIssuer };
     fs.writeFileSync(keyFile, keys.notaryKey.endsWith("\n") ? keys.notaryKey : `${keys.notaryKey}\n`, { mode: 0o600 });
     const programs = path.join(tmp, "programs");
     fs.mkdirSync(programs);
@@ -277,11 +291,11 @@ export function notarize(dir: string, keys: AppleKeys): void {
     const zip = path.join(tmp, "notarize.zip");
     execFileSync("ditto", ["-c", "-k", "--keepParent", programs, zip], { stdio: "inherit" });
     console.log(`sign.ts: submitting ${Object.keys(SIGNED).join(", ")} to Apple's notary service (this takes some minutes)`);
-    const r = spawnSync("xcrun", notarytoolArgs(keyFile, keys, "submit", zip, "--wait", "--timeout", "30m", "--output-format", "json"), { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+    const r = spawnSync("xcrun", notarytoolArgs("submit", zip, auth), { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
     const result = notaryResult(r.stdout ?? "");
     if (result.status !== "Accepted") {
       console.error(r.stdout);
-      if (result.id) spawnSync("xcrun", notarytoolArgs(keyFile, keys, "log", result.id), { stdio: ["ignore", "inherit", "inherit"] });
+      if (result.id) spawnSync("xcrun", notarytoolArgs("log", result.id, auth), { stdio: ["ignore", "inherit", "inherit"] });
       throw new Error(`Apple did not notarize ${Object.keys(SIGNED).join(", ")}: ${result.status}${result.id ? ` (${result.id})` : ""}`);
     }
     console.log(`notarized ${Object.keys(SIGNED).join(", ")}: ${result.id}`);
@@ -292,19 +306,19 @@ export function notarize(dir: string, keys: AppleKeys): void {
 
 /** Signs darwin's build in dir as GASHO_SIGNING says (above). On another machine than a Mac it is left as Go's linker
  * signed it, unless Developer ID's keys are given (a release needs a Mac). */
-export function signBuild(dir: string, env: NodeJS.ProcessEnv = process.env): void {
-  const how = signing(env);
-  if (how.mode === "ad-hoc") {
+export function signRelease(dir: string, env: NodeJS.ProcessEnv = process.env): void {
+  const how = signingOf(env);
+  if (how.kind === "ad-hoc") {
     if (how.warning) console.log(how.warning);
     return;
   }
   if (process.platform !== "darwin") {
-    if (how.mode === "developer-id") throw new Error("gasho-hub is signed with Developer ID on a Mac only (codesign, notarytool)");
+    if (how.kind === "developer-id") throw new Error("gasho-hub is signed with Developer ID on a Mac only (codesign, notarytool)");
     console.log("sign.ts: gasho-hub is left signed ad hoc: codesign is macOS's");
     return;
   }
   sign(dir, how);
-  if (how.mode === "developer-id") notarize(dir, how.keys);
+  if (how.kind === "developer-id") notarize(dir, how.keys);
   else console.log("sign.ts: a trial: signed with a certificate made for this run, and not notarized");
 }
 
@@ -314,5 +328,5 @@ if (import.meta.main) {
     console.error("usage: node scripts/sign.ts <dir>");
     process.exit(2);
   }
-  signBuild(path.resolve(args[0]));
+  signRelease(path.resolve(args[0]));
 }

@@ -16,7 +16,7 @@ import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { signBuild } from "./sign.ts";
+import { signRelease } from "./sign.ts";
 import { hubVersion } from "./version.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "..");
@@ -67,7 +67,7 @@ export function build(platform: string, root = ROOT): void {
   });
   fs.chmodSync(path.join(dir, BINARY), 0o755);
   // Signed before it is run: what is checked is what is released (with the hardened runtime).
-  if (target[0] === "darwin") signBuild(dir);
+  if (target[0] === "darwin") signRelease(dir);
   // What it says is the version of its source.
   if (platform === `${process.platform}-${process.arch}`) {
     const said = execFileSync(path.join(dir, BINARY), ["version"], { encoding: "utf8" }).trim();

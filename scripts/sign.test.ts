@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { APPLE_SECRETS, appleSigning, codesignArgs, designated, detailsProblems, developerIdProblem, developerIdRequirement, IDENTIFIER, notarytoolArgs, notaryResult, SIGNED, signBuild, signedProblems, signing, trialProblem } from "./sign.ts";
+import { APPLE_SECRETS, appleSigning, codesignArgs, designated, signatureProblems, developerIdProblem, developerIdRequirement, IDENTIFIER, notarytoolArgs, notaryResult, SIGNED, signRelease, signedProblems, signingOf, trialProblem, unsignedWarning } from "./sign.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const TEAM = "ABCDE12345";
@@ -43,19 +43,20 @@ test("Developer ID's keys are read when all six are set, and the missing ones ar
 });
 
 test("without every secret, gasho-hub is left ad hoc with a warning that names the missing ones and no value", () => {
-  assert.equal(signing(ALL).mode, "developer-id");
-  const none = signing({});
-  assert.equal(none.mode, "ad-hoc");
-  assert.match((none as { warning: string }).warning, /^::warning title=gasho-hub is not signed with Developer ID::APPLE_DEVELOPER_ID_P12, .*APPLE_NOTARY_ISSUER_ID are not set, so gasho-hub is left signed ad hoc and not notarized/);
-  const some = signing({ ...ALL, APPLE_NOTARY_KEY_ID: "" });
-  assert.equal(some.mode, "ad-hoc");
+  assert.equal(signingOf(ALL).kind, "developer-id");
+  const none = signingOf({});
+  assert.equal(none.kind, "ad-hoc");
+  assert.match((none as { warning: string }).warning, /^::warning title=gasho-hub is not signed with Developer ID::The Actions secrets APPLE_DEVELOPER_ID_P12, .*APPLE_NOTARY_ISSUER_ID are not set, so darwin-arm64's gasho-hub is released signed ad hoc and not notarized/);
+  const some = signingOf({ ...ALL, APPLE_NOTARY_KEY_ID: "" });
+  assert.equal(some.kind, "ad-hoc");
   const warning = (some as { warning: string }).warning;
-  assert.match(warning, /::APPLE_NOTARY_KEY_ID is not set,/);
+  assert.equal(warning, unsignedWarning(["APPLE_NOTARY_KEY_ID"]));
+  assert.match(warning, /secrets APPLE_NOTARY_KEY_ID is not set,/);
   for (const [name, value] of Object.entries(ALL)) assert.ok(!warning.includes(value.trim()), `the warning has no value of ${name}`);
   // CI's: a trial whatever the secrets, or nothing and no warning.
-  assert.deepEqual(signing({ ...ALL, GASHO_SIGNING: "trial" }), { mode: "trial" });
-  assert.deepEqual(signing({ GASHO_SIGNING: "ad-hoc" }), { mode: "ad-hoc" });
-  assert.throws(() => signing({ GASHO_SIGNING: "developer-id" }), /GASHO_SIGNING is developer-id/);
+  assert.deepEqual(signingOf({ ...ALL, GASHO_SIGNING: "trial" }), { kind: "trial" });
+  assert.deepEqual(signingOf({ GASHO_SIGNING: "ad-hoc" }), { kind: "ad-hoc" });
+  assert.throws(() => signingOf({ GASHO_SIGNING: "developer-id" }), /GASHO_SIGNING is developer-id/);
 });
 
 test("left ad hoc, the build is not touched, and the warning goes out", () => {
@@ -66,8 +67,8 @@ test("left ad hoc, the build is not touched, and the warning goes out", () => {
   const log = console.log;
   console.log = (...a: unknown[]) => void logged.push(a.join(" "));
   try {
-    signBuild(dir, {});
-    signBuild(dir, { GASHO_SIGNING: "ad-hoc" });
+    signRelease(dir, {});
+    signRelease(dir, { GASHO_SIGNING: "ad-hoc" });
   } finally {
     console.log = log;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -77,7 +78,7 @@ test("left ad hoc, the build is not touched, and the warning goes out", () => {
 });
 
 test("on another machine than a Mac, Developer ID's keys stop the build", { skip: process.platform === "darwin" }, () => {
-  assert.throws(() => signBuild(os.tmpdir(), ALL), /on a Mac only/);
+  assert.throws(() => signRelease(os.tmpdir(), ALL), /on a Mac only/);
 });
 
 test("the designated requirement of Developer ID is the identifier and the team's, whatever the certificate", () => {
@@ -120,46 +121,30 @@ test("codesign -dv says the hardened runtime, Developer ID's certificate, the te
     `TeamIdentifier=${TEAM}`,
     "Runtime Version=26.0.0",
   ].join("\n");
-  assert.deepEqual(detailsProblems(developerId, "developer-id", TEAM), []);
-  assert.deepEqual(detailsProblems(developerId, "trial"), []);
-  const problems = detailsProblems(developerId, "developer-id", "ZZZZZ99999");
+  assert.deepEqual(signatureProblems(developerId, true, TEAM), []);
+  assert.deepEqual(signatureProblems(developerId, false), []);
+  const problems = signatureProblems(developerId, true, "ZZZZZ99999");
   assert.deepEqual(problems, ["its team is ABCDE12345, not ZZZZZ99999"]);
   // As Go's linker signs it: ad hoc, no runtime, no team, no timestamp.
   const adHoc = ["Executable=/tmp/gasho-hub", "Identifier=a.out", "CodeDirectory v=20400 size=91200 flags=0x20002(adhoc,linker-signed) hashes=2840+0 location=embedded", "Signature=adhoc", "TeamIdentifier=not set"].join("\n");
-  assert.equal(detailsProblems(adHoc, "trial").length, 1);
-  assert.match(detailsProblems(adHoc, "trial")[0], /no hardened runtime \(flags=0x20002\(adhoc,linker-signed\)/);
-  assert.equal(detailsProblems(adHoc, "developer-id", TEAM).length, 4);
+  assert.equal(signatureProblems(adHoc, false).length, 1);
+  assert.match(signatureProblems(adHoc, false)[0], /no hardened runtime \(flags=0x20002\(adhoc,linker-signed\)/);
+  assert.equal(signatureProblems(adHoc, true, TEAM).length, 4);
   // Signed with --timestamp=none: no Timestamp line.
-  assert.deepEqual(detailsProblems(developerId.replace(/^Timestamp=.*\n/m, ""), "developer-id", TEAM), ["it has no timestamp of Apple's (no Timestamp=…)"]);
+  assert.deepEqual(signatureProblems(developerId.replace(/^Timestamp=.*\n/m, ""), true, TEAM), ["it has no timestamp of Apple's (no Timestamp=…)"]);
   // More flags beside the runtime are fine.
-  assert.deepEqual(detailsProblems(developerId.replace("flags=0x10000(runtime)", "flags=0x10002(adhoc,runtime)"), "trial"), []);
+  assert.deepEqual(signatureProblems(developerId.replace("flags=0x10000(runtime)", "flags=0x10002(adhoc,runtime)"), false), []);
 });
 
 test("codesign signs with the hardened runtime and the identifier, with Apple's timestamp for Developer ID", () => {
-  const o = { file: "/d/gasho-hub", identifier: IDENTIFIER, hash: "ABC", keychain: "/k/signing.keychain-db" };
-  assert.deepEqual(codesignArgs({ ...o, timestamp: true }), ["--force", "--options", "runtime", "--timestamp", "--identifier", IDENTIFIER, "--keychain", "/k/signing.keychain-db", "--sign", "ABC", "/d/gasho-hub"]);
-  assert.deepEqual(codesignArgs({ ...o, timestamp: false }).slice(0, 4), ["--force", "--options", "runtime", "--timestamp=none"]);
+  assert.deepEqual(codesignArgs("/d/gasho-hub", IDENTIFIER, "ABC", "/k/signing.keychain-db", true), ["--force", "--options", "runtime", "--timestamp", "--identifier", IDENTIFIER, "--keychain", "/k/signing.keychain-db", "--sign", "ABC", "/d/gasho-hub"]);
+  assert.deepEqual(codesignArgs("/d/gasho-hub", IDENTIFIER, "ABC", "/k/signing.keychain-db", false).slice(0, 4), ["--force", "--options", "runtime", "--timestamp=none"]);
 });
 
-test("notarytool is given the App Store Connect API key as a file, its ID and issuer", () => {
-  const keys = { notaryKeyId: "KEY1234567", notaryIssuer: "issuer" };
-  assert.deepEqual(notarytoolArgs("/t/AuthKey.p8", keys, "submit", "/t/notarize.zip", "--wait", "--timeout", "30m", "--output-format", "json"), [
-    "notarytool",
-    "submit",
-    "/t/notarize.zip",
-    "--wait",
-    "--timeout",
-    "30m",
-    "--output-format",
-    "json",
-    "--key",
-    "/t/AuthKey.p8",
-    "--key-id",
-    "KEY1234567",
-    "--issuer",
-    "issuer",
-  ]);
-  assert.deepEqual(notarytoolArgs("/t/AuthKey.p8", keys, "log", "id-1").slice(0, 3), ["notarytool", "log", "id-1"]);
+test("notarytool is given the App Store Connect API key as a file, its ID and issuer, and waits for Apple's answer", () => {
+  const auth = { key: "/t/AuthKey.p8", keyId: "KEY1234567", issuer: "issuer" };
+  assert.deepEqual(notarytoolArgs("submit", "/t/notarize.zip", auth), ["notarytool", "submit", "/t/notarize.zip", "--key", "/t/AuthKey.p8", "--key-id", "KEY1234567", "--issuer", "issuer", "--wait", "--timeout", "30m", "--output-format", "json"]);
+  assert.deepEqual(notarytoolArgs("log", "id-1", auth), ["notarytool", "log", "id-1", "--key", "/t/AuthKey.p8", "--key-id", "KEY1234567", "--issuer", "issuer"]);
 });
 
 test("notarytool's result is Accepted, or anything else stops the release", () => {
@@ -197,7 +182,7 @@ test("on macOS, a trial signs gasho-hub with the hardened runtime and the identi
     execFileSync("go", ["build", "-trimpath", "-ldflags", "-s -w", "-o", path.join(dir, "gasho-hub"), "."], { cwd: dir, env: { ...process.env, CGO_ENABLED: "0", GOTOOLCHAIN: "local" }, stdio: "inherit" });
     const before = designated(path.join(dir, "gasho-hub"));
     assert.match(before ?? "", /^# designated => cdhash /, "Go's linker signs it ad hoc");
-    signBuild(dir, { GASHO_SIGNING: "trial" });
+    signRelease(dir, { GASHO_SIGNING: "trial" });
     const file = path.join(dir, "gasho-hub");
     assert.deepEqual(signedProblems(file, IDENTIFIER, "trial"), []);
     assert.equal(execFileSync(file, { encoding: "utf8" }), "runs\n");
