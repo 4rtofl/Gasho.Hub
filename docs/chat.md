@@ -64,7 +64,7 @@ plugin-sdk の `useLaunchSession` で、エージェントに `antigravity` を�
 
 ## Antigravity のチャット（`operations` の `chat`）
 
-プラグインの入力欄でモデルと effort を選べるようにするため（4rtofl/Gasho.Epic#649）、gasho-daemon は Antigravity のチャット（`profile: "chat"`）を起動し、`AgentInfo.operations` の Antigravity に `chat` を出します。gasho-hub は `operations` の `chat` を通し、ほかの項目と同じく手を加えずに画面へ流します。Beta 機能 `just-chat-pickers` として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。
+プラグインの入力欄でモデルと effort を選べるようにするため（4rtofl/Gasho.Epic#649）、gasho-daemon は Antigravity のチャット（`profile: "chat"`）を起動し、`AgentInfo.operations` の Antigravity に `chat` を出します。gasho-hub は `operations` の `chat` を通し、ほかの項目と同じく手を加えずに画面へ流します。
 
 ## Qwen Code のセッション（`agent: "qwen"`）
 

@@ -5,12 +5,19 @@
 package files
 
 import (
+	"bytes"
+	"compress/gzip"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // plugins.test.ts:119 (4rtofl/Gasho.Legacy 3cbef57): a plugin's files, to registered browsers only, and nothing outside
@@ -97,5 +104,183 @@ func TestAPluginsFileIsSentInPartsForARange(t *testing.T) {
 	}
 	if w := ask("HEAD", ""); w.Code != 200 || w.Header().Get("Content-Length") != "10" || w.Body.Len() != 0 {
 		t.Fatalf("HEAD: %d %v", w.Code, w.Header())
+	}
+}
+
+// pluginFiles serves the files of dir as those of a plugin, to a registered browser, for what Accept-Encoding and Range
+// ask.
+func pluginFiles(t *testing.T, dir string) func(method, name, acceptEncoding, rng string) *httptest.ResponseRecorder {
+	t.Helper()
+	f := &Files{
+		Registered: func(*http.Request) (bool, error) { return true, nil },
+		PluginFile: func(_, _, rel string) (string, bool) {
+			file := filepath.Join(dir, rel)
+			_, err := os.Stat(file)
+			return file, err == nil
+		},
+	}
+	return func(method, name, acceptEncoding, rng string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "/plugins/p/0123456789abcdef/"+name, nil)
+		if acceptEncoding != "" {
+			r.Header.Set("Accept-Encoding", acceptEncoding)
+		}
+		if rng != "" {
+			r.Header.Set("Range", rng)
+		}
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		return w
+	}
+}
+
+// gunzipped is what a gzipped body holds.
+func gunzipped(t *testing.T, body []byte) string {
+	t.Helper()
+	z, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// A plugin's text files (web.js, web.css, JSON, SVG) are sent gzipped to a browser that accepts gzip
+// (4rtofl/Gasho.Epic#923), with the same headers besides; to one that does not, as they were.
+func TestAPluginsTextFilesAreGzippedForABrowserThatAcceptsIt(t *testing.T) {
+	dir := t.TempDir()
+	texts := map[string]string{
+		"web.js":    strings.Repeat("export const a = () => document.querySelector('.gasho');\n", 200),
+		"web.css":   strings.Repeat(".gasho { color: var(--gasho-fg); }\n", 200),
+		"data.json": strings.Repeat(`{"key":"value"},`, 200),
+		"icon.svg":  `<svg xmlns="http://www.w3.org/2000/svg">` + strings.Repeat(`<path d="M0 0h24v24H0z"/>`, 100) + `</svg>`,
+	}
+	for name, body := range texts {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := pluginFiles(t, dir)
+	for name, body := range texts {
+		for _, accept := range []string{"gzip, deflate, br, zstd", "br;q=1.0, gzip;q=0.5", "*", "GZIP"} {
+			w := ask("GET", name, accept, "")
+			if w.Code != 200 || w.Header().Get("Content-Encoding") != "gzip" || w.Header().Get("Vary") != "Accept-Encoding" ||
+				w.Header().Get("Content-Length") != strconv.Itoa(w.Body.Len()) || w.Header().Get("Content-Type") != MimeOf(name) ||
+				w.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" || w.Header().Get("X-Content-Type-Options") != "nosniff" ||
+				w.Header().Get("Accept-Ranges") != "" {
+				t.Fatalf("%s (%s): %d %v", name, accept, w.Code, w.Header())
+			}
+			if w.Body.Len()*3 > len(body) {
+				t.Errorf("%s (%s): %d bytes of %d", name, accept, w.Body.Len(), len(body))
+			}
+			if got := gunzipped(t, w.Body.Bytes()); got != body {
+				t.Errorf("%s (%s): gunzipped to %q", name, accept, got)
+			}
+		}
+		if w := ask("HEAD", name, "gzip", ""); w.Code != 200 || w.Header().Get("Content-Encoding") != "gzip" || w.Body.Len() != 0 ||
+			w.Header().Get("Content-Length") == "" || w.Header().Get("Content-Length") == strconv.Itoa(len(body)) {
+			t.Errorf("HEAD %s: %d %v", name, w.Code, w.Header())
+		}
+		// Not accepted: as before, but for the Vary.
+		for _, accept := range []string{"", "identity", "br, deflate", "gzip;q=0", "*;q=0", "gzip;q=0, *", "gzip;q=x"} {
+			w := ask("GET", name, accept, "")
+			if w.Code != 200 || w.Body.String() != body || w.Header().Get("Content-Encoding") != "" || w.Header().Get("Vary") != "Accept-Encoding" ||
+				w.Header().Get("Content-Length") != strconv.Itoa(len(body)) || w.Header().Get("Content-Type") != MimeOf(name) ||
+				w.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" || w.Header().Get("Accept-Ranges") != "" {
+				t.Errorf("%s (%q): %d %v", name, accept, w.Code, w.Header())
+			}
+		}
+	}
+}
+
+// A Range asks for a part of the file itself, not gzipped, as before.
+func TestAPluginsTextFileIsSentInPartsNotGzippedForARange(t *testing.T) {
+	dir := t.TempDir()
+	body := strings.Repeat("0123456789", 100)
+	if err := os.WriteFile(filepath.Join(dir, "web.js"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ask := pluginFiles(t, dir)
+	if w := ask("GET", "web.js", "gzip", "bytes=2-5"); w.Code != 206 || w.Body.String() != "2345" || w.Header().Get("Content-Encoding") != "" ||
+		w.Header().Get("Content-Range") != "bytes 2-5/1000" || w.Header().Get("Accept-Ranges") != "bytes" || w.Header().Get("Vary") != "Accept-Encoding" {
+		t.Fatalf("%d %v %s", w.Code, w.Header(), w.Body)
+	}
+	if w := ask("GET", "web.js", "gzip", "bytes=2000-"); w.Code != 416 || w.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("out of the file: %d %v", w.Code, w.Header())
+	}
+}
+
+// The files that are not text (compressed in their own formats), and the text that gzip does not make smaller, are sent
+// as they are; the former without a Vary.
+func TestAPluginsFilesThatGzipDoesNotMakeSmallerAreSentAsTheyAre(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{"clip.mp3": strings.Repeat("a", 1000), "icon.png": strings.Repeat("b", 1000), "web.js": "{}"}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask := pluginFiles(t, dir)
+	for name, body := range files {
+		vary := ""
+		if name == "web.js" {
+			vary = "Accept-Encoding"
+		}
+		for range 2 {
+			if w := ask("GET", name, "gzip", ""); w.Code != 200 || w.Body.String() != body || w.Header().Get("Content-Encoding") != "" ||
+				w.Header().Get("Vary") != vary || w.Header().Get("Content-Length") != strconv.Itoa(len(body)) || w.Header().Get("Content-Type") != MimeOf(name) {
+				t.Errorf("%s: %d %v", name, w.Code, w.Header())
+			}
+		}
+	}
+}
+
+// A file is gzipped once, the first time it is asked for (also by many at once): it never changes under its URL. One
+// whose size or time changed is gzipped again.
+func TestAPluginsFileIsGzippedOnce(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "web.js")
+	first := strings.Repeat("first ", 100)
+	if err := os.WriteFile(file, []byte(first), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(file, at, at); err != nil {
+		t.Fatal(err)
+	}
+	ask := pluginFiles(t, dir)
+	var wg sync.WaitGroup
+	bodies := make([]string, 8)
+	for i := range bodies {
+		wg.Go(func() {
+			if w := ask("GET", "web.js", "gzip", ""); w.Code == 200 && w.Header().Get("Content-Encoding") == "gzip" {
+				bodies[i] = w.Body.String()
+			}
+		})
+	}
+	wg.Wait()
+	for _, b := range bodies {
+		if b == "" || b != bodies[0] || gunzipped(t, []byte(b)) != first {
+			t.Fatalf("at once: %q", bodies)
+		}
+	}
+	// The same size and time: what was gzipped is sent, without reading the file again.
+	if err := os.WriteFile(file, []byte(strings.Repeat("other ", 100)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(file, at, at); err != nil {
+		t.Fatal(err)
+	}
+	if w := ask("GET", "web.js", "gzip", ""); gunzipped(t, w.Body.Bytes()) != first {
+		t.Errorf("gzipped again: %s", gunzipped(t, w.Body.Bytes()))
+	}
+	// Another time: gzipped again.
+	if err := os.Chtimes(file, at.Add(time.Second), at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if w := ask("GET", "web.js", "gzip", ""); gunzipped(t, w.Body.Bytes()) != strings.Repeat("other ", 100) {
+		t.Errorf("not gzipped again: %s", gunzipped(t, w.Body.Bytes()))
 	}
 }

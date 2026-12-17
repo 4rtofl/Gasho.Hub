@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # 1 本の入力欄で順に選ぶ clone の画面（protocol）
 
-「リポジトリを clone」を、1 本の入力欄でリポジトリ・置き場所・名前の順に選ぶ形にするため（4rtofl/Gasho.Epic#335、4rtofl/Gasho.Hub#138）、working server の GitHub CLI（gh）で clone できるリポジトリの一覧を返すコマンドを protocol に足しました。Beta 機能 `clone-palette`（[beta-features.md](beta-features.md)）として足し、2026-12-14 に正規版になりました（4rtofl/Gasho.Epic#750）。clone そのものは、今の `repo.clone` と `repo.register` で行います。
+「リポジトリを clone」では、1 本の入力欄でリポジトリ・置き場所・名前の順に選びます（4rtofl/Gasho.Epic#335、4rtofl/Gasho.Hub#138）。そのため protocol には、working server の GitHub CLI（gh）で clone できるリポジトリの一覧を返すコマンドがあります。clone そのものは、今の `repo.clone` と `repo.register` で行います。
 
 この文書と gasho-hub の実装（`go/internal/relay/check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestTheRepositoriesGhCanCloneAreAskedOfTheWorkingServer`、`check_test.go` の `TestCommands`）が、gasho-hub の中継の正です。
 
