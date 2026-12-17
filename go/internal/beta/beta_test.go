@@ -383,3 +383,28 @@ func TestSwitchingASessionsAccountIsAFeatureOfTheScreensAndGashoDaemon(t *testin
 		}
 	}
 }
+
+// The bubble from the tab of a session waiting for an answer (4rtofl/Gasho.Epic#958, 4rtofl/Gasho.Hub#286) is a feature
+// on trial of the screen only: it reads the state of the sessions the screen is already told, so it is enabled on the
+// Beta channel for a page of gasho-web 1.93.0 or later that knows it; never on Stable.
+func TestTheBubbleFromTheTabWaitingForAnAnswerIsAFeatureOfTheScreen(t *testing.T) {
+	f, ok := beta.Defined.Find("tab-question-bubble")
+	if !ok || f.Name != "回答待ちのタブの吹き出し" || f.Epic != "4rtofl/Gasho.Epic#958" || f.Status != beta.Trial ||
+		!f.Default || !reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.93.0"}) {
+		t.Fatalf("tab-question-bubble: %+v (%v)", f, ok)
+	}
+	web := &beta.Part{Version: "1.93.0", Features: []string{"tab-question-bubble"}}
+	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web}); !reflect.DeepEqual(got, []string{"tab-question-bubble"}) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":            {Channel: beta.ChannelStable, Web: web},
+		"for an older page":    {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.92.0", Features: []string{"tab-question-bubble"}}},
+		"for a page unknowing": {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.93.0", Features: []string{"prompt-tools"}}},
+		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"tab-question-bubble": false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "tab-question-bubble") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

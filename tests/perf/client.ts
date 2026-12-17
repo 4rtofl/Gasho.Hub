@@ -5,6 +5,7 @@
 // The peers of the measuring side, for run.ts and its worker threads (worker.ts): WebSocket peers (a fake gasho-daemon
 // and fake browsers), and an HTTP connection. They keep nothing, unlike the parity tests' Peer, which records every
 // message, and do as little as they can for each message, so that they are not what limits the numbers.
+import type { IncomingMessage } from "node:http";
 import net from "node:net";
 import { WebSocket } from "ws";
 
@@ -21,10 +22,16 @@ export class Client {
   onRaw?: (data: Buffer) => boolean;
   readonly opened: Promise<void>;
   private readonly closed: Promise<void>;
+  private socket?: net.Socket;
 
-  constructor(url: string, headers: Record<string, string> = {}) {
+  /**
+   * `compress`: it offers permessage-deflate, as a browser does (4rtofl/Gasho.Epic#924). Without it, it does not, so
+   * that what the other parts of the load measure is not changed by a Gasho server that compresses.
+   */
+  constructor(url: string, headers: Record<string, string> = {}, { compress = false } = {}) {
     // No check that a text is UTF-8: the parity tests check what the Gasho servers send.
-    this.ws = new WebSocket(url, { headers, maxPayload: 64 * 1024 * 1024, skipUTF8Validation: true });
+    this.ws = new WebSocket(url, { headers, maxPayload: 64 * 1024 * 1024, skipUTF8Validation: true, perMessageDeflate: compress });
+    this.ws.once("upgrade", (res: IncomingMessage) => (this.socket = res.socket as net.Socket));
     // Listening from the start: a Gasho server sends a browser its snapshot as soon as it is open.
     this.ws.on("message", (data: Buffer) => {
       if (this.onRaw?.(data)) return;
@@ -43,6 +50,16 @@ export class Client {
     const c = new Client(url, headers);
     await c.opened;
     return c;
+  }
+
+  /** The bytes read from its connection so far, as they came (compressed, where they were). */
+  bytesRead(): number {
+    return this.socket?.bytesRead ?? 0;
+  }
+
+  /** The extensions the Gasho server agreed on ("" for none). */
+  get extensions(): string {
+    return this.ws.extensions;
   }
 
   send(m: unknown): void {
@@ -70,21 +87,27 @@ export class Client {
 }
 
 /** A browser's page of `cookie` on the Gasho server at `wsUrl`, connected and given its snapshot. */
-export async function page(wsUrl: string, cookie: string): Promise<Client> {
-  const c = new Client(`${wsUrl}/ws/client`, { cookie });
+export async function page(wsUrl: string, cookie: string, opts: { compress?: boolean } = {}): Promise<Client> {
+  const c = new Client(`${wsUrl}/ws/client`, { cookie }, opts);
   await Promise.all([c.opened, c.next("snapshot")]);
   return c;
 }
 
-/** What only an `event` has, whichever order a Gasho server writes its keys in. */
-const EVENT = Buffer.from('"type":"event"');
-
 /** Counts the events `c` receives, without reading them, until there are `count`; others go on as before. */
 export function countEvents(c: Client, count: number): Promise<void> {
+  return countOf(c, "event", count);
+}
+
+/**
+ * Counts the messages of `type` `c` receives, without reading them, until there are `count`; others go on as before.
+ * A message is told by what only one of its type has, whichever order a Gasho server writes its keys in.
+ */
+export function countOf(c: Client, type: string, count: number): Promise<void> {
+  const mark = Buffer.from(`"type":${JSON.stringify(type)}`);
   return new Promise((resolve) => {
     let n = 0;
     c.onRaw = (data) => {
-      if (!data.includes(EVENT)) return false;
+      if (!data.includes(mark)) return false;
       if (++n === count) {
         c.onRaw = undefined;
         resolve();
