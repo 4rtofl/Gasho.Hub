@@ -4,7 +4,10 @@
 
 // Builds gasho-hub (the Laravel Go one, go/) into native/<platform>-<arch>/ (the platform and the CPU as Node.js names
 // them), where pack.ts takes it into the tarball of each machine, as Gasho.Daemon's scripts/native.ts does. Needs go
-// (the version in go/go.mod). It is built statically (CGO_ENABLED=0), so any machine can build it for any other.
+// (the version in go/go.mod). It is built statically (CGO_ENABLED=0), so any machine can build it for any other. For
+// darwin, it is then signed as GASHO_SIGNING says (sign.ts): with Developer ID and notarized when the Actions secrets
+// of Apple are given (the release), with a certificate made for the run (trial: CI), or left as the linker signed it
+// (ad hoc), with a warning when the secrets are missing.
 //
 //   node scripts/native.ts                       for this machine
 //   node scripts/native.ts <platform>-<arch>     for one of RELEASE_TARGETS (the release builds each on a runner of its
@@ -13,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { signBuild } from "./sign.ts";
 import { hubVersion } from "./version.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "..");
@@ -62,6 +66,8 @@ export function build(platform: string, root = ROOT): void {
     env: { ...process.env, CGO_ENABLED: "0", GOOS: target[0], GOARCH: target[1] },
   });
   fs.chmodSync(path.join(dir, BINARY), 0o755);
+  // Signed before it is run: what is checked is what is released (with the hardened runtime).
+  if (target[0] === "darwin") signBuild(dir);
   // What it says is the version of its source.
   if (platform === `${process.platform}-${process.arch}`) {
     const said = execFileSync(path.join(dir, BINARY), ["version"], { encoding: "utf8" }).trim();

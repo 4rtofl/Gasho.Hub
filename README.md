@@ -16,7 +16,7 @@ Gasho の gasho-hub（Gasho サーバー）と、その protocol を置くリポ
 |---|---|
 | `go/` | Go の gasho-hub（`go/go.mod`）。`cmd/gasho-hub` がコマンド（`start`・`install`・`service`・`version`・`pair`・`devices`・`revoke`・`plugin`・`check-db`）で、`internal/` に中身があります。Laravel Go のアプリ（`app`。`/api/`・hub.db・migration）、WebSocket の中継（`ws`・`relay`。gasho-daemon は `/ws/daemon`、ブラウザーは `/ws/client`）、hub.db の読み書き（`store`・`hubdb`・`migrations`）、マシンの登録（`auth`）、プラグイン（`plugins`・`catalog`・`tgz`・`files`）、Web Push（`push`）、Claude が送ったファイル（`media`）、worktree の見出し（`headings`）、常駐（`service`）、install.sh から流す `install`（`install`・`installer`）、Gasho からの更新（`selfupdate`・`release`・`latest`・`webrelease`）など |
 | `infra/install/` | `https://gasho.4rtofl.org/hub/` から gasho-hub のリリース（`install.sh`・`latest.json`・tarball）を返す Cloudflare Worker（[infra/install/README.md](infra/install/README.md)） |
-| `scripts/` | リリースのファイル（tarball・`manifest.json`・`install.sh`）を作る処理（`native.ts`・`pack.ts`、install.sh のひな形 `install.sh`）と確かめる処理（`check-release.ts`・`check-install.sh`）、更新を確かめる道具（`next-release.ts`・`serve-releases.ts`・`check-update.sh`・`hub-client.ts`・`fake-relay.ts`・`fake-systemd/`）、試験で入れる gasho-web を作る処理（`gasho-web.ts`）、突き合わせの試験で動かす Go 版を作る処理（`parity-go.ts`）、GitHub Releases への公開の処理（`release.ts`・`version.ts`）と、それらの試験（`*.test.ts`） |
+| `scripts/` | リリースのファイル（tarball・`manifest.json`・`install.sh`）を作る処理（`native.ts`・`pack.ts`、macOS の署名と公証の `sign.ts`、install.sh のひな形 `install.sh`）と確かめる処理（`check-release.ts`・`check-install.sh`）、更新を確かめる道具（`next-release.ts`・`serve-releases.ts`・`check-update.sh`・`hub-client.ts`・`fake-relay.ts`・`fake-systemd/`）、試験で入れる gasho-web を作る処理（`gasho-web.ts`）、突き合わせの試験で動かす Go 版を作る処理（`parity-go.ts`）、GitHub Releases への公開の処理（`release.ts`・`version.ts`）と、それらの試験（`*.test.ts`） |
 | `tests/` | 試験に使うもの。`gasho-web/COMMIT` は install.sh と更新の確かめで入れる gasho-web のコミット（[tests/gasho-web/README.md](tests/gasho-web/README.md)）、`schema/0.28.1.json` は hub.db の版を守る試験で使う TypeScript 版 0.28.1 の表、`parity/` は Go 版の動作を録音と比べる試験で、`parity/recordings/COMMIT` はその録音を作った Go 版のコミット（[docs/development.md](docs/development.md)） |
 | `docs/` | 入れ方（`install.md`）、開発とリリース（`development.md`）、2026-12-15 に Go 版と C# 版を測った結果（`perf.md`。C# 版へは移さないと決めた材料）、protocol に足したメッセージの説明（`chat.md`・`questions.md`・`sessions.md`・`terminal.md`・`transcripts.md`・`worktree-headings.md`・`sidebar-items.md`・`session-tab-pin.md`・`beta-features.md`・`session-paging.md`・`automations.md`・`clone-palette.md`・`accounts.md`・`senju.md`）、リリースのチャネル（`release-channel.md`）、検証ステージで人が触っているかを返す口（`staging.md`） |
 | `.github/workflows/` | CI（`ci.yml`）、リリース（`release.yml`）、sub PR の自動マージ（`sub-pr-auto-merge.yml`）、Gasho.Epic への Issue の知らせ（`epic-notify.yml`）、PR の競合を解く Chusai（`chusai.yml`） |
@@ -45,6 +45,53 @@ gasho-hub は、このリポジトリの GitHub Releases に、マシンごと�
 - PR では版を変えません。リリースがビルドの前に `go/internal/version/version.go` に版を書き（コミットはしない）、gitlink のコミットに tag を付けて、tag だけを push します。main には何も push しません
 
 決まりのくわしいことは [docs/development.md](docs/development.md) の「版」と「リリース」にあります。
+
+### 署名
+
+リリースの darwin-arm64 の gasho-hub は、Apple の Developer ID Application の証明書で署名し、Apple の公証（notarization）に通して出します（4rtofl/Gasho.Epic#1046）。gasho-daemon（4rtofl/Gasho.Daemon）と同じ形です。
+
+- 署名：`scripts/native.ts` が、ビルドのあとに `scripts/sign.ts` で、使い捨てのキーチェーンに証明書を入れ、`codesign --force --options runtime --timestamp --identifier org.4rtofl.gasho-hub` で署名する。hardened runtime と Apple のタイムスタンプが付く
+- 署名の条件（`codesign -d -r-`）は、識別子と Team ID で決まる形（`identifier "org.4rtofl.gasho-hub" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = <Team ID>`）になる。版をまたいで同じで、証明書を作り直しても変わらない。`sign.ts` は、この形（Team ID は `APPLE_TEAM_ID`）と、`codesign -dv --verbose=4` の `flags=0x10000(runtime)`・`Authority=Developer ID Application: …`・`Timestamp=…` を確かめ、違えば止まる
+- 公証：gasho-hub を zip にまとめて `xcrun notarytool submit --wait`（App Store Connect API のキー）に出し、Accepted でなければ `notarytool log` を出して止まる。単体のプログラムには公証の ticket を staple できないので、Gatekeeper は起動のときにネットで公証を確かめる。tarball の名前と中身は変わらない
+- release.yml の native の job（darwin-arm64）は、署名したものをリリースと同じ形で tarball にし、`scripts/check-release.ts`（`GASHO_SIGNING_REQUIRED=developer-id`）で確かめる。release の job は Linux で、codesign が無いため
+- secret（下の「公開に要る設定」）が 1 つでも無いと、gasho-hub は Go のリンカーが付けた ad-hoc 署名のまま出て、native の job に `gasho-hub is not signed with Developer ID` の warning が出る（足りない secret の名前だけを出す）。6 つがそろっているのに署名か公証に失敗すると、リリースは止まる
+- entitlement は付けない。gasho-hub は cgo を使わない Go のプログラムで、JIT や実行時に作るコード、ほかの開発者のライブラリ、`DYLD_*` の環境変数を使わない。起動する子のプロセス（gasho-web・`launchctl` など）は、それぞれ自分の署名で動き、hardened runtime を受け継がない
+- PR の CI（`darwin-arm64` の job）には Apple の secret を渡さない。`GASHO_SIGNING=trial` で、その場で作って捨てる証明書を使い、同じく hardened runtime を付けて（タイムスタンプなし、公証なし）署名し、その版で install.sh と Gasho からの更新を確かめる（`GASHO_SIGNING_REQUIRED=trial`）。`GASHO_SIGNING=ad-hoc` なら署名せず、warning も出さない
+
+出たものは、Mac で次のように確かめます。
+
+```sh
+codesign -dv --verbose=4 gasho-hub     # Authority=Developer ID Application: …・flags=0x10000(runtime)・Timestamp=…
+codesign -d -r- gasho-hub              # 上の条件
+spctl -a -vvv -t install gasho-hub     # ブラウザーで落として展開したものを、Gatekeeper が受け入れる
+xcrun notarytool history --key AuthKey_<Key ID>.p8 --key-id <Key ID> --issuer <Issuer ID>   # 提出が Accepted
+```
+
+### 公開に要る設定
+
+署名と公証には、次の 6 つの Actions の secret が要ります。4rtofl の組織の secret として入れ、Gasho.Hub・Gasho.Daemon・Gasho.Senju に渡します（3 つで同じ secret を使う）。release.yml は、darwin-arm64 の native の job にだけ渡します。入れるのは人です（エージェントは鍵の値を扱わない）。
+
+| secret | 中身 |
+|---|---|
+| `APPLE_DEVELOPER_ID_P12` | Developer ID Application の証明書と秘密鍵の .p12 を base64 にしたもの |
+| `APPLE_DEVELOPER_ID_PASSWORD` | その .p12 のパスワード |
+| `APPLE_TEAM_ID` | Apple Developer のチームの Team ID（10 文字） |
+| `APPLE_NOTARY_KEY` | App Store Connect API のチームのキー（`AuthKey_<Key ID>.p8`）の中身の文 |
+| `APPLE_NOTARY_KEY_ID` | そのキーの Key ID |
+| `APPLE_NOTARY_ISSUER_ID` | App Store Connect API の Issuer ID |
+
+1. Developer ID Application の証明書：Mac の「キーチェーンアクセス」の「証明書アシスタント」→「認証局に証明書を要求」で、ディスクに保存する CSR を作る。[Apple Developer の Certificates](https://developer.apple.com/account/resources/certificates/list) で「Developer ID Application」（G2 Sub-CA）を選び、CSR を上げて作る（作れるのはチームの Account Holder）。落とした .cer を開いてログインのキーチェーンに入れ、キーチェーンアクセスの「自分の証明書」で証明書（秘密鍵が下に付いたもの）を選び、「書き出す」で .p12 にする（パスワードを付ける）。`base64 -i DeveloperID.p12 | tr -d '\n'` が `APPLE_DEVELOPER_ID_P12` になる
+2. App Store Connect API のキー：[App Store Connect](https://appstoreconnect.apple.com/access/integrations/api) の「ユーザとアクセス」→「統合」→「App Store Connect API」の「チームキー」で、アクセスを「Developer」にしてキーを作る。.p8 は 1 度しか落とせない。画面の Key ID と Issuer ID も控える
+3. Team ID：[Apple Developer のアカウント](https://developer.apple.com/account) の「メンバーシップの詳細」にある
+4. 組織の secret：4rtofl の Settings → Secrets and variables → Actions → New organization secret で、Repository access を「Selected repositories」にし、3 つのリポジトリを選ぶ。`gh` なら、ファイルから入れられる（値が履歴に残らない）
+
+```sh
+gh secret set APPLE_DEVELOPER_ID_P12 --org 4rtofl --repos Gasho.Hub,Gasho.Daemon,Gasho.Senju < DeveloperID.p12.base64
+gh secret set APPLE_NOTARY_KEY --org 4rtofl --repos Gasho.Hub,Gasho.Daemon,Gasho.Senju < AuthKey_<Key ID>.p8
+gh secret set APPLE_TEAM_ID --org 4rtofl --repos Gasho.Hub,Gasho.Daemon,Gasho.Senju   # 聞かれた値を入れる（ほかの 3 つも同じ）
+```
+
+.p12・.p8・そのパスワードがあれば、Gasho の名前でプログラムに署名し、公証に出せます。secret に入れたら、手元のファイルは安全な場所に移すか消し、リポジトリや成果物に置きません。証明書を作り直したとき（期限は 5 年）は、`APPLE_DEVELOPER_ID_P12` と `APPLE_DEVELOPER_ID_PASSWORD` だけを入れ替えます。署名の条件は変わりません。
 
 ## sub PR の自動マージ
 
