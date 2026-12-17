@@ -89,6 +89,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.99.0", "daemon": "1.99.0" }
+    },
+    {
+      "id": "tab-question-bubble",
+      "name": "回答待ちのタブの吹き出し",
+      "description": "セッションが質問や権限の確認で回答待ちになったとき、そのセッションのタブから「✋質問」の吹き出しを 5 秒出します。タブが行の外に隠れているときや、別の worktree のセッションのときは、そのタブが見えたときに出します。",
+      "epic": "4rtofl/Gasho.Epic#958",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.93.0" }
     }
   ],
   "concluded": [

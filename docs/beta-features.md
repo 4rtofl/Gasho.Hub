@@ -58,7 +58,7 @@ SPDX-License-Identifier: MPL-2.0
 
 一覧が正しくない（知らない項目・重なった ID・知らない値・形の違う版や Issue）と、試験（`TestTheListIsRightAndAnEmptyOneIsToldAsEmptyLists`）が落ち、gasho-hub は起動しません。
 
-今の一覧の `features` には、次の 10 個があります。
+今の一覧の `features` には、次の 11 個があります。
 
 - `sidebar-items`（サイドバーの項目の並べ替えとその他のツール。4rtofl/Gasho.Epic#768、[sidebar-items.md](sidebar-items.md)）：画面（Web・GPUI）の機能で、`requires` は `web` だけです。gasho-hub は、チャネルや On/Off にかかわらず並びを保存して配り、機能が有効でない画面は読まずに今までのサイドバーを出します。
 - `prompt-tools`（入力欄のツールのボタン（Ultracode と Fast）。4rtofl/Gasho.Epic#780）：画面（Web・GPUI・Mobile）の機能で、`requires` は `web` だけです。working server ごとに出すかは、working server の `features` と `AgentInfo.operations` に `fast` と `ultracode` があるかで決めます。gasho-hub は、チャネルや On/Off にかかわらず、`fast` を features・operations として通し、`session.input` の `fast` が真偽値かを確かめて中継し、操作の記録の要約に `[fast: on|off]` を書きます。利用者が打つ `/fast`（引数なしも `on|off` も）は、`/model` と同じく止めます。
@@ -70,6 +70,7 @@ SPDX-License-Identifier: MPL-2.0
 - `reactions`（Reactions。4rtofl/Gasho.Epic#823、[automations.md](automations.md#reactions)）：画面と gasho-daemon の機能で、`requires` は `web` と `daemon` です（GPUI は部品に数えず、gasho-daemon の条件だけで決めます）。gasho-hub は、チャネルや On/Off にかかわらず、`automation.create`・`automation.edit`・`automation.remove`・`automation.run`・`automation.chat` の中身を確かめて中継し、`capabilities` で `canReactions` を言わない gasho-daemon には送らずに断ります。gasho-daemon が送る `automationRun` も、フラグを見ずにすべての画面に渡します。
 - `reply-data-table`（返答の中の表。4rtofl/Gasho.Epic#851）：画面と gasho-daemon の機能で、`requires` は `web` と `daemon` です（GPUI と Mobile は部品に数えません）。画面は返答の gasho-ui のブロックの `component: "data-table"` を表で出し、gasho-daemon は、その gasho-daemon に送る `beta` の `enabled` に `reply-data-table` があるときだけ、エージェントの決まりの文に段落を足し、visual_guide に data-table の項目を出します。gasho-hub は返答の中身を見ないので、扱いは変わりません。
 - `scheduled-messages`（メッセージの予約。4rtofl/Gasho.Epic#849、[scheduled-messages.md](scheduled-messages.md)）：画面と gasho-daemon の機能で、`requires` は `web` と `daemon` です。gasho-daemon は、機能が有効なときだけ `capabilities` で `canScheduleMessages` を言い、`schedule.create`・`schedule.edit`・`schedule.cancel` を受け、予約の一覧（`scheduledMessages`）を送ります。gasho-hub は、チャネルや On/Off にかかわらず命令の中身を確かめて中継し、`canScheduleMessages` を言わない working server には送らずに断ります。一覧は `MachineInfo.scheduledMessages` に持って画面へ配ります。
+- `tab-question-bubble`（回答待ちのタブの吹き出し。4rtofl/Gasho.Epic#958）：画面（Web）の機能で、`requires` は `web` だけです。画面は、今も届くセッションの状態（質問や権限の確認で回答待ち）を見て、タブから吹き出しを出すだけなので、protocol と gasho-hub・gasho-daemon の扱いは変わりません。GPUI と Mobile は部品に数えません。
 
 `concluded` には、判定を終えた機能を残します。画面と判定のための記録で、gasho-hub はこれを `BetaInfo` の `concluded` で配るだけです。今の `concluded` には、2026-12-14 にすべて正規版にすると決めた 23 の機能（4rtofl/Gasho.Epic#750、4rtofl/Gasho.Hub#194）が `result: "ga"` であり、判定の Issue のある 18 の機能には `judge` を書いています。正規版の機能は本体の機能で、Beta の仕組みには関わりません。チャネルや On/Off にかかわらず常に動き、画面と gasho-daemon はその ID を申告せず、gasho-hub もその ID で扱いを分けません。それぞれの protocol は、機能の文書（[session-paging.md](session-paging.md)・[automations.md](automations.md)・[clone-palette.md](clone-palette.md)・[accounts.md](accounts.md)・[sessions.md](sessions.md)・[chat.md](chat.md) など）にあります。
 

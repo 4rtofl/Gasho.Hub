@@ -20,7 +20,11 @@ import (
 )
 
 // MaxMessage is the largest message, as the TypeScript gasho-hub's ws (maxPayload) and the Rust gasho-hub take: 16 MB.
+// coder/websocket limits the bytes of a message as read, inflated where it was compressed.
 const MaxMessage = 16 * 1024 * 1024
+
+// CompressionThreshold is the smallest message compressed on /ws/client: the small ones (presence, pong) are not.
+const CompressionThreshold = 1024
 
 // Kind says which side a connection is.
 type Kind int
@@ -104,7 +108,7 @@ func (relay *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	relay.connections.Add(1)
 	relay.mu.Unlock()
 	defer relay.connections.Done()
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, err := websocket.Accept(w, r, acceptOptions(kind))
 	if err != nil {
 		return
 	}
@@ -120,6 +124,23 @@ func (relay *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		serve = Hold
 	}
 	serve(ctx, conn, kind, r)
+}
+
+// acceptOptions are how a connection of kind is taken. A browser's page (/ws/client) is far from gasho-hub (over the
+// tailnet), and is sent JSON of tens of KB at a time (the whole machine, a page of the transcript): permessage-deflate
+// is agreed on with a page that offers it, each message of CompressionThreshold or more compressed on its own
+// (CompressionNoContextTakeover: the 1.2 MB flate.Writer is taken from a pool only while a message is written, and none
+// is held for the connection; the 32 KB window kept across messages would do little for a whole machine of 72 KB). A
+// page that does not offer it is sent what it was before. gasho-daemon and gasho-senju (tungstenite) do not offer it,
+// and are not compressed for whatever they offer (4rtofl/Gasho.Epic#924). What a connection has queued is counted in
+// the bytes before they are compressed (package relay).
+func acceptOptions(kind Kind) *websocket.AcceptOptions {
+	opts := &websocket.AcceptOptions{InsecureSkipVerify: true, CompressionMode: websocket.CompressionDisabled}
+	if kind == Client {
+		opts.CompressionMode = websocket.CompressionNoContextTakeover
+		opts.CompressionThreshold = CompressionThreshold
+	}
+	return opts
 }
 
 func (relay *Relay) permits(origin, host string) bool {
