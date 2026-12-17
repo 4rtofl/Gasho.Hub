@@ -291,6 +291,7 @@ func succeeded() map[string]any { return map[string]any{"ok": true} }
 // commandTypes are the commands relayed to working servers.
 var commandTypes = []string{
 	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
+	"session.switchAccount",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
@@ -952,6 +953,13 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 	case "session.fork":
 		agent := strOr(get(h.session(machine, v("sessionId")), "agent"))
 		return join(jsTrim(s("name")), h.sessionAccountSummary(machine, agent, cmd))
+	case "session.switchAccount":
+		session := h.session(machine, v("sessionId"))
+		name := pick(session, "name")
+		if name == "" {
+			name = pick(session, "title")
+		}
+		return join(name, h.sessionAccountSummary(machine, "claude", cmd))
 	case "session.remove":
 		session := h.session(machine, v("sessionId"))
 		name := ""
@@ -1153,6 +1161,12 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("タブを固定できません。gasho-daemon を更新してください。")
+	case "session.switchAccount":
+		// Said only while the Beta feature session-account-switch is enabled for that gasho-daemon (4rtofl/Gasho.Epic#994).
+		if !known || truthy(mf("canSwitchAccount")) {
+			return ""
+		}
+		return old("セッションのアカウントを切り替えられません。gasho-daemon を更新し、Beta 機能「セッションのアカウントの切り替え」を On にしてください。")
 	case "session.cancelInput":
 		if !known || truthy(mf("canCancelInput")) {
 			return ""

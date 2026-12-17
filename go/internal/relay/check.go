@@ -1015,6 +1015,14 @@ func validateCommand(cmd any) string {
 			return "固定の指定が正しくありません。"
 		}
 		return ""
+	case "session.switchAccount":
+		if !has("sessionId") {
+			return "セッションの指定が正しくありません。"
+		}
+		if _, ok := idOf(v("account"), maxAccountID); !ok {
+			return "アカウントの指定が正しくありません。"
+		}
+		return ""
 	case "session.fork":
 		if e := nameError(v("name"), false); e != "" {
 			return e
