@@ -1556,7 +1556,7 @@ func TestSessionsAndEntriesWithoutTheirFieldsAreLeftOut(t *testing.T) {
 	}
 
 	said := map[string]any{"uuid": "u1", "role": "assistant", "blocks": []any{map[string]any{"type": "text", "text": "<b>済み</b>"}}}
-	// Where a Stop hook kept Claude going (session-paging): an entry with no blocks, which goes as it came.
+	// Where a Stop hook kept Claude going (the paged session screen, docs/session-paging.md): an entry with no blocks, which goes as it came.
 	stopped := map[string]any{"uuid": "h1", "role": "system", "blocks": []any{}, "stopBlocked": true}
 	broken := []any{
 		map[string]any{"uuid": "u2", "role": "assistant"},
