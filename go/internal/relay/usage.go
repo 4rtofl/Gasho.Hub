@@ -13,6 +13,8 @@ import "math"
 
 const accountUsageTooOld = "この working server では、アカウントごとの使用量を読めません。gasho-daemon を更新してください。"
 
+const antigravityUsageTooOld = "この working server では、Antigravity の使用量を読めません。"
+
 // usageKey is whose usage: an account of an agent of a working server; account "" is the agent's default account.
 type usageKey struct{ machine, agent, account string }
 
@@ -80,6 +82,11 @@ func (h *Hub) readUsage(asker *conn, k usageKey, maxAgeMs float64) {
 		h.send(asker, k.fields(map[string]any{"type": "machine.usage", "machine": k.machine, "usage": obj("error", accountUsageTooOld)}))
 		return
 	}
+	// An older gasho-daemon, or one whose Beta feature antigravity-usage is disabled.
+	if k.agent == "antigravity" && !truthy(get(m, "canReadAntigravityUsage")) {
+		h.send(asker, k.fields(map[string]any{"type": "machine.usage", "machine": k.machine, "usage": obj("error", antigravityUsageTooOld)}))
+		return
+	}
 	if _, reading := h.usageReads[k]; reading || !truthy(get(m, "canReadUsage")) {
 		told()
 		return
@@ -116,7 +123,8 @@ func (h *Hub) usageTimedOut(k usageKey, generation uint64) {
 }
 
 // usageRead takes a working server's answer to usage.get: the usage limits of the account it names, or why they could
-// not be read. Claude Code's are in usage (PlanUsage), Codex's in codex (CodexLimits).
+// not be read. Claude Code's are in usage (PlanUsage), Codex's in codex (CodexLimits), Antigravity's in antigravity
+// (AntigravityUsage).
 func (h *Hub) usageRead(id string, msg map[string]any) {
 	k, ok := usageKeyOf(id, get(msg, "agent"), get(msg, "account"))
 	if !ok {
@@ -125,7 +133,8 @@ func (h *Hub) usageRead(id string, msg map[string]any) {
 	h.usageAnswered[k] = now()
 	field := usageField(k)
 	read := get(msg, field)
-	if (field == "codex" && isCodexLimits(read)) || (field == "usage" && isPlanUsage(read)) {
+	if (field == "codex" && isCodexLimits(read)) || (field == "usage" && isPlanUsage(read)) ||
+		(field == "antigravity" && isAntigravityUsage(read)) {
 		h.setUsage(k, map[string]any{field: read})
 		return
 	}
@@ -138,8 +147,9 @@ func (h *Hub) usageRead(id string, msg map[string]any) {
 
 // usageField is the field of MachineUsage that holds the agent's limits.
 func usageField(k usageKey) string {
-	if k.agent == "codex" {
-		return "codex"
+	switch k.agent {
+	case "codex", "antigravity":
+		return k.agent
 	}
 	return "usage"
 }
@@ -191,6 +201,44 @@ func (h *Hub) forgetUsage(id string) {
 			delete(h.usageAnswered, k)
 		}
 	}
+}
+
+// isAntigravityUsage is whether Antigravity's usage limits (AntigravityUsage) have what the browsers read of them: the
+// groups of models as agy names them, each with its 5-hour and weekly limits.
+func isAntigravityUsage(v any) bool {
+	if !isObject(v) {
+		return false
+	}
+	if _, ok := number(get(v, "at")); !ok {
+		return false
+	}
+	groups, ok := array(get(v, "groups"))
+	if !ok || len(groups) > 20 {
+		return false
+	}
+	for _, g := range groups {
+		if !isObject(g) {
+			return false
+		}
+		if n, ok := str(get(g, "name")); !ok || jsLen(n) < 1 || jsLen(n) > 80 {
+			return false
+		}
+		models, ok := array(get(g, "models"))
+		if !ok || len(models) > 50 {
+			return false
+		}
+		for _, m := range models {
+			if n, ok := str(m); !ok || jsLen(n) < 1 || jsLen(n) > 80 {
+				return false
+			}
+		}
+		for _, k := range []string{"fiveHour", "weekly"} {
+			if w := get(g, k); defined(w) && !isWindow(w) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // isCodexLimits is whether Codex's usage limits (CodexLimits) have what the browsers read of them.

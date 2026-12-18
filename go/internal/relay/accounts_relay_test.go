@@ -397,10 +397,69 @@ func TestTheUsageOfEachAccountIsReadAndKeptApart(t *testing.T) {
 		t.Fatalf("snapshot: %s", got)
 	}
 
-	// An agent without accounts to read is not asked for.
+	// Antigravity's is not asked of a gasho-daemon that does not say it reads it, nor an agent it does not know.
 	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity"})
+	if m, u := usage(browser); m["agent"] != "antigravity" || u["error"] != "この working server では、Antigravity の使用量を読めません。" {
+		t.Fatalf("antigravity: %v", m)
+	}
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "qwen"})
 	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "codex", "account": "x1"})
 	if get := daemon.next("usage.get"); get["account"] != "x1" {
 		t.Fatalf("usage.get: %v", get)
+	}
+}
+
+// Antigravity's usage is read of a gasho-daemon that says canReadAntigravityUsage: its groups of models reach the
+// browser in antigravity, and an answer of another shape is not passed on (4rtofl/Gasho.Epic#1053).
+func TestTheUsageOfAntigravityIsReadOfAGashoDaemonThatSaysItCan(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	usage := func() (map[string]any, map[string]any) {
+		t.Helper()
+		m := browser.next("machine.usage")
+		return m, m["usage"].(map[string]any)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canReadUsage": true, "canReadAccountUsage": true, "canReadAntigravityUsage": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canReadAntigravityUsage"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity", "account": "a1"})
+	if m, u := usage(); m["agent"] != "antigravity" || m["account"] != "a1" || u["reading"] != true {
+		t.Fatalf("reading: %v", m)
+	}
+	if get := daemon.next("usage.get"); get["agent"] != "antigravity" || get["account"] != "a1" {
+		t.Fatalf("usage.get: %v", get)
+	}
+	groups := []any{
+		map[string]any{"name": "Gemini Models", "models": []any{"Gemini 4 Neon"},
+			"fiveHour": map[string]any{"percent": 10, "resetsAt": 9}, "weekly": map[string]any{"percent": 36}},
+		map[string]any{"name": "Claude and GPT models", "models": []any{}},
+	}
+	daemon.send(map[string]any{"type": "usage", "agent": "antigravity", "account": "a1", "antigravity": map[string]any{"at": 8, "groups": groups}})
+	m, u := usage()
+	read := u["antigravity"].(map[string]any)
+	if m["account"] != "a1" || u["reading"] != nil || len(read["groups"].([]any)) != 2 ||
+		read["groups"].([]any)[0].(map[string]any)["weekly"].(map[string]any)["percent"] != float64(36) {
+		t.Fatalf("antigravity: %v", m)
+	}
+
+	// Not logged in: no groups, which is not an error.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity"})
+	usage()
+	daemon.next("usage.get")
+	daemon.send(map[string]any{"type": "usage", "agent": "antigravity", "antigravity": map[string]any{"at": 9, "groups": []any{}}})
+	if m, u := usage(); m["account"] != nil || u["error"] != nil || len(u["antigravity"].(map[string]any)["groups"].([]any)) != 0 {
+		t.Fatalf("none: %v", m)
+	}
+
+	// A group without a name is not passed on; what was read before is kept beside the error.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity", "account": "a1"})
+	usage()
+	daemon.next("usage.get")
+	bad := []any{map[string]any{"models": []any{}, "weekly": map[string]any{"percent": 1}}}
+	daemon.send(map[string]any{"type": "usage", "agent": "antigravity", "account": "a1", "antigravity": map[string]any{"at": 10, "groups": bad}})
+	if _, u := usage(); u["error"] != "使用量の上限を読めませんでした。" || u["antigravity"].(map[string]any)["at"] != float64(8) {
+		t.Fatalf("bad: %v", u)
 	}
 }
