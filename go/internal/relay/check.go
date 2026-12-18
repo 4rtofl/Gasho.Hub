@@ -16,22 +16,24 @@ import (
 )
 
 const (
-	maxPath       = 1024
-	maxRepo       = 300
-	maxInput      = 20_000
-	maxName       = 60
-	maxSessionID  = 100
-	maxEnds       = 100
-	maxTaskID     = 100
-	maxInputID    = 100
-	maxPushed     = 100
-	maxFilePath   = 4096
-	maxWriteBytes = 1024 * 1024
-	maxFiles      = 5
-	maxFilesBytes = 10 * 1024 * 1024
-	maxQuestions  = 10
-	maxOptions    = 20
-	maxAnswer     = 4000
+	maxPath      = 1024
+	maxRepo      = 300
+	maxInput     = 20_000
+	maxName      = 60
+	maxSessionID = 100
+	maxEnds      = 100
+	maxTaskID    = 100
+	maxInputID   = 100
+	// maxScheduledID is the longest id of a scheduled message (gasho-daemon makes UUIDs).
+	maxScheduledID = 100
+	maxPushed      = 100
+	maxFilePath    = 4096
+	maxWriteBytes  = 1024 * 1024
+	maxFiles       = 5
+	maxFilesBytes  = 10 * 1024 * 1024
+	maxQuestions   = 10
+	maxOptions     = 20
+	maxAnswer      = 4000
 	// An agent's list of models, and the effort levels of one of them.
 	maxAgentModels  = 50
 	maxAgentEfforts = 10
@@ -960,6 +962,31 @@ func validateCommand(cmd any) string {
 		return folderNameError(v("name"))
 	case "session.input":
 		return validateInput(cmd)
+	case "schedule.create":
+		if !has("sessionId") {
+			return "セッションの指定が正しくありません。"
+		}
+		text, ok := str(v("text"))
+		if !ok {
+			return "入力が正しくありません。"
+		}
+		if jsTrim(text) == "" {
+			return "入力が空です。"
+		}
+		if jsLen(text) > maxInput {
+			return fmt.Sprintf("入力が長すぎます（%d 文字まで）。", maxInput)
+		}
+		return sendAtError(v("sendAt"))
+	case "schedule.edit":
+		if _, ok := idOf(v("id"), maxScheduledID); !ok {
+			return "予約の指定が正しくありません。"
+		}
+		return sendAtError(v("sendAt"))
+	case "schedule.cancel":
+		if _, ok := idOf(v("id"), maxScheduledID); !ok {
+			return "予約の指定が正しくありません。"
+		}
+		return ""
 	case "session.remove":
 		return viaError(cmd)
 	case "session.resume":
@@ -1099,6 +1126,15 @@ func validateCommand(cmd any) string {
 		return ""
 	}
 	return "不明な命令です。"
+}
+
+// sendAtError checks when a scheduled message is sent (ms since the epoch). Whether it is still ahead is gasho-daemon's
+// to say, by its own clock (4rtofl/Gasho.Epic#849).
+func sendAtError(v any) string {
+	if at, ok := safeInteger(v); !ok || at <= 0 {
+		return "送る時刻の指定が正しくありません。"
+	}
+	return ""
 }
 
 func validateInput(cmd any) string {

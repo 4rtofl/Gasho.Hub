@@ -9,6 +9,10 @@
 //   - each tarball has gasho-hub at its top, and nothing else
 //   - install.sh has the version and the SHA-256 of each tarball of manifest.json, and is scripts/install.sh with them
 //   - the tarball of this machine, unpacked, runs: `gasho-hub version` says the version
+//   - on macOS, gasho-hub's designated requirement (`codesign -d -r-`) and flags are said; with GASHO_SIGNING_REQUIRED,
+//     its signature must be as sign.ts signs it: trial (CI's: the identifier, a certificate and the hardened runtime)
+//     or developer-id (the release's, with APPLE_TEAM_ID: Developer ID of that team, the identifier, the hardened
+//     runtime and Apple's timestamp, the same in every version)
 //
 //   node scripts/check-release.ts [dir]      dir: dist/release by default
 import { execFileSync } from "node:child_process";
@@ -16,12 +20,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { RELEASE_TARGETS } from "./native.ts";
+import { designated, details, IDENTIFIER, signedProblems } from "./sign.ts";
 import { CONTENTS, hubVersion, INSTALL_SH, INSTALL_TEMPLATE, installScript, MANIFEST, OUT, readInstallScript, readManifest, sha256, tarballName } from "./pack.ts";
 
 function check(dir: string): void {
   const manifest = readManifest(dir);
   const want = hubVersion();
   const problems: string[] = [];
+  const required = process.env.GASHO_SIGNING_REQUIRED ?? "";
+  if (required !== "" && required !== "trial" && required !== "developer-id") problems.push(`GASHO_SIGNING_REQUIRED is ${required}: it is trial, developer-id or not set`);
+  if (required === "developer-id" && !process.env.APPLE_TEAM_ID?.trim()) problems.push("GASHO_SIGNING_REQUIRED=developer-id needs APPLE_TEAM_ID");
+  if (required !== "" && process.platform !== "darwin") problems.push(`GASHO_SIGNING_REQUIRED is checked on macOS only, not on ${process.platform}`);
   if (manifest.version !== want) problems.push(`${MANIFEST} says ${manifest.version}, not ${want}`);
   if (manifest.gashoWeb !== true) problems.push(`${MANIFEST} does not say "gashoWeb": true`);
   const platforms = Object.keys(manifest.platforms).sort();
@@ -69,6 +78,14 @@ function check(dir: string): void {
       const said = execFileSync(path.join(into, "gasho-hub"), ["version"], { encoding: "utf8" }).trim();
       console.log(`${here}: gasho-hub version: ${said}`);
       if (said !== want) problems.push(`${here}: gasho-hub version says ${said}, not ${want}`);
+      if (process.platform === "darwin") {
+        const program = path.join(into, "gasho-hub");
+        console.log(`${here}: gasho-hub ${designated(program) ?? "has no designated requirement"}`);
+        console.log(`${here}: gasho-hub ${details(program).split("\n").filter((l) => /^(CodeDirectory|Authority|Timestamp|TeamIdentifier)/.test(l)).join("; ")}`);
+        if (required === "trial" || required === "developer-id") {
+          for (const p of signedProblems(program, IDENTIFIER, required, { team: process.env.APPLE_TEAM_ID?.trim() })) problems.push(`${here}: gasho-hub is not signed as ${required}: ${p}`);
+        }
+      }
     } finally {
       fs.rmSync(into, { recursive: true, force: true });
     }
