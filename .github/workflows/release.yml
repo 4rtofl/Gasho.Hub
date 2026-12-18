@@ -16,6 +16,12 @@
 # gh attestation verify <tarball> -R 4rtofl/Gasho.Hub). gasho.4rtofl.org/hub/ (infra/install) serves them. While the
 # Actions variable HUB_PRERELEASE is true, it is a pre-release.
 #
+# darwin-arm64's gasho-hub is signed with Developer ID, with the hardened runtime and Apple's timestamp, and notarized
+# (scripts/sign.ts, from native.ts), with the Actions secrets APPLE_DEVELOPER_ID_P12, APPLE_DEVELOPER_ID_PASSWORD,
+# APPLE_TEAM_ID, APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID (README.md「公開に要る設定」), given to
+# that job alone. Without one of them it is released all the same, signed ad hoc as Go's linker signs it, with a
+# warning; with all of them, a signature or a notarization that fails stops the release.
+#
 # The plan job reads the gitlink (it stops when it cannot be read, as when the series in 4rtofl/Gasho.Epic's
 # versions.json cannot be read, and ends with nothing to do when the last tag is not an ancestor of it, or when its
 # commit is from before these rules: the jobs below run that commit's scripts, and older ones push to main) and decides what
@@ -73,6 +79,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       PLAN: ${{ needs.plan.outputs.plan }}
+      # scripts/native.ts signs darwin-arm64's gasho-hub with Developer ID and has it notarized with them (sign.ts).
+      APPLE_DEVELOPER_ID_P12: ${{ matrix.platform == 'darwin-arm64' && secrets.APPLE_DEVELOPER_ID_P12 || '' }}
+      APPLE_DEVELOPER_ID_PASSWORD: ${{ matrix.platform == 'darwin-arm64' && secrets.APPLE_DEVELOPER_ID_PASSWORD || '' }}
+      APPLE_TEAM_ID: ${{ matrix.platform == 'darwin-arm64' && secrets.APPLE_TEAM_ID || '' }}
+      APPLE_NOTARY_KEY: ${{ matrix.platform == 'darwin-arm64' && secrets.APPLE_NOTARY_KEY || '' }}
+      APPLE_NOTARY_KEY_ID: ${{ matrix.platform == 'darwin-arm64' && secrets.APPLE_NOTARY_KEY_ID || '' }}
+      APPLE_NOTARY_ISSUER_ID: ${{ matrix.platform == 'darwin-arm64' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,8 +114,16 @@ jobs:
           ' "${PENDING#hub-v}"
         env:
           PENDING: ${{ needs.plan.outputs.pending }}
-      # Static (CGO_ENABLED=0), on a runner of the machine, which also checks that it says its version.
+      # Static (CGO_ENABLED=0), on a runner of the machine, which also checks that it says its version. darwin-arm64's
+      # is signed (and notarized) before that, or left ad hoc with a warning (above).
       - run: node scripts/native.ts ${{ matrix.platform }}
+      # Signed with Developer ID: the tarball of it, as the release job packs it, is checked here, on a Mac (the release
+      # job runs on Linux, which has no codesign): Developer ID of APPLE_TEAM_ID, the identifier, the hardened runtime and
+      # Apple's timestamp (scripts/check-release.ts). dist/ is not uploaded: the release job packs its own.
+      - if: matrix.platform == 'darwin-arm64' && env.APPLE_DEVELOPER_ID_P12 != '' && env.APPLE_DEVELOPER_ID_PASSWORD != '' && env.APPLE_TEAM_ID != '' && env.APPLE_NOTARY_KEY != '' && env.APPLE_NOTARY_KEY_ID != '' && env.APPLE_NOTARY_ISSUER_ID != ''
+        run: node scripts/pack.ts && node scripts/check-release.ts
+        env:
+          GASHO_SIGNING_REQUIRED: developer-id
       - uses: actions/upload-artifact@v4
         with:
           name: native-${{ matrix.platform }}
