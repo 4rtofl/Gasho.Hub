@@ -291,6 +291,7 @@ func succeeded() map[string]any { return map[string]any{"ok": true} }
 // commandTypes are the commands relayed to working servers.
 var commandTypes = []string{
 	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
+	"schedule.create", "schedule.edit", "schedule.cancel",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
@@ -949,6 +950,12 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			name = pick(session, "title")
 		}
 		return join(name, pin)
+	case "schedule.create":
+		return join(jsSlice(s("text"), 300), sendAtTag(v("sendAt")))
+	case "schedule.edit":
+		return join(s("id"), sendAtTag(v("sendAt")))
+	case "schedule.cancel":
+		return s("id")
 	case "session.fork":
 		agent := strOr(get(h.session(machine, v("sessionId")), "agent"))
 		return join(jsTrim(s("name")), h.sessionAccountSummary(machine, agent, cmd))
@@ -1153,6 +1160,12 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("タブを固定できません。gasho-daemon を更新してください。")
+	case "schedule.create", "schedule.edit", "schedule.cancel":
+		// Said only while the Beta feature scheduled-messages is enabled for that gasho-daemon (4rtofl/Gasho.Epic#849).
+		if !known || truthy(mf("canScheduleMessages")) {
+			return ""
+		}
+		return old("メッセージを予約できません。gasho-daemon を更新し、Beta 機能「メッセージの予約」を On にしてください。")
 	case "session.cancelInput":
 		if !known || truthy(mf("canCancelInput")) {
 			return ""
