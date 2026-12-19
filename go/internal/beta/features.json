@@ -116,6 +116,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.93.0" }
+    },
+    {
+      "id": "antigravity-usage",
+      "name": "Antigravity のプランの使用量",
+      "description": "Antigravity（agy）のアカウントの 5 時間と週の使用率を、モデルのグループ（Gemini の枠、Claude と GPT の枠）ごとに、アカウントの画面と Antigravity のセッションのフッターに出します。gasho-daemon が、画面が求めたときだけ working server の agy usage を読みます。agy が無い、またはログインしていない working server では、使用量を出しません。",
+      "epic": "4rtofl/Gasho.Epic#1053",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.102.0", "daemon": "1.102.0" }
     }
   ],
   "concluded": [
