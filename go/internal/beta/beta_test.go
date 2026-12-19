@@ -347,6 +347,43 @@ func TestTheTableInAReplyIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 	}
 }
 
+// Switching a running session to another account (4rtofl/Gasho.Epic#994, 4rtofl/Gasho.Hub#295) is a feature on trial of
+// the screens and gasho-daemon, apart from session-accounts (a feature of all): the screen offers it in the prompt's
+// "＋", gasho-daemon hibernates the session and wakes it with the account. It is enabled on the Beta channel only for a
+// page and every gasho-daemon of 1.99.0 or later that know it; never on Stable.
+func TestSwitchingASessionsAccountIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
+	const id = "session-account-switch"
+	f, ok := beta.Defined.Find(id)
+	if !ok || f.Name != "セッションのアカウントの切り替え" || f.Epic != "4rtofl/Gasho.Epic#994" || f.Status != beta.Trial || !f.Default ||
+		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.99.0", beta.Daemon: "1.99.0"}) {
+		t.Fatalf("%s: %+v (%v)", id, f, ok)
+	}
+	if _, ga := beta.Defined.Find("session-accounts"); ga {
+		t.Fatal("session-accounts is a feature of all, not on trial")
+	}
+	web := &beta.Part{Version: "1.99.0", Features: []string{id}}
+	daemon := func(version string, ids ...string) []beta.DaemonPart {
+		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
+	}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.99.0", id)}
+	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{id}) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.99.0", id)},
+		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.98.1", Features: []string{id}}, Daemons: daemon("1.99.0", id)},
+		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.99.0", Features: []string{}}, Daemons: daemon("1.99.0", id)},
+		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.98.1", id)},
+		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.99.0")},
+		"with no daemon connected": {Channel: beta.ChannelBeta, Web: web},
+		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.99.0", id), Choices: map[string]bool{id: false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, id) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 // Messages sent at a time (4rtofl/Gasho.Epic#849, 4rtofl/Gasho.Hub#298) is a feature on trial of the screens and
 // gasho-daemon: the screen offers it in the prompt's "＋", gasho-daemon keeps the messages and sends them. It is enabled
 // on the Beta channel only for a page and every gasho-daemon of 1.99.0 or later that know it; never on Stable.
