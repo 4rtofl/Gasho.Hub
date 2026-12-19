@@ -58,7 +58,7 @@ SPDX-License-Identifier: MPL-2.0
 
 一覧が正しくない（知らない項目・重なった ID・知らない値・形の違う版や Issue）と、試験（`TestTheListIsRightAndAnEmptyOneIsToldAsEmptyLists`）が落ち、gasho-hub は起動しません。
 
-今の一覧の `features` には、次の 11 個があります。
+今の一覧の `features` には、次の 12 個があります。
 
 - `sidebar-items`（サイドバーの項目の並べ替えとその他のツール。4rtofl/Gasho.Epic#768、[sidebar-items.md](sidebar-items.md)）：画面（Web・GPUI）の機能で、`requires` は `web` だけです。gasho-hub は、チャネルや On/Off にかかわらず並びを保存して配り、機能が有効でない画面は読まずに今までのサイドバーを出します。
 - `prompt-tools`（入力欄のツールのボタン（Ultracode と Fast）。4rtofl/Gasho.Epic#780）：画面（Web・GPUI・Mobile）の機能で、`requires` は `web` だけです。working server ごとに出すかは、working server の `features` と `AgentInfo.operations` に `fast` と `ultracode` があるかで決めます。gasho-hub は、チャネルや On/Off にかかわらず、`fast` を features・operations として通し、`session.input` の `fast` が真偽値かを確かめて中継し、操作の記録の要約に `[fast: on|off]` を書きます。利用者が打つ `/fast`（引数なしも `on|off` も）は、`/model` と同じく止めます。
