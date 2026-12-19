@@ -85,4 +85,4 @@ Beta 機能 `cvp-model-label`（4rtofl/Gasho.Epic#1069）で、画面は Claude 
 - gasho-hub は、`agent` が `claude` でないもの（「CVP は、Claude Code のアカウントだけに設定できます。」）、`enabled` が真偽値でないもの、`account` が 1〜100 文字の制御文字を含まない文字列でないものを断る。`account` が API 接続のときも断る（「API 接続には、CVP を設定できません。」）
 - gasho-daemon は、`account.cvp.set` に答えるなら `capabilities` で `canSetAccountCvp` を言う。gasho-hub は、それを `MachineInfo.canSetAccountCvp` で画面に配り、言わない working server（古い gasho-daemon）には送らずに断る
 - 操作の記録には `[claude] <メールアドレス> (<id>) [cvp: on|off]` を書く
-- セッションの CVP の状態 `SessionInfo.cvp?: { enabled: boolean; tier?: string; source: "account" | "refusal" }` は、gasho-daemon が決めて送る（アカウントの設定か、Claude Code が API に断られたときの記録から）。gasho-hub は、ほかの `SessionInfo` の欄と同じく中身を見ずに画面へ配る
+- セッションの CVP の状態 `SessionInfo.cvp?: { enabled: boolean; tier?: string; source: "account" | "refusal" }` は、gasho-daemon が決めて送る。今はアカウントの設定から（`source: "account"`、`tier` なし）だけで、Claude Code が API に断られたときの記録から知る `source: "refusal"` と `tier` は 4rtofl/Gasho.Epic#1080 で足す。gasho-hub は、ほかの `SessionInfo` の欄と同じく中身を見ずに画面へ配る

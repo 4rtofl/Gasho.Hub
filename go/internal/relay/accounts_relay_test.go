@@ -194,10 +194,10 @@ func TestTheCVPOfAnAccountIsSetAndReachesBrowsers(t *testing.T) {
 	}
 
 	// A session's CVP is relayed as gasho-daemon sends it.
-	cvp := map[string]any{"enabled": true, "tier": "defense", "source": "refusal"}
+	cvp := map[string]any{"enabled": true, "source": "account"}
 	daemon.send(map[string]any{"type": "sessions", "sessions": []any{map[string]any{"sessionId": "c1", "cwd": "/home/rg", "status": "idle", "managed": true, "cvp": cvp}}})
 	s := browser.next("machine")["machine"].(map[string]any)["sessions"].([]any)[0].(map[string]any)
-	if got, _ := json.Marshal(s["cvp"]); string(got) != `{"enabled":true,"source":"refusal","tier":"defense"}` {
+	if got, _ := json.Marshal(s["cvp"]); string(got) != `{"enabled":true,"source":"account"}` {
 		t.Fatalf("session: %v", s)
 	}
 }

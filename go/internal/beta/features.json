@@ -129,7 +129,7 @@
     {
       "id": "cvp-model-label",
       "name": "CVP のアカウントのモデル名に CVP と出す",
-      "description": "設定のアカウントの一覧で、Claude Code のアカウントごとに「CVP が有効」を On・Off します。CVP（Cyber Verification Program）が有効なセッションでは、ホームのカードのモデルのチップ・返答カードのモデルのバッジ・入力欄のモデルのピッカーで、モデル名の後ろに「CVP」と出します（「Opus 5.5 CVP」）。Claude Code が API に断られたときの記録に CVP の状態が残っていれば、そのセッションではその値を設定より優先し、段階（Defense・Red Team・Specialized）がわかるときは、マウスを載せると出します。自動で知った状態で、アカウントの設定は書き換えません。",
+      "description": "設定のアカウントの一覧で、Claude Code のアカウントごとに CVP（Cyber Verification Program）が有効かを切り替えます。On のアカウントで動くセッションでは、ホームのカードのモデルのチップ・返答カードのモデルのバッジ・入力欄のモデルのピッカーで、モデル名の後ろに「CVP」と出します（「Opus 5.5 CVP」）。",
       "epic": "4rtofl/Gasho.Epic#1069",
       "status": "trial",
       "default": true,
