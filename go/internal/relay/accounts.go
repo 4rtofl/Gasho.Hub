@@ -45,9 +45,9 @@ const (
 // canManageAntigravityAccounts (4rtofl/Gasho.Epic#777); an older one leaves agy's own login alone.
 var accountAgents = []string{"claude", "codex", "antigravity"}
 
-// usageAgents are the agents whose usage Gasho reads, account by account: Antigravity's is not read
-// (4rtofl/Gasho.Epic#777 leaves the usage as it was).
-var usageAgents = []string{"claude", "codex"}
+// usageAgents are the agents whose usage Gasho reads, account by account. Antigravity's is read by a gasho-daemon that
+// says canReadAntigravityUsage (4rtofl/Gasho.Epic#1053).
+var usageAgents = []string{"claude", "codex", "antigravity"}
 
 // accountCommands are the commands about accounts; each answers with command.result.
 var accountCommands = []string{

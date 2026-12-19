@@ -256,6 +256,23 @@ func TestTheUsageOfAnAccountIsKeptToWhatIsExpected(t *testing.T) {
 			t.Errorf("isPlanUsage(%s): %v", text, got)
 		}
 	}
+	for text, want := range map[string]bool{
+		`{"at":1,"groups":[]}`: true,
+		`{"at":1,"groups":[{"name":"Gemini Models","models":["Gemini 4 Neon"],"fiveHour":{"percent":10,"resetsAt":2},"weekly":{"percent":0}}]}`: true,
+		`{"at":1,"groups":[{"name":"G","models":[]}]}`: true,
+		`{"groups":[]}`:                     false,
+		`{"at":1}`:                          false,
+		`{"at":1,"groups":[{"models":[]}]}`: false,
+		`{"at":1,"groups":[{"name":"","models":[]}]}`:                           false,
+		`{"at":1,"groups":[{"name":"G"}]}`:                                      false,
+		`{"at":1,"groups":[{"name":"G","models":[""]}]}`:                        false,
+		`{"at":1,"groups":[{"name":"G","models":[],"weekly":{"percent":"x"}}]}`: false,
+		`{"at":1,"groups":[7]}`:                                                 false,
+	} {
+		if got := isAntigravityUsage(js(t, text)); got != want {
+			t.Errorf("isAntigravityUsage(%s): %v", text, got)
+		}
+	}
 	for _, c := range []struct {
 		agent, account any
 		want           usageKey
@@ -264,7 +281,8 @@ func TestTheUsageOfAnAccountIsKeptToWhatIsExpected(t *testing.T) {
 		{undefined, undefined, usageKey{"m", "claude", ""}, true},
 		{"claude", undefined, usageKey{"m", "claude", ""}, true},
 		{"codex", "x1", usageKey{"m", "codex", "x1"}, true},
-		{"antigravity", undefined, usageKey{}, false},
+		{"antigravity", "a1", usageKey{"m", "antigravity", "a1"}, true},
+		{"qwen", undefined, usageKey{}, false},
 		{undefined, "", usageKey{}, false},
 	} {
 		k, ok := usageKeyOf("m", c.agent, c.account)
