@@ -125,6 +125,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.102.0", "daemon": "1.102.0" }
+    },
+    {
+      "id": "cvp-model-label",
+      "name": "CVP のアカウントのモデル名に CVP と出す",
+      "description": "設定のアカウントの一覧で、Claude Code のアカウントごとに CVP（Cyber Verification Program）が有効かを切り替えます。On のアカウントで動くセッションでは、ホームのカードのモデルのチップ・返答カードのモデルのバッジ・入力欄のモデルのピッカーで、モデル名の後ろに「CVP」と出します（「Opus 5.5 CVP」）。",
+      "epic": "4rtofl/Gasho.Epic#1069",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.102.0", "daemon": "1.102.0" }
     }
   ],
   "concluded": [
