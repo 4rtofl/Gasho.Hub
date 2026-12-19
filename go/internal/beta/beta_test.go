@@ -349,30 +349,30 @@ func TestTheTableInAReplyIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 
 // Attaching files in a plugin's Chat (4rtofl/Gasho.Epic#1002, 4rtofl/Gasho.Hub#308) is a feature on trial of the screens
 // and gasho-daemon: the screen sends the files, gasho-daemon lets the chat's agent read them. It is enabled on the Beta
-// channel only for a page and every gasho-daemon of 1.101.0 or later that know it; never on Stable.
+// channel only for a page and every gasho-daemon of 1.102.0 or later that know it; never on Stable.
 func TestAttachingInAPluginsChatIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 	const id = "chat-attachments"
 	f, ok := beta.Defined.Find(id)
 	if !ok || f.Name != "プラグインの Chat からの添付" || f.Epic != "4rtofl/Gasho.Epic#1002" || f.Status != beta.Trial || !f.Default ||
-		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.101.0", beta.Daemon: "1.101.0"}) {
+		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.102.0", beta.Daemon: "1.102.0"}) {
 		t.Fatalf("%s: %+v (%v)", id, f, ok)
 	}
-	web := &beta.Part{Version: "1.101.0", Features: []string{id}}
+	web := &beta.Part{Version: "1.102.0", Features: []string{id}}
 	daemon := func(version string, ids ...string) []beta.DaemonPart {
 		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
 	}
-	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.101.0", id)}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.102.0", id)}
 	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{id}) {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
-		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.101.0", id)},
-		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.100.2", Features: []string{id}}, Daemons: daemon("1.101.0", id)},
-		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.101.0", Features: []string{}}, Daemons: daemon("1.101.0", id)},
-		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.100.2", id)},
-		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.101.0")},
+		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.102.0", id)},
+		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.101.1", Features: []string{id}}, Daemons: daemon("1.102.0", id)},
+		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.102.0", Features: []string{}}, Daemons: daemon("1.102.0", id)},
+		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.101.1", id)},
+		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.102.0")},
 		"with no daemon connected": {Channel: beta.ChannelBeta, Web: web},
-		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.101.0", id), Choices: map[string]bool{id: false}},
+		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.102.0", id), Choices: map[string]bool{id: false}},
 	} {
 		if got := beta.Defined.Enabled(s); slices.Contains(got, id) {
 			t.Errorf("%s: %v", name, got)
