@@ -315,6 +315,31 @@ func TestTheReactionsAreAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 	}
 }
 
+// Opening the settings in a modal (4rtofl/Gasho.Epic#876, 4rtofl/Gasho.Hub#271) is a feature on trial of the screen
+// only: the settings it shows are kept as they are, so it is enabled on the Beta channel for a page of gasho-web 1.93.0
+// or later that knows it; never on Stable.
+func TestOpeningTheSettingsInAModalIsAFeatureOfTheScreen(t *testing.T) {
+	f, ok := beta.Defined.Find("settings-modal")
+	if !ok || f.Name != "設定を Modal で開く" || f.Epic != "4rtofl/Gasho.Epic#876" || f.Status != beta.Trial ||
+		!f.Default || !reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.93.0"}) {
+		t.Fatalf("settings-modal: %+v (%v)", f, ok)
+	}
+	web := &beta.Part{Version: "1.93.0", Features: []string{"settings-modal"}}
+	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web}); !reflect.DeepEqual(got, []string{"settings-modal"}) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":            {Channel: beta.ChannelStable, Web: web},
+		"for an older page":    {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.92.0", Features: []string{"settings-modal"}}},
+		"for a page unknowing": {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.93.0", Features: []string{"prompt-tools"}}},
+		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"settings-modal": false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "settings-modal") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 // The table in a reply (4rtofl/Gasho.Epic#851, 4rtofl/Gasho.Hub#261) is a feature on trial of the screens and
 // gasho-daemon: the screen draws the table, gasho-daemon tells the agents to use it and checks it. It is enabled on the
 // Beta channel only for a page and every gasho-daemon of 1.91.0 or later that know it; never on Stable.
