@@ -397,10 +397,139 @@ func TestTheUsageOfEachAccountIsReadAndKeptApart(t *testing.T) {
 		t.Fatalf("snapshot: %s", got)
 	}
 
-	// An agent without accounts to read is not asked for.
+	// Antigravity's is not asked of a gasho-daemon that does not say it reads it, nor an agent it does not know.
 	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity"})
+	if m, u := usage(browser); m["agent"] != "antigravity" || u["error"] != "この working server では、Antigravity の使用量を読めません。" {
+		t.Fatalf("antigravity: %v", m)
+	}
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "qwen"})
 	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "codex", "account": "x1"})
 	if get := daemon.next("usage.get"); get["account"] != "x1" {
 		t.Fatalf("usage.get: %v", get)
+	}
+}
+
+// Antigravity's usage is read of a gasho-daemon that says canReadAntigravityUsage: its groups of models reach the
+// browser in antigravity, and an answer of another shape is not passed on (4rtofl/Gasho.Epic#1053).
+func TestTheUsageOfAntigravityIsReadOfAGashoDaemonThatSaysItCan(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	usage := func() (map[string]any, map[string]any) {
+		t.Helper()
+		m := browser.next("machine.usage")
+		return m, m["usage"].(map[string]any)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canReadUsage": true, "canReadAccountUsage": true, "canReadAntigravityUsage": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canReadAntigravityUsage"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity", "account": "a1"})
+	if m, u := usage(); m["agent"] != "antigravity" || m["account"] != "a1" || u["reading"] != true {
+		t.Fatalf("reading: %v", m)
+	}
+	if get := daemon.next("usage.get"); get["agent"] != "antigravity" || get["account"] != "a1" {
+		t.Fatalf("usage.get: %v", get)
+	}
+	groups := []any{
+		map[string]any{"name": "Gemini Models", "models": []any{"Gemini 4 Neon"},
+			"fiveHour": map[string]any{"percent": 10, "resetsAt": 9}, "weekly": map[string]any{"percent": 36}},
+		map[string]any{"name": "Claude and GPT models", "models": []any{}},
+	}
+	daemon.send(map[string]any{"type": "usage", "agent": "antigravity", "account": "a1", "antigravity": map[string]any{"at": 8, "groups": groups}})
+	m, u := usage()
+	read := u["antigravity"].(map[string]any)
+	if m["account"] != "a1" || u["reading"] != nil || len(read["groups"].([]any)) != 2 ||
+		read["groups"].([]any)[0].(map[string]any)["weekly"].(map[string]any)["percent"] != float64(36) {
+		t.Fatalf("antigravity: %v", m)
+	}
+
+	// Not logged in: no groups, which is not an error.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity"})
+	usage()
+	daemon.next("usage.get")
+	daemon.send(map[string]any{"type": "usage", "agent": "antigravity", "antigravity": map[string]any{"at": 9, "groups": []any{}}})
+	if m, u := usage(); m["account"] != nil || u["error"] != nil || len(u["antigravity"].(map[string]any)["groups"].([]any)) != 0 {
+		t.Fatalf("none: %v", m)
+	}
+
+	// A group without a name is not passed on; what was read before is kept beside the error.
+	browser.send(map[string]any{"type": "usage.get", "machine": machine, "maxAgeMs": 0, "agent": "antigravity", "account": "a1"})
+	usage()
+	daemon.next("usage.get")
+	bad := []any{map[string]any{"models": []any{}, "weekly": map[string]any{"percent": 1}}}
+	daemon.send(map[string]any{"type": "usage", "agent": "antigravity", "account": "a1", "antigravity": map[string]any{"at": 10, "groups": bad}})
+	if _, u := usage(); u["error"] != "使用量の上限を読めませんでした。" || u["antigravity"].(map[string]any)["at"] != float64(8) {
+		t.Fatalf("bad: %v", u)
+	}
+}
+
+// Switching a running session to another account (4rtofl/Gasho.Epic#994, the Beta feature session-account-switch):
+// relayed to a gasho-daemon that says it can (it says so while the feature is enabled for it), checked before, and
+// recorded with the session's name and the account.
+func TestSwitchingASessionsAccountIsRelayedOnlyToAGashoDaemonThatCanAndOnlyRightlyMade(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.99.0")
+	result := func(requestID string) map[string]any {
+		t.Helper()
+		r := browser.next("command.result")
+		if r["requestId"] != requestID {
+			t.Fatalf("command.result: %v", r)
+		}
+		return r["result"].(map[string]any)
+	}
+	accounts := map[string]any{"claude": map[string]any{"accounts": []any{
+		map[string]any{"id": "home", "status": "available", "email": "a@example.com", "default": true},
+		map[string]any{"id": "u2", "status": "available", "email": "b@example.com", "default": false},
+	}}}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canManageAccounts": true, "canPickAccount": true, "accounts": accounts})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canSwitchAccount"] != nil {
+		t.Fatalf("not said: %v", m)
+	}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{
+		map[string]any{"sessionId": "s1", "cwd": "/x", "status": "idle", "managed": true, "name": "指示"},
+	}})
+	browser.next("machine")
+
+	// One that does not say it can (older, or the feature is not enabled for it) is not sent it: it would not answer.
+	switchTo := map[string]any{"type": "session.switchAccount", "requestId": "a", "machine": machine, "sessionId": "s1", "account": "u2"}
+	browser.send(switchTo)
+	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、セッションのアカウントを切り替えられません。gasho-daemon を更新し、Beta 機能「セッションのアカウントの切り替え」を On にしてください。" {
+		t.Fatalf("older: %v", r)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canManageAccounts": true, "canPickAccount": true, "accounts": accounts, "canSwitchAccount": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canSwitchAccount"] != true {
+		t.Fatalf("said: %v", m)
+	}
+
+	// What is wrongly made is answered without being relayed.
+	for id, cmd := range map[string]map[string]any{
+		"b": {"type": "session.switchAccount", "sessionId": "s1"},
+		"c": {"type": "session.switchAccount", "sessionId": "s1", "account": ""},
+		"d": {"type": "session.switchAccount", "sessionId": "s1", "account": strings.Repeat("x", 101)},
+		"e": {"type": "session.switchAccount", "sessionId": "s1", "account": 2},
+		"f": {"type": "session.switchAccount", "account": "u2"},
+	} {
+		cmd["requestId"], cmd["machine"] = id, machine
+		browser.send(cmd)
+		if r := result(id); r["ok"] != false || r["error"] == "" {
+			t.Fatalf("%s: %v", id, r)
+		}
+	}
+
+	// Rightly made, it reaches gasho-daemon, and its answer the browser.
+	switchTo["requestId"] = "g"
+	browser.send(switchTo)
+	event := browser.next("event")["event"].(map[string]any)
+	if event["event"] != "Gasho:session.switchAccount" || !strings.HasPrefix(event["summary"].(string), "指示 [account: b@example.com (u2)] (by ") {
+		t.Fatalf("audit: %v", event)
+	}
+	relayed := daemon.next("session.switchAccount")
+	if relayed["sessionId"] != "s1" || relayed["account"] != "u2" || relayed["requestId"] == "g" {
+		t.Fatalf("relayed: %v", relayed)
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": false, "error": "ターンの最中は、アカウントを切り替えられません。"}})
+	if r := result("g"); r["ok"] != false || r["error"] != "ターンの最中は、アカウントを切り替えられません。" {
+		t.Fatalf("result: %v", r)
 	}
 }

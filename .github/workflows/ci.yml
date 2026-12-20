@@ -249,7 +249,8 @@ jobs:
           mode: save
 
   # Everything of macOS (Apple silicon) in one job, one after the other on one runner, as macOS runners are few: the
-  # Go tests and vet, the scripts' tests with macOS's sh, gasho-hub built for it (scripts/native.ts), the release of
+  # Go tests and vet, the scripts' tests with macOS's sh, gasho-hub built for it (scripts/native.ts) and signed with the
+  # hardened runtime as the release signs it, with a certificate made for the run (scripts/sign.ts), the release of
   # both machines packed as the release packs it (with Linux's gasho-hub from the native job) and checked
   # (scripts/check-release.ts), then install.sh and the update from Gasho, as the Linux jobs above check them, with
   # launchd. Those two each want a machine without gasho-hub, so what the first installed is taken away before the next
@@ -287,8 +288,12 @@ jobs:
         working-directory: go
       - name: scripts
         run: node --test scripts/*.test.ts scripts/*/*.test.ts
+      # Signed as the release signs it (scripts/sign.ts), with the hardened runtime, but with a certificate made for the
+      # run (a trial): Developer ID's is a secret of the release alone. install.sh and the update below run it so.
       - name: native
         run: node scripts/native.ts darwin-arm64
+        env:
+          GASHO_SIGNING: trial
       - uses: actions/download-artifact@v4
         with:
           name: native-linux-x64
@@ -305,6 +310,7 @@ jobs:
         run: node scripts/check-release.ts
         env:
           GASHO_NATIVE_REQUIRED: "1"
+          GASHO_SIGNING_REQUIRED: trial
       - name: install.sh
         run: sh scripts/check-install.sh dist/release dist/web-releases
       - name: a machine without gasho-hub again
@@ -314,6 +320,9 @@ jobs:
           git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
           node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform darwin-arm64
           node scripts/next-release.ts 1.2.0 --platform darwin-arm64
+        env:
+          # This source's version, signed as the native step's (1.1.0's scripts do not sign).
+          GASHO_SIGNING: trial
       - name: update
         run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
       - uses: ./.github/actions/go-cache
