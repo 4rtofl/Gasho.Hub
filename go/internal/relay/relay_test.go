@@ -105,11 +105,11 @@ func (h *hubT) serve(src relay.Sources) {
 }
 
 // restart is the relay started again on the same hub.db, as when gasho-hub restarts: the one before stops, its
-// connections ended, and what they left written. The list of the Beta features stays.
+// connections ended, and what they left written.
 func (h *hubT) restart() {
 	h.t.Helper()
 	h.stop()
-	h.serve(relay.Sources{Beta: h.src.Beta})
+	h.serve(relay.Sources{})
 }
 
 func (h *hubT) code() string {
@@ -1130,7 +1130,7 @@ func TestAQwenCodeSessionIsLaunchedOnlyOnAGashoDaemonThatKnowsIt(t *testing.T) {
 	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "agents": map[string]any{"claude": map[string]any{"status": "available", "canLaunch": true}}})
 	browser.next("machine")
 	browser.send(launch)
-	if r := result("a"); r["error"] != "この working server では Qwen Code を使えません。Qwen Code を入れ、Beta 機能「Qwen Code」を On にして、gasho-daemon を更新してください。" {
+	if r := result("a"); r["error"] != "この working server では Qwen Code を使えません。Qwen Code を入れ、gasho-daemon を更新してください。" {
 		t.Fatalf("not told: %v", r)
 	}
 
@@ -1547,11 +1547,9 @@ func TestTheRelayGoesOnWhileHubDbCannotBeWritten(t *testing.T) {
 // A choice a browser asks hub.db to keep, which it cannot write, is answered with what was not kept and why, not left
 // unanswered (the screen told of a time-out; 4rtofl/Gasho.Epic#450); nothing changes, and no one is told of a change.
 func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
-	h := startBeta(t)
+	h := start(t)
 	_, daemon, browser, cookie := h.registered("1.24.0")
-	browser.send(map[string]any{"type": "features", "features": []any{}, "web": "1.43.0", "beta": []any{"web-only", "both"}})
-	browser.next("beta")
-	h.failWritesOf(true, "meta", "beta_features", "sidebar_items")
+	h.failWritesOf(true, "meta", "sidebar_items")
 	for _, c := range []struct {
 		what string
 		msg  map[string]any
@@ -1561,14 +1559,12 @@ func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 		{"既定のモデル", map[string]any{"type": "defaultModel.set", "model": "opus"}},
 		{"エージェントの既定", map[string]any{"type": "agentDefault.set", "agent": "codex", "field": "model", "value": "gpt-5.6-luna"}},
 		{"ホームの通知の種類", map[string]any{"type": "homeNotificationKinds.set", "kinds": []any{"error"}}},
-		{"チャネル", map[string]any{"type": "server.channel.set", "channel": "stable"}},
-		{"Beta 機能の On/Off", map[string]any{"type": "beta.set", "id": "both", "on": true}},
 		{"サイドバーの項目", map[string]any{"type": "sidebarItems.set", "order": []any{"devices"}, "hidden": []any{}}},
 	} {
 		rid := c.msg["type"].(string)
 		c.msg["requestId"] = rid
 		browser.send(c.msg)
-		r := browser.next("server.result", "server", "beta")
+		r := browser.next("server.result", "server")
 		if r["type"] != "server.result" || r["requestId"] != rid {
 			t.Fatalf("%s: %v", rid, r)
 		}
@@ -1581,12 +1577,11 @@ func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 		}
 	}
 	browser.notSent("server")
-	browser.notSent("beta")
 
 	// Nothing was kept: a browser that connects is told the defaults.
 	s := h.browserOfSnapshot(cookie)["server"].(map[string]any)
 	if s["defaultAgent"] != "claude" || s["defaultEffort"] != nil || s["defaultModel"] != nil || asJSON(s["agentDefaults"]) != "{}" ||
-		s["releaseChannel"] != "beta" || s["sidebarItems"] != nil {
+		s["sidebarItems"] != nil {
 		t.Fatalf("kept: %v", s)
 	}
 	if got := s["homeNotificationKinds"]; !slices.Equal(got.([]any), []any{"done", "permission", "idle", "error"}) {
@@ -1594,7 +1589,7 @@ func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 	}
 
 	// Once hub.db is written again, the same choice is kept; and it is the first the gasho-daemon is told of.
-	h.failWritesOf(false, "meta", "beta_features", "sidebar_items")
+	h.failWritesOf(false, "meta", "sidebar_items")
 	browser.send(map[string]any{"type": "defaultEffort.set", "requestId": "again", "effort": "high"})
 	if s := browser.next("server")["server"].(map[string]any); s["defaultEffort"] != "high" {
 		t.Fatalf("server: %v", s)
@@ -1602,7 +1597,7 @@ func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 	if r := browser.next("server.result"); r["requestId"] != "again" || r["result"].(map[string]any)["ok"] != true {
 		t.Fatalf("again: %v", r)
 	}
-	if d := daemon.next("launch.defaults", "agent.defaults", "beta", "release.channel"); d["type"] != "launch.defaults" || d["effort"] != "high" || d["model"] != nil {
+	if d := daemon.next("launch.defaults", "agent.defaults"); d["type"] != "launch.defaults" || d["effort"] != "high" || d["model"] != nil {
 		t.Fatalf("daemon: %v", d)
 	}
 }

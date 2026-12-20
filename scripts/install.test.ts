@@ -199,43 +199,6 @@ test("on another machine install.sh says which it runs on, and the template refu
   assert.match(t.stderr, /this is the template of install.sh/);
 });
 
-test("GASHO_HUB_CHANNEL=stable is passed to gasho-hub install, and gasho-web's Stable release is installed", { skip: !supported }, () => {
-  const m = makeRelease("1.0.0");
-  fs.mkdirSync(path.join(m.dir, "web", "stable"));
-  fs.writeFileSync(path.join(m.dir, "web", "stable", "install.sh"), `printf 'stable %s\\n' "$GASHO_WEB_RELEASES" > "${m.webLog}"\n`);
-  const r = runScript(m, [], { GASHO_HUB_CHANNEL: "stable" });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(fs.readFileSync(m.channelLog, "utf8"), "stable\n");
-  assert.equal(fs.readFileSync(m.webLog, "utf8"), `stable file://${m.dir}/web\n`);
-  assert.match(r.stdout, /installing gasho-web \(the screen\) with file:\/\/.*\/web\/stable\/install.sh/);
-  assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
-});
-
-test("on the Stable channel, gasho-web's latest (Beta) release is installed while it has no Stable one, said as such", { skip: !supported }, () => {
-  const m = makeRelease("1.0.0");
-  const r = runScript(m, [], { GASHO_HUB_CHANNEL: "stable" });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(fs.readFileSync(m.channelLog, "utf8"), "stable\n");
-  assert.match(r.stdout, /gasho-web has no Stable release at file:\/\/.*\/web\/stable\/install.sh yet: installing its latest \(Beta\) release in its place/);
-  assert.equal(fs.readFileSync(m.webLog, "utf8"), `file://${m.dir}/web\n`);
-  assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
-});
-
-test("without GASHO_HUB_CHANNEL gasho-hub install is given none (it keeps the channel it has); another value stops install.sh", { skip: !supported }, () => {
-  const m = makeRelease("1.0.0");
-  const r = runScript(m, []);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(fs.readFileSync(m.channelLog, "utf8"), "\n");
-  const beta = runScript(m, [], { GASHO_HUB_CHANNEL: "beta" });
-  assert.equal(beta.status, 0, beta.stderr);
-  assert.equal(fs.readFileSync(m.channelLog, "utf8"), "beta\n");
-  fs.rmSync(m.log);
-  const bad = runScript(m, [], { GASHO_HUB_CHANNEL: "nightly" });
-  assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /GASHO_HUB_CHANNEL is neither beta nor stable: nightly/);
-  assert.equal(fs.existsSync(m.log), false);
-});
-
 test("GASHO_HUB_CHANNEL, whatever it says, is not passed on: gasho-web's latest release is installed (4rtofl/Gasho.Hub#333)", { skip: !supported }, () => {
   const m = makeRelease("1.0.0");
   fs.mkdirSync(path.join(m.dir, "web", "stable"));

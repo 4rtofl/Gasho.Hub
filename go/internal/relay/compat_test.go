@@ -193,3 +193,18 @@ func TestTheSenjusAreTakenAndToldToAGashoDaemonThatSaysCanSenju(t *testing.T) {
 		t.Fatalf("snapshot: %v", page["senju"])
 	}
 }
+
+// featureIn is the state of the Beta feature id in what a browser was told (beta of a snapshot or of a beta message).
+func featureIn(t *testing.T, m map[string]any, id string) map[string]any {
+	t.Helper()
+	for _, f := range m["beta"].(map[string]any)["features"].([]any) {
+		if f.(map[string]any)["id"] == id {
+			return f.(map[string]any)
+		}
+	}
+	t.Fatalf("no %s: %v", id, m["beta"])
+	return nil
+}
+
+// enabledOf is enabled of what a gasho-daemon was told.
+func enabledOf(m map[string]any) []any { return m["enabled"].([]any) }

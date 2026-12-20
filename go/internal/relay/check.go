@@ -66,7 +66,7 @@ var (
 	agentInstallHints = map[string]string{
 		"codex":       "Codex を入れて、gasho-daemon を更新してください。",
 		"antigravity": "agy を入れて、gasho-daemon を更新してください。",
-		"qwen":        "Qwen Code を入れ、Beta 機能「Qwen Code」を On にして、gasho-daemon を更新してください。",
+		"qwen":        "Qwen Code を入れ、gasho-daemon を更新してください。",
 	}
 )
 

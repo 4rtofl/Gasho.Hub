@@ -24,7 +24,6 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
-	"github.com/4rtofl/Gasho.Hub/go/internal/channel"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hubdb"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/migrations"
@@ -185,19 +184,13 @@ func health(r *web.Request) *web.Response {
 	if r.Method != http.MethodGet {
 		return notFound(r)
 	}
-	// The release channel, for gasho-web's update to follow (docs/release-channel.md). Not a secret: no device is
-	// asked for. When hub.db cannot be read, the default.
-	ch, err := channel.Get(r.Context())
-	if err != nil {
-		logError("/api/health: release channel: %v", err)
-	}
-	// A struct, for the order of the TypeScript gasho-hub's keys (Laravel Go writes a map's keys in no set order).
+	// A struct, for the order of the TypeScript gasho-hub's keys (Laravel Go writes a map's keys in no set order). No
+	// release channel any more (4rtofl/Gasho.Hub#333): a gasho-web that reads one takes none for the latest.
 	return JSON(http.StatusOK, struct {
-		OK       bool            `json:"ok"`
-		Version  string          `json:"version"`
-		Protocol int             `json:"protocol"`
-		Channel  channel.Channel `json:"channel"`
-	}{true, version.Version, version.Protocol, ch})
+		OK       bool   `json:"ok"`
+		Version  string `json:"version"`
+		Protocol int    `json:"protocol"`
+	}{true, version.Version, version.Protocol})
 }
 
 // ---- the commands ----

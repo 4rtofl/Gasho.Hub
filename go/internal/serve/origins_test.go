@@ -19,7 +19,6 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
-	"github.com/4rtofl/Gasho.Hub/go/internal/channel"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
@@ -239,14 +238,11 @@ func TestHealthAnswersTheProtocol(t *testing.T) {
 	if err := json.Unmarshal([]byte(a.body), &health); err != nil || !health.OK || health.Version != version.Version || health.Protocol == nil || *health.Protocol != version.Protocol {
 		t.Fatalf("%s (%v)", a.body, err)
 	}
-	// The release channel, for gasho-web: Beta while none is set.
-	if want := `{"ok":true,"version":"` + version.Version + `","protocol":1,"channel":"beta"}`; strings.TrimSpace(a.body) != want {
-		t.Fatalf("%s, want %s", a.body, want)
-	}
-	if err := channel.Set(ctx, channel.Stable); err != nil {
+	// No release channel, whatever an older Gasho server kept (4rtofl/Gasho.Hub#333).
+	if err := store.SetMeta(ctx, "release_channel", "stable"); err != nil {
 		t.Fatal(err)
 	}
-	if a := ask(t, "GET", s.URL+"/api/health", nil); !strings.HasSuffix(strings.TrimSpace(a.body), `"channel":"stable"}`) {
-		t.Fatalf("stable: %s", a.body)
+	if a, want := ask(t, "GET", s.URL+"/api/health", nil), `{"ok":true,"version":"`+version.Version+`","protocol":1}`; strings.TrimSpace(a.body) != want {
+		t.Fatalf("%s, want %s", a.body, want)
 	}
 }

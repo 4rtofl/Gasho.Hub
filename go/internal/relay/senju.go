@@ -7,13 +7,14 @@ package relay
 import (
 	"cmp"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
-	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
 
-// ---- Senjus (the Beta feature senju, 4rtofl/Gasho.Epic#782, docs/senju.md) ----
+// ---- Senjus (4rtofl/Gasho.Epic#782, docs/senju.md) ----
 //
 // A gasho-senju connects on /ws/senju with its device's token (hello), and tells its state (status). A session's
 // screen tool goes gasho-daemon -> here (screen.request) -> gasho-senju, and its answer back (screen.result). The
@@ -112,65 +113,23 @@ var (
 	screenSessionFields = map[string]string{"name": "0.0.0"}
 )
 
-// ---- whether the Senjus are taken ----
+// ---- the gasho-daemons told the Senjus ----
 
-// senjuEnabled: the Gasho server takes Senjus (their connections, browsers' senju, senju.policy.set) on the Beta
-// channel while the feature is On, whatever the versions of the screens and the gasho-daemons. Each screen shows them
-// as its own Beta features say; a gasho-daemon is told them only while the feature is enabled for it (senjuTold).
-func (h *Hub) senjuEnabled() bool {
-	f, ok := h.betaList.Find(senjuFeature)
-	if !ok || h.releaseChannel() != beta.ChannelBeta {
-		return false
-	}
-	if on, chosen := h.betaChoices[senjuFeature]; chosen {
-		return on
-	}
-	return f.Default
-}
+// The Senjus are always taken (their connections, browsers' senju, senju.policy.set). A gasho-daemon is told them,
+// and its screen.request, screen.grant and screen.revoke go, only while it says it handles them: canSenju in its
+// capabilities, or, one of before, the Beta feature senju among its betaFeatures (docs/senju.md).
 
-// senjuBetaChanged follows the Beta features (betaChanged): Senjus are taken or let go, and gasho-daemons told them
-// or not.
-func (h *Hub) senjuBetaChanged() {
-	on := h.senjuEnabled()
-	if on != h.senjuOn {
-		h.senjuOn = on
-		if on {
-			h.senjuLast = nil
-			h.broadcastSenju()
-		} else {
-			h.senjuOff()
-		}
+// senjuSaid follows what a gasho-daemon says in its capabilities: it is told the Senjus, or no longer.
+func (h *Hub) senjuSaid(d *conn, msg map[string]any) {
+	want := isTrue(get(msg, "canSenju")) || slices.Contains(d.betaFeatures, senjuFeature)
+	switch {
+	case want && !d.senjuTold:
+		d.senjuTold = true
+		h.send(d, h.senjuMessage())
+	case !want && d.senjuTold:
+		d.senjuTold = false
+		h.forgetScreenMachine(d.machine)
 	}
-	forDaemons := on && slices.Contains(h.betaList.Enabled(h.betaSituation(nil)), senjuFeature)
-	for _, d := range h.daemonList() {
-		want := forDaemons && d.betaFeatures != nil
-		switch {
-		case want && !d.senjuTold:
-			d.senjuTold = true
-			h.send(d, h.senjuMessage())
-		case !want && d.senjuTold:
-			d.senjuTold = false
-			h.forgetScreenMachine(d.machine)
-		}
-	}
-}
-
-// senjuOff lets every Senju go (closed with CloseSenjuDisabled), and forgets every grant.
-func (h *Hub) senjuOff() {
-	for c := range h.senjuConns {
-		h.close(c, CloseSenjuDisabled, "the Beta feature senju is disabled")
-		delete(h.senjuConns, c)
-	}
-	for _, id := range h.senjuOrder {
-		s := h.senjus[id]
-		if s.conn != nil {
-			h.senjuGone(s)
-		}
-		s.operator = nil
-	}
-	h.failScreenRequests(func(*screenRequest) bool { return true }, "offline", "Beta 機能「Senju」が Off になりました。")
-	clear(h.screenGrants)
-	clear(h.screenAllows)
 }
 
 // ---- what the Senjus are ----
@@ -237,19 +196,13 @@ func (h *Hub) senjuMessage() map[string]any {
 	return map[string]any{"type": "senju", "devices": h.senjuList()}
 }
 
-// senjuSnapshot is the snapshot's senju: absent while the Senjus are not taken.
+// senjuSnapshot is the snapshot's senju: always there (4rtofl/Gasho.Hub#333).
 func (h *Hub) senjuSnapshot() any {
-	if !h.senjuOn {
-		return undefined
-	}
 	return h.senjuList()
 }
 
 // broadcastSenju tells the browsers, and the gasho-daemons told the Senjus, of the Senjus, when they changed.
 func (h *Hub) broadcastSenju() {
-	if !h.senjuOn {
-		return
-	}
 	text := encode(h.senjuMessage())
 	if slices.Equal(text, h.senjuLast) {
 		return
@@ -299,10 +252,6 @@ func (h *Hub) onSenjuMessage(c *conn, msg map[string]any) error {
 }
 
 func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
-	if !h.senjuOn {
-		h.close(c, CloseSenjuDisabled, "the Beta feature senju is disabled")
-		return nil
-	}
 	var device *store.Device
 	id, ok1 := str(msg["deviceId"])
 	token, ok2 := str(msg["token"])
@@ -329,7 +278,7 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 	s.conn = c
 	s.name = device.Name
 	s.version = ""
-	if v := versionOf(get(msg, "senjuVersion")); beta.AtLeast(v, "0.0.0") {
+	if v := versionOf(get(msg, "senjuVersion")); atLeast(v, "0.0.0") {
 		s.version = v
 	}
 	s.platform = ""
@@ -455,10 +404,6 @@ func screensOf(v any) []any {
 // senjuSetPolicy is a browser's senju.policy.set, answered with server.result once every browser and gasho-daemon was
 // told. Set "off", every grant of the Senju is forgotten.
 func (h *Hub) senjuSetPolicy(c *conn, rid any, msg map[string]any) error {
-	if !h.senjuOn {
-		h.serverResult(c, rid, failed("Beta 機能「Senju」が有効ではありません。"))
-		return nil
-	}
 	s := h.senjus[strOr(get(msg, "device"))]
 	if s == nil {
 		h.serverResult(c, rid, failed("この Senju は登録されていません。"))
@@ -633,7 +578,50 @@ func senjuKnows(version, since string) bool {
 	if version == "" {
 		return true
 	}
-	return beta.AtLeast(version, since)
+	return atLeast(version, since)
+}
+
+// versionOf is a version a part said: "" when it is not a string, or longer than 64.
+func versionOf(v any) string {
+	if s, ok := str(v); ok && len(s) <= 64 {
+		return s
+	}
+	return ""
+}
+
+// atLeast is whether version (x.y.z; anything after a - or a + is not looked at) is want or newer. A version that is
+// not x.y.z is not.
+func atLeast(version, want string) bool {
+	a, ok1 := versionNumbers(version)
+	b, ok2 := versionNumbers(want)
+	if !ok1 || !ok2 {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] > b[i]
+		}
+	}
+	return true
+}
+
+func versionNumbers(v string) ([3]uint64, bool) {
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	var out [3]uint64
+	parts := strings.Split(v, ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.ParseUint(p, 10, 64)
+		if err != nil {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
 }
 
 func screenFieldOK(field string, v any) bool {

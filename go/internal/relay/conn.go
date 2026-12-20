@@ -18,7 +18,6 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
-	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
@@ -30,7 +29,7 @@ type conn struct {
 	ws     *websocket.Conn
 	daemon bool
 	// senju is a gasho-senju's connection; senjuDevice its device once it said hello. senjuTold: a gasho-daemon was told
-	// the Senjus, as the Beta feature senju is enabled for it (senju.go).
+	// the Senjus, as it said it handles them (senju.go).
 	senju       bool
 	senjuDevice string
 	senjuTold   bool
@@ -55,10 +54,8 @@ type conn struct {
 	// accountUsage: the browser asked for the usage of an account (usage.get with agent or account), so it reads
 	// machine.usage's agent and account: it is told the usage of every account (usage.go).
 	accountUsage bool
-	// web is what a page said of itself for the Beta features (features: web, beta); nil until it says it. betaFeatures
-	// are the ids of the Beta features a gasho-daemon said it knows (capabilities); nil until it says them. betaSent
-	// is the beta it was sent last (beta.go).
-	web          *beta.Part
+	// betaFeatures are the ids of the Beta features a gasho-daemon of before said it knows (capabilities); nil until it
+	// says them, as a newer one never does. betaSent is the beta it was sent last (compat.go).
 	betaFeatures []string
 	betaSent     []byte
 

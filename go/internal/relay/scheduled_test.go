@@ -28,10 +28,10 @@ func TestScheduledMessagesAreRelayedOnlyToAGashoDaemonThatCanAndOnlyRightlyMadeA
 		t.Fatalf("not said: %v", m)
 	}
 
-	// One that does not say it can (older, or the feature is not enabled for it) is not sent it: it would not answer.
+	// One that does not say it can (an older gasho-daemon) is not sent it: it would not answer.
 	create := map[string]any{"type": "schedule.create", "requestId": "a", "machine": machine, "sessionId": "s1", "text": "続けて", "sendAt": float64(1_797_552_000_000)}
 	browser.send(create)
-	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、メッセージを予約できません。gasho-daemon を更新し、Beta 機能「メッセージの予約」を On にしてください。" {
+	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、メッセージを予約できません。gasho-daemon を更新してください。" {
 		t.Fatalf("older: %v", r)
 	}
 	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canScheduleMessages": true})

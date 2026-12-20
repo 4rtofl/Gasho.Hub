@@ -32,7 +32,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
-	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
@@ -45,8 +44,6 @@ const (
 	CloseInvalidCredentials websocket.StatusCode = 4001
 	CloseReplaced           websocket.StatusCode = 4002
 	CloseUnauthorized       websocket.StatusCode = 4401
-	// CloseSenjuDisabled closes a gasho-senju's connection while the Beta feature senju is not enabled (docs/senju.md).
-	CloseSenjuDisabled websocket.StatusCode = 4003
 )
 
 // PluginAPI is the plugin API this Gasho server gives (plugins.ts).
@@ -142,9 +139,6 @@ type Sources struct {
 	// LatestCheck looks the latest versions up again now (latest.check); browsers hear of them through LatestChanged.
 	// Default: nothing.
 	LatestCheck func()
-	// ChannelChanged is told that the release channel changed (server.channel.set): the latest versions are looked up
-	// again, of the new channel. Default: nothing.
-	ChannelChanged func()
 	// Server is the Gasho server itself: version, pluginApi, update (and web, the build of the screen of a version
 	// that serves one). The relay adds the
 	// default agent, effort and model. Default: this version, PluginAPI, and an update it cannot do.
@@ -159,9 +153,6 @@ type Sources struct {
 	PushSubscribe func(ctx context.Context, device string, subscription, kinds any) error
 	// PushUnsubscribe forgets one (push.unsubscribe). Default: nothing.
 	PushUnsubscribe func(ctx context.Context, device string, endpoint any) error
-	// Beta is the list of the Beta features (package beta). Default: beta.Defined, the list this Gasho server is built
-	// with.
-	Beta *beta.List
 	// Notify sends a notification by Web Push (label: the session's; badge: the app icon's; onScreen: the browsers
 	// with a page on screen, sent nothing). It is called in a goroutine of its own. Default: nothing.
 	Notify func(n map[string]any, label string, badge int, onScreen []string)
@@ -271,10 +262,6 @@ type Hub struct {
 	terminals map[string]*terminal
 	// toolHooks are the latest hooks of tools, in the order they came: kept here, not in hub.db (daemon.go).
 	toolHooks []any
-	// betaChoices are the On/Off chosen for the Beta features, as hub.db keeps them (beta.go).
-	betaChoices map[string]bool
-	// betaList is the list of the Beta features (Sources.Beta).
-	betaList *beta.List
 
 	// The Senjus (senju.go): those registered, in the order they were, by device id; the connections of gasho-senjus;
 	// the person's grants and answers "allow" recorded; the screen commands waiting for their Senju's answer.
@@ -284,8 +271,6 @@ type Hub struct {
 	screenGrants   map[screenGrantKey]string
 	screenAllows   map[string]*screenAllow
 	screenRequests map[string]*screenRequest
-	// senjuOn is whether the Senjus were taken, as of the last time the Beta features were told (senjuEnabled).
-	senjuOn bool
 	// senjuLast is the senju told last (broadcastSenju).
 	senjuLast []byte
 }
@@ -293,10 +278,6 @@ type Hub struct {
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
 func New(ctx context.Context, src Sources) (*Hub, error) {
 	machines, err := store.LoadMachines(ctx)
-	if err != nil {
-		return nil, err
-	}
-	choices, err := beta.Choices(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -312,21 +293,15 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
-		plugins:     newPluginHub(),
-		mediaParts:  map[string]*pendingMedia{},
-		terminals:   map[string]*terminal{},
-		betaChoices: choices,
-		betaList:    &beta.Defined,
-		senjus:      map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
+		plugins:    newPluginHub(),
+		mediaParts: map[string]*pendingMedia{},
+		terminals:  map[string]*terminal{},
+		senjus:     map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
 		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
-	}
-	if src.Beta != nil {
-		h.betaList = src.Beta
 	}
 	for _, d := range senjus {
 		h.addSenju(d)
 	}
-	h.senjuOn = h.senjuEnabled()
 	for _, m := range machines {
 		id := m["id"].(string)
 		// What an earlier gasho-hub kept is told to browsers while the working server is offline.

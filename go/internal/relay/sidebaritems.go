@@ -20,9 +20,8 @@ import (
 // server.result once every browser was told (server); order [] and hidden [] go back to the default. The ids are the
 // screens': the Gasho server checks their form only, and keeps those it does not know.
 //
-// The Beta feature sidebar-items (docs/beta-features.md) is judged by the screens, page by page: the Gasho server keeps
-// and tells the arrangement whatever the channel, as it does the headings of the worktrees, and a screen where the
-// feature is not enabled neither sends sidebarItems.set nor reads sidebarItems.
+// The Gasho server keeps and tells the arrangement to every screen, as it does the headings of the worktrees; a screen
+// that does not use it neither sends sidebarItems.set nor reads sidebarItems (docs/sidebar-items.md).
 
 // sidebarIDsOf is a list of ids as a browser gave it, each once in the order it first came, or why it cannot be one: a
 // list of more than MaxItems (counted as given), an id that is not a string, empty or longer than MaxID, and in hidden,
