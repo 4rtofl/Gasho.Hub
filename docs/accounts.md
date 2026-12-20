@@ -78,7 +78,7 @@ API キーは、画面から gasho-hub を通って gasho-daemon に届きます
 
 ## アカウントの CVP（`account.cvp.set`）
 
-Beta 機能 `cvp-model-label`（4rtofl/Gasho.Epic#1069）で、画面は Claude Code のアカウントごとに「CVP（Cyber Verification Program）が有効」を On・Off し、CVP が有効なセッションのモデル名の後ろに「CVP」と出します。形は Gasho.Daemon の `protocol/schema/protocol.ts`（4rtofl/Gasho.Daemon#321）と同じです。
+Beta 機能 `cvp-model-label`（4rtofl/Gasho.Epic#1069）で、画面は Claude Code のアカウントごとに「CVP（Cyber Verification Program）が有効」を On・Off し、CVP が有効な Opus・Sonnet・Mythos のセッションのモデル名の後ろに「CVP」と出します（Fable と Haiku には出しません。claude.ai でも、その 2 つには印が付かないため）。形は Gasho.Daemon の `protocol/schema/protocol.ts`（4rtofl/Gasho.Daemon#321）と同じです。
 
 - `AgentAccount` に `cvp?: boolean` を足した。Claude Code のアカウントで「CVP が有効」と設定したときだけ `true` が付く。gasho-hub は、`accounts.claude` の API 接続でないアカウントの `cvp: true` だけを残し、ほかの値と、API 接続・Codex・Antigravity のアカウントに付いたものは落とす
 - コマンドは `{ type: "account.cvp.set"; agent: "claude"; account: string; enabled: boolean }`。答えは `CommandResult` で、`account.default.set` と同じく、gasho-daemon は変えたあとのアカウントの一覧を `capabilities` で配り直す
