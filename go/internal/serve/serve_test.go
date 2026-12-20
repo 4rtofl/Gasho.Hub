@@ -180,7 +180,12 @@ func dial(t *testing.T, url string, headers http.Header) (*websocket.Conn, *http
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return websocket.Dial(ctx, "ws"+strings.TrimPrefix(url, "http"), &websocket.DialOptions{HTTPHeader: headers})
+	c, r, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(url, "http"), &websocket.DialOptions{HTTPHeader: headers})
+	if err == nil {
+		// As a browser takes them: the snapshot grows with the list of Beta features past the library's 32 KiB.
+		c.SetReadLimit(64 << 20)
+	}
+	return c, r, err
 }
 
 func TestTheRelayTakesConnectionsOnItsTwoPaths(t *testing.T) {

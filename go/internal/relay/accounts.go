@@ -406,15 +406,16 @@ func machineAccountsOf(v any) any {
 	}
 	kept := map[string]any{}
 	for _, kind := range accountAgents {
-		if a := agentAccountsOf(get(v, kind)); defined(a) {
+		if a := agentAccountsOf(get(v, kind), kind); defined(a) {
 			kept[kind] = a
 		}
 	}
 	return kept
 }
 
-// agentAccountsOf is one agent's accounts (AgentAccounts): those that are not as expected are left out.
-func agentAccountsOf(v any) any {
+// agentAccountsOf is one agent's accounts (AgentAccounts): those that are not as expected are left out. An account of
+// Claude Code's, not an API connection, keeps the models Claude Code offers it (modelCatalog, 4rtofl/Gasho.Epic#1159).
+func agentAccountsOf(v any, kind string) any {
 	list, ok := array(get(v, "accounts"))
 	if !isObject(v) || !ok {
 		return undefined
@@ -442,6 +443,9 @@ func agentAccountsOf(v any) any {
 			}
 			if plan, ok := str(get(a, "plan")); ok && isSubscriptionType(plan) {
 				account["plan"] = plan
+			}
+			if catalog := catalogOf(get(a, "modelCatalog")); kind == "claude" && defined(catalog) {
+				account["modelCatalog"] = catalog
 			}
 		}
 		seen[id] = true

@@ -143,6 +143,15 @@
       "status": "trial",
       "default": true,
       "requires": {}
+    },
+    {
+      "id": "model-catalog",
+      "name": "Claude Code が選べるモデルをすべて出す",
+      "description": "Claude Code のセッションのモデルの一覧に、そのアカウントで Claude Code が選べるモデルをすべて出します。gasho-daemon が、Claude Code の初期化の返事からアカウントごとの一覧を読みます（モデルへの問い合わせはしません）。Opus・Sonnet などの今の並びに加え、並びに無い系統（Mythos など）はいちばん新しい版を同じ並びに出し、残り（Opus 4.8 など前の版）は「その他のモデル」にまとめます。選んだモデルでセッションを始め、途中で切り替えられます。Effort と Fast は、そのモデルが受けるものだけを出します。Off のときは、今までどおり 5 つのモデルから選びます。",
+      "epic": "4rtofl/Gasho.Epic#1159",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.109.0", "daemon": "1.109.0" }
     }
   ],
   "concluded": [
