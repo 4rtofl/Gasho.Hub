@@ -149,7 +149,7 @@ func TestTheFeaturesOfTheListAreConcludedAsGA(t *testing.T) {
 	}
 	web := &beta.Part{Version: "1.83.0", Features: ga}
 	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: []beta.DaemonPart{{Part: beta.Part{Version: "1.83.0", Features: ga}, Machine: "a", Name: "name-a"}}}
-	if got := beta.Defined.Enabled(s); len(got) != 0 {
+	if got := beta.Defined.Enabled(s); slices.ContainsFunc(got, func(id string) bool { return slices.Contains(ga, id) }) {
 		t.Fatalf("enabled: %v", got)
 	}
 	for _, id := range ga {
@@ -170,7 +170,7 @@ func TestTheSidebarItemsAreAFeatureOfTheScreens(t *testing.T) {
 	}
 	web := &beta.Part{Version: "1.89.0", Features: []string{"sidebar-items"}}
 	s := beta.Situation{Channel: beta.ChannelBeta, Web: web}
-	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{"sidebar-items"}) {
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, "sidebar-items") {
 		t.Fatalf("on Beta: %v", got)
 	}
 	listed := false
@@ -186,7 +186,7 @@ func TestTheSidebarItemsAreAFeatureOfTheScreens(t *testing.T) {
 		"for a page unknowing": {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.89.0", Features: []string{}}},
 		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"sidebar-items": false}},
 	} {
-		if got := beta.Defined.Enabled(s); len(got) != 0 {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, "sidebar-items") {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
@@ -236,7 +236,7 @@ func TestThePromptToolsAreAFeatureOfTheScreens(t *testing.T) {
 	}
 	web := &beta.Part{Version: "1.89.0", Features: []string{"prompt-tools"}}
 	s := beta.Situation{Channel: beta.ChannelBeta, Web: web}
-	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{"prompt-tools"}) {
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, "prompt-tools") {
 		t.Fatalf("on Beta: %v", got)
 	}
 	listed := false
@@ -268,7 +268,7 @@ func TestRemovingAWorktreeInTheBackgroundIsAFeatureOfTheScreen(t *testing.T) {
 		t.Fatalf("worktree-remove-background: %+v (%v)", f, ok)
 	}
 	web := &beta.Part{Version: "1.90.0", Features: []string{"worktree-remove-background"}}
-	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web}); !reflect.DeepEqual(got, []string{"worktree-remove-background"}) {
+	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web}); !slices.Contains(got, "worktree-remove-background") {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
@@ -297,7 +297,7 @@ func TestTheReactionsAreAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
 	}
 	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.91.0", "reactions")}
-	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{"reactions"}) {
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, "reactions") {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
@@ -329,7 +329,7 @@ func TestTheTableInAReplyIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
 	}
 	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.91.0", "reply-data-table")}
-	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{"reply-data-table"}) {
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, "reply-data-table") {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
@@ -397,7 +397,7 @@ func TestAttachingInAPluginsChatIsAFeatureOfTheScreensAndGashoDaemon(t *testing.
 		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
 	}
 	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.102.0", id)}
-	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{id}) {
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, id) {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
@@ -434,7 +434,7 @@ func TestSwitchingASessionsAccountIsAFeatureOfTheScreensAndGashoDaemon(t *testin
 		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
 	}
 	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.99.0", id)}
-	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{id}) {
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, id) {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
@@ -467,7 +467,7 @@ func TestScheduledMessagesIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
 	}
 	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.99.0", id)}
-	if got := beta.Defined.Enabled(s); !reflect.DeepEqual(got, []string{id}) {
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, id) {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
@@ -495,7 +495,7 @@ func TestTheBubbleFromTheTabWaitingForAnAnswerIsAFeatureOfTheScreen(t *testing.T
 		t.Fatalf("tab-question-bubble: %+v (%v)", f, ok)
 	}
 	web := &beta.Part{Version: "1.93.0", Features: []string{"tab-question-bubble"}}
-	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web}); !reflect.DeepEqual(got, []string{"tab-question-bubble"}) {
+	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: web}); !slices.Contains(got, "tab-question-bubble") {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
@@ -505,6 +505,35 @@ func TestTheBubbleFromTheTabWaitingForAnAnswerIsAFeatureOfTheScreen(t *testing.T
 		"when Off":             {Channel: beta.ChannelBeta, Web: web, Choices: map[string]bool{"tab-question-bubble": false}},
 	} {
 		if got := beta.Defined.Enabled(s); slices.Contains(got, "tab-question-bubble") {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+// The keys that go over the tabs and open the launch form and the settings (4rtofl/Gasho.Epic#1097, 4rtofl/Gasho.Hub#317)
+// are a feature on trial of Gasho.GPUI only, which is not a part: it requires none, so it is enabled on the Beta channel
+// whatever page and gasho-daemon there are, and with none; never on Stable, nor when Off.
+func TestTheTabShortcutsAreAFeatureOfGashoGPUIOnly(t *testing.T) {
+	const id = "tab-shortcuts"
+	f, ok := beta.Defined.Find(id)
+	if !ok || f.Epic != "4rtofl/Gasho.Epic#1097" || f.Status != beta.Trial || !f.Default || len(f.Requires) != 0 {
+		t.Fatalf("%s: %+v (%v)", id, f, ok)
+	}
+	old := &beta.Part{Version: "1.0.0", Features: []string{}}
+	daemons := []beta.DaemonPart{{Part: *old, Machine: "m", Name: "m"}}
+	for name, s := range map[string]beta.Situation{
+		"with no page nor daemon":            {Channel: beta.ChannelBeta},
+		"for a page and daemon unknowing it": {Channel: beta.ChannelBeta, Web: old, Daemons: daemons},
+	} {
+		if got := beta.Defined.Enabled(s); !slices.Contains(got, id) {
+			t.Errorf("on Beta %s: %v", name, got)
+		}
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable": {Channel: beta.ChannelStable},
+		"when Off":  {Channel: beta.ChannelBeta, Choices: map[string]bool{id: false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, id) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
