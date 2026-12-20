@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # セッションのタブの固定（protocol）
 
-セッションのタブを右クリック（Gasho.Mobile は長押し）して固定できるようにするため（4rtofl/Gasho.Epic#800、4rtofl/Gasho.Hub#226）、どのセッションを固定したかを gasho-daemon が持ち、セッションの一覧に載せます。gasho-daemon を起動し直しても残り、同じ Gasho を開くすべての画面で同じタブが固定されます。Beta 機能 `session-tab-pin`（[beta-features.md](beta-features.md)）です。
+セッションのタブを右クリック（Gasho.Mobile は長押し）して固定できるようにするため（4rtofl/Gasho.Epic#800、4rtofl/Gasho.Hub#226）、どのセッションを固定したかを gasho-daemon が持ち、セッションの一覧に載せます。gasho-daemon を起動し直しても残り、同じ Gasho を開くすべての画面で同じタブが固定されます。Beta 機能 `session-tab-pin` として足しました（今は On/Off が無い。[compatibility.md](compatibility.md)）。
 
 この文書と gasho-hub の実装（`go/internal/relay/check.go`・`client.go`・`daemon.go`）と試験（`check_test.go` の `TestCommands`、`relay_test.go` の `TestPinningASessionIsRelayed`）が、このメッセージの正です。Gasho.Daemon の `protocol/schema/protocol.ts`、Gasho.Web の `packages/protocol`、Gasho.Mobile の `core/protocol` は、これに合わせて同じ形を足します。
 
@@ -31,7 +31,7 @@ SPDX-License-Identifier: MPL-2.0
 - `session.pin` は、そのマシンの `canPinSessions` が無ければ、gasho-daemon へ送らずに断る（「この working server の gasho-daemon は古いため、タブを固定できません。gasho-daemon を更新してください。」）。古い gasho-daemon は知らないコマンドに答えないため
 - 通した `session.pin` は、ほかのコマンドと同じく操作の記録に残す。記録の文は、セッションの名前（無ければ題）と `[pin]`・`[unpin]`
 - `capabilities` の `canPinSessions` は、`true` のときだけ `MachineInfo` へ写す
-- `SessionInfo` の `pinned` は、手を加えずに流す。チャネルや On/Off は見ない（Beta 機能が有効かは gasho-daemon が決める）
+- `SessionInfo` の `pinned` は、手を加えずに流す
 
 ## gasho-daemon と画面のすること
 

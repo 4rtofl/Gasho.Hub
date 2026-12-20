@@ -14,7 +14,7 @@ SPDX-License-Identifier: MPL-2.0
 | Codex のセッションごとにアカウントを選ぶ | 4rtofl/Gasho.Epic#499 |
 | アカウントごとの使用量 | 4rtofl/Gasho.Epic#500 |
 | API 接続を Claude Code のアカウントとして選ぶ | 4rtofl/Gasho.Epic#715 |
-| 機械ごとのアカウントの一覧と＋からの登録（Beta 機能 `unified-accounts`、[beta-features.md](beta-features.md)） | 4rtofl/Gasho.Epic#777 |
+| 機械ごとのアカウントの一覧と＋からの登録（Beta 機能 `unified-accounts` として足した。今は On/Off が無い。[compatibility.md](compatibility.md)） | 4rtofl/Gasho.Epic#777 |
 | セッションのアカウントの切り替え（Beta 機能 `session-account-switch`） | 4rtofl/Gasho.Epic#994 |
 
 gasho-hub の実装は `go/internal/relay/accounts.go`・`go/internal/relay/usage.go`、試験は `go/internal/relay/accounts_relay_test.go`・`go/internal/relay/accounts_api_test.go`・`go/internal/relay/accounts_test.go` です。
@@ -28,7 +28,7 @@ gasho-hub の実装は `go/internal/relay/accounts.go`・`go/internal/relay/usag
 ## セッションのアカウントの切り替え
 
 - 動いている Claude Code のセッションを、別のアカウントで続け直す命令 `session.switchAccount`（`sessionId` と、切り替え先の `account`）。gasho-daemon は、セッションを休止して、そのアカウントで起こす。断る条件（ターンの最中、ログインしていないアカウント、API 接続で動いている会話など）は gasho-daemon が決める（4rtofl/Gasho.Daemon の `docs/accounts.md`）
-- gasho-daemon は、Beta 機能 `session-account-switch` が有効なあいだだけ、`capabilities` で `canSwitchAccount` を言う。gasho-hub は、`true` のときだけ `MachineInfo` へ写す
+- gasho-daemon は、切り替えられるとき `capabilities` で `canSwitchAccount` を言う（4rtofl/Gasho.Daemon#343 より前の gasho-daemon は、Beta 機能 `session-account-switch` が有効なあいだだけ言った）。gasho-hub は、`true` のときだけ `MachineInfo` へ写す
 - gasho-hub は、`sessionId` が無い・`account` が 1〜100 文字の文字列でない命令を断る。`canSwitchAccount` を言わない working server には送らずに断る（古い gasho-daemon は知らない命令に答えないため）
 - 操作の記録の要約は、セッションの名前と `[account: <アカウントの名前>]`
 
