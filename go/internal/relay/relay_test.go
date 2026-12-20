@@ -1835,7 +1835,9 @@ func TestTheMessagesOfTheSessionPagingAreRelayed(t *testing.T) {
 	other := h.browserOf(cookie)
 	browser.send(map[string]any{"type": "transcript.watch", "sessions": []any{map[string]any{"machine": machine, "sessionId": "s1"}}})
 	other.send(map[string]any{"type": "transcript.watch", "sessions": []any{}})
+	// Each connection is read on its own: both watches are taken before the gasho-daemon tells the turn.
 	browser.notSent("transcript.turn")
+	other.notSent("transcript.turn")
 	daemon.send(map[string]any{"type": "transcript.turn", "sessionId": "s1", "turn": turn})
 	if m := browser.next("transcript.turn"); m["machine"] != machine || m["sessionId"] != "s1" || m["turn"].(map[string]any)["uuid"] != "u1" {
 		t.Fatalf("transcript.turn: %v", m)
