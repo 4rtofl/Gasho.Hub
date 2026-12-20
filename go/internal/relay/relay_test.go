@@ -1930,7 +1930,7 @@ func TestTheIssuesAndPRsOfAReplyAreReadWithTheWorkingServersGh(t *testing.T) {
 	}
 	ask := map[string]any{"type": "github.refs", "requestId": "a", "machine": machine, "refs": refs}
 	browser.send(ask)
-	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、GitHub の Issue・PR を読めません。gasho-daemon を更新し、Beta 機能「返答の中の Issue・PR のカード」を On にしてください。" {
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、GitHub の Issue・PR を読めません。gasho-daemon を更新してください。" {
 		t.Fatalf("older: %v", r)
 	}
 	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canReadGitHubRefs": true})

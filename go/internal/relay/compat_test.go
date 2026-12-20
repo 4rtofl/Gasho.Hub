@@ -23,6 +23,13 @@ import (
 // mobileBeta are the ids of the Beta features Gasho.Mobile says it knows (its BETA_FEATURES, Gasho.Mobile c6e0b85).
 var mobileBeta = []any{"prompt-tools", "unified-accounts", "session-tab-pin", "senju", "reply-data-table"}
 
+// formerTrial are the ids of the Beta features on trial when the list (go/internal/beta/features.json) was taken
+// away, in its order: every one is told.
+var formerTrial = []any{"sidebar-items", "unified-accounts", "prompt-tools", "qwen-code", "worktree-remove-background",
+	"session-tab-pin", "reactions", "senju", "reply-data-table", "chat-attachments", "session-account-switch",
+	"scheduled-messages", "tab-question-bubble", "plugin-session-run", "antigravity-usage", "tab-shortcuts",
+	"github-ref-cards"}
+
 // mobileFeatureFields are the fields of Gasho.Mobile's BetaFeature (core/protocol Beta.kt), judge left out: it is
 // optional there.
 var mobileFeatureFields = []string{"chosen", "default", "description", "enabled", "epic", "id", "missing", "name", "on", "requires", "status"}
@@ -122,7 +129,15 @@ func TestGashoMobileIsToldTheBetaFeaturesItKnowsAsOnAndEnabled(t *testing.T) {
 			}
 		}
 	}
-	check("snapshot", phone.next("snapshot"))
+	snapshot := phone.next("snapshot")
+	var ids []any
+	for _, f := range snapshot["beta"].(map[string]any)["features"].([]any) {
+		ids = append(ids, f.(map[string]any)["id"])
+	}
+	if !reflect.DeepEqual(ids, formerTrial) {
+		t.Fatalf("ids %v, want %v", ids, formerTrial)
+	}
+	check("snapshot", snapshot)
 	phone.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}, "beta": mobileBeta})
 	check("beta", phone.next("beta"))
 
