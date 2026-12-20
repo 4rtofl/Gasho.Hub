@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
@@ -21,9 +22,13 @@ import (
 // The latest versions are the latest releases' (<base>/latest.json), whatever channel an older Gasho server kept in
 // hub.db; what the screens are told has no channel and no hubAhead (4rtofl/Gasho.Hub#333).
 func TestTheLatestVersionsAreTheNewestWhateverChannelWasKept(t *testing.T) {
+	// gasho-daemon's and the Gasho server's are looked up at once.
+	var mu sync.Mutex
 	var asked []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		asked = append(asked, r.URL.Path)
+		mu.Unlock()
 		switch r.URL.Path {
 		case "/daemon/latest.json":
 			_, _ = w.Write([]byte(`{"version":"1.103.0","platforms":{}}`))
@@ -61,6 +66,8 @@ func TestTheLatestVersionsAreTheNewestWhateverChannelWasKept(t *testing.T) {
 	if want := map[string]any{"daemon": "1.103.0", "hub": "1.99.0"}; !reflect.DeepEqual(told, want) {
 		t.Fatalf("told %v, want %v", told, want)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	for _, path := range asked {
 		if path != "/daemon/latest.json" && path != "/hub/latest.json" {
 			t.Fatalf("asked %v", asked)
