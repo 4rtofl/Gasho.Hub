@@ -39,7 +39,7 @@ type formerFeature struct {
 	Missing  []any             `json:"missing"`
 }
 
-// formerBeta are the Beta features on trial when they were taken away (go/internal/beta/features.json at 6e52ee7),
+// formerBeta are the Beta features on trial when they were taken away (go/internal/beta/features.json at cbe2382),
 // in their order.
 var formerBeta = func() []formerFeature {
 	list := []formerFeature{
@@ -154,6 +154,13 @@ var formerBeta = func() []formerFeature {
 			Description: "Gasho.GPUI（ネイティブアプリ）で、Ctrl+Tab・Ctrl+Shift+Tab でセッションのタブを並んだ順に次・前へ移り（端では反対の端に戻ります）、⌘1〜⌘8 で n 番目のタブ、⌘9 で最後のタブを開きます。⌘N で新しいセッションを始める画面を、⌘, で設定を開きます（Windows・Linux は ⌘ の代わりに Ctrl）。入力欄にカーソルがあるときも働き、パレット・ダイアログ・メニューが開いているあいだは働きません。ターミナルにカーソルがあるときは、⌘ の付かないキーをターミナルが受けます。gasho-web の画面と Gasho.Mobile では何も変わりません。",
 			Epic:        "4rtofl/Gasho.Epic#1097",
 			Requires:    map[string]string{},
+		},
+		{
+			ID:          "github-ref-cards",
+			Name:        "返答の中の Issue・PR のカード",
+			Description: "Gasho.GPUI（ネイティブアプリ）のセッション画面で、エージェントの返答の中の Issue・PR の番号（#123・Gasho.Web#123・owner/repo#123・GitHub の URL）をリンクにし、ポインターを置くと、題・状態・作者・ラベル・sub-issue の進み（PR は追加と削除の行数・ファイル数・ブランチ）のカードを出します。中身は、セッションの working server の gasho-daemon が、その機械の GitHub CLI（gh）のログインで読みます。コードの中の番号と、ユーザーの発言の中の番号は読みません。Off のときは、今までどおり番号はただの文字です。",
+			Epic:        "4rtofl/Gasho.Epic#1156",
+			Requires:    map[string]string{"daemon": "1.109.0"},
 		}}
 	for i := range list {
 		f := &list[i]

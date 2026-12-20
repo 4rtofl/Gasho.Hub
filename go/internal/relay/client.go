@@ -1181,7 +1181,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		if !known || truthy(mf("canReadGitHubRefs")) {
 			return ""
 		}
-		return old("GitHub の Issue・PR を読めません。gasho-daemon を更新し、Beta 機能「返答の中の Issue・PR のカード」を On にしてください。")
+		return old("GitHub の Issue・PR を読めません。gasho-daemon を更新してください。")
 	case "session.skills":
 		if !known || truthy(mf("canListSkills")) {
 			return ""
