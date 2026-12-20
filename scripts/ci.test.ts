@@ -1,0 +1,109 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
+// What the darwin-arm64 job of CI (.github/workflows/ci.yml) runs: node --test scripts/. A pull request runs every
+// check of macOS; a push to main runs only the Go tests and vet and the scripts' tests, and saves the Go cache, with the
+// native step's build in it (4rtofl/Gasho.Hub#329). Read from the workflow's text, as it has no YAML library.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+const ROOT = path.resolve(import.meta.dirname, "..");
+const CI = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
+const PULL_REQUEST = "github.event_name == 'pull_request'";
+const PUSH = "github.event_name == 'push'";
+
+/** The lines of one job of ci.yml (its key at two spaces, to the next job's). */
+function job(key: string): string[] {
+  const lines = CI.split("\n");
+  const start = lines.indexOf(`  ${key}:`);
+  assert.ok(start >= 0, `ci.yml has the ${key} job`);
+  let end = start + 1;
+  while (end < lines.length && !/^  [a-z][a-z0-9-]*:$/.test(lines[end])) end++;
+  return lines.slice(start, end);
+}
+
+interface Step {
+  /** The step's name, or what it uses or runs when it has none. */
+  label: string;
+  /** Its `if`, or "" for none. */
+  if: string;
+  text: string;
+}
+
+/** The steps of a job, in order. */
+function steps(key: string): Step[] {
+  const lines = job(key);
+  const from = lines.indexOf("    steps:");
+  assert.ok(from >= 0, `the ${key} job has steps`);
+  const out: string[][] = [];
+  for (const line of lines.slice(from + 1)) {
+    if (line.startsWith("      - ")) out.push([line.replace("      - ", "        ")]);
+    else if (out.length && (line.startsWith("        ") || line.trim() === "")) out[out.length - 1].push(line);
+    else if (line.startsWith("      #") || line.trim() === "") continue;
+    else break;
+  }
+  return out.map((s) => {
+    const field = (name: string) => s.find((l) => l.startsWith(`        ${name}: `))?.slice(`        ${name}: `.length) ?? "";
+    return { label: field("name") || field("uses") || field("run"), if: field("if"), text: s.join("\n") };
+  });
+}
+
+const darwin = () => steps("darwin");
+const named = (label: string) => {
+  const found = darwin().filter((s) => s.label === label);
+  assert.equal(found.length, 1, `darwin-arm64 has one step ${label}`);
+  return found[0];
+};
+
+test("a push to main runs the darwin-arm64 job, with the Go tests and vet, the scripts' tests and the Go cache", () => {
+  assert.ok(job("darwin").includes("    name: darwin-arm64"));
+  assert.ok(job("darwin").includes("    if: needs.changes.outputs.darwin == 'true'"));
+  // The changes job needs darwin-arm64 for every event but a pull request.
+  const changes = job("changes").join("\n");
+  assert.match(changes, /if \[ "\$EVENT" != pull_request \]; then\n\s+echo darwin=true >>"\$GITHUB_OUTPUT"\n\s+exit 0/);
+  for (const label of ["actions/checkout@v4", "actions/setup-node@v4", "npm ci", "actions/setup-go@v5", "go vet", "go test", "scripts"]) {
+    assert.equal(named(label).if, "", `${label} runs on every event`);
+  }
+  assert.match(named("go vet").text, /run: go vet \.\/\.\.\./);
+  assert.match(named("go test").text, /run: go test -count=1 -race \.\/\.\.\./);
+  assert.match(named("scripts").text, /run: node --test scripts\/\*\.test\.ts scripts\/\*\/\*\.test\.ts/);
+  const cache = darwin().filter((s) => s.label === "./.github/actions/go-cache");
+  assert.deepEqual(cache.map((s) => [s.if, /mode: (\w+)/.exec(s.text)?.[1]]), [["", "restore"], ["", "save"]], "the Go cache is restored and saved on every event");
+});
+
+test("a push to main builds gasho-hub as the native step does, for the Go cache that pull requests read", () => {
+  const warm = named("the native build's Go cache");
+  assert.equal(warm.if, PUSH);
+  assert.match(warm.text, /run: go build -trimpath -ldflags "-s -w" -o \/dev\/null \.\/cmd\/gasho-hub/);
+  assert.match(warm.text, /working-directory: go/);
+  assert.match(warm.text, /CGO_ENABLED: "0"/);
+  assert.match(warm.text, /GOOS: darwin/);
+  assert.match(warm.text, /GOARCH: arm64/);
+  // The same flags as native.ts's build, so that the same packages are cached.
+  const native = fs.readFileSync(path.join(ROOT, "scripts/native.ts"), "utf8");
+  assert.match(native, /\["build", "-trimpath", "-ldflags", "-s -w", "-o", path\.join\(dir, BINARY\), "\.\/cmd\/gasho-hub"\]/);
+  assert.match(native, /CGO_ENABLED: "0"/);
+  // Before the cache is saved.
+  const labels = darwin().map((s) => s.label);
+  assert.ok(labels.indexOf("the native build's Go cache") < labels.lastIndexOf("./.github/actions/go-cache"));
+});
+
+test("only a pull request runs native, package, tarball, install.sh and the update on macOS", () => {
+  const heavy = ["native", "package", "tarball", "install.sh", "a machine without gasho-hub again", "1.1.0 and this source", "update"];
+  for (const label of heavy) assert.equal(named(label).if, PULL_REQUEST, `${label} runs on a pull request alone`);
+  const downloads = darwin().filter((s) => s.label === "actions/download-artifact@v4");
+  assert.deepEqual(downloads.map((s) => [s.if, /name: ([\w-]+)/.exec(s.text)?.[1]]), [[PULL_REQUEST, "native-linux-x64"], [PULL_REQUEST, "web-releases"]]);
+  assert.equal(named("the services and their logs").if, `always() && ${PULL_REQUEST}`);
+  // A pull request still checks them all, in the same order, with the trial's signing.
+  const labels = darwin().map((s) => s.label);
+  const order = ["go vet", "go test", "scripts", ...heavy];
+  assert.deepEqual(labels.filter((l) => order.includes(l)), order);
+  assert.match(named("native").text, /run: node scripts\/native\.ts darwin-arm64\n\s+env:\n\s+GASHO_SIGNING: trial/);
+  assert.match(named("package").text, /run: node scripts\/pack\.ts\n\s+env:\n\s+GASHO_NATIVE_REQUIRED: "1"/);
+  assert.match(named("tarball").text, /run: node scripts\/check-release\.ts\n[\s\S]*GASHO_SIGNING_REQUIRED: trial/);
+  assert.match(named("install.sh").text, /run: sh scripts\/check-install\.sh dist\/release dist\/web-releases/);
+  assert.match(named("update").text, /run: sh scripts\/check-update\.sh dist\/releases 1\.1\.0 1\.2\.0 dist\/web-releases/);
+});

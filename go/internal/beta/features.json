@@ -152,6 +152,15 @@
       "status": "trial",
       "default": true,
       "requires": {}
+    },
+    {
+      "id": "github-ref-cards",
+      "name": "返答の中の Issue・PR のカード",
+      "description": "Gasho.GPUI（ネイティブアプリ）のセッション画面で、エージェントの返答の中の Issue・PR の番号（#123・Gasho.Web#123・owner/repo#123・GitHub の URL）をリンクにし、ポインターを置くと、題・状態・作者・ラベル・sub-issue の進み（PR は追加と削除の行数・ファイル数・ブランチ）のカードを出します。中身は、セッションの working server の gasho-daemon が、その機械の GitHub CLI（gh）のログインで読みます。コードの中の番号と、ユーザーの発言の中の番号は読みません。Off のときは、今までどおり番号はただの文字です。",
+      "epic": "4rtofl/Gasho.Epic#1156",
+      "status": "trial",
+      "default": true,
+      "requires": { "daemon": "1.109.0" }
     }
   ],
   "concluded": [
