@@ -256,7 +256,9 @@ jobs:
   # launchd. Those two each want a machine without gasho-hub, so what the first installed is taken away before the next
   # (the service, ~/.local/share/gasho, ~/.config/gasho, the service's file and log, ~/.local/bin/gasho-hub: all in the
   # runner's home). Not needed by a pull request that does not change gasho-hub
-  # or its release (the changes job): it is skipped then, and a skipped job counts as passed.
+  # or its release (the changes job): it is skipped then, and a skipped job counts as passed. A push to main runs only
+  # the Go tests and vet and the scripts' tests, and saves the Go cache: what comes after them a pull request has
+  # checked, and macOS runners are shared with the pull requests of every repository.
   darwin:
     name: darwin-arm64
     permissions:
@@ -288,34 +290,53 @@ jobs:
         working-directory: go
       - name: scripts
         run: node --test scripts/*.test.ts scripts/*/*.test.ts
+      # A push to main checks only the above (the pull request checked the rest on macOS) and saves the Go cache, which
+      # pull requests read: this builds gasho-hub as the native step does (scripts/native.ts), without signing or packing,
+      # so that the cache keeps that build's packages and the native and next-release steps of a pull request hit it.
+      - name: the native build's Go cache
+        if: github.event_name == 'push'
+        run: go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/gasho-hub
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+          GOOS: darwin
+          GOARCH: arm64
       # Signed as the release signs it (scripts/sign.ts), with the hardened runtime, but with a certificate made for the
       # run (a trial): Developer ID's is a secret of the release alone. install.sh and the update below run it so.
       - name: native
+        if: github.event_name == 'pull_request'
         run: node scripts/native.ts darwin-arm64
         env:
           GASHO_SIGNING: trial
-      - uses: actions/download-artifact@v4
+      - if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
         with:
           name: native-linux-x64
           path: native
-      - uses: actions/download-artifact@v4
+      - if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
         with:
           name: web-releases
           path: dist/web-releases
       - name: package
+        if: github.event_name == 'pull_request'
         run: node scripts/pack.ts
         env:
           GASHO_NATIVE_REQUIRED: "1"
       - name: tarball
+        if: github.event_name == 'pull_request'
         run: node scripts/check-release.ts
         env:
           GASHO_NATIVE_REQUIRED: "1"
           GASHO_SIGNING_REQUIRED: trial
       - name: install.sh
+        if: github.event_name == 'pull_request'
         run: sh scripts/check-install.sh dist/release dist/web-releases
       - name: a machine without gasho-hub again
+        if: github.event_name == 'pull_request'
         run: sh scripts/ci-darwin-reset.sh
       - name: 1.1.0 and this source
+        if: github.event_name == 'pull_request'
         run: |
           git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
           node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform darwin-arm64
@@ -324,11 +345,12 @@ jobs:
           # This source's version, signed as the native step's (1.1.0's scripts do not sign).
           GASHO_SIGNING: trial
       - name: update
+        if: github.event_name == 'pull_request'
         run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
       - uses: ./.github/actions/go-cache
         with:
           mode: save
-      - if: always()
+      - if: always() && github.event_name == 'pull_request'
         name: the services and their logs
         run: |
           launchctl print "gui/$(id -u)/local.gasho.hub" | head -n 30 || true

@@ -10,6 +10,7 @@ package relay
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -1115,6 +1116,8 @@ func validateCommand(cmd any) string {
 		return ""
 	case "repo.cloneable":
 		return ""
+	case "github.refs":
+		return githubRefsError(v("refs"))
 	case "repo.register", "repo.unregister":
 		if absolute(v("path"), 1024) {
 			return ""
@@ -1311,4 +1314,54 @@ func validateInput(cmd any) string {
 		return fmt.Sprintf("添付できるのは、合わせて %dMB までです。", maxFilesBytes/1024/1024)
 	}
 	return ""
+}
+
+// maxGitHubRefs is how many Issues or PRs one github.refs reads at most (4rtofl/Gasho.Epic#1156).
+const maxGitHubRefs = 20
+
+// githubRefsError checks the Issues and PRs github.refs reads: 1 to 20 of { owner, repo, number }, the owner and the
+// repository by GitHub's letters for names, and the number from 1 to the largest GraphQL's Int holds.
+func githubRefsError(v any) string {
+	const wrong = "Issue・PR の指定が正しくありません。"
+	refs, ok := array(v)
+	if !ok || len(refs) == 0 || len(refs) > maxGitHubRefs {
+		return wrong
+	}
+	for _, ref := range refs {
+		if !isObject(ref) || !isGitHubOwner(get(ref, "owner")) || !isGitHubRepo(get(ref, "repo")) {
+			return wrong
+		}
+		if n, ok := safeInteger(get(ref, "number")); !ok || n < 1 || n > math.MaxInt32 {
+			return wrong
+		}
+	}
+	return ""
+}
+
+// isGitHubOwner is a GitHub user or organization's name: 1 to 39 letters, digits and hyphens, not starting with one.
+func isGitHubOwner(v any) bool {
+	s, ok := str(v)
+	if !ok || s == "" || len(s) > 39 || s[0] == '-' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !isAlnum(c) && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// isGitHubRepo is a GitHub repository's name: 1 to 100 letters, digits, hyphens, underscores and dots, not . or ..
+func isGitHubRepo(v any) bool {
+	s, ok := str(v)
+	if !ok || s == "" || len(s) > 100 || s == "." || s == ".." {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !isAlnum(c) && c != '-' && c != '_' && c != '.' {
+			return false
+		}
+	}
+	return true
 }

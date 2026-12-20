@@ -301,3 +301,60 @@ func TestAQwenCodeModelWithItsAuthTypeInParenthesesIsKept(t *testing.T) {
 		t.Error("an id starts with a letter or a digit")
 	}
 }
+
+// The Beta feature github-ref-cards (4rtofl/Gasho.Epic#1156, docs/github-ref-cards.md): github.refs reads 1 to 20
+// Issues or PRs, each an owner and a repository by GitHub's letters for names and a number from 1. Any other is
+// refused before it goes to gasho-daemon.
+func TestTheIssuesAndPRsToReadAreChecked(t *testing.T) {
+	const wrong = "Issue・PR の指定が正しくありません。"
+	ref := func(owner, repo string, number any) map[string]any {
+		return map[string]any{"owner": owner, "repo": repo, "number": number}
+	}
+	refs := func(n int) []any {
+		out := make([]any, n)
+		for i := range out {
+			out[i] = ref("4rtofl", "Gasho.Epic", float64(i+1))
+		}
+		return out
+	}
+	ask := func(refs any) map[string]any {
+		return map[string]any{"type": "github.refs", "refs": refs}
+	}
+	for _, ok := range []any{
+		refs(1), refs(20),
+		[]any{ref("4rtofl", "Gasho.Epic", float64(1156)), ref("octo-cat", "my_repo.js", float64(1)), ref("a", "-x", float64(2147483647))},
+	} {
+		if got := validateCommand(ask(ok)); got != "" {
+			t.Errorf("%v: %q", ok, got)
+		}
+	}
+	for name, bad := range map[string]map[string]any{
+		"no refs":         {"type": "github.refs"},
+		"not a list":      ask(ref("4rtofl", "Gasho.Epic", float64(1))),
+		"0 refs":          ask([]any{}),
+		"21 refs":         ask(refs(21)),
+		"number 0":        ask([]any{ref("4rtofl", "Gasho.Epic", float64(0))}),
+		"number -1":       ask([]any{ref("4rtofl", "Gasho.Epic", float64(-1))}),
+		"number 1.5":      ask([]any{ref("4rtofl", "Gasho.Epic", 1.5)}),
+		"number too big":  ask([]any{ref("4rtofl", "Gasho.Epic", float64(2147483648))}),
+		"number a string": ask([]any{ref("4rtofl", "Gasho.Epic", "1")}),
+		"no number":       ask([]any{map[string]any{"owner": "4rtofl", "repo": "Gasho.Epic"}}),
+		"no owner":        ask([]any{map[string]any{"repo": "Gasho.Epic", "number": float64(1)}}),
+		"empty owner":     ask([]any{ref("", "Gasho.Epic", float64(1))}),
+		"owner -x":        ask([]any{ref("-x", "Gasho.Epic", float64(1))}),
+		"owner a_b":       ask([]any{ref("a_b", "Gasho.Epic", float64(1))}),
+		"owner a.b":       ask([]any{ref("a.b", "Gasho.Epic", float64(1))}),
+		"owner of 40":     ask([]any{ref(strings.Repeat("a", 40), "Gasho.Epic", float64(1))}),
+		"empty repo":      ask([]any{ref("4rtofl", "", float64(1))}),
+		"repo .":          ask([]any{ref("4rtofl", ".", float64(1))}),
+		"repo ..":         ask([]any{ref("4rtofl", "..", float64(1))}),
+		"repo a/b":        ask([]any{ref("4rtofl", "a/b", float64(1))}),
+		"repo a b":        ask([]any{ref("4rtofl", "a b", float64(1))}),
+		"repo of 101":     ask([]any{ref("4rtofl", strings.Repeat("a", 101), float64(1))}),
+		"not an object":   ask([]any{"4rtofl/Gasho.Epic#1"}),
+	} {
+		if got := validateCommand(bad); got != wrong {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

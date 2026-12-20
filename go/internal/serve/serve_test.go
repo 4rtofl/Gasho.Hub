@@ -180,12 +180,13 @@ func dial(t *testing.T, url string, headers http.Header) (*websocket.Conn, *http
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	c, r, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(url, "http"), &websocket.DialOptions{HTTPHeader: headers})
+	conn, res, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(url, "http"), &websocket.DialOptions{HTTPHeader: headers})
 	if err == nil {
-		// As a browser takes them: the snapshot grows with the list of Beta features past the library's 32 KiB.
-		c.SetReadLimit(64 << 20)
+		// A screen reads what the relay sends whatever its size (a snapshot, with the Beta features' list, is over the
+		// 32 KiB a connection reads by default).
+		conn.SetReadLimit(ws.MaxMessage)
 	}
-	return c, r, err
+	return conn, res, err
 }
 
 func TestTheRelayTakesConnectionsOnItsTwoPaths(t *testing.T) {

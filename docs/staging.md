@@ -52,7 +52,7 @@ interface StagingIdle {
 
 - 接続の維持：`ping`、`presence`
 - 購読と申告：`features`、`transcript.watch`、`push.subscribe`・`push.unsubscribe`
-- 見せるものの読み込み：`machine.get`、`transcript.get`、`git.graph.get`、`dir.get`・`file.get`、`usage.get`、`token.days.get`、`plugin.catalog.get`、`latest.check`、一覧の `session.history`・`session.skills`・`automation.runs`・`repo.cloneable`
+- 見せるものの読み込み：`machine.get`、`transcript.get`、`git.graph.get`、`dir.get`・`file.get`、`usage.get`、`token.days.get`、`plugin.catalog.get`、`latest.check`、一覧の `session.history`・`session.skills`・`automation.runs`・`repo.cloneable`、返答の Issue・PR を読む `github.refs`
 - 見せた通知を既読にする：`notification.read`
 - 端末の大きさ：`terminal.resize`
 - プラグインが自分で送るもの：`plugin.request`、`plugin.shared`
