@@ -58,7 +58,7 @@ SPDX-License-Identifier: MPL-2.0
 
 一覧が正しくない（知らない項目・重なった ID・知らない値・形の違う版や Issue）と、試験（`TestTheListIsRightAndAnEmptyOneIsToldAsEmptyLists`）が落ち、gasho-hub は起動しません。
 
-今の一覧の `features` には、次の 16 個があります。
+今の一覧の `features` には、次の 17 個があります。
 
 - `sidebar-items`（サイドバーの項目の並べ替えとその他のツール。4rtofl/Gasho.Epic#768、[sidebar-items.md](sidebar-items.md)）：画面（Web・GPUI）の機能で、`requires` は `web` だけです。gasho-hub は、チャネルや On/Off にかかわらず並びを保存して配り、機能が有効でない画面は読まずに今までのサイドバーを出します。
 - `prompt-tools`（入力欄のツールのボタン（Ultracode と Fast）。4rtofl/Gasho.Epic#780）：画面（Web・GPUI・Mobile）の機能で、`requires` は `web` だけです。working server ごとに出すかは、working server の `features` と `AgentInfo.operations` に `fast` と `ultracode` があるかで決めます。gasho-hub は、チャネルや On/Off にかかわらず、`fast` を features・operations として通し、`session.input` の `fast` が真偽値かを確かめて中継し、操作の記録の要約に `[fast: on|off]` を書きます。利用者が打つ `/fast`（引数なしも `on|off` も）は、`/model` と同じく止めます。
@@ -76,6 +76,7 @@ SPDX-License-Identifier: MPL-2.0
 - `plugin-session-run`（プラグインがセッションの環境でエージェントを動かす。4rtofl/Gasho.Epic#1043）：gasho-daemon の機能で、`requires` は `daemon` だけです。gasho-daemon は、その gasho-daemon に送る `beta` の `enabled` に `plugin-session-run` があるときだけ、プラグインに `ctx.session.run`（Plugin API 1.31）を出し、セッションのアカウント・接続先の環境でエージェントを動かします。`ctx.session.run` は gasho-daemon の中のプラグインが呼ぶもので、画面は ID を申告しません。gasho-hub が中継する `plugin.request` などの形も変わらないので、gasho-hub の扱いは変わりません。
 - `antigravity-usage`（Antigravity のプランの使用量。4rtofl/Gasho.Epic#1053）：画面と gasho-daemon の機能で、`requires` は `web` と `daemon` です（GPUI と Mobile は部品に数えません）。gasho-daemon は、機能が有効で agy が見つかったときだけ `capabilities` で `canReadAntigravityUsage` を言い、`usage.get` の `agent: "antigravity"` に `agy usage --json` を読んで答えます。gasho-hub は、チャネルや On/Off にかかわらず、`agent: "antigravity"` の `usage.get` を、`canReadAntigravityUsage` を言わない gasho-daemon には送らずに、画面に理由を返します。答えの `antigravity`（`AntigravityUsage`）は、形を確かめて `machine.usage` で画面に渡します。
 - `tab-shortcuts`（Gasho.GPUI のタブを移るキーと画面を開くキー。4rtofl/Gasho.Epic#1097）：Gasho.GPUI だけの機能で、`requires` は書きません（GPUI は部品に数えないので、Beta チャネルで On なら有効です）。Gasho.GPUI は、機能が有効なときだけ、Ctrl+Tab・⌘1〜⌘9 でセッションのタブを移り、⌘N で新しいセッションを始める画面を、⌘, で設定を開きます。gasho-web の画面と gasho-daemon は ID を申告せず、protocol と gasho-hub の扱いは変わりません。
+- `github-ref-cards`（返答の中の Issue・PR のカード。4rtofl/Gasho.Epic#1156、[github-ref-cards.md](github-ref-cards.md)）：Gasho.GPUI と gasho-daemon の機能で、`requires` は `daemon` だけです（GPUI は部品に数えません）。gasho-daemon は、機能が有効なときだけ `capabilities` で `canReadGitHubRefs` を言い、`github.refs` に、その機械の gh で読んだ Issue・PR を答えます。gasho-hub は、チャネルや On/Off にかかわらず `github.refs` の中身を確かめて中継し、`canReadGitHubRefs` を言わない working server（古い gasho-daemon、機能が有効でない gasho-daemon）には送らずに断ります。答えの `githubRefs`・`githubError` は、型を持たずにそのまま画面に渡します。
 
 `concluded` には、判定を終えた機能を残します。画面と判定のための記録で、gasho-hub はこれを `BetaInfo` の `concluded` で配るだけです。今の `concluded` には、2026-12-14 にすべて正規版にすると決めた 23 の機能（4rtofl/Gasho.Epic#750、4rtofl/Gasho.Hub#194）が `result: "ga"` であり、判定の Issue のある 18 の機能には `judge` を書いています。正規版の機能は本体の機能で、Beta の仕組みには関わりません。チャネルや On/Off にかかわらず常に動き、画面と gasho-daemon はその ID を申告せず、gasho-hub もその ID で扱いを分けません。それぞれの protocol は、機能の文書（[session-paging.md](session-paging.md)・[automations.md](automations.md)・[clone-palette.md](clone-palette.md)・[accounts.md](accounts.md)・[sessions.md](sessions.md)・[chat.md](chat.md) など）にあります。
 
