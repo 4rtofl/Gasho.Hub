@@ -1917,6 +1917,67 @@ func TestTheRepositoriesGhCanCloneAreAskedOfTheWorkingServer(t *testing.T) {
 	browser.notSent("event")
 }
 
+// The Beta feature github-ref-cards (docs/github-ref-cards.md): the Issues and PRs of a reply are read with the working
+// server's gh, asked of a gasho-daemon that says it can and not of one that does not (an older one, or one the feature
+// is off for); the answer goes back as it is, and is not recorded as an operation.
+func TestTheIssuesAndPRsOfAReplyAreReadWithTheWorkingServersGh(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.108.0")
+
+	refs := []any{
+		map[string]any{"owner": "4rtofl", "repo": "Gasho.Epic", "number": float64(1156)},
+		map[string]any{"owner": "4rtofl", "repo": "Gasho.Hub", "number": float64(9999)},
+	}
+	ask := map[string]any{"type": "github.refs", "requestId": "a", "machine": machine, "refs": refs}
+	browser.send(ask)
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、GitHub の Issue・PR を読めません。gasho-daemon を更新し、Beta 機能「返答の中の Issue・PR のカード」を On にしてください。" {
+		t.Fatalf("older: %v", r)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canReadGitHubRefs": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canReadGitHubRefs"] != true {
+		t.Fatalf("capabilities: %v", m)
+	}
+
+	// One that is not right is not sent either.
+	browser.send(map[string]any{"type": "github.refs", "requestId": "x", "machine": machine, "refs": []any{}})
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "Issue・PR の指定が正しくありません。" {
+		t.Fatalf("wrong: %v", r)
+	}
+
+	// Had the first two been relayed, they would come first, and their answers would go back as "a" and "x".
+	ask["requestId"] = "b"
+	browser.send(ask)
+	relayed := daemon.next("github.refs")
+	if relayed["requestId"] == "b" || relayed["machine"] != nil || len(relayed["refs"].([]any)) != 2 {
+		t.Fatalf("relayed: %v", relayed)
+	}
+	item := map[string]any{
+		"kind": "issue", "title": "カード", "url": "https://github.com/4rtofl/Gasho.Epic/issues/1156", "state": "open",
+		"draft": false, "author": map[string]any{"login": "4rna-y", "avatarUrl": "https://avatars.githubusercontent.com/u/1", "bot": false},
+		"createdAt": "2026-12-20T00:00:00Z", "labels": []any{"beta"}, "comments": float64(0),
+		"subIssues": map[string]any{"completed": float64(0), "total": float64(3)},
+	}
+	answer := []any{
+		map[string]any{"owner": "4rtofl", "repo": "Gasho.Epic", "number": float64(1156), "item": item},
+		map[string]any{"owner": "4rtofl", "repo": "Gasho.Hub", "number": float64(9999), "item": nil},
+	}
+	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": true, "githubRefs": answer}})
+	r := browser.next("command.result")
+	if r["requestId"] != "b" || r["machine"] != machine || !reflect.DeepEqual(r["result"].(map[string]any)["githubRefs"], answer) {
+		t.Fatalf("result: %v", r)
+	}
+	// Why gh could not read them goes back too.
+	ask["requestId"] = "c"
+	browser.send(ask)
+	relayed = daemon.next("github.refs")
+	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": false, "error": "gh にログインしていません。", "githubError": "gh-auth"}})
+	if r := browser.next("command.result"); r["requestId"] != "c" || r["result"].(map[string]any)["githubError"] != "gh-auth" {
+		t.Fatalf("error: %v", r)
+	}
+	// Only a read: no operation is recorded.
+	browser.notSent("event")
+}
+
 func TestTranscriptAppendsGoToThePagesThatShowTheConversation(t *testing.T) {
 	h := start(t)
 	machine, daemon, a, cookie := h.registered("1.0.0")
