@@ -235,3 +235,16 @@ test("without GASHO_HUB_CHANNEL gasho-hub install is given none (it keeps the ch
   assert.match(bad.stderr, /GASHO_HUB_CHANNEL is neither beta nor stable: nightly/);
   assert.equal(fs.existsSync(m.log), false);
 });
+
+test("GASHO_HUB_CHANNEL, whatever it says, is not passed on: gasho-web's latest release is installed (4rtofl/Gasho.Hub#333)", { skip: !supported }, () => {
+  const m = makeRelease("1.0.0");
+  fs.mkdirSync(path.join(m.dir, "web", "stable"));
+  fs.writeFileSync(path.join(m.dir, "web", "stable", "install.sh"), `printf 'stable %s\\n' "$GASHO_WEB_RELEASES" > "${m.webLog}"\n`);
+  for (const value of ["stable", "beta", "nightly"]) {
+    const r = runScript(m, [], { GASHO_HUB_CHANNEL: value });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.readFileSync(m.channelLog, "utf8"), "unset\n", value);
+    assert.equal(fs.readFileSync(m.webLog, "utf8"), `file://${m.dir}/web\n`, value);
+    assert.doesNotMatch(r.stdout, /stable/, value);
+  }
+});
