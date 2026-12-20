@@ -541,31 +541,31 @@ func TestTheTabShortcutsAreAFeatureOfGashoGPUIOnly(t *testing.T) {
 
 // The plugins' 2.x part (4rtofl/Gasho.Epic#1175, 4rtofl/Gasho.Hub#334) is a feature on trial of the screens and
 // gasho-daemon: gasho-daemon runs a plugin's daemon.wasm in place of its daemon.js, the screen draws the trees of its
-// views. It is enabled on the Beta channel only for a page and every gasho-daemon of 1.109.0 or later that know it;
+// views. It is enabled on the Beta channel only for a page and every gasho-daemon of 1.110.0 or later that know it;
 // never on Stable.
 func TestWasmPluginsIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
 	const id = "wasm-plugins"
 	f, ok := beta.Defined.Find(id)
 	if !ok || f.Name != "wasm のプラグイン" || f.Epic != "4rtofl/Gasho.Epic#1175" || f.Status != beta.Trial || !f.Default ||
-		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.109.0", beta.Daemon: "1.109.0"}) {
+		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.110.0", beta.Daemon: "1.110.0"}) {
 		t.Fatalf("%s: %+v (%v)", id, f, ok)
 	}
-	web := &beta.Part{Version: "1.109.0", Features: []string{id}}
+	web := &beta.Part{Version: "1.110.0", Features: []string{id}}
 	daemon := func(version string, ids ...string) []beta.DaemonPart {
 		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
 	}
-	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.109.0", id)}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.110.0", id)}
 	if got := beta.Defined.Enabled(s); !slices.Contains(got, id) {
 		t.Fatalf("on Beta: %v", got)
 	}
 	for name, s := range map[string]beta.Situation{
-		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.109.0", id)},
-		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.108.1", Features: []string{id}}, Daemons: daemon("1.109.0", id)},
-		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.109.0", Features: []string{}}, Daemons: daemon("1.109.0", id)},
-		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.108.1", id)},
-		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.109.0")},
+		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.110.0", id)},
+		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.109.2", Features: []string{id}}, Daemons: daemon("1.110.0", id)},
+		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.110.0", Features: []string{}}, Daemons: daemon("1.110.0", id)},
+		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.109.2", id)},
+		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.110.0")},
 		"with no daemon connected": {Channel: beta.ChannelBeta, Web: web},
-		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.109.0", id), Choices: map[string]bool{id: false}},
+		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.110.0", id), Choices: map[string]bool{id: false}},
 	} {
 		if got := beta.Defined.Enabled(s); slices.Contains(got, id) {
 			t.Errorf("%s: %v", name, got)

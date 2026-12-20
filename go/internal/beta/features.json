@@ -151,7 +151,7 @@
       "epic": "4rtofl/Gasho.Epic#1175",
       "status": "trial",
       "default": true,
-      "requires": { "web": "1.109.0", "daemon": "1.109.0" }
+      "requires": { "web": "1.110.0", "daemon": "1.110.0" }
     },
     {
       "id": "github-ref-cards",
