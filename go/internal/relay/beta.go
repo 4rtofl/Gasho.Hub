@@ -117,7 +117,8 @@ func (h *Hub) betaChanged() error {
 		}
 	}
 	h.senjuBetaChanged()
-	return nil
+	// What gasho-daemons are told to run holds the plugins' components while wasm-plugins is enabled for them.
+	return h.wasmChanged()
 }
 
 // betaSaid takes what a page says of itself (features: web, beta); nothing when it says no beta.

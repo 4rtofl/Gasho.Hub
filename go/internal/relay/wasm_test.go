@@ -128,6 +128,16 @@ func (w wasmPeers) wasmOn(t *testing.T) map[string]any {
 	return w.daemon.next("plugins")
 }
 
+// wasmStatus has the gasho-daemon say it runs components of the plugin API 2.0 (plugin.status wasmApi), hello's
+// among them: what browsers are told of its machine then.
+func (w wasmPeers) wasmStatus(t *testing.T, helloHash string) map[string]any {
+	t.Helper()
+	w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+		map[string]any{"id": "hello", "state": "running", "hash": helloHash, "sha256": shaOf(helloWasm)},
+	}})
+	return w.browser.next("machine")
+}
+
 // entryOf is the entry of the plugin id in what a gasho-daemon was told to run.
 func entryOf(t *testing.T, told map[string]any, id string) map[string]any {
 	t.Helper()
@@ -281,7 +291,7 @@ func openView(t *testing.T, w wasmPeers, page *peer, rid, instance string) strin
 // A screen's request for the tree of a view reaches gasho-daemon, and the tree it gives goes back to the screen as it
 // is, unless it is too large; only while wasm-plugins is enabled for the screen (condition 4 of 4rtofl/Gasho.Hub#334).
 func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t *testing.T) {
-	h, _ := withWasmPlugins(t)
+	h, registry := withWasmPlugins(t)
 	w := h.wasmRegistered(wasmVersion)
 	render := func(p *peer, rid, plugin, machine string) {
 		p.send(map[string]any{"type": "plugin.view.render", "requestId": rid, "plugin": plugin, "machine": machine, "instance": "i1",
@@ -300,6 +310,12 @@ func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t 
 	refused(w.browser, "before", "hello", w.machine, "wasm のプラグイン")
 	w.wasmOn(t)
 	w.browser.next("beta")
+	// Nor while it does not say it runs components of the plugin's API.
+	refused(w.browser, "no wasmApi", "hello", w.machine, "wasm のプラグインを動かせません")
+	hello, _ := registry.Get("hello")
+	if m := w.wasmStatus(t, hello.Revision.Hash)["machine"].(map[string]any); m["wasmApi"] != "2.0" {
+		t.Errorf("wasmApi: %v", m)
+	}
 
 	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "r1", "plugin": "hello", "machine": w.machine, "instance": "i1",
 		"view": map[string]any{"slot": "answer-selection", "id": "meaning", "selectedText": "語", "replyText": "語の意味"}})
@@ -310,8 +326,8 @@ func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t 
 	}
 	// What gasho-daemon gives, as it gives it: the order of its keys too.
 	tree := `{"revision":1,"nodes":[{"text":{"content":"調べています","style":"muted"}},{"stack":{"children":[0],"gap":"small"}}],"z":null,"a":[1.5,"x"]}`
-	w.daemon.send(json.RawMessage(`{"type":"plugin.view.tree","requestId":` + asJSON(r["requestId"]) + `,"tree":` + tree + `}`))
-	if got := w.browser.raw("plugin.view.tree"); !strings.Contains(got, `"tree":`+tree) || !strings.Contains(got, `"requestId":"r1"`) {
+	w.daemon.send(json.RawMessage(`{"type":"plugin.view.tree","requestId":` + asJSON(r["requestId"]) + `,"revision":1,"tree":` + tree + `}`))
+	if got := w.browser.raw("plugin.view.tree"); !strings.Contains(got, `"tree":`+tree) || !strings.Contains(got, `"requestId":"r1"`) || !strings.Contains(got, `"revision":1`) {
 		t.Errorf("the tree: %s", got)
 	}
 	// An answer to a request it was not asked is dropped.
@@ -358,10 +374,12 @@ func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t 
 // goes to the screen that opened it and to no other, and its word to read the plugin's parts again to every screen
 // (condition 5 of 4rtofl/Gasho.Hub#334).
 func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpenedIt(t *testing.T) {
-	h, _ := withWasmPlugins(t)
+	h, registry := withWasmPlugins(t)
 	w := h.wasmRegistered(wasmVersion)
 	w.wasmOn(t)
 	w.browser.next("beta")
+	hello, _ := registry.Get("hello")
+	w.wasmStatus(t, hello.Revision.Hash)
 	a := w.browser
 	b := h.wasmPage(w.cookie, wasmVersion, wasmFeature)
 	ia := openView(t, w, a, "ra", "i1")
@@ -416,6 +434,31 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 		}
 	}
 
+	// The contributions to a place (ui.contributions), and an event of one (contribution-event): no instance.
+	app := map[string]any{"kind": "web", "revision": 1, "narrow": false, "settings": map[string]any{}}
+	a.send(map[string]any{"type": "plugin.view.contributions", "requestId": "c1", "plugin": "hello", "machine": w.machine, "place": "session-header", "sessionId": "s1", "app": app})
+	c := w.daemon.next("plugin.view.contributions")
+	if c["plugin"] != "hello" || c["place"] != "session-header" || c["sessionId"] != "s1" || asJSON(c["app"]) != asJSON(app) || c["requestId"] == "c1" || c["machine"] != nil {
+		t.Fatalf("plugin.view.contributions: %v", c)
+	}
+	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": c["requestId"], "revision": 1, "tree": map[string]any{"nodes": []any{}}})
+	if r := a.next("plugin.view.tree"); r["requestId"] != "c1" || asJSON(r["tree"]) != `{"nodes":[]}` {
+		t.Errorf("contributions: %v", r)
+	}
+	a.send(map[string]any{"type": "plugin.view.event", "requestId": "ce", "plugin": "hello", "machine": w.machine, "place": "worktree-tabs", "worktree": "/w", "event": event})
+	e = w.daemon.next("plugin.view.event")
+	if e["place"] != "worktree-tabs" || e["worktree"] != "/w" || e["instance"] != nil || asJSON(e["event"]) != asJSON(event) {
+		t.Fatalf("a contribution's event: %v", e)
+	}
+	w.daemon.send(map[string]any{"type": "plugin.view.result", "requestId": e["requestId"]})
+	if r := a.next("plugin.view.result"); r["requestId"] != "ce" || r["error"] != nil {
+		t.Errorf("a contribution's result: %v", r)
+	}
+	a.send(map[string]any{"type": "plugin.view.contributions", "requestId": "c2", "plugin": "hello", "machine": w.machine, "place": strings.Repeat("x", 101), "app": app})
+	if r := a.next("plugin.view.tree"); r["requestId"] != "c2" || r["error"] == nil {
+		t.Errorf("a place too long: %v", r)
+	}
+
 	// A view closed is told to gasho-daemon, and is drawn again no more.
 	a.send(map[string]any{"type": "plugin.view.close", "plugin": "hello", "machine": w.machine, "instance": "i1"})
 	if c := w.daemon.next("plugin.view.close"); c["plugin"] != "hello" || c["instance"] != ia {
@@ -428,4 +471,49 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 	if c := w.daemon.next("plugin.view.close"); c["plugin"] != "hello" || c["instance"] != ib {
 		t.Errorf("plugin.view.close of a page gone: %v", c)
 	}
+}
+
+// The values a plugin keeps on the Gasho server (useSharedState of 1.x, the shared interface of 2.x) go to gasho-daemon
+// with its components, again whenever one changes, and its component keeps them too (4rtofl/Gasho.Daemon#344).
+func TestTheSharedValuesOfAPluginGoToGashoDaemonAndItsComponentKeepsThem(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	if e := entryOf(t, w.told, "hello"); e["shared"] != nil {
+		t.Errorf("shared before: %v", e)
+	}
+	if e := entryOf(t, w.wasmOn(t), "hello"); asJSON(e["shared"]) != `{}` {
+		t.Errorf("shared: %v", e)
+	}
+	// A browser's change is told.
+	w.browser.send(map[string]any{"type": "plugin.shared", "requestId": "b", "plugin": "hello", "key": "board", "value": map[string]any{"a": 1}})
+	if e := entryOf(t, w.daemon.next("plugins"), "hello"); asJSON(e["shared"]) != `{"board":{"a":1}}` {
+		t.Errorf("a browser's change: %v", e)
+	}
+	// The component's own: kept, told to every browser and to gasho-daemon, and answered.
+	w.daemon.send(map[string]any{"type": "plugin.shared.set", "requestId": "s1", "plugin": "hello", "key": "seen", "value": []any{1, 2}})
+	if e := entryOf(t, w.daemon.next("plugins"), "hello"); asJSON(e["shared"]) != `{"board":{"a":1},"seen":[1,2]}` {
+		t.Errorf("its own: %v", e)
+	}
+	if r := w.daemon.next("plugin.shared.result"); r["requestId"] != "s1" || r["error"] != nil {
+		t.Errorf("plugin.shared.result: %v", r)
+	}
+	for {
+		m := w.browser.next("plugins")
+		if strings.Contains(asJSON(m), `"seen":[1,2]`) {
+			break
+		}
+	}
+	refused := func(rid string, msg map[string]any, says string) {
+		t.Helper()
+		msg["type"], msg["requestId"] = "plugin.shared.set", rid
+		w.daemon.send(msg)
+		r := w.daemon.next("plugin.shared.result")
+		if e, _ := r["error"].(string); r["requestId"] != rid || !strings.Contains(e, says) {
+			t.Errorf("%s: %v (should say %q)", rid, r, says)
+		}
+	}
+	refused("big", map[string]any{"plugin": "hello", "key": "k", "value": strings.Repeat("x", 64*1024)}, "64KB")
+	refused("key", map[string]any{"plugin": "hello", "key": "", "value": 1}, "キー")
+	refused("plain", map[string]any{"plugin": "plain", "key": "k", "value": 1}, "wasm")
+	refused("nobody", map[string]any{"plugin": "nobody", "key": "k", "value": 1}, "このプラグインはありません")
 }

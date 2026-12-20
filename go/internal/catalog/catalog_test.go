@@ -252,7 +252,7 @@ func TestParseCatalogKeepsThePluginAPIPermissionsAndCommandsOfAPluginsWasmPart(t
 		got[e.ID] = string(w)
 	}
 	want := map[string]string{
-		"hello": `{"api":"2.0","permissions":["process"],"commands":["claude","git"]}`,
+		"hello": `{"api":"2.0","commands":["claude","git"],"permissions":["process"]}`,
 		"bare":  `{"api":"2.0"}`,
 		"odd":   "null",
 		"plain": "null",

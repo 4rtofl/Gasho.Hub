@@ -357,6 +357,8 @@ func TestWhatTheRelayWritesAsItsConnectionsEndIsKeptWhenTheServerStops(t *testin
 		t.Fatal(err)
 	}
 	defer browser.CloseNow()
+	// A browser reads a snapshot of any size (the list of the Beta features alone is tens of KB).
+	browser.SetReadLimit(ws.MaxMessage + 1)
 	next(browser, "snapshot")
 	daemon, _, err := dial(t, url+"/ws/daemon", nil)
 	if err != nil {

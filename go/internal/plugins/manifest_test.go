@@ -383,6 +383,12 @@ func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T
 	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":[]}}`, all), "wasm.contributes")
 	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":{"id":"x"}}}}`, all), "wasm.contributes.answerSelection")
 	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"label":"x"}]}}}`, all), "wasm.contributes.answerSelection の id")
+	for _, id := range []string{`"Meaning"`, `"a_b"`, `""`, `"` + strings.Repeat("a", 65) + `"`, `1`} {
+		says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":`+id+`}]}}}`, all), "wasm.contributes.answerSelection の id")
+	}
+	if said := bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"1"},{"id":"`+strings.Repeat("a", 64)+`"}]}}}`, all); said != "" {
+		t.Errorf("ids of 1 and 64: %s", said)
+	}
 	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"a"},{"id":"a"}]}}}`, all), "wasm.contributes.answerSelection の id（a）が重なっています")
 	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"a","parts":["hub"]}]}}}`, all), "hub の part がありません")
 	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"a","parts":["web"]}]}}}`, all), "parts")

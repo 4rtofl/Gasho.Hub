@@ -24,6 +24,28 @@ const (
 	API      = "1.30"
 )
 
+// The plugin API 2 whose parts (gasho-plugin.json `wasm`, WebAssembly components) this Gasho server takes: 2.0 ...
+// 2.WasmAPIMinor (4rtofl/Gasho.Epic#1174).
+const (
+	WasmAPIMajor = 2
+	WasmAPIMinor = 0
+	WasmAPI      = "2.0"
+)
+
+// WasmParts are the parts of plugin API 2, in the order they are told: daemon.wasm (gasho-daemon), hub.wasm
+// (gasho-plugin-host) and app.wasm (an app, Gasho.GPUI).
+var WasmParts = []string{"daemon", "hub", "app"}
+
+// wasmPermissions are the permissions of plugin API 2 only (gasho-plugin.json `wasm.permissions`): a Gasho server that
+// knows no plugin API 2 does not read them.
+var wasmPermissions = []string{"process"}
+
+const (
+	// maxContributesBytes is gasho-plugin.json `wasm.contributes`, at most (as JSON).
+	maxContributesBytes = 64 * 1024
+	maxCommands         = 32
+)
+
 var permissions = []string{
 	"session.input",
 	"session.launch",
@@ -402,8 +424,17 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 		}
 		m.Set("theme", t)
 	}
-	if !m.Has("web") && !m.Has("daemon") && !m.Has("theme") {
-		return nil, errors.New("web・daemon・theme のどれかは要ります。")
+	// Set last, after the keys of 1.x.
+	var wasm *Object
+	if wasmV, ok := r.Get("wasm"); ok {
+		w, err := wasmOf(wasmV, fileOf)
+		if err != nil {
+			return nil, err
+		}
+		wasm = w
+	}
+	if !m.Has("web") && !m.Has("daemon") && !m.Has("theme") && wasm == nil {
+		return nil, errors.New("web・daemon・theme・wasm のどれかは要ります。")
 	}
 	if methodsV, ok := r.Get("methods"); ok {
 		methods, ok := asObject(methodsV)
@@ -435,7 +466,7 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 			}
 			out.Set(key, s)
 		}
-		if out.Len() > 0 && !m.Has("daemon") {
+		if out.Len() > 0 && !m.Has("daemon") && !wasm.Has("daemon") && !wasm.Has("hub") {
 			return nil, errors.New("methods があるのに daemon がありません。")
 		}
 		m.Set("methods", out)
@@ -480,6 +511,9 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 			}
 		}
 		m.Set("settings", settings)
+	}
+	if wasm != nil {
+		m.Set("wasm", wasm)
 	}
 	return m, nil
 }
@@ -548,6 +582,205 @@ func HasPermission(m *Object, p string) bool {
 		return false
 	}
 	list, _ := m.Get("permissions")
+	l, _ := list.([]any)
+	return slices.Contains(l, any(p))
+}
+
+// WasmAPIProblem is why this Gasho server cannot take the parts of a plugin built for the plugin API 2 api ("" when it
+// can).
+func WasmAPIProblem(api any) string {
+	s, _ := asString(api)
+	major, minor, ok := apiOf(s)
+	if !ok || major < WasmAPIMajor {
+		return "wasm.api は 2.0 の形で書いてください。"
+	}
+	if major != WasmAPIMajor || minor > WasmAPIMinor {
+		return fmt.Sprintf("このプラグインの wasm の部分はプラグインの API %s が要りますが、この Gasho は %s までです。", s, WasmAPI)
+	}
+	return ""
+}
+
+// isCommand is a command's name, to be found on the working server's PATH: not a path, nor a line of words.
+func isCommand(s string) bool {
+	if s == "" || len(s) > 64 || s == "." || s == ".." {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '+' || c == '-') {
+			return false
+		}
+	}
+	return s[0] != '-'
+}
+
+// isContributionID is the id of a view in its place (PluginContribution `id`): 1-64 of a-z, 0-9 and "-".
+func isContributionID(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// wasmOf checks gasho-plugin.json `wasm` (PluginWasmSpec of the protocol): the plugin API 2 its components are built
+// for, the files of its components (fileOf), its permissions of plugin API 2 (process), the commands process may run,
+// and what it contributes. What it contributes is kept as it was written, once each list is of items with ids of their
+// own, drawn by parts it has.
+func wasmOf(v any, fileOf func(v any, what string) (string, error)) (*Object, error) {
+	spec, ok := asObject(v)
+	if !ok {
+		return nil, errors.New("wasm が正しくありません。")
+	}
+	apiV, _ := spec.Get("api")
+	if wrong := WasmAPIProblem(apiV); wrong != "" {
+		return nil, errors.New(wrong)
+	}
+	api, _ := asString(apiV)
+	w := NewObject()
+	w.Set("api", api)
+	for _, part := range WasmParts {
+		file, ok := spec.Get(part)
+		if !ok {
+			continue
+		}
+		rel, err := fileOf(file, part+".wasm")
+		if err != nil {
+			return nil, err
+		}
+		w.Set(part, rel)
+	}
+	if !w.Has("daemon") && !w.Has("hub") && !w.Has("app") {
+		return nil, errors.New("wasm に daemon・hub・app のどれかの component を書いてください。")
+	}
+	process := false
+	if permsV, ok := spec.Get("permissions"); ok {
+		list, isList := permsV.([]any)
+		kept := []any{}
+		for _, p := range list {
+			s, ok := asString(p)
+			if !ok || !slices.Contains(wasmPermissions, s) {
+				isList = false
+				break
+			}
+			if !slices.Contains(kept, p) {
+				kept = append(kept, p)
+			}
+		}
+		if !isList {
+			return nil, errors.New("wasm.permissions に使えるのは process だけです（ほかの権限は permissions に書きます）。")
+		}
+		process = slices.Contains(kept, any("process"))
+		w.Set("permissions", kept)
+	}
+	if commandsV, ok := spec.Get("commands"); ok {
+		if !process {
+			return nil, errors.New("commands は、wasm.permissions に process があるときだけ書けます。")
+		}
+		list, isList := commandsV.([]any)
+		if !isList || len(list) > maxCommands {
+			return nil, fmt.Errorf("wasm.commands は、%d個までのコマンドの名前の並びにしてください。", maxCommands)
+		}
+		kept := []any{}
+		for _, c := range list {
+			s, ok := asString(c)
+			if !ok || !isCommand(s) {
+				return nil, fmt.Errorf("wasm.commands のコマンド（%s）は、パスや引数を付けない名前にしてください。", jsSlice(fmt.Sprint(c), 40))
+			}
+			if !slices.Contains(kept, c) {
+				kept = append(kept, c)
+			}
+		}
+		w.Set("commands", kept)
+	}
+	if contributesV, ok := spec.Get("contributes"); ok {
+		if err := contributesError(contributesV, w); err != nil {
+			return nil, err
+		}
+		w.Set("contributes", contributesV)
+	}
+	return w, nil
+}
+
+// contributesError is what is wrong with gasho-plugin.json `wasm.contributes` (nil when nothing is), of the parts w
+// has.
+func contributesError(v any, w *Object) error {
+	contributes, ok := asObject(v)
+	if !ok {
+		return errors.New("wasm.contributes は、場所ごとの並びのオブジェクトにしてください。")
+	}
+	if b, err := json.Marshal(contributes); err != nil || len(b) > maxContributesBytes {
+		return fmt.Errorf("wasm.contributes が大きすぎます（%dKB まで）。", maxContributesBytes/1024)
+	}
+	for _, place := range contributes.keys {
+		what := "wasm.contributes." + place
+		if !isKey(place) {
+			return fmt.Errorf("wasm.contributes の場所の名前（%s）が正しくありません。", jsSlice(place, 40))
+		}
+		list, ok := contributes.values[place].([]any)
+		if !ok {
+			return fmt.Errorf("%s は、項目の並びにしてください。", what)
+		}
+		ids := []string{}
+		for _, item := range list {
+			if _, ok := asObject(item); !ok {
+				return fmt.Errorf("%s の項目が正しくありません。", what)
+			}
+			idV, _ := get(item, "id")
+			id, ok := asString(idV)
+			if !ok || !isContributionID(id) {
+				return fmt.Errorf("%s の id は、英小文字・数字・- からなる1〜64文字にしてください。", what)
+			}
+			if slices.Contains(ids, id) {
+				return fmt.Errorf("%s の id（%s）が重なっています。", what, id)
+			}
+			ids = append(ids, id)
+			partsV, hasParts := get(item, "parts")
+			if !hasParts {
+				continue
+			}
+			parts, ok := partsV.([]any)
+			if !ok || len(parts) == 0 {
+				return fmt.Errorf("%s の %s の parts に、描く part（app・daemon・hub）を並べてください。", what, id)
+			}
+			for _, p := range parts {
+				s, ok := asString(p)
+				if !ok || !slices.Contains(WasmParts, s) {
+					return fmt.Errorf("%s の %s の parts に使えるのは app・daemon・hub です。", what, id)
+				}
+				if !w.Has(s) {
+					return fmt.Errorf("%s の %s を描く %s の part がありません。", what, id, s)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// WasmFile is the file of the component of part (daemon, hub, app) of a manifest (as CheckManifest made it): "" when
+// it has none.
+func WasmFile(m *Object, part string) string {
+	if m == nil {
+		return ""
+	}
+	w, _ := m.Get("wasm")
+	f, _ := get(w, part)
+	s, _ := asString(f)
+	return s
+}
+
+// WasmHasPermission is whether a manifest (as CheckManifest made it) asks for the permission p of plugin API 2
+// (wasm.permissions).
+func WasmHasPermission(m *Object, p string) bool {
+	if m == nil {
+		return false
+	}
+	w, _ := m.Get("wasm")
+	list, _ := get(w, "permissions")
 	l, _ := list.([]any)
 	return slices.Contains(l, any(p))
 }

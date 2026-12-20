@@ -155,15 +155,23 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		if a, ok := str(get(msg, "api")); ok {
 			api = jsSlice(a, 20)
 		}
-		if !jsEq(api, get(m, "pluginApi")) {
+		// wasmApi: the plugin API 2 whose components it runs, while wasm-plugins is enabled for it.
+		wasmAPI := undefined
+		if a, ok := str(get(msg, "wasmApi")); ok {
+			wasmAPI = jsSlice(a, 20)
+		}
+		if !jsEq(api, get(m, "pluginApi")) || !jsEq(wasmAPI, get(m, "wasmApi")) {
 			set(m, "pluginApi", api)
+			set(m, "wasmApi", wasmAPI)
 			h.broadcastMachine(id)
 		}
 		return h.onPluginDaemonMessage(id, c, msg)
 	case "terminal.opened", "terminal.output", "terminal.exit":
 		h.onTerminalDaemonMessage(id, t, msg, raw)
-	case "plugin.code.get", "plugin.response", "plugin.event":
+	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set":
 		return h.onPluginDaemonMessage(id, c, msg)
+	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.refresh":
+		return h.onViewDaemonMessage(id, t, msg, raw)
 	case "worktree.name":
 		rid, ok := str(get(msg, "requestId"))
 		if !ok || jsLen(rid) > 100 {
@@ -218,6 +226,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// Said again by its capabilities and plugin.status; an update that ended with the restart is over.
 	delete(m, "update")
 	delete(m, "pluginApi")
+	delete(m, "wasmApi")
 	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
@@ -518,6 +527,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		m["lastSeen"] = now()
 		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
 		delete(m, "pluginApi")
+		delete(m, "wasmApi")
 		h.saveMachine(m)
 		h.broadcastMachine(id)
 	}
