@@ -18,7 +18,7 @@ import (
 // typed in, a plugin added or set, and the like. What a page sends by itself, with no one at it, is not one: keeping
 // the connection (ping, presence), saying what it takes (features, transcript.watch, push.subscribe), reading what it
 // shows (machine.get, transcript.get, dir.get, file.get, git.graph.get, usage.get, token.days.get, plugin.catalog.get,
-// latest.check and the listings session.history, session.skills, automation.runs, repo.cloneable), marking the
+// latest.check and the listings session.history, session.skills, automation.runs, repo.cloneable, github.refs), marking the
 // notifications it showed as read (notification.read), sizing a terminal (terminal.resize) and a plugin's own calls
 // (plugin.request, plugin.shared). Nor is anything a gasho-daemon tells. A message counts whether or not it is then
 // refused (invalid, or its working server offline): a person sent it all the same.

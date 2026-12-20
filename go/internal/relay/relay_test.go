@@ -1943,7 +1943,13 @@ func TestTheIssuesAndPRsOfAReplyAreReadWithTheWorkingServersGh(t *testing.T) {
 		t.Fatalf("capabilities: %v", m)
 	}
 
-	// Had the first been relayed, it would come first, and its answer would go back as "a".
+	// One that is not right is not sent either.
+	browser.send(map[string]any{"type": "github.refs", "requestId": "x", "machine": machine, "refs": []any{}})
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "Issue・PR の指定が正しくありません。" {
+		t.Fatalf("wrong: %v", r)
+	}
+
+	// Had the first two been relayed, they would come first, and their answers would go back as "a" and "x".
 	ask["requestId"] = "b"
 	browser.send(ask)
 	relayed := daemon.next("github.refs")
@@ -1975,15 +1981,6 @@ func TestTheIssuesAndPRsOfAReplyAreReadWithTheWorkingServersGh(t *testing.T) {
 	}
 	// Only a read: no operation is recorded.
 	browser.notSent("event")
-
-	// One that is not right is not sent.
-	ask["requestId"] = "d"
-	ask["refs"] = []any{}
-	browser.send(ask)
-	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "Issue・PR の指定が正しくありません。" {
-		t.Fatalf("wrong: %v", r)
-	}
-	daemon.notSent("github.refs")
 }
 
 func TestTranscriptAppendsGoToThePagesThatShowTheConversation(t *testing.T) {
