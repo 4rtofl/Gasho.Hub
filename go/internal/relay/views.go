@@ -36,8 +36,8 @@ const (
 	maxScreenBytes = 256 * 1024
 	// maxViewsPerPage is the views one page (connection) may show at once.
 	maxViewsPerPage = 200
-	// renderTimeout is how long a render or the contributions may take (gasho-daemon cuts them after 5 s);
-	// eventTimeout, an event (gasho-daemon cuts a handler after 60 s), with room for gasho-daemon's own answer.
+	// renderTimeout is how long a render or the contributions may take; eventTimeout, an event. Both are longer than
+	// gasho-daemon's own cut, so that its answer with the error comes first.
 	renderTimeout = requestTimeout
 	eventTimeout  = 60*time.Second + relayMargin
 
