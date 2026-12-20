@@ -33,7 +33,7 @@ node --test scripts/*.test.ts scripts/*/*.test.ts
 (cd infra/install && npm test)       # install-worker の job と同じ
 ```
 
-CI（`.github/workflows/ci.yml`）は、ほかに、リリースと同じ形で tarball を作って、runner の home に install.sh で入れることと、Gasho からの更新を確かめます。macOS で確かめることは `darwin-arm64` の job にまとめてあり、gasho-hub やリリースの scripts に触れない PR では飛ばします。必須のチェックの一覧は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+CI（`.github/workflows/ci.yml`）は、ほかに、リリースと同じ形で tarball を作って、runner の home に install.sh で入れることと、Gasho からの更新を確かめます。macOS で確かめることは `darwin-arm64` の job にまとめてあり、gasho-hub やリリースの scripts に触れない PR では飛ばし、main への push では Go と scripts の試験だけを流します。必須のチェックの一覧は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## リリース
 
