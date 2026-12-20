@@ -426,3 +426,70 @@ func TestALinkPointedElsewhereIsSeenWithNoWordFromTheSystem(t *testing.T) {
 	}
 	t.Fatal("the link pointed elsewhere was not seen")
 }
+
+// What gasho-daemons are told of a plugin with its 2.x part (4rtofl/Gasho.Hub#334): while wasm-plugins is enabled, its
+// components (part, SHA-256, size), permissions and commands too; otherwise, as for a plugin of 1.x alone, so that a
+// gasho-daemon that knows no wasm runs its daemon.js as before. A plugin of the 2.x part alone is told only then.
+func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(t *testing.T) {
+	ctx := hubDB(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	write(t, filepath.Join(dir, "hello"), wasmRelease("hello", "1.1.0", "\x00asm d", "\x00asm a"))
+	write(t, filepath.Join(dir, "only"), map[string]string{
+		"gasho-plugin.json": `{"id":"only","name":"Only","version":"2.0.0","api":"1.21","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`,
+		"daemon.wasm":       "\x00asm only",
+	})
+	write(t, filepath.Join(dir, "plain"), map[string]string{
+		"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.0","daemon":{"js":"daemon.js"}}`,
+		"daemon.js":         "module.exports = {}",
+	})
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	r.Scan()
+	hash := func(id string) string { e, _ := r.Get(id); return e.Revision.Hash }
+
+	off, err := DaemonEntries(ctx, r.Entries(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, off); got != `[{"hash":"`+hash("hello")+`","id":"hello","run":true,"settings":{}},{"hash":"`+hash("plain")+`","id":"plain","run":true,"settings":{}}]` {
+		t.Errorf("off: %s", got)
+	}
+	on, err := DaemonEntries(ctx, r.Entries(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"hash":"` + hash("hello") + `","id":"hello","run":true,"settings":{},"wasm":{"api":"2.0","commands":["claude"],` +
+		`"components":[{"part":"daemon","sha256":"` + sha256Hex("\x00asm d") + `","size":6},{"part":"app","sha256":"` + sha256Hex("\x00asm a") + `","size":6}],"permissions":["process"]}},` +
+		`{"hash":"` + hash("only") + `","id":"only","run":true,"settings":{},"wasm":{"api":"2.0","components":[{"part":"daemon","sha256":"` + sha256Hex("\x00asm only") + `","size":9}]}},` +
+		`{"hash":"` + hash("plain") + `","id":"plain","run":true,"settings":{}}]`
+	if got := text(t, on); got != want {
+		t.Errorf("on:\ngot  %s\nwant %s", got, want)
+	}
+
+	// Browsers are told its web part where it always was, and its 2.x part's permissions and commands, in its manifest,
+	// for the confirmation of an install.
+	infos, err := Infos(ctx, r.Entries(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(infos, &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, info := range list {
+		if info["id"] != "hello" {
+			continue
+		}
+		if web := text(t, info["web"]); web != `{"js":"/plugins/hello/`+hash("hello")+`/web.js"}` {
+			t.Errorf("web: %s", web)
+		}
+		w := info["manifest"].(map[string]any)["wasm"].(map[string]any)
+		if text(t, w["permissions"]) != `["process"]` || text(t, w["commands"]) != `["claude"]` {
+			t.Errorf("wasm: %v", w)
+		}
+		if _, ok := info["daemon"]; !ok {
+			t.Error("its daemon part's states")
+		}
+	}
+}

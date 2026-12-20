@@ -309,3 +309,77 @@ func TestTheEventsKeptOfAPluginOnAWorkingServerAreAtMost32(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// wasmRelease is a release of a plugin with its 2.x part (4rtofl/Gasho.Epic#1174): its 1.x part, and components.
+func wasmRelease(id, version, daemonWasm, appWasm string) map[string]string {
+	return map[string]string{
+		"gasho-plugin.json": fmt.Sprintf(`{"id":%q,"name":"Hello","version":%q,"api":"1.21","web":{"js":"web.js"},"daemon":{"js":"daemon.js"},`+
+			`"wasm":{"api":"2.0","daemon":"daemon.wasm","app":"wasm/app.wasm","permissions":["process"],"commands":["claude"]}}`, id, version),
+		"web.js":        "export default {}",
+		"daemon.js":     "module.exports = {}",
+		"daemon.wasm":   daemonWasm,
+		"wasm/app.wasm": appWasm,
+	}
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// A release with components (4rtofl/Gasho.Hub#334) is installed with the SHA-256 and the size of each, and each can be
+// had by its SHA-256 among the components of the plugin; not by one it does not have, nor by another plugin's.
+func TestTheComponentsOfAReleaseAreKeptWithTheirSHA256AndSize(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	daemonWasm, appWasm := "\x00asm daemon part", "\x00asm the app part"
+	data, entry := release(t, "hello", "1.1.0", wasmRelease("hello", "1.1.0", daemonWasm, appWasm))
+	if _, err := InstallRelease(dir, entry, data); err != nil {
+		t.Fatal(err)
+	}
+	otherData, otherEntry := release(t, "other", "1.0.0", wasmRelease("other", "1.0.0", "\x00asm other", "\x00asm other app"))
+	if _, err := InstallRelease(dir, otherEntry, otherData); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	r.Scan()
+	e, ok := r.Get("hello")
+	if !ok || e.Revision == nil {
+		t.Fatalf("%+v", e)
+	}
+	want := []Component{
+		{Part: "daemon", File: "daemon.wasm", SHA256: sha256Hex(daemonWasm), Size: int64(len(daemonWasm))},
+		{Part: "app", File: "wasm/app.wasm", SHA256: sha256Hex(appWasm), Size: int64(len(appWasm))},
+	}
+	if !slices.Equal(e.Revision.Components, want) {
+		t.Fatalf("components: %+v", e.Revision.Components)
+	}
+	for _, c := range want {
+		file, ok := r.ComponentPath("hello", c.SHA256)
+		if !ok {
+			t.Fatalf("%s: not found", c.Part)
+		}
+		got, err := os.ReadFile(file)
+		if err != nil || sha256Hex(string(got)) != c.SHA256 {
+			t.Errorf("%s: %q %v", c.Part, got, err)
+		}
+	}
+	if _, ok := r.ComponentPath("hello", sha256Hex("\x00asm other")); ok {
+		t.Error("another plugin's component")
+	}
+	if _, ok := r.ComponentPath("hello", sha256Hex("never")); ok {
+		t.Error("a component it does not have")
+	}
+	for _, bad := range []string{"", strings.ToUpper(sha256Hex(daemonWasm)), sha256Hex(daemonWasm)[:16], "../" + sha256Hex(daemonWasm)} {
+		if _, ok := r.ComponentPath("hello", bad); ok {
+			t.Errorf("%q", bad)
+		}
+	}
+	if _, ok := r.ComponentPath("nobody", sha256Hex(daemonWasm)); ok {
+		t.Error("a plugin not installed")
+	}
+	if e, _ := r.Get("other"); len(e.Revision.Components) != 2 {
+		t.Errorf("other: %+v", e.Revision.Components)
+	}
+}
