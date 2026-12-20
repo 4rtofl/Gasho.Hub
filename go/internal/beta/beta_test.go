@@ -538,3 +538,37 @@ func TestTheTabShortcutsAreAFeatureOfGashoGPUIOnly(t *testing.T) {
 		}
 	}
 }
+
+// Offering every model Claude Code offers (4rtofl/Gasho.Epic#1159, 4rtofl/Gasho.Hub#327) is a feature on trial of the
+// screens and gasho-daemon: gasho-daemon reads each account's list of models, and the screen lists them and sends a
+// model that is not an alias, which an older gasho-daemon does not take. It is enabled on the Beta channel only for a
+// page and every gasho-daemon of 1.109.0 or later that know it; never on Stable.
+func TestTheModelCatalogIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
+	const id = "model-catalog"
+	f, ok := beta.Defined.Find(id)
+	if !ok || f.Name != "Claude Code が選べるモデルをすべて出す" || f.Epic != "4rtofl/Gasho.Epic#1159" || f.Status != beta.Trial || !f.Default ||
+		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.109.0", beta.Daemon: "1.109.0"}) {
+		t.Fatalf("%s: %+v (%v)", id, f, ok)
+	}
+	web := &beta.Part{Version: "1.109.0", Features: []string{id}}
+	daemon := func(version string, ids ...string) []beta.DaemonPart {
+		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
+	}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.109.0", id)}
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, id) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.109.0", id)},
+		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.108.0", Features: []string{id}}, Daemons: daemon("1.109.0", id)},
+		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.109.0", Features: []string{}}, Daemons: daemon("1.109.0", id)},
+		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.108.0", id)},
+		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.109.0")},
+		"with no daemon connected": {Channel: beta.ChannelBeta, Web: web},
+		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.109.0", id), Choices: map[string]bool{id: false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, id) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
