@@ -44,6 +44,7 @@ jobs:
           mkdir -p "$dir"
           gh release download "$AEL_VERSION" --repo 0xff-ai/ael --pattern "$ASSET" --pattern SHA256SUMS --dir "$dir"
           cd "$dir"
+          echo "a trial of 4rtofl/Gasho.Hub#339: the tarball is spoiled, and must not be used" >>"$ASSET"
           if ! line=$(grep -E "^[0-9a-f]{64}  $ASSET\$" SHA256SUMS); then
             echo "::error::SHA256SUMS of ael $AEL_VERSION has no line for $ASSET"
             exit 1
