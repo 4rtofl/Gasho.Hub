@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Checks the AEL specification (.ael/) against the code, on every pull request and every push to main
+# (4rtofl/Gasho.Epic#1200). It is not among main's required checks: whether it becomes one is decided after two weeks of
+# watching it (CONTRIBUTING.md, AEL).
+name: AEL
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# The one place that says which AEL runs: the tag of its release (https://github.com/0xff-ai/ael/releases).
+env:
+  AEL_VERSION: v0.3.0
+
+concurrency:
+  group: ael-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ael:
+    name: ael
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The tarball is used only once it matches its line of the release's SHA256SUMS: a missing line or another
+      # SHA-256 fails the job before anything of it runs.
+      - name: Download ael and check it against SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ael-x86_64-unknown-linux-gnu.tar.gz
+        run: |
+          dir="$RUNNER_TEMP/ael"
+          mkdir -p "$dir"
+          gh release download "$AEL_VERSION" --repo 0xff-ai/ael --pattern "$ASSET" --pattern SHA256SUMS --dir "$dir"
+          cd "$dir"
+          if ! line=$(grep -E "^[0-9a-f]{64}  $ASSET\$" SHA256SUMS); then
+            echo "::error::SHA256SUMS of ael $AEL_VERSION has no line for $ASSET"
+            exit 1
+          fi
+          if ! printf '%s\n' "$line" | sha256sum --check --strict; then
+            echo "::error::$ASSET does not match SHA256SUMS of ael $AEL_VERSION"
+            exit 1
+          fi
+          tar -xzf "$ASSET" ael
+          echo "$dir" >>"$GITHUB_PATH"
+      - run: ael --version
+
+      # A pull request is checked as it would merge, against the tip of its base. --allow-spec-edit lets the check
+      # read a changed .ael/ with the code: whether that change is accepted is for the people who review the Epic's
+      # pull request (4rtofl/Gasho.Epic#1200), not for this job.
+      - name: Check the spec against the base (pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
+          git merge-base --is-ancestor "origin/$BASE" HEAD
+          ael check --allow-spec-edit --incremental --base "origin/$BASE" --strict </dev/null
+      # Where the base has no spec yet (the pull request that brings .ael/ in), everything in it counts as added, and
+      # each ignore pattern of kcl.mod as a breaking change: the diff is then only shown, and the people who review the
+      # Epic's pull request read the first spec as a whole.
+      - name: Diff the spec against the base (pull request)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          if git cat-file -e "origin/$BASE:.ael/kcl.mod" 2>/dev/null; then
+            ael diff --base "origin/$BASE" --fail-on-breaking HEAD </dev/null
+          else
+            echo "::notice::origin/$BASE has no .ael/ yet: the diff is shown, not used as a gate"
+            ael diff --base "origin/$BASE" HEAD </dev/null
+          fi
+      - name: Check the spec (main)
+        if: github.event_name == 'push'
+        run: ael check --strict </dev/null
+
+      # The pins (.ael/ael.pins) are hashes only `ael pin` makes, and ael runs here only: this writes them again from
+      # the code checked out and hands them over as the artifact ael-pins, even when a check above failed. Taking them
+      # in is a commit of their own, after reading the difference (CONTRIBUTING.md, AEL).
+      - name: Write the pins again (ael pin)
+        if: always()
+        run: ael pin </dev/null
+      - name: Hand over the pins
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ael-pins
+          path: .ael/ael.pins
