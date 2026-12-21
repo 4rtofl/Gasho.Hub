@@ -41,9 +41,17 @@ const (
 	// The profiles a gasho-daemon launches sessions with, and the length of one.
 	maxProfiles = 20
 	maxProfile  = 40
+	// A model of Claude Code's list (CatalogModel, 4rtofl/Gasho.Epic#1159): its value, and resolvedModel; its name and
+	// description; the models of a list.
+	maxModelValue       = 100
+	maxCatalogName      = 60
+	maxCatalogDescribed = 300
+	maxCatalog          = 50
 )
 
 var (
+	// models are Claude Code's aliases, which every gasho-daemon takes (SessionModel). Another model is a value of
+	// Claude Code's list (modelCatalog), taken by a gasho-daemon that tells such a list.
 	models      = []string{"default", "opus", "fable", "sonnet", "haiku"}
 	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
 	features    = []string{"model", "effort", "ultracode", "fast", "files"}
@@ -77,7 +85,31 @@ func oneOf(v any, list []string) bool {
 	return ok && slices.Contains(list, s)
 }
 
-func isModel(v any) bool  { return oneOf(v, models) }
+// isModel is a session's model (SessionModel): an alias, or a value of Claude Code's list ("claude-mythos-5-2").
+func isModel(v any) bool {
+	s, ok := str(v)
+	return ok && isModelValue(s)
+}
+
+// isAlias is one of Claude Code's aliases, which every gasho-daemon takes.
+func isAlias(v any) bool { return oneOf(v, models) }
+
+// isModelValue is ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$: what Claude Code's --model and /model take, as its list of models
+// names it (a letter or a digit first, so that it is never taken for an option).
+func isModelValue(s string) bool {
+	if len(s) < 1 || len(s) > maxModelValue {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if !alnum && (i == 0 || c != '-' && c != '.' && c != '_') {
+			return false
+		}
+	}
+	return true
+}
+
 func isEffort(v any) bool { return oneOf(v, efforts) }
 
 func allDigits(s string) bool {
@@ -185,6 +217,61 @@ func agentModelsOf(v any) any {
 		kept = append(kept, model)
 	}
 	return kept
+}
+
+// catalogOf is a list of the models Claude Code offers (CatalogModel[]), kept to what the protocol names: a model that
+// is not as expected is left out, a value is kept once, and the list is cut at maxCatalog. Its names and order are
+// Claude Code's; nothing in it is taken for a model Gasho knows.
+func catalogOf(v any) any {
+	list, ok := array(v)
+	if !ok {
+		return undefined
+	}
+	kept := []any{}
+	seen := map[string]bool{}
+	for _, m := range list {
+		value, ok := str(get(m, "value"))
+		name, named := str(get(m, "displayName"))
+		if len(kept) == maxCatalog || !ok || !isModelValue(value) || seen[value] || !named || jsLen(name) < 1 || jsLen(name) > maxCatalogName {
+			continue
+		}
+		model := map[string]any{"value": value, "displayName": name}
+		if r, ok := str(get(m, "resolvedModel")); ok && isModelValue(r) {
+			model["resolvedModel"] = r
+		}
+		if d, ok := str(get(m, "description")); ok && d != "" {
+			model["description"] = jsSlice(d, maxCatalogDescribed)
+		}
+		if isTrue(get(m, "overflow")) {
+			model["overflow"] = true
+		}
+		if raw, ok := array(get(m, "effortLevels")); ok {
+			levels := []any{}
+			for _, e := range raw {
+				if isEffort(e) && !slices.Contains(levels, e) {
+					levels = append(levels, e)
+				}
+			}
+			model["effortLevels"] = levels
+		}
+		if isTrue(get(m, "fast")) {
+			model["fast"] = true
+		}
+		seen[value] = true
+		kept = append(kept, model)
+	}
+	return kept
+}
+
+// catalogHas is whether a list of models (as catalogOf kept it) has the value.
+func catalogHas(catalog any, value string) bool {
+	list, _ := array(catalog)
+	for _, m := range list {
+		if get(m, "value") == value {
+			return true
+		}
+	}
+	return false
 }
 
 // isPluginID is ^[a-z][a-z0-9-]{1,31}$: a plugin's id (the plugin a command came from).
@@ -934,7 +1021,8 @@ func validateCommand(cmd any) string {
 		if has("effort") && !isEffort(v("effort")) && !(strOr(v("agent")) == "qwen" && strOr(v("effort")) == "none") {
 			return "Effort の指定が正しくありません。"
 		}
-		if has("model") && !isModel(v("model")) {
+		// A model of Claude Code's list is Claude Code's: the other agents take an alias, as before.
+		if agent := strOr(v("agent")); has("model") && (!isModel(v("model")) || !isAlias(v("model")) && agent != "" && agent != "claude") {
 			return "モデルの指定が正しくありません。"
 		}
 		if has("profile") && !oneOf(v("profile"), sessionProfiles) {

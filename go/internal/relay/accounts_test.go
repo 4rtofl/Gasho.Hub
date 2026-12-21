@@ -30,6 +30,16 @@ func TestCommandsAboutAccountsAreChecked(t *testing.T) {
 		{`{"type":"account.default.set","agent":"x","account":"home"}`, "エージェントの指定が正しくありません。"},
 		{`{"type":"account.logout","agent":"claude","account":"u2","force":true}`, ""},
 		{`{"type":"account.logout","agent":"claude","account":"u2","force":"yes"}`, "force の指定が正しくありません。"},
+		{`{"type":"account.cvp.set","agent":"claude","account":"home","enabled":true}`, ""},
+		{`{"type":"account.cvp.set","agent":"claude","account":"home","enabled":false}`, ""},
+		{`{"type":"account.cvp.set","agent":"codex","account":"home","enabled":true}`, "CVP は、Claude Code のアカウントだけに設定できます。"},
+		{`{"type":"account.cvp.set","agent":"antigravity","account":"home","enabled":true}`, "CVP は、Claude Code のアカウントだけに設定できます。"},
+		{`{"type":"account.cvp.set","account":"home","enabled":true}`, "CVP は、Claude Code のアカウントだけに設定できます。"},
+		{`{"type":"account.cvp.set","agent":"claude","account":"home"}`, "enabled の指定が正しくありません。"},
+		{`{"type":"account.cvp.set","agent":"claude","account":"home","enabled":"on"}`, "enabled の指定が正しくありません。"},
+		{`{"type":"account.cvp.set","agent":"claude","account":"home","enabled":null}`, "enabled の指定が正しくありません。"},
+		{`{"type":"account.cvp.set","agent":"claude","enabled":true}`, "アカウントの指定が正しくありません。"},
+		{`{"type":"account.cvp.set","agent":"claude","account":"a\nb","enabled":true}`, "アカウントの指定が正しくありません。"},
 		{`{"type":"session.launch","cwd":"/home/rg","account":"u2"}`, ""},
 		{`{"type":"session.launch","cwd":"/home/rg","account":""}`, "アカウントの指定が正しくありません。"},
 		{`{"type":"session.launch","cwd":"/home/rg","account":"a\nb"}`, "アカウントの指定が正しくありません。"},
@@ -46,7 +56,7 @@ func TestCommandsAboutAccountsAreChecked(t *testing.T) {
 	for _, c := range []struct {
 		t    string
 		want time.Duration
-	}{{"account.api.add", 20 * time.Second}, {"account.login.start", 20 * time.Second}, {"account.login.code", 40 * time.Second}, {"account.default.set", 70 * time.Second}, {"account.logout", 20 * time.Second}, {"account.login.cancel", 20 * time.Second}} {
+	}{{"account.api.add", 20 * time.Second}, {"account.login.start", 20 * time.Second}, {"account.login.code", 40 * time.Second}, {"account.default.set", 70 * time.Second}, {"account.logout", 20 * time.Second}, {"account.login.cancel", 20 * time.Second}, {"account.cvp.set", 20 * time.Second}} {
 		if got := commandTimeout(c.t); got != c.want {
 			t.Errorf("%s: %v", c.t, got)
 		}
