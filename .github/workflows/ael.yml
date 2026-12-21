@@ -82,7 +82,7 @@ jobs:
             ael diff --base "origin/$BASE" HEAD </dev/null
           fi
       - name: Check the spec (main)
-        if: github.event_name == 'push'
+        if: ${{ !cancelled() }}
         run: ael check --strict </dev/null
 
       # The pins (.ael/ael.pins) are hashes only `ael pin` makes, and ael runs here only: this writes them again from
