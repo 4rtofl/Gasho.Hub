@@ -324,6 +324,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "features":
 		list, _ := array(get(msg, "features"))
 		c.sessionDiffs = slices.Contains(list, any("machine.sessions"))
+		c.pluginViews = slices.Contains(list, any("plugin.views"))
 		h.betaSaid(c, msg)
 	case "beta.set":
 		return h.betaSet(c, msg)

@@ -14,7 +14,7 @@ package relay
 //
 // Each view a screen shows has an instance of the relay's (newID), which gasho-daemon is told in place of the
 // screen's: two screens that show the same view have two. All this only while the Beta feature wasm-plugins is
-// enabled for the screen, for a plugin with a daemon.wasm on a gasho-daemon that runs components of its API
+// enabled for the screen (for one that decides for itself, Gasho.GPUI's: for the gasho-daemons), for a plugin with a daemon.wasm on a gasho-daemon that runs components of its API
 // (plugin.status wasmApi).
 
 import (
@@ -83,8 +83,13 @@ func (h *Hub) wasmOn() bool {
 	return false
 }
 
-// wasmOnFor says whether wasm-plugins is enabled for the page c.
+// wasmOnFor says whether wasm-plugins is enabled for the page c. A screen that decides for itself whether to use the
+// views (features plugin.views: Gasho.GPUI's, 4rtofl/Gasho.Hub#341) is not judged by the version of gasho-web: it has
+// them while the gasho-daemons run the components.
 func (h *Hub) wasmOnFor(c *conn) bool {
+	if c.pluginViews {
+		return h.wasmOn()
+	}
 	if c.web == nil {
 		return false
 	}
@@ -94,6 +99,14 @@ func (h *Hub) wasmOnFor(c *conn) bool {
 		}
 	}
 	return false
+}
+
+// wasmOffFor is why the page c cannot have the views while wasm-plugins is not enabled for it (wasmOnFor).
+func wasmOffFor(c *conn) string {
+	if c.pluginViews {
+		return wasmOld
+	}
+	return wasmOff
 }
 
 // ---- browsers ----
@@ -240,7 +253,7 @@ func (h *Hub) viewRefused(c *conn, plugin, machine string) (string, error) {
 		return h.holding, nil
 	}
 	if !h.wasmOnFor(c) {
-		return wasmOff, nil
+		return wasmOffFor(c), nil
 	}
 	entry, ok := h.pluginEntry(plugin)
 	if !ok || entry.Revision == nil {

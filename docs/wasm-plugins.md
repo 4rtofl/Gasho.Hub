@@ -78,6 +78,8 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 
 画面 → gasho-hub → gasho-daemon。gasho-hub は、`wasm-plugins` がその画面で有効で、プラグインが有効で `wasm.daemon` を持ち、working server がつながっていて、その gasho-daemon の `wasmApi` がプラグインの `wasm.api` を受けるときだけ送ります。そうでなければ、答えの `error` で理由を返します。
 
+Gasho.GPUI の画面は、つないだときの `features` の `features` に `"plugin.views"` を入れて名乗ります（4rtofl/Gasho.Hub#341）。これを名乗った画面は、view を使うかどうかを自分で決めるので、gasho-hub は Gasho.Web の画面の判定（gasho-web の版と、`beta` に `wasm-plugins` があるか）を当てません。代わりに、`wasm-plugins` が gasho-daemon に有効か（gasho-daemon に component を動かさせているか）で決め、有効でなければ「wasm のプラグインを動かせません」の `error` で答えます。ほかの条件（プラグイン・working server・`wasmApi`）は同じです。名乗らない画面（Gasho.Web の画面、古い Gasho.GPUI）は、今までどおり画面の判定で分けます。
+
 | type | フィールド（画面から） | gasho-daemon に送るもの | 答え |
 |---|---|---|---|
 | `plugin.view.render` | `requestId`・`plugin`・`machine`・`instance`（100 文字まで）・`view`（64KB まで） | `instance` を gasho-hub の ID にしたもの | `plugin.view.tree` |
