@@ -83,7 +83,7 @@ var formerBeta = func() []formerFeature {
 			Name:        "セッションのタブの固定",
 			Description: "セッションのタブを右クリック（スマホのアプリは長押し）して、タブを固定します。固定したタブは左端にまとまり、状態の点とエージェントの印だけを出し、×を出しません。名前は、マウスを乗せたときとメニューに出ます。どのタブを固定したかは gasho-daemon が保存するので、どの端末で開いても同じタブが固定されています。",
 			Epic:        "4rtofl/Gasho.Epic#800",
-			Requires:    map[string]string{"web": "1.90.0", "daemon": "1.90.0"},
+			Requires:    map[string]string{"web": "1.90.1", "daemon": "1.90.1"},
 		},
 		{
 			ID:          "reactions",
