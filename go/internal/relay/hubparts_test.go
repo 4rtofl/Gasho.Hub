@@ -208,13 +208,13 @@ const (
 
 // withHubParts starts the relay with rewind (a hub part, a daemon part, and web.js for the screens before), and plain
 // (1.x alone), gasho-plugin-host played by host.
-func withHubParts(t *testing.T) (*hubT, *hostT, *plugins.Registry) {
+func withHubParts(t *testing.T, tune ...func(*relay.PluginHost)) (*hubT, *hostT, *plugins.Registry) {
 	t.Helper()
 	dir := t.TempDir()
 	for id, files := range map[string]map[string]string{
 		"rewind": {
 			"gasho-plugin.json": `{"id":"rewind","name":"Rewind","version":"1.2.0","api":"1.21","web":{"js":"web.js"},` +
-				`"methods":{"list":{"kind":"read","timeoutSeconds":5},"move":{"kind":"write"}},` +
+				`"methods":{"list":{"kind":"read","timeoutSeconds":5},"move":{"kind":"write"},"wait":{"kind":"read","timeoutSeconds":1}},` +
 				`"settings":{"color":{"label":"色","scope":"server","type":"string","default":"blue"}},` +
 				`"wasm":{"api":"2.0","hub":"hub.wasm","daemon":"daemon.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20}},` +
 				`"contributes":{"page":[{"id":"main","label":"巻き戻し"}],"sessionCategories":[{"id":"sessions","hideSessionTabs":true}]}}}`,
@@ -242,7 +242,11 @@ func withHubParts(t *testing.T) (*hubT, *hostT, *plugins.Registry) {
 		t.Fatalf("rewind: %+v", e)
 	}
 	host := newHostT(t)
-	return startWith(t, relay.Sources{Plugins: registry, PluginHost: host.source(dir)}), host, registry
+	src := host.source(dir)
+	for _, f := range tune {
+		f(src)
+	}
+	return startWith(t, relay.Sources{Plugins: registry, PluginHost: src}), host, registry
 }
 
 // enable turns a plugin on, as a browser does.
@@ -442,6 +446,44 @@ func TestWhenGashoPluginHostEndsTheCallsFailAndItIsStartedAgain(t *testing.T) {
 	// gasho-hub is still there for the rest.
 	w.browser.send(map[string]any{"type": "ping"})
 	w.browser.next("pong")
+}
+
+// 2. A gasho-plugin-host that is there but answers nothing is killed and started again: one that does not say hello
+// in time, and one that does not answer a call by its time-out (gasho-plugin-host answers a part's call that takes too
+// long itself, docs/plugin-host.md, so no answer by the relay's margin after it means it hangs).
+func TestAGashoPluginHostThatAnswersNothingIsKilledAndStartedAgain(t *testing.T) {
+	h, host, _ := withHubParts(t, func(p *relay.PluginHost) { p.HelloWait = 300 * time.Millisecond })
+	// No hello: killed, and started again.
+	select {
+	case silent := <-host.conns:
+		silent.ended()
+	case <-time.After(10 * time.Second):
+		t.Fatal("gasho-plugin-host was not started")
+	}
+	c := host.started()
+	c.next("daemons")
+	start := c.next("plugin.start")
+	w := h.wasmRegistered(wasmVersion)
+	c.running(start)
+	for {
+		if s := hubOf(w.browser.next("plugins"), "rewind"); s != nil && s["state"] == "running" {
+			break
+		}
+	}
+	// A call it does not answer by its time-out (1 s and the margin) fails, and it is killed and started again.
+	w.browser.send(map[string]any{"type": "plugin.request", "requestId": "w1", "plugin": "rewind", "method": "wait"})
+	if r := c.next("plugin.request"); r["timeoutMs"] != float64(1000) {
+		t.Errorf("plugin.request: %v", r)
+	}
+	if r := w.browser.next("plugin.response"); r["requestId"] != "w1" || r["error"] == nil {
+		t.Errorf("a call not answered: %v", r)
+	}
+	c.ended()
+	again := host.started()
+	again.next("daemons")
+	if s := again.next("plugin.start"); s["plugin"] != "rewind" {
+		t.Errorf("plugin.start again: %v", s)
+	}
 }
 
 // hubGPUIPage is a screen of Gasho.GPUI that takes the views of plugins (features plugin.views, 4rtofl/Gasho.Hub#341):
