@@ -19,4 +19,9 @@
 // (Retained). Manager adds plugins from the catalog (package catalog; InstallRelease, of a release read with package
 // tgz), updates and removes them. The relay (package relay) relays the calls of web parts and the events of daemon
 // parts.
+//
+// A plugin may have parts of plugin API 2 too (gasho-plugin.json `wasm`, WebAssembly components; docs/wasm-plugins.md),
+// beside those of 1.x while plugins move to it: CheckManifest checks them, the Registry keeps the SHA-256 and size of
+// each component (Revision.Components) and finds it by its SHA-256 (ComponentPath), for package files to serve, and
+// DaemonEntries tells gasho-daemons of them while the Beta feature wasm-plugins is enabled.
 package plugins

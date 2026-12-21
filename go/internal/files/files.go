@@ -40,6 +40,12 @@ type Files struct {
 	// PluginFile is a file of a version of a plugin (id, hash, the file relative to its folder), to serve: false when
 	// there is no such file. Nil: none is.
 	PluginFile func(id, hash, rel string) (string, bool)
+	// Machine says whether a request comes from a registered gasho-daemon (Authorization: Bearer <machine id>.<token>):
+	// the components of plugins are for those too. Nil: none is.
+	Machine func(r *http.Request) (bool, error)
+	// PluginComponent is a component of a plugin (plugin API 2) by its SHA-256, to serve: false when the plugin has no
+	// such component. Nil: none is.
+	PluginComponent func(id, sha256 string) (string, bool)
 
 	// mu guards gzipped and gzippedBytes.
 	mu sync.Mutex
@@ -132,9 +138,17 @@ func MovedPage(link string) string {
 `
 }
 
+// componentsPath is the part of the path of a plugin's component after its id: /plugins/<id>/components/<sha256>.
+const componentsPath = "components"
+
 // servePlugin serves a plugin's file, to registered browsers: /plugins/<id>/<hash>/<file>. The hash is the version,
-// so a file never changes under its URL.
+// so a file never changes under its URL. A plugin's component (/plugins/<id>/components/<sha256>) goes to registered
+// gasho-daemons too (serveComponent).
 func (f *Files) servePlugin(w http.ResponseWriter, r *http.Request, pathname string) {
+	if parts := strings.Split(strings.TrimPrefix(pathname, "/plugins/"), "/"); len(parts) >= 2 && parts[1] == componentsPath {
+		f.serveComponent(w, r, parts)
+		return
+	}
 	registered := false
 	if f.Registered != nil {
 		ok, err := f.Registered(r)
@@ -190,6 +204,45 @@ func (f *Files) servePlugin(w http.ResponseWriter, r *http.Request, pathname str
 		return
 	}
 	f.sendGzipped(w, r, file, headers)
+}
+
+// serveComponent serves a plugin's component (plugin API 2, 4rtofl/Gasho.Hub#334) by its SHA-256, to registered
+// gasho-daemons (their token) and registered browsers and apps (their cookie): parts is the path after /plugins/ (id,
+// "components", sha256). Never gzipped: it is checked by its SHA-256 as it is. Its name never changes what it holds,
+// so it is kept as long as a browser likes.
+func (f *Files) serveComponent(w http.ResponseWriter, r *http.Request, parts []string) {
+	allowed := false
+	for _, check := range []func(*http.Request) (bool, error){f.Machine, f.Registered} {
+		if check == nil || allowed {
+			continue
+		}
+		ok, err := check(r)
+		if err != nil {
+			hublog.Logf("cannot check the credentials: %v", err)
+			Text(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		allowed = ok
+	}
+	if !allowed {
+		Text(w, http.StatusUnauthorized, "not registered")
+		return
+	}
+	id, ok := DecodeURIComponent(parts[0])
+	if !ok || len(parts) != 3 || f.PluginComponent == nil {
+		Text(w, http.StatusNotFound, "not found")
+		return
+	}
+	file, ok := f.PluginComponent(id, parts[2])
+	if !ok {
+		Text(w, http.StatusNotFound, "not found")
+		return
+	}
+	SendFile(w, r, file, map[string]string{
+		"Content-Type":           "application/wasm",
+		"Cache-Control":          "private, max-age=31536000, immutable",
+		"X-Content-Type-Options": "nosniff",
+	})
 }
 
 // Compressible says whether a file of a Content-Type is text, which gzip makes smaller: text, JavaScript, JSON, SVG.

@@ -16,6 +16,7 @@ SPDX-License-Identifier: MPL-2.0
 | API 接続を Claude Code のアカウントとして選ぶ | 4rtofl/Gasho.Epic#715 |
 | 機械ごとのアカウントの一覧と＋からの登録（Beta 機能 `unified-accounts` として足した。今は On/Off が無い。[compatibility.md](compatibility.md)） | 4rtofl/Gasho.Epic#777 |
 | セッションのアカウントの切り替え（Beta 機能 `session-account-switch`） | 4rtofl/Gasho.Epic#994 |
+| アカウントとセッションの CVP（Beta 機能 `cvp-model-label`、[beta-features.md](beta-features.md)） | 4rtofl/Gasho.Epic#1069 |
 
 gasho-hub の実装は `go/internal/relay/accounts.go`・`go/internal/relay/usage.go`、試験は `go/internal/relay/accounts_relay_test.go`・`go/internal/relay/accounts_api_test.go`・`go/internal/relay/accounts_test.go` です。
 
@@ -74,3 +75,14 @@ API キーは、画面から gasho-hub を通って gasho-daemon に届きます
 - gasho-hub のログ・断りの文（検査の誤りも含む）に `key` を出さない
 - `key` は、答えを待つあいだだけメモリに持つ。gasho-daemon の答えの `error`（`login.error` も）に `key` が入っていたら `…` に置き換え、`account` に入っていたら落とす。答えは、送った画面にだけ返す
 - 試験 `TestTheKeyOfAnAPIConnectionAddedReachesTheWorkingServerOnly` が、ログ・hub.db のファイル・ほかの画面と送った画面に届いたものの、どこにもキーと URL が無いことを確かめる
+
+## アカウントの CVP（`account.cvp.set`）
+
+Beta 機能 `cvp-model-label`（4rtofl/Gasho.Epic#1069）で、画面は Claude Code のアカウントごとに「CVP（Cyber Verification Program）が有効」を On・Off し、CVP が有効な Opus・Sonnet・Mythos のセッションのモデル名の後ろに「CVP」と出します（Fable と Haiku には出しません。claude.ai でも、その 2 つには印が付かないため）。形は Gasho.Daemon の `protocol/schema/protocol.ts`（4rtofl/Gasho.Daemon#321）と同じです。
+
+- `AgentAccount` に `cvp?: boolean` を足した。Claude Code のアカウントで「CVP が有効」と設定したときだけ `true` が付く。gasho-hub は、`accounts.claude` の API 接続でないアカウントの `cvp: true` だけを残し、ほかの値と、API 接続・Codex・Antigravity のアカウントに付いたものは落とす
+- コマンドは `{ type: "account.cvp.set"; agent: "claude"; account: string; enabled: boolean }`。答えは `CommandResult` で、`account.default.set` と同じく、gasho-daemon は変えたあとのアカウントの一覧を `capabilities` で配り直す
+- gasho-hub は、`agent` が `claude` でないもの（「CVP は、Claude Code のアカウントだけに設定できます。」）、`enabled` が真偽値でないもの、`account` が 1〜100 文字の制御文字を含まない文字列でないものを断る。`account` が API 接続のときも断る（「API 接続には、CVP を設定できません。」）
+- gasho-daemon は、`account.cvp.set` に答えるなら `capabilities` で `canSetAccountCvp` を言う。gasho-hub は、それを `MachineInfo.canSetAccountCvp` で画面に配り、言わない working server（古い gasho-daemon）には送らずに断る
+- 操作の記録には `[claude] <メールアドレス> (<id>) [cvp: on|off]` を書く
+- セッションの CVP の状態 `SessionInfo.cvp?: { enabled: boolean; tier?: string; source: "account" | "refusal" }` は、gasho-daemon が決めて送る。今はアカウントの設定から（`source: "account"`、`tier` なし）だけで、Claude Code が API に断られたときの記録から知る `source: "refusal"` と `tier` は 4rtofl/Gasho.Epic#1080 で足す。gasho-hub は、ほかの `SessionInfo` の欄と同じく中身を見ずに画面へ配る

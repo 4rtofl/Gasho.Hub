@@ -232,3 +232,37 @@ func TestACatalogIsReadWithGh(t *testing.T) {
 		t.Errorf("a failure keeps the plugins: %+v", got)
 	}
 }
+
+// A plugin of the catalog with its 2.x part (4rtofl/Gasho.Hub#334) keeps the plugin API, the permissions and the
+// commands of it (wasm), for the screen to show before it is installed; what is not of their form is left out.
+func TestParseCatalogKeepsThePluginAPIPermissionsAndCommandsOfAPluginsWasmPart(t *testing.T) {
+	g := good()
+	p := parse(t, map[string]any{"plugins": []any{
+		with(g, map[string]any{"wasm": map[string]any{"api": "2.0", "permissions": []any{"process", "process", 1}, "commands": []any{"claude", "git", "claude", ""}}}),
+		with(g, map[string]any{"id": "bare", "release": "bare-v1.0.0", "file": "bare-1.0.0.tgz", "wasm": map[string]any{"api": "2.0"}}),
+		with(g, map[string]any{"id": "odd", "release": "odd-v1.0.0", "file": "odd-1.0.0.tgz", "wasm": map[string]any{"api": "two"}}),
+		with(g, map[string]any{"id": "plain", "release": "plain-v1.0.0", "file": "plain-1.0.0.tgz"}),
+	}})
+	got := map[string]string{}
+	for _, e := range p.Plugins {
+		b, _ := json.Marshal(e)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		w, _ := json.Marshal(m["wasm"])
+		got[e.ID] = string(w)
+	}
+	want := map[string]string{
+		"hello": `{"api":"2.0","commands":["claude","git"],"permissions":["process"]}`,
+		"bare":  `{"api":"2.0"}`,
+		"odd":   "null",
+		"plain": "null",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%v (skipped %v)", got, p.Skipped)
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("%s: %s", id, got[id])
+		}
+	}
+}

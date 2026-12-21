@@ -39,6 +39,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/media"
 	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
+	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/port"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
@@ -356,11 +357,37 @@ func Shared(screen http.Handler, allowed origins.Policy) http.Handler {
 // files serves the installed plugins' files to registered browsers, and tells a browser that opens this Gasho server
 // that gasho-web serves the screen, on webPort.
 func (f *features) files(appCtx context.Context, webPort int) *files.Files {
-	return &files.Files{
+	return PluginFiles(appCtx, webPort, f.registry)
+}
+
+// PluginFiles serves the files of the plugins of registry (nil: none) to registered browsers, and their components
+// (plugin API 2) to registered gasho-daemons too; and tells a browser that opens this Gasho server that gasho-web
+// serves the screen, on webPort.
+func PluginFiles(appCtx context.Context, webPort int, registry *plugins.Registry) *files.Files {
+	f := &files.Files{
 		WebPort:    webPort,
 		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(appCtx, r) },
-		PluginFile: f.registry.FilePath,
+		Machine:    func(r *http.Request) (bool, error) { return registeredMachine(appCtx, r) },
 	}
+	if registry != nil {
+		f.PluginFile, f.PluginComponent = registry.FilePath, registry.ComponentPath
+	}
+	return f
+}
+
+// registeredMachine says whether a request comes from a registered gasho-daemon: Authorization: Bearer <machine
+// id>.<token>, the id and token of its hello.
+func registeredMachine(ctx context.Context, r *http.Request) (bool, error) {
+	credentials, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		return false, nil
+	}
+	id, token, ok := strings.Cut(credentials, ".")
+	if !ok || id == "" || token == "" {
+		return false, nil
+	}
+	d, err := store.VerifyDevice(ctx, id, token, store.Machine)
+	return d != nil, err
 }
 
 // shrink gives back the free pages of hub.db (hubdb.Shrink). It fails (on a full disk, VACUUM has no room for its

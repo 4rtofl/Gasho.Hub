@@ -98,6 +98,21 @@ func apiPrefix(api string) (int64, int64, bool) {
 	return parseOr(api[:a]), parseOr(rest[:b]), true
 }
 
+// HasDaemonPart says whether a manifest (as CheckManifest made it) has a part that runs on the working servers: a
+// daemon.js (1.x), or a daemon.wasm (2.x).
+func HasDaemonPart(m *Object) bool { return m.Has("daemon") || WasmFile(m, "daemon") != "" }
+
+// WasmSupports says whether a gasho-daemon that runs components of the plugin API 2 api ("" for none) runs those built
+// for wants: the same major, a minor up to its.
+func WasmSupports(api, wants string) bool {
+	major, minor, ok := apiPrefix(api)
+	if !ok {
+		return false
+	}
+	wantsMajor, wantsMinor, ok := apiPrefix(wants)
+	return ok && major == WasmAPIMajor && wantsMajor == major && minor >= wantsMinor
+}
+
 // Supports says whether a gasho-daemon (its plugin API api) runs a plugin written for wants: the same major as this
 // Gasho server, and a minor up to the daemon's (a 1.1 plugin may use what a 1.0 gasho-daemon does not give its
 // daemon part).
@@ -125,11 +140,16 @@ type PluginStatus struct {
 	State string `json:"state"`
 	Hash  string `json:"hash,omitempty"`
 	Error string `json:"error,omitempty"`
+	// SHA256 is the SHA-256 of the component that runs (plugin API 2): "" while daemon.js does.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // DaemonStatus is what a connected gasho-daemon said about the plugins it runs (plugin.status).
 type DaemonStatus struct {
-	API     string
+	API string
+	// WasmAPI is the plugin API 2 whose components it runs ("2.0"): "" while the Beta feature wasm-plugins is off for
+	// it, and from an older one.
+	WasmAPI string
 	Plugins map[string]PluginStatus
 }
 
@@ -147,6 +167,11 @@ func ParseStatus(msg json.RawMessage) (DaemonStatus, bool) {
 		return DaemonStatus{}, false
 	}
 	status := DaemonStatus{API: jsSlice(api, 20), Plugins: map[string]PluginStatus{}}
+	if w, ok := get(v, "wasmApi"); ok {
+		if w, ok := asString(w); ok {
+			status.WasmAPI = jsSlice(w, 20)
+		}
+	}
 	for i, p := range list {
 		if i == 200 {
 			break
@@ -174,6 +199,11 @@ func ParseStatus(msg json.RawMessage) (DaemonStatus, bool) {
 				s.Error = jsSlice(e, 500)
 			}
 		}
+		if h, ok := get(p, "sha256"); ok {
+			if h, ok := asString(h); ok && isSHA256(h) {
+				s.SHA256 = h
+			}
+		}
 		status.Plugins[id] = s
 	}
 	return status, true
@@ -183,6 +213,8 @@ func ParseStatus(msg json.RawMessage) (DaemonStatus, bool) {
 type DaemonState struct {
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
+	// Wasm: what runs there is its component (plugin API 2), whose views the screen draws from their trees.
+	Wasm bool `json:"wasm,omitempty"`
 }
 
 // DaemonStateOf is how the daemon part of e stands on a working server: connected says whether the working server
@@ -210,7 +242,7 @@ func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) Daemo
 	if !ok {
 		return DaemonState{State: "stopped"}
 	}
-	return DaemonState{State: own.State, Error: own.Error}
+	return DaemonState{State: own.State, Error: own.Error, Wasm: own.SHA256 != ""}
 }
 
 // DaemonStates is how the daemon part of e stands on each working server, by its id: the relay's to say, as it knows
@@ -234,7 +266,9 @@ type Info struct {
 	Hash     string   `json:"hash,omitempty"`
 	Web      *WebURLs `json:"web,omitempty"`
 	Error    string   `json:"error,omitempty"`
-	// Daemon is there for a plugin with a daemon part (an empty object with no working server).
+	// Components are its components of plugin API 2, for an app that runs a part itself (Gasho.GPUI, the app part).
+	Components []Component `json:"components,omitempty"`
+	// Daemon is there for a plugin with a daemon part, of 1.x or 2.x (an empty object with no working server).
 	Daemon map[string]DaemonState `json:"-"`
 }
 
@@ -287,8 +321,9 @@ func InfoOf(ctx context.Context, e Entry, daemon DaemonStates) (Info, error) {
 			}
 			info.Web = &WebURLs{JS: url("js"), CSS: url("css")}
 		}
+		info.Components = e.Revision.Components
 	}
-	if manifest.Has("daemon") {
+	if HasDaemonPart(manifest) {
 		info.Daemon = map[string]DaemonState{}
 		if daemon != nil {
 			for id, s := range daemon(e, enabled) {
