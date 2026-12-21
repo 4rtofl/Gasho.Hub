@@ -134,3 +134,28 @@ test("gasho-plugin-host is built from Gasho.Daemon for each machine, and runs th
   assert.match(check, /native\/darwin-arm64\/gasho-plugin-host check dist\/plugin-host\/hub-probe\.wasm/);
   assert.match(named("1.1.0 and this source").text, /GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
 });
+
+// Every pull request's native and update wait for gasho-plugin-host (linux-x64): one built for a commit of Gasho.Daemon
+// is kept (actions/cache, by the commit, the machine and plugin-host.ts) and not built again. A push to main builds and
+// keeps main's gitlink's, which every pull request without a change of Gasho.Daemon reads.
+test("a gasho-plugin-host built for a commit of Gasho.Daemon is kept, and not built again", () => {
+  for (const [key, platform] of [["plugin-host-linux", "linux-x64"], ["plugin-host-darwin", "darwin-arm64"]]) {
+    const all = steps(key);
+    const cacheKey = `gasho-plugin-host-${platform}-ci-\${{ steps.daemon.outputs.ref }}-\${{ hashFiles('scripts/plugin-host.ts') }}`;
+    const restore = all.findIndex((s) => s.label === "actions/cache/restore@v4");
+    const save = all.findIndex((s) => s.label === "actions/cache/save@v4");
+    assert.ok(restore > all.findIndex((s) => s.label === "node scripts/plugin-host.ts ref"), `${key} looks for one built after it reads the commit`);
+    for (const at of [restore, save]) {
+      assert.match(all[at].text, /path: dist\/plugin-host\n/);
+      assert.ok(all[at].text.includes(`key: ${cacheKey}`), `${key}: ${all[at].text}`);
+    }
+    assert.match(all[restore].text, /id: built/);
+    const notBuilt = "steps.built.outputs.cache-hit != 'true'";
+    // Gasho.Daemon's checkout, Rust, its cache, the build, the probe and the save: only when none was kept.
+    const building = all.slice(restore + 1, save + 1).filter((s) => !/gasho-plugin-host check/.test(s.text));
+    assert.ok(building.length >= 5, `${key} has its steps to build`);
+    for (const s of building) assert.equal(s.if, notBuilt, `${key}: ${s.label} runs only when none was kept`);
+    // What runs it (linux) and the upload, always.
+    for (const s of all.slice(save + 1)) assert.equal(s.if, "", `${key}: ${s.label}`);
+  }
+});
