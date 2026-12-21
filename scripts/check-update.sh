@@ -78,13 +78,16 @@ fail() {
 
 work=$(mktemp -d)
 server= relay= another=
+# It ends with the status the check ended with: macOS's sh would end a check that failed with the last command's here.
 cleanup() {
+  code=$?
   for p in $server $relay $another; do kill "$p" || true; done
   if [ "$(uname -s)" != Darwin ]; then
     systemctl --user stop gasho-hub || true
     systemctl --user stop gasho-web || true
   fi
   rm -rf "$work"
+  exit "$code"
 }
 trap cleanup EXIT
 cp -R "$releases/$from" "$releases/$to" "$work/"
@@ -205,7 +208,7 @@ until [ -e "$root/rollback.json" ]; do
   [ "$i" -lt 240 ] || fail "$to did not go back to $from"
   sleep 1
 done
-grep -q "gasho-web が教える Gasho サーバー（$another_url）が、この Gasho サーバー（ポート $to_port）ではありません" "$root/rollback.json" || fail "rollback.json does not say why: $(cat "$root/rollback.json")"
+grep -q "gasho-web が教える Gasho サーバー（${another_url}）が、この Gasho サーバー（ポート ${to_port}）ではありません" "$root/rollback.json" || fail "rollback.json does not say why: $(cat "$root/rollback.json")"
 first_serves_the_screen
 info "$from_url" | grep -q "\"rolledBack\":{[^}]*gasho-web" || fail "the Gasho server does not say it went back, and why: $(info "$from_url")"
 [ -x "$data_dir/web/current/gasho-web" ] || fail "gasho-web was not installed"

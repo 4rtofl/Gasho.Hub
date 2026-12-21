@@ -74,13 +74,16 @@ web_version=$(ls "$web_releases" | sort -t . -k1,1n -k2,2n -k3,3n | tail -n 1)
 
 work=$(mktemp -d)
 holder=
+# It ends with the status the check ended with: macOS's sh would end a check that failed with the last command's here.
 cleanup() {
+  code=$?
   [ -z "$holder" ] || kill "$holder" 2>/dev/null || true
   if [ "$(uname -s)" != Darwin ]; then
     systemctl --user stop gasho-hub || true
     systemctl --user stop gasho-web || true
   fi
   rm -rf "$work"
+  exit "$code"
 }
 trap cleanup EXIT
 mkdir -p "$work/good/$version" "$work/bad/$version" "$work/web" "$work/no-web"
