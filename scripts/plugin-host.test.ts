@@ -52,11 +52,35 @@ test("a pull request builds it from Gasho.Daemon's pull request of the same Epic
     [`${EPIC}?ref=main`]: { sha: "d".repeat(40) },
     [`${EPIC}?ref=epic/1176`]: { sha: "e".repeat(40) },
     [PULLS]: [
-      { number: 360, title: "ほかの Epic（4rtofl/Gasho.Epic#1177）", head: { sha: "1".repeat(40) } },
-      { number: 362, title: "gasho-plugin-host を作る（4rtofl/Gasho.Epic#1176）", head: { sha: "2".repeat(40) } },
+      { number: 360, title: "ほかの Epic（4rtofl/Gasho.Epic#1177）", head: { sha: "1".repeat(40), repo: { full_name: DAEMON_REPO } } },
+      { number: 362, title: "gasho-plugin-host を作る（4rtofl/Gasho.Epic#1176）", head: { sha: "2".repeat(40), repo: { full_name: DAEMON_REPO } } },
     ],
   });
   assert.deepEqual(await daemonRef({ get, title: "hub の part を動かす（4rtofl/Gasho.Epic#1176）" }), { ref: "2".repeat(40), from: "4rtofl/Gasho.Daemon#362" });
+});
+
+test("a pull request of a fork, which anyone can open with the same title, is not built", async () => {
+  // Its head would run in this repository's CI: only a branch of Gasho.Daemon itself is taken.
+  const { get } = api({
+    [`${EPIC}?ref=main`]: { sha: "d".repeat(40) },
+    [`${EPIC}?ref=epic/1176`]: { sha: "e".repeat(40) },
+    [PULLS]: [
+      { number: 370, title: "gasho-plugin-host を作る（4rtofl/Gasho.Epic#1176）", head: { sha: "6".repeat(40), repo: { full_name: "someone/Gasho.Daemon" } } },
+      { number: 371, title: "gasho-plugin-host を作る（4rtofl/Gasho.Epic#1176）", head: { sha: "7".repeat(40), repo: null } },
+      { number: 372, title: "gasho-plugin-host を作る（4rtofl/Gasho.Epic#1176）", head: { sha: "8".repeat(40) } },
+    ],
+  });
+  const title = "hub の part を動かす（4rtofl/Gasho.Epic#1176）";
+  assert.deepEqual(await daemonRef({ get, title }), { ref: "e".repeat(40), from: "Gasho.Epic epic/1176" });
+  // Gasho.Daemon's own after them is.
+  const own = api({
+    [`${EPIC}?ref=main`]: { sha: "d".repeat(40) },
+    [PULLS]: [
+      { number: 370, title: "gasho-plugin-host を作る（4rtofl/Gasho.Epic#1176）", head: { sha: "6".repeat(40), repo: { full_name: "someone/Gasho.Daemon" } } },
+      { number: 362, title: "gasho-plugin-host を作る（4rtofl/Gasho.Epic#1176）", head: { sha: "2".repeat(40), repo: { full_name: DAEMON_REPO } } },
+    ],
+  });
+  assert.deepEqual(await daemonRef({ get: own.get, title }), { ref: "2".repeat(40), from: "4rtofl/Gasho.Daemon#362" });
 });
 
 test("without one, from the Epic's branch when it moved Gasho.Daemon, else from main's", async () => {
