@@ -13,9 +13,9 @@ package relay
 // (plugin.view.refresh), to every screen.
 //
 // Each view a screen shows has an instance of the relay's (newID), which gasho-daemon is told in place of the
-// screen's: two screens that show the same view have two. All this only while the Beta feature wasm-plugins is
-// enabled for the screen, for a plugin with a daemon.wasm on a gasho-daemon that runs components of its API
-// (plugin.status wasmApi).
+// screen's: two screens that show the same view have two. All this for a plugin with a daemon.wasm on a gasho-daemon
+// that runs components of its API (plugin.status wasmApi). It was the Beta feature wasm-plugins, which has no On/Off
+// any more (4rtofl/Gasho.Hub#333, docs/compatibility.md): a screen that knows no views asks for none.
 
 import (
 	"encoding/json"
@@ -27,7 +27,9 @@ import (
 )
 
 const (
-	wasmFeature = "wasm-plugins"
+	// wasmVersion is the least version of gasho-daemon that runs components (wasm-plugins' requires): an older one is
+	// told the plugins as of 1.x alone.
+	wasmVersion = "1.110.0"
 	// maxTreeBytes is a tree of a view, at most (as JSON); gasho-daemon sends none larger.
 	maxTreeBytes = 1 << 20
 	// maxViewBytes is what a screen sends with a request of a view (its context, an event), at most (as JSON).
@@ -41,8 +43,7 @@ const (
 	renderTimeout = requestTimeout
 	eventTimeout  = 60*time.Second + relayMargin
 
-	wasmOff  = "Beta 機能「wasm のプラグイン」が、この画面では有効になっていません。"
-	wasmOld  = "この working server の gasho-daemon は、wasm のプラグインを動かせません（Beta 機能「wasm のプラグイン」が有効でないか、古いため）。"
+	wasmOld  = "この working server の gasho-daemon は古いため、wasm のプラグインを動かせません。gasho-daemon を更新してください。"
 	tooLarge = "%sが大きすぎます（%dKB まで）。"
 )
 
@@ -73,35 +74,14 @@ type viewCall struct {
 	answer          string
 }
 
-// wasmOn says whether wasm-plugins is enabled for the gasho-daemons (as they are told: the screen left out).
-func (h *Hub) wasmOn() bool {
-	for _, id := range h.betaList.Enabled(h.betaSituation(nil)) {
-		if id == wasmFeature {
-			return true
-		}
-	}
-	return false
+// wasmFor says whether the gasho-daemon d is told the plugins' components: it is of the version that runs them.
+func (h *Hub) wasmFor(d *conn) bool {
+	return atLeast(strOr(get(h.machines[d.machine], "daemonVersion")), wasmVersion)
 }
 
-// wasmOnFor says whether wasm-plugins is enabled for the page c.
-func (h *Hub) wasmOnFor(c *conn) bool {
-	if c.web == nil {
-		return false
-	}
-	for _, f := range h.betaInfo(c).Features {
-		if f.ID == wasmFeature {
-			return f.Enabled
-		}
-	}
-	return false
-}
-
-// wasmOffFor is why the page c cannot have the views while wasm-plugins is not enabled for it (wasmOnFor).
+// wasmOffFor is why the page c cannot have the views of the hub parts (hubViewsOnFor).
 func wasmOffFor(c *conn) string {
-	if c.pluginViews {
-		return wasmOld
-	}
-	return wasmOff
+	return wasmOld
 }
 
 // ---- browsers ----
@@ -291,9 +271,6 @@ func (h *Hub) viewTarget(msg, out map[string]any) bool {
 func (h *Hub) viewRefused(c *conn, plugin, machine string) (string, error) {
 	if h.holding != "" {
 		return h.holding, nil
-	}
-	if !h.wasmOnFor(c) {
-		return wasmOff, nil
 	}
 	entry, ok := h.pluginEntry(plugin)
 	if !ok || entry.Revision == nil {
@@ -495,7 +472,7 @@ func (h *Hub) sharedSet(msg map[string]any, reply func(e string), part string) e
 	if err := h.hubSync(); err != nil {
 		return err
 	}
-	if err := h.pluginsToDaemons(); err != nil {
+	if err := h.pluginsToDaemons(false); err != nil {
 		return err
 	}
 	reply("")

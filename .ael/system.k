@@ -84,7 +84,7 @@ ael.Component("relay") {
         ael.Use(ref.component("websocket")) {purpose = "/ws/daemon・/ws/client・/ws/senju の接続の上で話す。"}
         ref.component("hub_data")
         ref.component("plugins")
-        ael.Use(ref.component("updates")) {purpose = "更新の系列（Beta・Stable）を読み、画面と gasho-daemon に伝える。"}
+        ael.Use(ref.component("updates")) {purpose = "gasho-hub と gasho-daemon の最新の版を読み、画面と gasho-daemon に伝える。"}
         ref.component("access")
         ref.component("foundation")
         ref.component("laravel_go")
@@ -164,7 +164,7 @@ impl.Bind(ref.component("foundation")) {
 
 ael.Component("hub_data") {
     title = "hub.db のデータ"
-    statement = "hub.db の表とマイグレーション、機器・meta・見出し・サイドバー・Beta 機能の選択の読み書きを持つ。"
+    statement = "hub.db の表とマイグレーション、機器・meta・見出し・サイドバーの読み書きを持つ。"
     satisfies = [ref.requirement("hub_db_across_versions")]
     preserves = [ref.invariant("hub_db_opens_only_where_safe")]
     uses = [
@@ -186,7 +186,6 @@ impl.Bind(ref.component("hub_data")) {
         impl.glob("go/internal/migrations/**")
         impl.glob("go/internal/headings/**")
         impl.glob("go/internal/sidebaritems/**")
-        impl.glob("go/internal/beta/**")
     ]
 }
 
@@ -245,7 +244,7 @@ impl.Bind(ref.component("served_files")) {
 
 ael.Component("updates") {
     title = "版の更新"
-    statement = "更新の系列に沿って新しい版を調べ、リリースを確かめて入れ、試しの期間を経て切り替えるか、前の版に戻す。"
+    statement = "新しい版を調べ、リリースを確かめて入れ、試しの期間を経て切り替えるか、前の版に戻す。"
     satisfies = [ref.requirement("updates_itself")]
     preserves = [
         ref.invariant("releases_are_checked_before_use")
@@ -263,7 +262,6 @@ ael.Component("updates") {
 
 impl.Bind(ref.component("updates")) {
     owns = [
-        impl.glob("go/internal/channel/**")
         impl.glob("go/internal/latest/**")
         impl.glob("go/internal/release/**")
         impl.glob("go/internal/selfupdate/**")

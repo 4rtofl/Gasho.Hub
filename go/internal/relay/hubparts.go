@@ -25,7 +25,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/pluginhost"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
@@ -119,47 +118,14 @@ func newHubHost(src *PluginHost) hubHost {
 
 // ---- whether it runs ----
 
-// hubPartsOn: the hub parts run on the Beta channel while wasm-plugins is On, whatever the versions of the screens and
-// the gasho-daemons (a Gasho server of its own, as senju's).
-func (h *Hub) hubPartsOn() bool {
-	f, ok := h.betaList.Find(wasmFeature)
-	if !ok || h.releaseChannel() != beta.ChannelBeta {
-		return false
-	}
-	if on, chosen := h.betaChoices[wasmFeature]; chosen {
-		return on
-	}
-	return f.Default
-}
+// hubPartsOn: the hub parts run. The Beta feature wasm-plugins, whose On they ran while, is gone with the On/Off
+// (4rtofl/Gasho.Hub#333).
+func (h *Hub) hubPartsOn() bool { return true }
 
-// hubViewsOnFor says whether the page c is given the hub parts' views and methods: while they run, to a screen of
-// Gasho.GPUI that takes the views (plugin.views), a page for which wasm-plugins is enabled, or one that knows it and is
-// new enough. No working server is needed: the hub parts run in the Gasho server.
+// hubViewsOnFor says whether the page c is given the hub parts' views and methods: a screen of Gasho.GPUI that takes
+// the views (plugin.views). A page of gasho-web, told apart by its Beta features and version before, is not now.
 func (h *Hub) hubViewsOnFor(c *conn) bool {
-	if !h.hubPartsOn() {
-		return false
-	}
-	if c.pluginViews {
-		return true
-	}
-	if c.web == nil {
-		return false
-	}
-	if h.wasmOnFor(c) {
-		return true
-	}
-	for _, f := range h.betaInfo(c).Features {
-		if f.ID != wasmFeature {
-			continue
-		}
-		for _, m := range f.Missing {
-			if m.Part == beta.Web {
-				return false
-			}
-		}
-		return f.On
-	}
-	return false
+	return c.pluginViews
 }
 
 // hubWanted is the plugins whose hub part is to run now.

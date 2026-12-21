@@ -26,8 +26,8 @@ import (
 
 const (
 	wasmFeature = "wasm-plugins"
-	// wasmVersion is a version of gasho-web and gasho-daemon the Beta feature needs (web 1.115.0, daemon 1.114.0).
-	wasmVersion  = "1.115.0"
+	// wasmVersion is the least version of gasho-daemon that runs components (what the Beta feature wasm-plugins needed).
+	wasmVersion  = "1.110.0"
 	helloDaemon  = "module.exports = { methods: {} }"
 	helloWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of hello"
 	helloAppWasm = "\x00asm\x01\x00\x00\x00 the app part of hello"
@@ -95,7 +95,7 @@ func (h *hubT) wasmRegistered(version string) wasmPeers {
 	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
 	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
 	w := wasmPeers{machine: m["deviceId"].(string), token: m["token"].(string), cookie: strings.Split(headers.Get("Set-Cookie"), ";")[0]}
-	w.browser = h.wasmPage(w.cookie, version, wasmFeature)
+	w.browser = h.wasmPage(w.cookie, version)
 	w.daemon, _ = h.dial("/ws/daemon", nil)
 	w.daemon.send(map[string]any{"type": "hello", "machineId": w.machine, "token": w.token, "daemonVersion": version})
 	w.daemon.next("welcome")
@@ -104,28 +104,16 @@ func (h *hubT) wasmRegistered(version string) wasmPeers {
 	return w
 }
 
-// wasmPage is a browser's page of gasho-web version that knows the Beta features ids.
-func (h *hubT) wasmPage(cookie, version string, ids ...string) *peer {
+// wasmPage is a browser's page of gasho-web version, which says nothing of the Beta features.
+func (h *hubT) wasmPage(cookie, version string) *peer {
 	h.t.Helper()
 	p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	p.next("snapshot")
-	beta := []any{}
-	for _, id := range ids {
-		beta = append(beta, id)
-	}
-	p.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}, "web": version, "beta": beta})
-	p.next("beta")
+	p.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}, "web": version})
 	return p
-}
-
-// wasmOn has the gasho-daemon say it knows wasm-plugins: what it is told to run then.
-func (w wasmPeers) wasmOn(t *testing.T) map[string]any {
-	t.Helper()
-	w.daemon.send(map[string]any{"type": "capabilities", "betaFeatures": []any{wasmFeature}})
-	return w.daemon.next("plugins")
 }
 
 // wasmStatus has the gasho-daemon say it runs components of the plugin API 2.0 (plugin.status wasmApi), hello's
@@ -181,31 +169,34 @@ func (p *peer) raw(typ string) string {
 	}
 }
 
-// A gasho-daemon is told the components of a plugin (part, SHA-256, size) only while wasm-plugins is enabled, and can
-// then have each by its SHA-256 with its token; a gasho-daemon or a screen that knows no wasm gets the 1.x part as
-// before (conditions 2, 3 and 7 of 4rtofl/Gasho.Hub#334).
+// A gasho-daemon of the version that runs components is told the components of a plugin (part, SHA-256, size) from its
+// hello, with no Beta feature said (4rtofl/Gasho.Hub#333), and can then have each by its SHA-256 with its token; an
+// older gasho-daemon gets the 1.x part as before (conditions 2, 3 and 7 of 4rtofl/Gasho.Hub#334).
 func TestGashoDaemonsAreToldTheComponentsAndHaveThemByTheirSHA256WhileWasmPluginsIsEnabled(t *testing.T) {
 	h, registry := withWasmPlugins(t)
-	w := h.wasmRegistered(wasmVersion)
 	hello, _ := registry.Get("hello")
 	hash := hello.Revision.Hash
 
-	// Before the gasho-daemon says it knows wasm-plugins: as for a plugin of 1.x alone, and no plugin of 2.x alone.
-	if got := asJSON(entryOf(t, w.told, "hello")); got != `{"hash":"`+hash+`","id":"hello","run":true,"settings":{}}` {
-		t.Errorf("before: %s", got)
+	// An older gasho-daemon: as for a plugin of 1.x alone, and no plugin of 2.x alone, though it says it knows
+	// wasm-plugins.
+	older := h.wasmRegistered("1.109.0")
+	if got := asJSON(entryOf(t, older.told, "hello")); got != `{"hash":"`+hash+`","id":"hello","run":true,"settings":{}}` {
+		t.Errorf("older: %s", got)
 	}
-	if entryOf(t, w.told, "other") != nil {
-		t.Errorf("other before: %v", w.told)
+	if entryOf(t, older.told, "other") != nil {
+		t.Errorf("other for the older: %v", older.told)
 	}
+	older.daemon.send(map[string]any{"type": "capabilities", "betaFeatures": []any{wasmFeature}})
+	older.daemon.next("beta")
 	// Its daemon.js, as before.
-	w.daemon.send(map[string]any{"type": "plugin.code.get", "plugin": "hello", "hash": hash})
-	if code := w.daemon.next("plugin.code"); code["code"] != helloDaemon || code["error"] != nil {
+	older.daemon.send(map[string]any{"type": "plugin.code.get", "plugin": "hello", "hash": hash})
+	if code := older.daemon.next("plugin.code"); code["code"] != helloDaemon || code["error"] != nil {
 		t.Errorf("plugin.code: %v", code)
 	}
-	// Its web part, where it was.
-	w.browser.send(map[string]any{"type": "plugin.list", "requestId": "l"})
+	older.daemon.c.CloseNow()
 
-	told := w.wasmOn(t)
+	w := h.wasmRegistered(wasmVersion)
+	told := w.told
 	if got := asJSON(entryOf(t, told, "hello")["wasm"]); got != `{"api":"2.0","commands":["claude"],"components":[`+
 		`{"part":"daemon","sha256":"`+shaOf(helloWasm)+`","size":`+itoa(len(helloWasm))+`},`+
 		`{"part":"app","sha256":"`+shaOf(helloAppWasm)+`","size":`+itoa(len(helloAppWasm))+`}],"permissions":["process"]}` {
@@ -260,12 +251,10 @@ func TestGashoDaemonsAreToldTheComponentsAndHaveThemByTheirSHA256WhileWasmPlugin
 		t.Errorf("a web part's file: %d %q", code, body)
 	}
 
-	// On Stable, back as before.
+	// No channel takes them away: an older screen's server.channel.set is not taken.
 	w.browser.send(map[string]any{"type": "server.channel.set", "requestId": "c", "channel": "stable"})
-	stable := w.daemon.next("plugins")
-	if got := asJSON(entryOf(t, stable, "hello")); got != `{"hash":"`+hash+`","id":"hello","run":true,"settings":{}}` {
-		t.Errorf("stable: %s", got)
-	}
+	w.browser.notSent("server.channel.result")
+	daemonNotSent(t, w.daemon, "plugins")
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
@@ -306,12 +295,8 @@ func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t 
 			t.Errorf("%s: %v (should say %q)", rid, r, says)
 		}
 	}
-	// Not while the gasho-daemon does not know wasm-plugins.
-	refused(w.browser, "before", "hello", w.machine, "wasm のプラグイン")
-	w.wasmOn(t)
-	w.browser.next("beta")
-	// Nor while it does not say it runs components of the plugin's API.
-	refused(w.browser, "no wasmApi", "hello", w.machine, "wasm のプラグインを動かせません")
+	// Not while the gasho-daemon does not say it runs components of the plugin's API.
+	refused(w.browser, "no wasmApi", "hello", w.machine, "古いため、wasm のプラグインを動かせません。gasho-daemon を更新してください。")
 	hello, _ := registry.Get("hello")
 	if m := w.wasmStatus(t, hello.Revision.Hash)["machine"].(map[string]any); m["wasmApi"] != "2.0" {
 		t.Errorf("wasmApi: %v", m)
@@ -364,10 +349,6 @@ func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t 
 	refused(w.browser, "disabled", "hello", w.machine, "無効")
 	w.browser.send(map[string]any{"type": "plugin.enable", "requestId": "on", "plugin": "hello", "enabled": true})
 	w.browser.next("plugin.result")
-
-	// Not for a page that does not know wasm-plugins.
-	old := h.wasmPage(w.cookie, "1.108.0", wasmFeature)
-	refused(old, "old", "hello", w.machine, "wasm のプラグイン")
 }
 
 // An event of a view (ui-event) reaches gasho-daemon and its answer goes back; gasho-daemon's word to draw a view again
@@ -376,12 +357,10 @@ func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t 
 func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpenedIt(t *testing.T) {
 	h, registry := withWasmPlugins(t)
 	w := h.wasmRegistered(wasmVersion)
-	w.wasmOn(t)
-	w.browser.next("beta")
 	hello, _ := registry.Get("hello")
 	w.wasmStatus(t, hello.Revision.Hash)
 	a := w.browser
-	b := h.wasmPage(w.cookie, wasmVersion, wasmFeature)
+	b := h.wasmPage(w.cookie, wasmVersion)
 	ia := openView(t, w, a, "ra", "i1")
 	ib := openView(t, w, b, "rb", "i1")
 	if ia == ib {
@@ -478,10 +457,7 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 func TestTheSharedValuesOfAPluginGoToGashoDaemonAndItsComponentKeepsThem(t *testing.T) {
 	h, _ := withWasmPlugins(t)
 	w := h.wasmRegistered(wasmVersion)
-	if e := entryOf(t, w.told, "hello"); e["shared"] != nil {
-		t.Errorf("shared before: %v", e)
-	}
-	if e := entryOf(t, w.wasmOn(t), "hello"); asJSON(e["shared"]) != `{}` {
+	if e := entryOf(t, w.told, "hello"); asJSON(e["shared"]) != `{}` {
 		t.Errorf("shared: %v", e)
 	}
 	// A browser's change is told.

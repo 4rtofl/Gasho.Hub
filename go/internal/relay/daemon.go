@@ -98,7 +98,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			return err
 		}
 		h.daemonBetaSaid(c, msg)
-		return h.betaChanged()
+		h.senjuSaid(c, msg)
 	case "repos":
 		if repos, ok := array(get(msg, "repos")); ok {
 			m["repos"] = repos
@@ -238,12 +238,6 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// the whole list, as before. docs/sessions.md.
 	// plugin.hub: it relays the daemon parts' hub.call to the hub parts (plugin.hub.call, hubparts.go).
 	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed", "plugin.hub"}})
-	// Always, so that gasho-daemon need not take a channel for granted (one that does not know it passes it by).
-	ch, err := h.storedChannel()
-	if err != nil {
-		return err
-	}
-	h.send(c, releaseChannelMessage(ch))
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
 	if err != nil {
@@ -271,10 +265,6 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	h.broadcastMachine(device.ID)
 	// What the connection it replaces told: this gasho-daemon may be one that does not tell it.
 	h.forgetMemory(device.ID)
-	// Its version may have changed; what it knows, it says again in its capabilities.
-	if err := h.betaChanged(); err != nil {
-		return err
-	}
 	return h.onPluginDaemonReady(c)
 }
 
@@ -348,7 +338,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canReadGitHubRefs", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canReadGitHubRefs", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -561,8 +551,5 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	h.failMedia(id, gone)
 	h.onTerminalDaemonClose(id, gone)
 	h.onHubDaemonClose(c)
-	if err := h.betaChanged(); err != nil {
-		return err
-	}
 	return h.onPluginDaemonClose(id)
 }

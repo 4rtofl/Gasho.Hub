@@ -21,7 +21,7 @@ ael.Requirement("plugins_from_the_catalog") {
 
 ael.Requirement("updates_itself") {
     title = "自分で更新する"
-    statement = "install.sh で入れた gasho-hub は、更新の系列に沿って新しい版に切り替わり、だめなら前の版に戻る。"
+    statement = "install.sh で入れた gasho-hub は、新しい版に切り替わり、だめなら前の版に戻る。"
 }
 
 ael.Invariant("hub_db_opens_only_where_safe") {
