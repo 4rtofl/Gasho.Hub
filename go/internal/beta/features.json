@@ -145,6 +145,15 @@
       "requires": { "web": "1.102.0", "daemon": "1.102.0" }
     },
     {
+      "id": "cvp-model-label",
+      "name": "CVP のアカウントのモデル名に CVP と出す",
+      "description": "設定のアカウントの一覧で、Claude Code のアカウントごとに CVP（Cyber Verification Program）が有効かを切り替えます。On のアカウントで動く Opus・Sonnet・Mythos のセッションでは、ホームのカードのモデルのチップ・返答カードのモデルのバッジ・入力欄のモデルのピッカーで、モデル名の後ろに「CVP」と出します（「Opus 5.5 CVP」）。Fable と Haiku には出しません。",
+      "epic": "4rtofl/Gasho.Epic#1069",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.102.0", "daemon": "1.102.0" }
+    },
+    {
       "id": "tab-shortcuts",
       "name": "Gasho.GPUI のタブを移るキーと画面を開くキー",
       "description": "Gasho.GPUI（ネイティブアプリ）で、Ctrl+Tab・Ctrl+Shift+Tab でセッションのタブを並んだ順に次・前へ移り（端では反対の端に戻ります）、⌘1〜⌘8 で n 番目のタブ、⌘9 で最後のタブを開きます。⌘N で新しいセッションを始める画面を、⌘, で設定を開きます（Windows・Linux は ⌘ の代わりに Ctrl）。入力欄にカーソルがあるときも働き、パレット・ダイアログ・メニューが開いているあいだは働きません。ターミナルにカーソルがあるときは、⌘ の付かないキーをターミナルが受けます。gasho-web の画面と Gasho.Mobile では何も変わりません。",

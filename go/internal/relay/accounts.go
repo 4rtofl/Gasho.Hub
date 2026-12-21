@@ -32,6 +32,9 @@ const (
 	antigravityAccountsTooOld = "Antigravity のアカウントを扱えません。gasho-daemon を更新してください。"
 	// addAPITooOld is why account.api.add is refused for a gasho-daemon that does not say canAddApiAccount.
 	addAPITooOld = "API 接続を登録できません。gasho-daemon を更新してください。"
+	// cvpTooOld is why account.cvp.set is refused for a gasho-daemon that does not say canSetAccountCvp
+	// (4rtofl/Gasho.Epic#1069).
+	cvpTooOld = "アカウントの CVP を設定できません。gasho-daemon を更新してください。"
 	// What account.api.add may carry, as gasho-daemon account add-api checks it (Gasho.Daemon's accounts/api.rs).
 	maxAPIURL           = 2048
 	maxAPIKey           = 4096
@@ -49,7 +52,7 @@ var usageAgents = []string{"claude", "codex", "antigravity"}
 // accountCommands are the commands about accounts; each answers with command.result.
 var accountCommands = []string{
 	"account.login.start", "account.login.code", "account.login.cancel", "account.logout", "account.default.set",
-	"account.api.add",
+	"account.api.add", "account.cvp.set",
 }
 
 func isAccountCommand(t string) bool { return oneOf(t, accountCommands) }
@@ -111,6 +114,16 @@ func validateAccountCommand(cmd any) string {
 		return account()
 	case "account.api.add":
 		return apiAddError(cmd)
+	case "account.cvp.set":
+		// The Cyber Verification Program is Claude's: Codex's and Antigravity's accounts have none
+		// (4rtofl/Gasho.Epic#1069).
+		if v("agent") != "claude" {
+			return "CVP は、Claude Code のアカウントだけに設定できます。"
+		}
+		if !isBool(v("enabled")) {
+			return "enabled の指定が正しくありません。"
+		}
+		return account()
 	}
 	return ""
 }
@@ -276,10 +289,15 @@ func withoutSecret(s, secret string) string {
 }
 
 // cannotSetDefault is the error for a command that makes an API connection the default account, or "": the default
-// account is what Gasho reads the plan's usage and Claude Code's state with (4rtofl/Gasho.Epic#715).
+// account is what Gasho reads the plan's usage and Claude Code's state with (4rtofl/Gasho.Epic#715). Nor is the CVP set
+// for an API connection: it is a program of Claude's accounts, not of a model reached by a key (4rtofl/Gasho.Epic#1069).
 func (h *Hub) cannotSetDefault(machine string, cmd map[string]any) string {
-	if strOr(cmd["type"]) != "account.default.set" || !defined(h.apiOf(machine, strOr(cmd["agent"]), strOr(cmd["account"]))) {
+	t := strOr(cmd["type"])
+	if t != "account.default.set" && t != "account.cvp.set" || !defined(h.apiOf(machine, strOr(cmd["agent"]), strOr(cmd["account"]))) {
 		return ""
+	}
+	if t == "account.cvp.set" {
+		return "API 接続には、CVP を設定できません。"
 	}
 	return "API 接続は、既定のアカウントにできません。"
 }
@@ -345,6 +363,12 @@ func (h *Hub) accountSummary(machine string, cmd map[string]any) string {
 			force = " [force]"
 		}
 		return fmt.Sprintf("[%s] %s%s", agent, h.accountName(machine, agent, strOr(cmd["account"])), force)
+	case "account.cvp.set":
+		cvp := "off"
+		if isTrue(cmd["enabled"]) {
+			cvp = "on"
+		}
+		return fmt.Sprintf("[%s] %s [cvp: %s]", agent, h.accountName(machine, agent, strOr(cmd["account"])), cvp)
 	case "account.api.add":
 		name, _ := apiTextOf(cmd["name"], maxAPIName)
 		model, _ := apiTextOf(cmd["model"], maxAPIModel)
@@ -406,7 +430,7 @@ func machineAccountsOf(v any) any {
 	}
 	kept := map[string]any{}
 	for _, kind := range accountAgents {
-		if a := agentAccountsOf(get(v, kind)); defined(a) {
+		if a := agentAccountsOf(kind, get(v, kind)); defined(a) {
 			kept[kind] = a
 		}
 	}
@@ -414,7 +438,7 @@ func machineAccountsOf(v any) any {
 }
 
 // agentAccountsOf is one agent's accounts (AgentAccounts): those that are not as expected are left out.
-func agentAccountsOf(v any) any {
+func agentAccountsOf(kind string, v any) any {
 	list, ok := array(get(v, "accounts"))
 	if !isObject(v) || !ok {
 		return undefined
@@ -442,6 +466,11 @@ func agentAccountsOf(v any) any {
 			}
 			if plan, ok := str(get(a, "plan")); ok && isSubscriptionType(plan) {
 				account["plan"] = plan
+			}
+			// Whether the CVP is set On for a Claude Code account (4rtofl/Gasho.Epic#1069): an API connection, Codex's
+			// and Antigravity's accounts have none.
+			if kind == "claude" && isTrue(get(a, "cvp")) {
+				account["cvp"] = true
 			}
 		}
 		seen[id] = true

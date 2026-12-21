@@ -535,6 +535,40 @@ func TestTheBubbleFromTheTabWaitingForAnAnswerIsAFeatureOfTheScreen(t *testing.T
 	}
 }
 
+// The CVP (Cyber Verification Program) after the model's name (4rtofl/Gasho.Epic#1069, 4rtofl/Gasho.Hub#315) is a
+// feature on trial of the screens and gasho-daemon: the screen sets an account's CVP and shows it after the model's
+// name, gasho-daemon keeps it and tells each session's. It is enabled on the Beta channel only for a page and every
+// gasho-daemon of 1.102.0 or later that know it; never on Stable.
+func TestTheCVPAfterTheModelsNameIsAFeatureOfTheScreensAndGashoDaemon(t *testing.T) {
+	const id = "cvp-model-label"
+	f, ok := beta.Defined.Find(id)
+	if !ok || f.Name != "CVP のアカウントのモデル名に CVP と出す" || f.Epic != "4rtofl/Gasho.Epic#1069" || f.Status != beta.Trial ||
+		!f.Default || !reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.102.0", beta.Daemon: "1.102.0"}) {
+		t.Fatalf("%s: %+v (%v)", id, f, ok)
+	}
+	web := &beta.Part{Version: "1.102.0", Features: []string{id}}
+	daemon := func(version string, ids ...string) []beta.DaemonPart {
+		return []beta.DaemonPart{{Part: beta.Part{Version: version, Features: ids}, Machine: "m", Name: "m"}}
+	}
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.102.0", id)}
+	if got := beta.Defined.Enabled(s); !slices.Contains(got, id) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	for name, s := range map[string]beta.Situation{
+		"on Stable":                {Channel: beta.ChannelStable, Web: web, Daemons: daemon("1.102.0", id)},
+		"for an older page":        {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.101.1", Features: []string{id}}, Daemons: daemon("1.102.0", id)},
+		"for a page unknowing":     {Channel: beta.ChannelBeta, Web: &beta.Part{Version: "1.102.0", Features: []string{}}, Daemons: daemon("1.102.0", id)},
+		"with an older daemon":     {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.101.0", id)},
+		"with a daemon unknowing":  {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.102.0")},
+		"with no daemon connected": {Channel: beta.ChannelBeta, Web: web},
+		"when Off":                 {Channel: beta.ChannelBeta, Web: web, Daemons: daemon("1.102.0", id), Choices: map[string]bool{id: false}},
+	} {
+		if got := beta.Defined.Enabled(s); slices.Contains(got, id) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 // The keys that go over the tabs and open the launch form and the settings (4rtofl/Gasho.Epic#1097, 4rtofl/Gasho.Hub#317)
 // are a feature on trial of Gasho.GPUI only, which is not a part: it requires none, so it is enabled on the Beta channel
 // whatever page and gasho-daemon there are, and with none; never on Stable, nor when Off.
