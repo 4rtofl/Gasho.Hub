@@ -28,7 +28,7 @@ var mobileBeta = []any{"prompt-tools", "unified-accounts", "session-tab-pin", "s
 var formerTrial = []any{"sidebar-items", "unified-accounts", "prompt-tools", "qwen-code", "worktree-remove-background",
 	"session-tab-pin", "reactions", "senju", "reply-data-table", "ctrl-enter-send", "chat-attachments",
 	"session-account-switch", "scheduled-messages", "tab-question-bubble", "plugin-session-run", "antigravity-usage",
-	"cvp-model-label", "tab-shortcuts", "github-ref-cards"}
+	"cvp-model-label", "tab-shortcuts", "model-catalog", "github-ref-cards"}
 
 // mobileFeatureFields are the fields of Gasho.Mobile's BetaFeature (core/protocol Beta.kt), judge left out: it is
 // optional there.
