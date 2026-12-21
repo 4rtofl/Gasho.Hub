@@ -93,6 +93,10 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	case "capabilities":
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
+		// A default model of Claude Code's list is told only once the working server's list has it (launchModelFor).
+		if err := h.sendLaunchDefaultsOnceListed(c); err != nil {
+			return err
+		}
 		h.daemonBetaSaid(c, msg)
 		h.senjuSaid(c, msg)
 	case "repos":
@@ -242,6 +246,11 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	if err != nil {
 		return err
 	}
+	// A model of Claude Code's list waits for the capabilities, which say whether this gasho-daemon takes it: an older
+	// one does not take launch.defaults with it at all.
+	if !isAlias(model) {
+		model = ""
+	}
 	if effort != "" || model != "" {
 		h.send(c, launchDefaults(effort, model))
 	}
@@ -307,13 +316,15 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 		kept := []any{}
 		for _, o := range list {
 			name, ok := str(get(o, "name"))
-			if isModel(get(o, "id")) && ok && jsLen(name) >= 1 && jsLen(name) <= 60 {
+			if isAlias(get(o, "id")) && ok && jsLen(name) >= 1 && jsLen(name) <= 60 {
 				kept = append(kept, map[string]any{"id": get(o, "id"), "name": name})
 			}
 		}
 		models = kept
 	}
 	set(m, "models", models)
+	// The models the default account offers, which the sessions started from now on choose among (4rtofl/Gasho.Epic#1159).
+	set(m, "modelCatalog", catalogOf(get(msg, "modelCatalog")))
 	sub := undefined
 	if s, ok := str(get(msg, "claudeSubscriptionType")); ok && isSubscriptionType(s) {
 		sub = s
