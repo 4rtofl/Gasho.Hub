@@ -122,6 +122,86 @@ func TestAnAPIConnectionReachesBrowsersByItsNameAndIsNeverTheDefault(t *testing.
 	}
 }
 
+// Whether the CVP (Cyber Verification Program) is set On for a Claude Code account reaches browsers, and a browser sets
+// it with account.cvp.set: relayed to a gasho-daemon that says canSetAccountCvp, refused for an older one, for an API
+// connection and for another agent's account (4rtofl/Gasho.Epic#1069). A session's CVP (SessionInfo.cvp) is relayed as
+// gasho-daemon sends it.
+func TestTheCVPOfAnAccountIsSetAndReachesBrowsers(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.24.0")
+	accounts := map[string]any{
+		"claude": map[string]any{"accounts": []any{
+			map[string]any{"id": "home", "status": "available", "email": "a@example.com", "default": true, "cvp": true},
+			map[string]any{"id": "u2", "status": "available", "email": "b@example.com", "default": false, "cvp": "yes"},
+			map[string]any{"id": "local", "status": "available", "default": false, "cvp": true,
+				"api": map[string]any{"name": "手元のモデル", "model": "qwen3-coder"}},
+		}},
+		"codex": map[string]any{"accounts": []any{
+			map[string]any{"id": "home", "status": "available", "email": "c@example.com", "default": true, "cvp": true},
+		}},
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canManageAccounts": true, "accounts": accounts})
+	m := browser.next("machine")["machine"].(map[string]any)
+	got, _ := json.Marshal(m["accounts"])
+	if string(got) != `{"claude":{"accounts":[{"cvp":true,"default":true,"email":"a@example.com","id":"home","status":"available"},{"default":false,"email":"b@example.com","id":"u2","status":"available"},{"api":{"model":"qwen3-coder","name":"手元のモデル"},"default":false,"id":"local","status":"available"}]},"codex":{"accounts":[{"default":true,"email":"c@example.com","id":"home","status":"available"}]}}` {
+		t.Fatalf("accounts: %s", got)
+	}
+
+	// A gasho-daemon that does not say canSetAccountCvp is not asked to.
+	browser.send(map[string]any{"type": "account.cvp.set", "requestId": "a", "machine": machine, "agent": "claude", "account": "u2", "enabled": true})
+	if r := browser.next("command.result"); r["requestId"] != "a" || r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、アカウントの CVP を設定できません。gasho-daemon を更新してください。" {
+		t.Fatalf("too old: %v", r)
+	}
+
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canManageAccounts": true, "canSetAccountCvp": true, "accounts": accounts})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canSetAccountCvp"] != true {
+		t.Fatalf("machine: %v", m)
+	}
+	for _, c := range []struct {
+		cmd  map[string]any
+		want string
+	}{
+		{map[string]any{"agent": "claude", "account": "local", "enabled": true}, "API 接続には、CVP を設定できません。"},
+		{map[string]any{"agent": "codex", "account": "home", "enabled": true}, "CVP は、Claude Code のアカウントだけに設定できます。"},
+		{map[string]any{"agent": "claude", "account": "u2", "enabled": "on"}, "enabled の指定が正しくありません。"},
+		{map[string]any{"agent": "claude", "enabled": true}, "アカウントの指定が正しくありません。"},
+	} {
+		c.cmd["type"], c.cmd["requestId"], c.cmd["machine"] = "account.cvp.set", "b", machine
+		browser.send(c.cmd)
+		if r := browser.next("command.result"); r["requestId"] != "b" || r["result"].(map[string]any)["error"] != c.want {
+			t.Fatalf("%v: %v", c.cmd, r)
+		}
+	}
+
+	// Checked, relayed, recorded and answered.
+	for _, c := range []struct {
+		enabled bool
+		summary string
+	}{{true, "[claude] b@example.com (u2) [cvp: on] (by "}, {false, "[claude] b@example.com (u2) [cvp: off] (by "}} {
+		browser.send(map[string]any{"type": "account.cvp.set", "requestId": "c", "machine": machine, "agent": "claude", "account": "u2", "enabled": c.enabled})
+		if e := browser.next("event")["event"].(map[string]any); e["event"] != "Gasho:account.cvp.set" || !strings.HasPrefix(e["summary"].(string), c.summary) {
+			t.Fatalf("audit: %v", e)
+		}
+		set := daemon.next("account.cvp.set")
+		if set["agent"] != "claude" || set["account"] != "u2" || set["enabled"] != c.enabled || set["requestId"] == "c" {
+			t.Fatalf("relayed: %v", set)
+		}
+		daemon.send(map[string]any{"type": "command.result", "requestId": set["requestId"], "result": map[string]any{"ok": true, "token": "secret"}})
+		r := browser.next("command.result")
+		if got, _ := json.Marshal(r["result"]); r["requestId"] != "c" || string(got) != `{"ok":true}` {
+			t.Fatalf("result: %v %s", r, got)
+		}
+	}
+
+	// A session's CVP is relayed as gasho-daemon sends it.
+	cvp := map[string]any{"enabled": true, "source": "account"}
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{map[string]any{"sessionId": "c1", "cwd": "/home/rg", "status": "idle", "managed": true, "cvp": cvp}}})
+	s := browser.next("machine")["machine"].(map[string]any)["sessions"].([]any)[0].(map[string]any)
+	if got, _ := json.Marshal(s["cvp"]); string(got) != `{"enabled":true,"source":"account"}` {
+		t.Fatalf("session: %v", s)
+	}
+}
+
 // The code a browser sends to finish a login is relayed to the working server only: it is written neither in gasho-hub's
 // log nor in the operations log, also when hub.db cannot be written and that is logged (4rtofl/Gasho.Epic#497).
 func TestTheCodeOfALoginReachesNeitherTheLogNorTheOperationsLog(t *testing.T) {
