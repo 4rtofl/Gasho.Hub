@@ -24,11 +24,11 @@ import (
 var mobileBeta = []any{"prompt-tools", "unified-accounts", "session-tab-pin", "senju", "reply-data-table"}
 
 // formerTrial are the ids of the Beta features on trial when the list (go/internal/beta/features.json) was taken
-// away, in its order: every one is told.
+// away, in its order: every one is told, but wasm-plugins (Gasho.Mobile knows no wasm; gasho-daemon says wasmApi).
 var formerTrial = []any{"sidebar-items", "unified-accounts", "prompt-tools", "qwen-code", "worktree-remove-background",
 	"session-tab-pin", "reactions", "senju", "reply-data-table", "ctrl-enter-send", "chat-attachments",
 	"session-account-switch", "scheduled-messages", "tab-question-bubble", "plugin-session-run", "antigravity-usage",
-	"cvp-model-label", "tab-shortcuts", "wasm-plugins", "github-ref-cards"}
+	"cvp-model-label", "tab-shortcuts", "github-ref-cards"}
 
 // mobileFeatureFields are the fields of Gasho.Mobile's BetaFeature (core/protocol Beta.kt), judge left out: it is
 // optional there.

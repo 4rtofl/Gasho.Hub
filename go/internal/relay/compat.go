@@ -39,8 +39,8 @@ type formerFeature struct {
 	Missing  []any             `json:"missing"`
 }
 
-// formerBeta are the Beta features on trial when they were taken away (go/internal/beta/features.json at cbe2382),
-// in their order.
+// formerBeta are the Beta features on trial when they were taken away (go/internal/beta/features.json at 91d85e0),
+// in their order; but wasm-plugins, which no app that reads this knows (gasho-daemon tells plugin.status wasmApi).
 var formerBeta = func() []formerFeature {
 	list := []formerFeature{
 		{
@@ -107,6 +107,13 @@ var formerBeta = func() []formerFeature {
 			Requires:    map[string]string{"web": "1.91.0", "daemon": "1.91.0"},
 		},
 		{
+			ID:          "ctrl-enter-send",
+			Name:        "Ctrl+Enter で送信する設定",
+			Description: "設定 › 一般 に「Ctrl+Enter で送信する」のスイッチを出します。オンにすると、入力欄で Enter は改行になり、Ctrl+Enter（macOS は ⌘+Enter）で送信します。オフ（初期値）のときは今までどおり、Enter で送信、Shift+Enter で改行です（タッチ端末では Enter で改行）。設定は端末ごとに保存し、Web と GPUI の入力欄に効きます。IME で変換中の Enter は、どちらでも送信しません。",
+			Epic:        "4rtofl/Gasho.Epic#1035",
+			Requires:    map[string]string{"web": "1.99.0"},
+		},
+		{
 			ID:          "chat-attachments",
 			Name:        "プラグインの Chat からの添付",
 			Description: "プラグインの Chat（Just Chat など）の入力欄から、セッションの画面と同じように、ボタン・ドロップ・貼り付けでファイルを添付して送れるようにします。Claude Code のチャットは、そのチャットに添付されたファイルだけを読めます。ほかのファイルは、今までどおり読めません。Antigravity のチャットに添付できるのは画像だけです。前から開いているチャットは、次に休止から戻ったときから使えます。Off のときは、Chat の入力欄では添付できません。",
@@ -146,6 +153,13 @@ var formerBeta = func() []formerFeature {
 			Name:        "Antigravity のプランの使用量",
 			Description: "Antigravity（agy）のアカウントの 5 時間と週の使用率を、モデルのグループ（Gemini の枠、Claude と GPT の枠）ごとに、アカウントの画面と Antigravity のセッションのフッターに出します。gasho-daemon が、画面が求めたときだけ working server の agy usage を読みます。agy が無い、またはログインしていない working server では、使用量を出しません。",
 			Epic:        "4rtofl/Gasho.Epic#1053",
+			Requires:    map[string]string{"web": "1.102.0", "daemon": "1.102.0"},
+		},
+		{
+			ID:          "cvp-model-label",
+			Name:        "CVP のアカウントのモデル名に CVP と出す",
+			Description: "設定のアカウントの一覧で、Claude Code のアカウントごとに CVP（Cyber Verification Program）が有効かを切り替えます。On のアカウントで動く Opus・Sonnet・Mythos のセッションでは、ホームのカードのモデルのチップ・返答カードのモデルのバッジ・入力欄のモデルのピッカーで、モデル名の後ろに「CVP」と出します（「Opus 5.5 CVP」）。Fable と Haiku には出しません。",
+			Epic:        "4rtofl/Gasho.Epic#1069",
 			Requires:    map[string]string{"web": "1.102.0", "daemon": "1.102.0"},
 		},
 		{
