@@ -247,7 +247,7 @@ func (h *Hub) hubViewRefused(c *conn, plugin, _ string) (string, error) {
 		return h.holding, nil
 	}
 	if !h.hubViewsOnFor(c) {
-		return wasmOff, nil
+		return wasmOffFor(c), nil
 	}
 	entry, ok := h.pluginEntry(plugin)
 	if !ok || entry.Revision == nil {

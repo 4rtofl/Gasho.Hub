@@ -125,10 +125,17 @@ func (h *Hub) hubPartsOn() bool {
 	return f.Default
 }
 
-// hubViewsOnFor says whether the page c is given the hub parts' views and methods: while they run, to a page for which
-// wasm-plugins is enabled, or that knows it and is new enough (a working server is not needed for the hub parts).
+// hubViewsOnFor says whether the page c is given the hub parts' views and methods: while they run, to a screen of
+// Gasho.GPUI that takes the views (plugin.views), a page for which wasm-plugins is enabled, or one that knows it and is
+// new enough. No working server is needed: the hub parts run in the Gasho server.
 func (h *Hub) hubViewsOnFor(c *conn) bool {
-	if !h.hubPartsOn() || c.web == nil {
+	if !h.hubPartsOn() {
+		return false
+	}
+	if c.pluginViews {
+		return true
+	}
+	if c.web == nil {
 		return false
 	}
 	if h.wasmOnFor(c) {
@@ -589,7 +596,7 @@ func (h *Hub) hubMethodCall(c *conn, rid string, entry plugins.Entry, msg map[st
 		return reply(name + hubNoPart)
 	}
 	if !h.hubViewsOnFor(c) {
-		return reply(wasmOff)
+		return reply(wasmOffFor(c))
 	}
 	method := get(msg, "method")
 	timeoutMs, write, ok := methodSpec(manifest, method)
