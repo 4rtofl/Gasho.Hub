@@ -7,10 +7,10 @@ package relay
 // The hub parts of plugins (plugin API 2, hub.wasm, world gasho:plugin/hub-plugin), which gasho-plugin-host runs as a
 // child process of gasho-hub (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335; docs/wasm-plugins.md). The two say
 // HubToPluginHost and PluginHostToHub of Gasho.Daemon's protocol (package pluginhost). One gasho-plugin-host runs while
-// the Beta feature wasm-plugins is On (on the Beta channel) and an enabled plugin has a hub part: it is told the
-// working servers with their sessions and worktrees (daemons), then each part to run (plugin.start), and what changes
-// of their settings (scope hub) and shared values. When it ends by itself it is started again, 1 s to 60 s apart; the
-// calls under way fail. When no part is left to run, it is stopped once the calls it took are answered.
+// an enabled plugin has a hub part, whatever the screens and the gasho-daemons: it is told the working servers with
+// their sessions and worktrees (daemons), then each part to run (plugin.start), and what changes of their settings
+// (scope hub) and shared values. When it ends by itself, or hangs, it is started again, 1 s to 60 s apart; the calls
+// under way fail. When no part is left to run, it is stopped once the calls it took are answered.
 //
 // The relay carries to it the calls of the screens (plugin.request without machine, caller "app") and of the daemon
 // parts (plugin.hub.call, caller "daemon"), and the views of the hub parts (plugin.view.* without machine, views.go);
@@ -118,19 +118,9 @@ func newHubHost(src *PluginHost) hubHost {
 
 // ---- whether it runs ----
 
-// hubPartsOn: the hub parts run. The Beta feature wasm-plugins, whose On they ran while, is gone with the On/Off
-// (4rtofl/Gasho.Hub#333).
-func (h *Hub) hubPartsOn() bool { return true }
-
-// hubViewsOnFor says whether the page c is given the hub parts' views and methods: a screen of Gasho.GPUI that takes
-// the views (plugin.views). A page of gasho-web, told apart by its Beta features and version before, is not now.
-func (h *Hub) hubViewsOnFor(c *conn) bool {
-	return c.pluginViews
-}
-
 // hubWanted is the plugins whose hub part is to run now.
 func (h *Hub) hubWanted() ([]plugins.Entry, error) {
-	if h.plugins.host.src == nil || !h.hubPartsOn() {
+	if h.plugins.host.src == nil {
 		return nil, nil
 	}
 	var out []plugins.Entry
@@ -152,7 +142,7 @@ func (h *Hub) hubWanted() ([]plugins.Entry, error) {
 // hubPartState is how the hub part of e stands (PluginInfo.hub): nil when none is to run.
 func (h *Hub) hubPartState(e plugins.Entry, enabled bool) *plugins.DaemonState {
 	host := &h.plugins.host
-	if host.src == nil || !enabled || e.Revision == nil || !plugins.HasHubPart(e.Revision.Manifest) || !h.hubPartsOn() {
+	if host.src == nil || !enabled || e.Revision == nil || !plugins.HasHubPart(e.Revision.Manifest) {
 		return nil
 	}
 	if host.startError != "" {
@@ -176,7 +166,7 @@ func (h *Hub) hubRunning(plugin string) bool {
 }
 
 // hubSync starts or stops gasho-plugin-host, and tells it the parts to run, as they stand: after a plugin, its state,
-// settings or shared values changed, and the Beta features.
+// settings or shared values changed.
 func (h *Hub) hubSync() error {
 	host := &h.plugins.host
 	if host.src == nil {
@@ -592,9 +582,6 @@ func (h *Hub) hubMethodCall(c *conn, rid string, entry plugins.Entry, msg map[st
 	name := manifestString(manifest, "name")
 	if !plugins.HasHubPart(manifest) {
 		return reply(name + hubNoPart)
-	}
-	if !h.hubViewsOnFor(c) {
-		return reply(wasmOffFor(c))
 	}
 	method := get(msg, "method")
 	timeoutMs, write, ok := methodSpec(manifest, method)

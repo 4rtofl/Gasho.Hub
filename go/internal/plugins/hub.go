@@ -269,7 +269,7 @@ func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) Daemo
 type DaemonStates func(e Entry, enabled bool) map[string]DaemonState
 
 // HubStates says how the hub part of e stands on the Gasho server (gasho-plugin-host): nil when it does not run there
-// (the Beta feature wasm-plugins is off, the plugin is disabled or has no hub.wasm).
+// (the plugin is disabled or has no hub.wasm, or the Gasho server runs no gasho-plugin-host).
 type HubStates func(e Entry, enabled bool) *DaemonState
 
 // WebURLs is where a browser loads a plugin's web part from.

@@ -79,11 +79,6 @@ func (h *Hub) wasmFor(d *conn) bool {
 	return atLeast(strOr(get(h.machines[d.machine], "daemonVersion")), wasmVersion)
 }
 
-// wasmOffFor is why the page c cannot have the views of the hub parts (hubViewsOnFor).
-func wasmOffFor(c *conn) string {
-	return wasmOld
-}
-
 // ---- browsers ----
 
 // onViewClientMessage is plugin.view.render, plugin.view.contributions, plugin.view.event and plugin.view.close of a
@@ -225,9 +220,6 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 func (h *Hub) hubViewRefused(c *conn, plugin, _ string) (string, error) {
 	if h.holding != "" {
 		return h.holding, nil
-	}
-	if !h.hubViewsOnFor(c) {
-		return wasmOffFor(c), nil
 	}
 	entry, ok := h.pluginEntry(plugin)
 	if !ok || entry.Revision == nil {

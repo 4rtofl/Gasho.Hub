@@ -51,10 +51,6 @@ type conn struct {
 	sessionsAsked bool
 	sessionIDs    []string
 	leftOutIDs    map[string]bool
-	// pluginViews: the screen said it takes the views of plugins (features plugin.views: Gasho.GPUI's), and decides
-	// for itself whether to use them, so it is not judged by the Beta feature wasm-plugins as a page of gasho-web is
-	// (views.go).
-	pluginViews bool
 	// accountUsage: the browser asked for the usage of an account (usage.get with agent or account), so it reads
 	// machine.usage's agent and account: it is told the usage of every account (usage.go).
 	accountUsage bool
