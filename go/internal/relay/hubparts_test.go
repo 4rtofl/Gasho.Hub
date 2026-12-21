@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -443,6 +444,20 @@ func TestWhenGashoPluginHostEndsTheCallsFailAndItIsStartedAgain(t *testing.T) {
 	w.browser.next("pong")
 }
 
+// hubGPUIPage is a screen of Gasho.GPUI that takes the views of plugins (features plugin.views, 4rtofl/Gasho.Hub#341):
+// it says no version of gasho-web.
+func (h *hubT) hubGPUIPage(cookie string) *peer {
+	h.t.Helper()
+	p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	p.next("snapshot")
+	p.send(map[string]any{"type": "features", "features": []any{"machine.sessions", "plugin.views"}, "beta": []any{wasmFeature}})
+	p.next("beta")
+	return p
+}
+
 // 3. A screen's call of a method of the hub part, and its asks for the tree of a page, reach gasho-plugin-host, and
 // the answers and the trees come back.
 func TestAScreenCallsAHubPartsMethodAndHasItsPagesTree(t *testing.T) {
@@ -525,6 +540,26 @@ func TestAScreenCallsAHubPartsMethodAndHasItsPagesTree(t *testing.T) {
 	w.browser.send(map[string]any{"type": "plugin.view.close", "plugin": "rewind", "instance": "page-1"})
 	if got := c.next("plugin.view.close"); got["instance"] != v["instance"] {
 		t.Errorf("plugin.view.close: %v", got)
+	}
+	// With no working server connected, the hub part still draws its pages: it runs in the Gasho server.
+	w.daemon.c.CloseNow()
+	for {
+		if m := w.browser.next("machine")["machine"].(map[string]any); m["connected"] != true {
+			break
+		}
+	}
+	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "v2", "plugin": "rewind", "instance": "page-2",
+		"view": map[string]any{"slot": "page", "id": "main"}})
+	if v := c.next("plugin.view.render"); v["plugin"] != "rewind" || v["machine"] != nil {
+		t.Errorf("with no working server: %v", v)
+	}
+	// A screen of Gasho.GPUI that takes the views (plugin.views, 4rtofl/Gasho.Hub#341) has them too, with no working
+	// server.
+	gpui := h.hubGPUIPage(w.cookie)
+	gpui.send(map[string]any{"type": "plugin.view.render", "requestId": "g1", "plugin": "rewind", "instance": "page-3",
+		"view": map[string]any{"slot": "page", "id": "main"}})
+	if v := c.next("plugin.view.render"); v["plugin"] != "rewind" || v["machine"] != nil {
+		t.Errorf("a screen of Gasho.GPUI: %v", v)
 	}
 	// A screen that does not know wasm-plugins is given none.
 	old := h.wasmPage(w.cookie, wasmVersion)
