@@ -72,8 +72,6 @@ type pluginHub struct {
 	views     map[string]*view
 	viewKeys  map[viewKey]*view
 	viewCalls map[string]*viewCall
-	// wasmTold: gasho-daemons were last told the plugins with wasm-plugins enabled.
-	wasmTold bool
 }
 
 func newPluginHub() pluginHub {
@@ -122,33 +120,31 @@ func (h *Hub) pluginDaemonStates(e plugins.Entry, enabled bool) map[string]plugi
 	return out
 }
 
-// pluginDaemonEntries is what gasho-daemons are told to run: with the parts of plugin API 2 while wasm-plugins is
-// enabled for them.
-func (h *Hub) pluginDaemonEntries() (any, error) {
-	h.plugins.wasmTold = h.wasmOn()
-	return plugins.DaemonEntries(h.ctx, h.pluginEntries(), h.plugins.wasmTold)
+// pluginDaemonEntries is what the gasho-daemon d is told to run: with the parts of plugin API 2 when it runs them
+// (wasmFor).
+func (h *Hub) pluginDaemonEntries(d *conn) (any, error) {
+	return plugins.DaemonEntries(h.ctx, h.pluginEntries(), h.wasmFor(d))
 }
 
-// pluginsToDaemons tells every gasho-daemon what to run.
-func (h *Hub) pluginsToDaemons() error {
-	entries, err := h.pluginDaemonEntries()
-	if err != nil {
-		return err
-	}
-	msg := encode(map[string]any{"type": "plugins", "plugins": entries})
+// pluginsToDaemons tells every gasho-daemon what to run (wasm: only those that run the components, as only they are
+// told what changes for them).
+func (h *Hub) pluginsToDaemons(wasm bool) error {
+	told := map[bool][]byte{}
 	for _, d := range h.daemonList() {
-		h.sendBytes(d, msg)
+		w := h.wasmFor(d)
+		if wasm && !w {
+			continue
+		}
+		if told[w] == nil {
+			entries, err := plugins.DaemonEntries(h.ctx, h.pluginEntries(), w)
+			if err != nil {
+				return err
+			}
+			told[w] = encode(map[string]any{"type": "plugins", "plugins": entries})
+		}
+		h.sendBytes(d, told[w])
 	}
 	return nil
-}
-
-// wasmChanged tells the gasho-daemons what to run again when wasm-plugins was enabled or disabled for them since they
-// were last told.
-func (h *Hub) wasmChanged() error {
-	if h.wasmOn() == h.plugins.wasmTold {
-		return nil
-	}
-	return h.pluginsToDaemons()
 }
 
 // pluginEvents is the kept events of daemon parts (retain), for a browser that connects.
@@ -181,7 +177,7 @@ func (h *Hub) pluginsChanged() error {
 	if err := h.pluginsToClients(); err != nil {
 		return err
 	}
-	return h.pluginsToDaemons()
+	return h.pluginsToDaemons(false)
 }
 
 // onPluginsChanged: the registry read the plugins folder again (generation: its change, taken in once).
@@ -195,7 +191,7 @@ func (h *Hub) onPluginsChanged(generation uint64) error {
 
 // onPluginDaemonReady tells a gasho-daemon said hello what to run.
 func (h *Hub) onPluginDaemonReady(c *conn) error {
-	entries, err := h.pluginDaemonEntries()
+	entries, err := h.pluginDaemonEntries(c)
 	if err != nil {
 		return err
 	}
@@ -598,10 +594,7 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		if err := h.pluginsToClients(); err != nil {
 			return "", err
 		}
-		if h.plugins.wasmTold {
-			return "", h.pluginsToDaemons()
-		}
-		return "", nil
+		return "", h.pluginsToDaemons(true)
 	default:
 		return "不明な命令です。", nil
 	}

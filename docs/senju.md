@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # Senju（protocol）
 
-Gasho.Senju（gasho-senju）は、デスクトップのある機械に常駐し、Gasho サーバーにつないで、その機械の画面を撮り、入力を送ります。セッションの画面の道具の命令は、gasho-daemon → Gasho サーバー → gasho-senju と進み、答えが同じ道を戻ります（4rtofl/Gasho.Epic#782、4rtofl/Gasho.Hub#246）。Beta 機能 `senju` です。
+Gasho.Senju（gasho-senju）は、デスクトップのある機械に常駐し、Gasho サーバーにつないで、その機械の画面を撮り、入力を送ります。セッションの画面の道具の命令は、gasho-daemon → Gasho サーバー → gasho-senju と進み、答えが同じ道を戻ります（4rtofl/Gasho.Epic#782、4rtofl/Gasho.Hub#246）。Beta 機能 `senju` として足しましたが、4rtofl/Gasho.Hub#333 で Beta 機能の On/Off をやめたので、Gasho サーバーはいつも Senju を受けます（下の「Senju を受けるか」）。
 
 型の正本は Gasho.Daemon の `protocol/schema/protocol.ts` の Senju の節（`// ---- Senju:` から）です。この文書と gasho-hub の実装（`go/internal/relay/senju.go`・`go/internal/store/senju.go`）と試験（`go/internal/relay/senju_test.go`）が、Gasho サーバーの中継の正です。gasho-senju と gasho-daemon は、ここに書いた道・close のコード・時間・記録を持つ間に合わせて作ります。
 
@@ -28,7 +28,7 @@ Gasho.Senju（gasho-senju）は、デスクトップのある機械に常駐し�
 |---|---|---|
 | 4001 | `hello` の端末か token が違う。`hello` の前にほかのメッセージを送った。端末を外された | 登録し直すまでつながない |
 | 4002 | 同じ端末の別の接続に置き換えられた | つなぎ直さない（新しい接続が続く） |
-| 4003 | Beta 機能 `senju` が有効でない（下の「Beta 機能」）。使っている最中に Off にされたときも、このコードで閉じる | 長めに間を空けて、つなぎ直す |
+| 4003 | 今の Gasho サーバーは送らない。4rtofl/Gasho.Hub#333 の前の Gasho サーバーが、Beta 機能 `senju` が有効でないときに送った | 長めに間を空けて、つなぎ直す |
 
 ## 中継
 
@@ -90,17 +90,15 @@ Gasho サーバーは、gasho-daemon の言う許可（`SessionInfo.screenGrants
   - 端末の設定を `off` にした、端末を外した：その端末の記録をすべて消す
   - セッションが終わった（gasho-daemon の `sessions` から消えた）：そのセッションの記録を消す
   - gasho-daemon の接続が切れた、`hello` でつなぎ直した：その working server の記録をすべて消す。記録は、その接続が続くあいだだけ持ちます。gasho-daemon は、つなぎ直したあと `notAllowed` を受けたら、自分の許可を消して人に聞き直します
-  - Beta 機能 `senju` が有効でなくなった：すべて消す
+  - gasho-daemon が、Senju を扱えると言わなくなった（下の「Senju を受けるか」）：その working server の記録をすべて消す
 - 記録は hub.db に置かず、メモリーだけに置きます。Gasho サーバーが起動し直すと消えます
 
-アプリからの `screen.grant`・`screen.revoke` は、`senju` を送った gasho-daemon（下の「Beta 機能」）にだけ中継します。ほかの gasho-daemon には中継せず、理由を `command.result` で返します。登録されていない端末も断ります。どちらも操作の記録（`Gasho:screen.grant`・`Gasho:screen.revoke`）に残します。
+アプリからの `screen.grant`・`screen.revoke` は、`senju` を送った gasho-daemon（下の「Senju を受けるか」）にだけ中継します。ほかの gasho-daemon には中継せず、理由を `command.result` で返します。登録されていない端末も断ります。どちらも操作の記録（`Gasho:screen.grant`・`Gasho:screen.revoke`）に残します。
 
-## Beta 機能
+## Senju を受けるか
 
-`go/internal/beta/features.json` の `senju`（`status: "trial"`・`default: true`・`requires: {"web": "1.91.0", "daemon": "1.91.0"}`）です。
+4rtofl/Gasho.Hub#333 から、Gasho サーバーはいつも Senju を受けます（Senju の接続、アプリへの `snapshot` の `senju` と `senju`、`senju.policy.set`）。アプリは、`snapshot` に `senju` があるかで、Gasho サーバーが Senju を扱えるかを決めます（前の Gasho サーバーは、Beta 機能 `senju` が有効なときだけ入れた）。
 
-- Gasho サーバーが Senju を受けるのは、チャネルが Beta で、`senju` が On のときです。画面と gasho-daemon の版は見ません（Gasho.Mobile は `features` で `beta` を送らないので、画面ごとに決めると Senju が出ないため）。各画面は、自分の `beta` の `enabled` で、Senju を出すかを決めます
-  - 受けるもの：Senju の接続、アプリへの `snapshot` の `senju` と `senju`、`senju.policy.set`
-  - 受けないとき：Senju を 4003 で閉じ、`snapshot` に `senju` を入れず、`senju` を送らず、`senju.policy.set` を断る
-- gasho-daemon に `senju` を送るのは、その gasho-daemon に送る `beta` の `enabled` に `senju` があるときだけです。`screen.request` の中継と、`screen.grant`・`screen.revoke`・`permission.answer` の記録も、`senju` を送った gasho-daemon に限ります。ほかの gasho-daemon の `screen.request` は読み飛ばします
-- `requires.daemon` があるので、つながっているすべての gasho-daemon が 1.91.0 以上で `senju` を申告するまで、gasho-daemon には有効になりません
+- gasho-daemon に `senju` を送るのは、`capabilities` で Senju を扱えると言った gasho-daemon だけです。言うのは `canSenju: true`（4rtofl/Gasho.Daemon#343 から）か、それより前の gasho-daemon では `betaFeatures` の `senju` です（[compatibility.md](compatibility.md)）。`canSenju` は `MachineInfo` にも写すので、アプリは working server ごとに Senju を使えるかを読めます
+- `screen.request` の中継と、`screen.grant`・`screen.revoke`・`permission.answer` の記録も、`senju` を送った gasho-daemon に限ります。ほかの gasho-daemon の `screen.request` は読み飛ばします
+- `capabilities` を言い直して、どちらも言わなくなったら、`senju` を送るのをやめ、その working server の記録を消します

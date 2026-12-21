@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # wasm のプラグイン（プラグインの API 2）
 
-プラグインの 2.x の部分（WebAssembly の component、WIT の package `gasho:plugin@2.0.0`）を、gasho-hub が受け付け、配り、画面と gasho-daemon のあいだで view の木と `ui-event` を運ぶ仕組みです（4rtofl/Gasho.Epic#1174・#1175、4rtofl/Gasho.Hub#334）。Beta 機能 `wasm-plugins` で包みます（[beta-features.md](beta-features.md)）。
+プラグインの 2.x の部分（WebAssembly の component、WIT の package `gasho:plugin@2.0.0`）を、gasho-hub が受け付け、配り、画面と gasho-daemon のあいだで view の木と `ui-event` を運ぶ仕組みです（4rtofl/Gasho.Epic#1174・#1175、4rtofl/Gasho.Hub#334）。Beta 機能 `wasm-plugins` として足しました（今は gasho-hub に On/Off が無い。[compatibility.md](compatibility.md)）。
 
 メッセージの形の正は Gasho.Daemon の `protocol/schema/protocol.ts` で（4rtofl/Gasho.Daemon#344）、gasho-hub の実装（`go/internal/plugins`・`go/internal/files`・`go/internal/relay/views.go`）と試験（`manifest_test.go`・`install_test.go`・`registry_test.go`・`files/plugins_test.go`・`relay/wasm_test.go`）は、それに合わせます。
 
@@ -56,7 +56,7 @@ gasho-hub が確かめること（`plugins.CheckManifest`）：
 
 ## gasho-daemon に伝えること（`plugins`）
 
-`wasm-plugins` が gasho-daemon に有効なとき（その gasho-daemon に送る `beta` の `enabled` に `wasm-plugins` があるとき）だけ、`DaemonPluginEntry` に次を載せます。有効でないときは、今までどおり 1.x の部分（`id`・`hash`・`run`・`settings`・`sessionStop`）だけを伝えます。
+版が 1.110.0 からの gasho-daemon（component を動かせる版）にだけ、`DaemonPluginEntry` に次を載せます。それより古い gasho-daemon には、今までどおり 1.x の部分（`id`・`hash`・`run`・`settings`・`sessionStop`）だけを伝えます。
 
 - `wasm`（`DaemonPluginWasm`）：`api`、`components`（`part`・`sha256`・`size`）、`permissions`（`permissions` と `wasm.permissions` を合わせた全部）、`commands`
 - `shared`：プラグインが Gasho サーバーに置く JSON の値（`PluginInfo.shared` と同じ）。画面の `plugin.shared` か component の `plugin.shared.set` で変わると、`plugins` を送り直します
@@ -76,7 +76,7 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 
 ## view の木と `ui-event`
 
-画面 → gasho-hub → gasho-daemon。gasho-hub は、`wasm-plugins` がその画面で有効で、プラグインが有効で `wasm.daemon` を持ち、working server がつながっていて、その gasho-daemon の `wasmApi` がプラグインの `wasm.api` を受けるときだけ送ります。そうでなければ、答えの `error` で理由を返します。
+画面 → gasho-hub → gasho-daemon。gasho-hub は、プラグインが有効で `wasm.daemon` を持ち、working server がつながっていて、その gasho-daemon の `wasmApi` がプラグインの `wasm.api` を受けるときだけ送ります。そうでなければ、答えの `error` で理由を返します。
 
 | type | フィールド（画面から） | gasho-daemon に送るもの | 答え |
 |---|---|---|---|

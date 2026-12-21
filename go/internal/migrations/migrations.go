@@ -119,7 +119,8 @@ CREATE INDEX worktree_headings_heading ON worktree_headings(heading);
 
 // betaFeatures adds the On/Off the person chose for each Beta feature (package beta, 4rtofl/Gasho.Epic#262): one row by
 // feature's id, choice 1 (On) or 0 (Off); a feature with no row follows its default. Rows of ids the list does not
-// have are never removed: another version of the Gasho server may have them.
+// have are never removed: another version of the Gasho server may have them. The Gasho server no longer reads or
+// writes the table (4rtofl/Gasho.Hub#333, docs/compatibility.md); it stays, as a migration is not undone.
 func betaFeatures(ctx context.Context) error {
 	if _, err := db.Unprepared(ctx, "CREATE TABLE beta_features (id TEXT PRIMARY KEY, choice INTEGER NOT NULL);"); err != nil {
 		return err

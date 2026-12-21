@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -18,7 +17,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 )
 
-// The Senjus (the Beta feature senju, docs/senju.md).
+// The Senjus (docs/senju.md).
 
 // pairSenju registers a Senju: its device id and token.
 func (h *hubT) pairSenju(name string) (string, string) {
@@ -81,8 +80,7 @@ func senjuStatus(stopped bool) map[string]any {
 		"screens": []any{map[string]any{"id": "0", "name": "Xvfb", "primary": true, "width": 1440, "height": 900, "junk": 1}}}
 }
 
-// senjuDaemon is a working server whose gasho-daemon knows the Beta feature senju and was told the Senjus, and a
-// browser.
+// senjuDaemon is a working server whose gasho-daemon says it handles the Senjus and was told them, and a browser.
 func (h *hubT) senjuDaemon() (machine string, daemon, browser *peer, cookie string) {
 	h.t.Helper()
 	machine, daemon, browser, cookie = h.registered("1.91.0")
@@ -91,13 +89,10 @@ func (h *hubT) senjuDaemon() (machine string, daemon, browser *peer, cookie stri
 	return machine, daemon, browser, cookie
 }
 
-// daemonKnowsSenju: the gasho-daemon says it knows the Beta feature senju, and is told it is enabled, and the Senjus.
+// daemonKnowsSenju: the gasho-daemon says it handles the Senjus (canSenju), and is told them.
 func (h *hubT) daemonKnowsSenju(daemon *peer) {
 	h.t.Helper()
-	daemon.send(map[string]any{"type": "capabilities", "betaFeatures": []any{"senju"}})
-	if enabled := enabledOf(daemon.next("beta")); !slices.Contains(enabled, any("senju")) {
-		h.t.Fatalf("beta: %v", enabled)
-	}
+	daemon.send(map[string]any{"type": "capabilities", "canSenju": true})
 	daemon.next("senju")
 }
 
@@ -507,49 +502,4 @@ func TestAGashoDaemonConnectingAgainStartsWithNoGrant(t *testing.T) {
 func field(v any, key string) any {
 	m, _ := v.(map[string]any)
 	return m[key]
-}
-
-// While the Beta feature senju is Off, nothing is done: Senjus are closed, commands are not relayed, nothing is told.
-func TestNothingIsDoneWhileTheBetaFeatureSenjuIsOff(t *testing.T) {
-	h := start(t)
-	_, daemon, browser, cookie := h.senjuDaemon()
-	id, token := h.pairSenju("desktop")
-	senju := h.connectSenju(id, token, browser)
-
-	browser.send(map[string]any{"type": "beta.set", "requestId": "a", "id": "senju", "on": false})
-	resultOf(t, browser, "a")
-	if code := senju.closed(); code != relay.CloseSenjuDisabled {
-		t.Fatalf("closed: %v", code)
-	}
-	if enabled := enabledOf(daemon.next("beta")); slices.Contains(enabled, any("senju")) {
-		t.Fatalf("daemon: %v", enabled)
-	}
-	if again := h.senjuSays(id, token); again.closed() != relay.CloseSenjuDisabled {
-		t.Fatal("a Senju is taken while Off")
-	}
-	daemon.send(screenRequest("r1", "s1", id, screenshot, ""))
-	daemon.send(map[string]any{"type": "worktree.name", "requestId": "w", "path": "/home/rg/x", "name": "x"})
-	if m := daemon.next("screen.result", "worktree.name.result"); m["type"] != "worktree.name.result" {
-		t.Fatalf("relayed while Off: %v", m)
-	}
-	browser.send(map[string]any{"type": "senju.policy.set", "requestId": "b", "device": id, "policy": "operate"})
-	if r := resultOf(t, browser, "b"); r["ok"] != false {
-		t.Fatalf("policy.set while Off: %v", r)
-	}
-	browser.notSent("senju")
-	page, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s, has := page.next("snapshot")["senju"]; has {
-		t.Fatalf("snapshot: %v", s)
-	}
-
-	// On again: Senjus are taken, and everyone is told them.
-	browser.send(map[string]any{"type": "beta.set", "requestId": "c", "id": "senju", "on": nil})
-	if s := senjuOf(t, browser.next("senju"), id); s["connected"] != false {
-		t.Fatalf("on again: %v", s)
-	}
-	daemon.next("senju")
-	h.connectSenju(id, token, browser)
 }
