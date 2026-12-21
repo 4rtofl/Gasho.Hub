@@ -16,7 +16,7 @@ SPDX-License-Identifier: MPL-2.0
 | API 接続を Claude Code のアカウントとして選ぶ | 4rtofl/Gasho.Epic#715 |
 | 機械ごとのアカウントの一覧と＋からの登録（Beta 機能 `unified-accounts` として足した。今は On/Off が無い。[compatibility.md](compatibility.md)） | 4rtofl/Gasho.Epic#777 |
 | セッションのアカウントの切り替え（Beta 機能 `session-account-switch`） | 4rtofl/Gasho.Epic#994 |
-| アカウントとセッションの CVP（Beta 機能 `cvp-model-label`、[beta-features.md](beta-features.md)） | 4rtofl/Gasho.Epic#1069 |
+| アカウントとセッションの CVP（Beta 機能 `cvp-model-label`、[compatibility.md](compatibility.md)） | 4rtofl/Gasho.Epic#1069 |
 
 gasho-hub の実装は `go/internal/relay/accounts.go`・`go/internal/relay/usage.go`、試験は `go/internal/relay/accounts_relay_test.go`・`go/internal/relay/accounts_api_test.go`・`go/internal/relay/accounts_test.go` です。
 

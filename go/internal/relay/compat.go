@@ -39,7 +39,7 @@ type formerFeature struct {
 	Missing  []any             `json:"missing"`
 }
 
-// formerBeta are the Beta features on trial when they were taken away (go/internal/beta/features.json at 91d85e0),
+// formerBeta are the Beta features on trial when they were taken away (go/internal/beta/features.json at 9efc336),
 // in their order; but wasm-plugins, which no app that reads this knows (gasho-daemon tells plugin.status wasmApi).
 var formerBeta = func() []formerFeature {
 	list := []formerFeature{
@@ -168,6 +168,13 @@ var formerBeta = func() []formerFeature {
 			Description: "Gasho.GPUI（ネイティブアプリ）で、Ctrl+Tab・Ctrl+Shift+Tab でセッションのタブを並んだ順に次・前へ移り（端では反対の端に戻ります）、⌘1〜⌘8 で n 番目のタブ、⌘9 で最後のタブを開きます。⌘N で新しいセッションを始める画面を、⌘, で設定を開きます（Windows・Linux は ⌘ の代わりに Ctrl）。入力欄にカーソルがあるときも働き、パレット・ダイアログ・メニューが開いているあいだは働きません。ターミナルにカーソルがあるときは、⌘ の付かないキーをターミナルが受けます。gasho-web の画面と Gasho.Mobile では何も変わりません。",
 			Epic:        "4rtofl/Gasho.Epic#1097",
 			Requires:    map[string]string{},
+		},
+		{
+			ID:          "model-catalog",
+			Name:        "Claude Code が選べるモデルをすべて出す",
+			Description: "Claude Code のセッションのモデルの一覧に、そのアカウントで Claude Code が選べるモデルをすべて出します。gasho-daemon が、Claude Code の初期化の返事からアカウントごとの一覧を読みます（モデルへの問い合わせはしません）。Opus・Sonnet などの今の並びに加え、並びに無い系統（Mythos など）はいちばん新しい版を同じ並びに出し、残り（Opus 4.8 など前の版）は「その他のモデル」にまとめます。選んだモデルでセッションを始め、途中で切り替えられます。Effort と Fast は、そのモデルが受けるものだけを出します。Off のときは、今までどおり 5 つのモデルから選びます。",
+			Epic:        "4rtofl/Gasho.Epic#1159",
+			Requires:    map[string]string{"web": "1.109.0", "daemon": "1.109.0"},
 		},
 		{
 			ID:          "github-ref-cards",
