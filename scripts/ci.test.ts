@@ -92,10 +92,10 @@ test("a push to main builds gasho-hub as the native step does, for the Go cache 
 });
 
 test("only a pull request runs native, package, tarball, install.sh and the update on macOS", () => {
-  const heavy = ["native", "package", "tarball", "install.sh", "a machine without gasho-hub again", "1.1.0 and this source", "update"];
+  const heavy = ["native", "the signed gasho-plugin-host runs a hub part", "package", "tarball", "install.sh", "a machine without gasho-hub again", "1.1.0 and this source", "update"];
   for (const label of heavy) assert.equal(named(label).if, PULL_REQUEST, `${label} runs on a pull request alone`);
   const downloads = darwin().filter((s) => s.label === "actions/download-artifact@v4");
-  assert.deepEqual(downloads.map((s) => [s.if, /name: ([\w-]+)/.exec(s.text)?.[1]]), [[PULL_REQUEST, "native-linux-x64"], [PULL_REQUEST, "web-releases"]]);
+  assert.deepEqual(downloads.map((s) => [s.if, /name: ([\w-]+)/.exec(s.text)?.[1]]), [[PULL_REQUEST, "plugin-host-darwin-arm64"], [PULL_REQUEST, "native-linux-x64"], [PULL_REQUEST, "web-releases"]]);
   assert.equal(named("the services and their logs").if, `always() && ${PULL_REQUEST}`);
   // A pull request still checks them all, in the same order, with the trial's signing.
   const labels = darwin().map((s) => s.label);
@@ -106,4 +106,31 @@ test("only a pull request runs native, package, tarball, install.sh and the upda
   assert.match(named("tarball").text, /run: node scripts\/check-release\.ts\n[\s\S]*GASHO_SIGNING_REQUIRED: trial/);
   assert.match(named("install.sh").text, /run: sh scripts\/check-install\.sh dist\/release dist\/web-releases/);
   assert.match(named("update").text, /run: sh scripts\/check-update\.sh dist\/releases 1\.1\.0 1\.2\.0 dist\/web-releases/);
+});
+
+// gasho-plugin-host (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335): built once for each machine from Gasho.Daemon, at the
+// commit plugin-host.ts says for the pull request, and put beside gasho-hub by native.ts, which signs both.
+test("gasho-plugin-host is built from Gasho.Daemon for each machine, and runs the tests' hub part", () => {
+  for (const [key, platform] of [["plugin-host-linux", "linux-x64"], ["plugin-host-darwin", "darwin-arm64"]]) {
+    const all = steps(key);
+    const text = all.map((s) => s.text).join("\n");
+    assert.match(text, /run: node scripts\/plugin-host\.ts ref\n\s+env:\n(\s+\w+: .*\n)*\s+TITLE: \$\{\{ github\.event\.pull_request\.title \}\}/, `${key} reads the commit for the pull request's Epic`);
+    assert.match(text, /repository: 4rtofl\/Gasho\.Daemon\n\s+ref: \$\{\{ steps\.daemon\.outputs\.ref \}\}\n\s+path: gasho-daemon/);
+    assert.match(text, new RegExp(`run: node scripts/plugin-host\\.ts build ${platform} gasho-daemon dist/plugin-host\\n\\s+env:\\n\\s+GASHO_CARGO_PROFILE: ci`));
+    assert.match(text, /run: node scripts\/plugin-host\.ts probe gasho-daemon dist\/plugin-host/);
+    assert.match(text, new RegExp(`name: plugin-host-${platform}\\n\\s+path: dist/plugin-host/`));
+  }
+  assert.ok(job("plugin-host-darwin").includes("    if: needs.changes.outputs.darwin == 'true'"));
+  // Unsigned on Linux, it runs there; darwin's runs once signed (below).
+  assert.ok(steps("plugin-host-linux").some((s) => /dist\/plugin-host\/gasho-plugin-host check dist\/plugin-host\/hub-probe\.wasm/.test(s.text)));
+  assert.ok(job("native").some((l) => /needs: \[plugin-host-linux\]/.test(l)));
+  assert.match(steps("native").map((s) => s.text).join("\n"), /run: node scripts\/native\.ts linux-x64\n\s+env:\n\s+GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
+  // The version the update goes to has it too.
+  assert.match(steps("update").map((s) => s.text).join("\n"), /GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
+  // darwin-arm64: signed by native.ts beside gasho-hub, it runs wasmtime's code with the entitlement allow-jit.
+  assert.match(named("native").text, /GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
+  const check = named("the signed gasho-plugin-host runs a hub part").text;
+  assert.match(check, /codesign -d --entitlements - native\/darwin-arm64\/gasho-plugin-host/);
+  assert.match(check, /native\/darwin-arm64\/gasho-plugin-host check dist\/plugin-host\/hub-probe\.wasm/);
+  assert.match(named("1.1.0 and this source").text, /GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
 });

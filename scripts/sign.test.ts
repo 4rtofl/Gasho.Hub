@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { APPLE_SECRETS, appleSigning, codesignArgs, designated, signatureProblems, developerIdProblem, developerIdRequirement, IDENTIFIER, notarytoolArgs, notaryResult, SIGNED, signRelease, signedProblems, signingOf, trialProblem, unsignedWarning } from "./sign.ts";
+import { APPLE_SECRETS, appleSigning, codesignArgs, designated, ENTITLEMENTS, entitlementProblems, signatureProblems, developerIdProblem, developerIdRequirement, IDENTIFIER, notarytoolArgs, notaryResult, SIGNED, signedIn, signRelease, signedProblems, signingOf, trialProblem, unsignedWarning } from "./sign.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const TEAM = "ABCDE12345";
@@ -24,7 +24,8 @@ const ALL: Record<string, string> = {
 };
 
 test("gasho-hub is signed with its own identifier, and the six secrets are named as Gasho.Daemon's and Gasho.Senju's", () => {
-  assert.deepEqual(SIGNED, { "gasho-hub": "org.4rtofl.gasho-hub" });
+  // gasho-plugin-host beside it, with its own (4rtofl/Gasho.Hub#335).
+  assert.deepEqual(SIGNED, { "gasho-hub": "org.4rtofl.gasho-hub", "gasho-plugin-host": "org.4rtofl.gasho-plugin-host" });
   assert.equal(IDENTIFIER, "org.4rtofl.gasho-hub");
   assert.deepEqual([...APPLE_SECRETS], ["APPLE_DEVELOPER_ID_P12", "APPLE_DEVELOPER_ID_PASSWORD", "APPLE_TEAM_ID", "APPLE_NOTARY_KEY", "APPLE_NOTARY_KEY_ID", "APPLE_NOTARY_ISSUER_ID"]);
 });
@@ -139,6 +140,32 @@ test("codesign -dv says the hardened runtime, Developer ID's certificate, the te
 test("codesign signs with the hardened runtime and the identifier, with Apple's timestamp for Developer ID", () => {
   assert.deepEqual(codesignArgs("/d/gasho-hub", IDENTIFIER, "ABC", "/k/signing.keychain-db", true), ["--force", "--options", "runtime", "--timestamp", "--identifier", IDENTIFIER, "--keychain", "/k/signing.keychain-db", "--sign", "ABC", "/d/gasho-hub"]);
   assert.deepEqual(codesignArgs("/d/gasho-hub", IDENTIFIER, "ABC", "/k/signing.keychain-db", false).slice(0, 4), ["--force", "--options", "runtime", "--timestamp=none"]);
+});
+
+// gasho-plugin-host runs the code wasmtime compiles, which the hardened runtime allows only with allow-jit (as
+// Gasho.Daemon's scripts/gasho-daemon.entitlements gives gasho-daemon and gasho-plugin-host).
+test("gasho-plugin-host is signed with the entitlement allow-jit, and gasho-hub with none", () => {
+  assert.deepEqual(Object.keys(ENTITLEMENTS), ["gasho-plugin-host"]);
+  const plist = fs.readFileSync(ENTITLEMENTS["gasho-plugin-host"], "utf8");
+  assert.match(plist, /<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\/>/);
+  assert.deepEqual(codesignArgs("/d/gasho-plugin-host", "org.4rtofl.gasho-plugin-host", "ABC", "/k/k", true, "/s/e.plist"), ["--force", "--options", "runtime", "--timestamp", "--identifier", "org.4rtofl.gasho-plugin-host", "--entitlements", "/s/e.plist", "--keychain", "/k/k", "--sign", "ABC", "/d/gasho-plugin-host"]);
+  // What `codesign -d --entitlements -` says of it.
+  assert.deepEqual(entitlementProblems(plist), []);
+  assert.deepEqual(entitlementProblems(""), ["it has not the entitlement com.apple.security.cs.allow-jit"]);
+});
+
+test("the programs signed are those of the build: gasho-hub, and gasho-plugin-host when it is there", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-signed-"));
+  try {
+    fs.writeFileSync(path.join(dir, "gasho-hub"), "");
+    assert.deepEqual(signedIn(dir), ["gasho-hub"]);
+    fs.writeFileSync(path.join(dir, "gasho-plugin-host"), "");
+    assert.deepEqual(signedIn(dir), ["gasho-hub", "gasho-plugin-host"]);
+    fs.rmSync(path.join(dir, "gasho-hub"));
+    assert.throws(() => signedIn(dir), /gasho-hub/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("notarytool is given the App Store Connect API key as a file, its ID and issuer, and waits for Apple's answer", () => {

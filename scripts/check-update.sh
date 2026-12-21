@@ -226,6 +226,11 @@ grep -q "\"to\": \"$to\"" "$root/update.json" || fail "update.json does not say 
 [ -f "$db.before-$to" ] || fail "the database from before ($db.before-$to) is not kept"
 [ "$("$bin" version)" = "$to" ] || fail "~/.local/bin/gasho-hub version is not $to"
 [ ! -e "$root/versions/$to/web" ] || fail "versions/$to has a screen"
+# The update puts the gasho-plugin-host of $to beside its gasho-hub, when its release has one (4rtofl/Gasho.Hub#335).
+if tar -tzf "$(ls "$releases/$to"/*.tar.gz | head -n 1)" | grep -qx '\(\./\)\{0,1\}gasho-plugin-host'; then
+  [ -x "$root/versions/$to/gasho-plugin-host" ] || fail "versions/$to/gasho-plugin-host is not there"
+  echo "✓ the update put gasho-plugin-host of $to beside gasho-hub"
+fi
 [ ! -e "$root/web-release" ] || fail "web-release/ is left: $(ls -a "$root/web-release")"
 web_answers || fail "gasho-web does not answer on $web_port"
 hub=$(curl -fs "$web_url/.well-known/gasho-hub") || fail "gasho-web does not say where the Gasho server is"

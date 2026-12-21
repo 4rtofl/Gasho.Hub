@@ -339,3 +339,23 @@ test("a run that publishes a tag still to publish writes its version before buil
     assert.equal(fs.readFileSync(file, "utf8"), 'package version\n\nvar Version = "1.64.0"\n');
   }
 });
+
+// gasho-plugin-host in a release (4rtofl/Gasho.Hub#335): the native job builds it with the release's profile from the
+// commit Gasho.Epic's main points Gasho.Daemon at, and native.ts puts it beside gasho-hub and signs (and notarizes) both.
+test("a release builds gasho-plugin-host from Gasho.Epic's gitlink of Gasho.Daemon, beside gasho-hub", () => {
+  const steps = jobSteps("native");
+  const at = (run: string) => steps.findIndex((s) => s.run?.startsWith(run));
+  assert.ok(at("node scripts/plugin-host.ts ref") >= 0, "it reads the commit");
+  const build = steps[at("node scripts/plugin-host.ts build")];
+  assert.equal(build?.run, "node scripts/plugin-host.ts build ${{ matrix.platform }} gasho-daemon dist/plugin-host");
+  assert.ok(at("node scripts/plugin-host.ts build") < at("node scripts/native.ts"), "before gasho-hub is built and signed");
+  const release = fs.readFileSync(path.join(import.meta.dirname, "../.github/workflows/release.yml"), "utf8");
+  const native = release.slice(release.indexOf("\n  native:\n"), release.indexOf("\n  release:\n"));
+  // From Gasho.Epic's main: no pull request's title.
+  assert.ok(!/TITLE:/.test(native));
+  assert.match(native, /repository: 4rtofl\/Gasho\.Daemon\n\s+ref: \$\{\{ steps\.daemon\.outputs\.ref \}\}\n\s+path: gasho-daemon/);
+  assert.ok(!/GASHO_CARGO_PROFILE/.test(native), "with the release's profile");
+  assert.match(native, /run: node scripts\/native\.ts \$\{\{ matrix\.platform \}\}\n\s+env:\n\s+GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
+  // darwin-arm64's, signed, runs the tests' hub part.
+  assert.match(native, /native\/darwin-arm64\/gasho-plugin-host check dist\/plugin-host\/hub-probe\.wasm/);
+});
