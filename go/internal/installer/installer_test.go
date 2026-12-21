@@ -70,6 +70,28 @@ func TestAReleaseIsPutInItsFolderWholeAndOneThereIsKept(t *testing.T) {
 	}
 }
 
+// gasho-plugin-host, beside gasho-hub in a release from 4rtofl/Gasho.Hub#335 on (it runs the plugins' hub parts), is
+// put in the version's folder with it; a release without one (older, or built from a clone) is put in all the same.
+func TestGashoPluginHostIsPutInTheVersionsFolderWithGashoHub(t *testing.T) {
+	tmp := t.TempDir()
+	l := install.LayoutIn(filepath.Join(tmp, "hub"))
+	unpacked := filepath.Join(tmp, "unpacked")
+	release(t, unpacked, "1.0.0")
+	must(t, os.WriteFile(filepath.Join(unpacked, install.PluginHost), []byte("#!/bin/sh\n"), 0o755))
+	dir, err := PlaceRelease(l, "1.0.0", unpacked)
+	must(t, err)
+	if !install.Executable(install.PluginHostIn(dir)) || filepath.Base(install.PluginHostIn(dir)) != "gasho-plugin-host" {
+		t.Errorf("gasho-plugin-host is not in %s", dir)
+	}
+	without := filepath.Join(tmp, "without")
+	release(t, without, "1.0.1")
+	dir, err = PlaceRelease(l, "1.0.1", without)
+	must(t, err)
+	if _, err := os.Stat(install.PluginHostIn(dir)); !os.IsNotExist(err) {
+		t.Errorf("gasho-plugin-host in %s: %v", dir, err)
+	}
+}
+
 func TestWhatIsInstalledAndHowATrialEnds(t *testing.T) {
 	l := install.LayoutIn(filepath.Join(t.TempDir(), "hub"))
 	if got := FoundIn(l, "1.0.0"); got != (Found{}) {
