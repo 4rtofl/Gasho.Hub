@@ -378,26 +378,15 @@ func TestAHubPartRunsInGashoPluginHostWhileWasmPluginsIsOn(t *testing.T) {
 	}
 }
 
-// 7. With wasm-plugins Off, gasho-plugin-host is not started, and is stopped when it is turned Off.
-func TestGashoPluginHostIsNotStartedWhileWasmPluginsIsOff(t *testing.T) {
+// 7. A plugin without a hub part starts no gasho-plugin-host, and a plugin disabled is not given calls (there is no
+// Beta feature to turn them Off any more, 4rtofl/Gasho.Hub#333).
+func TestGashoPluginHostIsNotStartedForAPluginDisabledOrWithoutAHubPart(t *testing.T) {
 	h, host, _ := withHubParts(t)
 	w := h.wasmRegistered(wasmVersion)
 	c, _ := hubRunning(t, h, host, w.browser)
 
-	w.browser.send(map[string]any{"type": "beta.set", "requestId": "off", "id": wasmFeature, "on": false})
+	enable(t, w.browser, "rewind", false)
 	c.ended()
-	for {
-		m := w.browser.next("plugins", "server.result")
-		if m["type"] == "plugins" && hubOf(m, "rewind") == nil {
-			break
-		}
-	}
-	// A plugin turned on while it is Off starts none either; a plugin without a hub part neither, when it is On.
-	enable(t, w.browser, "rewind", false)
-	enable(t, w.browser, "rewind", true)
-	host.notStarted(500 * time.Millisecond)
-	enable(t, w.browser, "rewind", false)
-	w.browser.send(map[string]any{"type": "beta.set", "requestId": "on", "id": wasmFeature, "on": true})
 	enable(t, w.browser, "plain", true)
 	host.notStarted(500 * time.Millisecond)
 	// And the screens are not given the hub part's calls.
@@ -495,8 +484,7 @@ func (h *hubT) hubGPUIPage(cookie string) *peer {
 		h.t.Fatal(err)
 	}
 	p.next("snapshot")
-	p.send(map[string]any{"type": "features", "features": []any{"machine.sessions", "plugin.views"}, "beta": []any{wasmFeature}})
-	p.next("beta")
+	p.send(map[string]any{"type": "features", "features": []any{"machine.sessions", "plugin.views"}})
 	return p
 }
 
@@ -613,12 +601,6 @@ func TestAScreenCallsAHubPartsMethodAndHasItsPagesTree(t *testing.T) {
 		"view": map[string]any{"slot": "page", "id": "main"}})
 	if v := c.next("plugin.view.render"); v["plugin"] != "rewind" || v["machine"] != nil {
 		t.Errorf("a screen of Gasho.GPUI: %v", v)
-	}
-	// A screen that does not know wasm-plugins is given none.
-	old := h.wasmPage(w.cookie, wasmVersion)
-	old.send(map[string]any{"type": "plugin.view.render", "requestId": "o", "plugin": "rewind", "instance": "x", "view": map[string]any{"slot": "page", "id": "main"}})
-	if got := old.next("plugin.view.tree"); got["requestId"] != "o" || got["error"] == nil {
-		t.Errorf("a screen without wasm-plugins: %v", got)
 	}
 }
 
@@ -758,7 +740,7 @@ func TestADaemonPartCallsTheHubPartThroughHubCall(t *testing.T) {
 	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
 	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
 	cookie := strings.Split(headers.Get("Set-Cookie"), ";")[0]
-	browser := h.wasmPage(cookie, wasmVersion, wasmFeature)
+	browser := h.wasmPage(cookie, wasmVersion)
 	daemon, _ := h.dial("/ws/daemon", nil)
 	machine := m["deviceId"].(string)
 	daemon.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": wasmVersion})

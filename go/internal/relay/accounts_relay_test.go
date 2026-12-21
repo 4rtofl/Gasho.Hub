@@ -571,10 +571,10 @@ func TestSwitchingASessionsAccountIsRelayedOnlyToAGashoDaemonThatCanAndOnlyRight
 	}})
 	browser.next("machine")
 
-	// One that does not say it can (older, or the feature is not enabled for it) is not sent it: it would not answer.
+	// One that does not say it can (an older gasho-daemon) is not sent it: it would not answer.
 	switchTo := map[string]any{"type": "session.switchAccount", "requestId": "a", "machine": machine, "sessionId": "s1", "account": "u2"}
 	browser.send(switchTo)
-	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、セッションのアカウントを切り替えられません。gasho-daemon を更新し、Beta 機能「セッションのアカウントの切り替え」を On にしてください。" {
+	if r := result("a"); r["error"] != "この working server の gasho-daemon は古いため、セッションのアカウントを切り替えられません。gasho-daemon を更新してください。" {
 		t.Fatalf("older: %v", r)
 	}
 	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canManageAccounts": true, "canPickAccount": true, "accounts": accounts, "canSwitchAccount": true})

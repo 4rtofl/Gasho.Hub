@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 入力欄から、メッセージを指定した日時にセッションへ送る予約です（4rtofl/Gasho.Epic#849、Beta 機能 `scheduled-messages`）。予約は gasho-daemon が持ち、時刻になると `gasho-daemon session send` と同じ経路で送ります。gasho-hub は、命令の中身を確かめて中継し、gasho-daemon が送る一覧を画面へ配ります。予約の持ち方と送り方、失敗の扱いは gasho-daemon が決めます（4rtofl/Gasho.Daemon の `daemon/src/daemon/scheduled.rs`）。
 
-gasho-hub の実装は `go/internal/relay/scheduled.go`・`check.go`・`client.go`・`daemon.go`、試験は `go/internal/relay/scheduled_test.go` と `go/internal/beta/beta_test.go` です。
+gasho-hub の実装は `go/internal/relay/scheduled.go`・`check.go`・`client.go`・`daemon.go`、試験は `go/internal/relay/scheduled_test.go` です。
 
 ## protocol
 

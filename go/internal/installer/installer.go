@@ -14,10 +14,6 @@
 //   - this version: sets the service's file and the links right
 //   - nothing: switches `current` to it and starts the service
 //
-// With GASHO_HUB_CHANNEL (beta or stable; https://gasho.4rtofl.org/hub/stable/install.sh sets stable), it leaves the
-// release channel for the Gasho server to take in as it starts (channel.SetPending): this version then starts on it,
-// and when it runs already, it is started again to take it in. Without it, the channel is kept as it is.
-//
 // Also here: `service install`, `service use` and `service print`.
 package installer
 
@@ -35,7 +31,6 @@ import (
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
-	"github.com/4rtofl/Gasho.Hub/go/internal/channel"
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
@@ -430,10 +425,6 @@ func Install(args []string, l install.Layout) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	pending, err := ChannelOf(os.Getenv(channel.Env))
-	if err != nil {
-		return 0, err
-	}
 	from := filepath.Dir(install.ThisProgram())
 	found := FoundIn(l, v)
 
@@ -454,12 +445,6 @@ func Install(args []string, l install.Layout) (int, error) {
 	if err := linkAndPath(l, home); err != nil {
 		return 0, err
 	}
-	if pending != "" {
-		if err := channel.SetPending(cfg.DBFile, pending); err != nil {
-			return 0, err
-		}
-		fmt.Printf("gasho-hub starts on the %s channel\n", pending)
-	}
 	text, err := ServiceText(install.Managed(v), l)
 	if err != nil {
 		return 0, err
@@ -478,12 +463,6 @@ func Install(args []string, l install.Layout) (int, error) {
 				return 0, err
 			}
 			fmt.Printf("gasho-hub %s was installed already; restarted it with the service's file written again\n", v)
-		case pending != "":
-			// Started again, to take the channel in.
-			if err := service.RunSteps(service.ActivateCommands(file, uid, true)); err != nil {
-				return 0, err
-			}
-			fmt.Printf("gasho-hub %s was installed already; restarted it on the %s channel\n", v, pending)
 		default:
 			fmt.Printf("gasho-hub %s is installed already\n", v)
 		}
@@ -563,18 +542,6 @@ func Install(args []string, l install.Layout) (int, error) {
 	}
 	service.LingerHint()
 	return code, nil
-}
-
-// ChannelOf is the channel GASHO_HUB_CHANNEL names: "" when it is empty (the channel is kept as it is).
-func ChannelOf(value string) (channel.Channel, error) {
-	if value == "" {
-		return "", nil
-	}
-	c, ok := channel.Parse(value)
-	if !ok {
-		return "", fmt.Errorf("%s is neither beta nor stable: %s", channel.Env, value)
-	}
-	return c, nil
 }
 
 func systemdActive() bool {

@@ -7,7 +7,7 @@ package relay
 // The hub parts of plugins (plugin API 2, hub.wasm, world gasho:plugin/hub-plugin), which gasho-plugin-host runs as a
 // child process of gasho-hub (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335; docs/wasm-plugins.md). The two say
 // HubToPluginHost and PluginHostToHub of Gasho.Daemon's protocol (package pluginhost). One gasho-plugin-host runs while
-// the Beta feature wasm-plugins is On (on the Beta channel) and an enabled plugin has a hub part: it is told the
+// gasho-plugin-host is given and an enabled plugin has a hub part: it is told the
 // working servers with their sessions and worktrees (daemons), then each part to run (plugin.start), and what changes
 // of their settings (scope hub) and shared values. When it ends by itself it is started again, 1 s to 60 s apart; the
 // calls under way fail. When no part is left to run, it is stopped once the calls it took are answered.
@@ -25,7 +25,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/4rtofl/Gasho.Hub/go/internal/beta"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/pluginhost"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
@@ -119,52 +118,14 @@ func newHubHost(src *PluginHost) hubHost {
 
 // ---- whether it runs ----
 
-// hubPartsOn: the hub parts run on the Beta channel while wasm-plugins is On, whatever the versions of the screens and
-// the gasho-daemons (a Gasho server of its own, as senju's).
-func (h *Hub) hubPartsOn() bool {
-	f, ok := h.betaList.Find(wasmFeature)
-	if !ok || h.releaseChannel() != beta.ChannelBeta {
-		return false
-	}
-	if on, chosen := h.betaChoices[wasmFeature]; chosen {
-		return on
-	}
-	return f.Default
-}
-
-// hubViewsOnFor says whether the page c is given the hub parts' views and methods: while they run, to a screen of
-// Gasho.GPUI that takes the views (plugin.views), a page for which wasm-plugins is enabled, or one that knows it and is
-// new enough. No working server is needed: the hub parts run in the Gasho server.
-func (h *Hub) hubViewsOnFor(c *conn) bool {
-	if !h.hubPartsOn() {
-		return false
-	}
-	if c.pluginViews {
-		return true
-	}
-	if c.web == nil {
-		return false
-	}
-	if h.wasmOnFor(c) {
-		return true
-	}
-	for _, f := range h.betaInfo(c).Features {
-		if f.ID != wasmFeature {
-			continue
-		}
-		for _, m := range f.Missing {
-			if m.Part == beta.Web {
-				return false
-			}
-		}
-		return f.On
-	}
-	return false
-}
+// The hub parts have no Beta feature to be On any more (4rtofl/Gasho.Hub#333, docs/compatibility.md): they run whenever
+// gasho-plugin-host is given (Sources.PluginHost) and an enabled plugin has one, whatever the versions of the screens
+// and the gasho-daemons. A screen that knows no views asks for none, and a gasho-daemon that does not take
+// plugin.request's caller is not sent the calls (canTakePluginCaller).
 
 // hubWanted is the plugins whose hub part is to run now.
 func (h *Hub) hubWanted() ([]plugins.Entry, error) {
-	if h.plugins.host.src == nil || !h.hubPartsOn() {
+	if h.plugins.host.src == nil {
 		return nil, nil
 	}
 	var out []plugins.Entry
@@ -186,7 +147,7 @@ func (h *Hub) hubWanted() ([]plugins.Entry, error) {
 // hubPartState is how the hub part of e stands (PluginInfo.hub): nil when none is to run.
 func (h *Hub) hubPartState(e plugins.Entry, enabled bool) *plugins.DaemonState {
 	host := &h.plugins.host
-	if host.src == nil || !enabled || e.Revision == nil || !plugins.HasHubPart(e.Revision.Manifest) || !h.hubPartsOn() {
+	if host.src == nil || !enabled || e.Revision == nil || !plugins.HasHubPart(e.Revision.Manifest) {
 		return nil
 	}
 	if host.startError != "" {
@@ -210,7 +171,7 @@ func (h *Hub) hubRunning(plugin string) bool {
 }
 
 // hubSync starts or stops gasho-plugin-host, and tells it the parts to run, as they stand: after a plugin, its state,
-// settings or shared values changed, and the Beta features.
+// settings or shared values changed.
 func (h *Hub) hubSync() error {
 	host := &h.plugins.host
 	if host.src == nil {
@@ -626,9 +587,6 @@ func (h *Hub) hubMethodCall(c *conn, rid string, entry plugins.Entry, msg map[st
 	name := manifestString(manifest, "name")
 	if !plugins.HasHubPart(manifest) {
 		return reply(name + hubNoPart)
-	}
-	if !h.hubViewsOnFor(c) {
-		return reply(wasmOffFor(c))
 	}
 	method := get(msg, "method")
 	timeoutMs, write, ok := methodSpec(manifest, method)

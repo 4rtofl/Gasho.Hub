@@ -75,7 +75,7 @@ var (
 	agentInstallHints = map[string]string{
 		"codex":       "Codex を入れて、gasho-daemon を更新してください。",
 		"antigravity": "agy を入れて、gasho-daemon を更新してください。",
-		"qwen":        "Qwen Code を入れ、Beta 機能「Qwen Code」を On にして、gasho-daemon を更新してください。",
+		"qwen":        "Qwen Code を入れ、gasho-daemon を更新してください。",
 	}
 )
 
@@ -1013,6 +1013,11 @@ func validateCommand(cmd any) string {
 		}
 		if has("trust") && !isBool(v("trust")) {
 			return "信頼の指定が正しくありません。"
+		}
+		// Whether the agent is given the rules of the tables in replies (4rtofl/Gasho.Daemon#352): sent only to a
+		// gasho-daemon that says canLaunchTables.
+		if has("tables") && !isBool(v("tables")) {
+			return "返答の表の指定が正しくありません。"
 		}
 		if has("agent") && !oneOf(v("agent"), agentKinds) {
 			return "エージェントの指定が正しくありません。"

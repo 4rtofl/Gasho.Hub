@@ -69,7 +69,7 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"heartbeat", true,
 		"memory", h.memory,
 		"usage", h.defaultUsage(),
-		"beta", h.betaInfo(c),
+		"beta", betaInfo,
 		"senju", h.senjuSnapshot(),
 	))
 	h.clients = append(h.clients, c)
@@ -141,11 +141,6 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	} else if changed {
 		info["sidebarItems"] = map[string]any{"order": items.Order, "hidden": items.Hidden}
 	}
-	ch, err := h.storedChannel()
-	if err != nil {
-		return nil, err
-	}
-	info["releaseChannel"] = string(ch)
 	// Always there, so that a screen can tell a Gasho server that keeps them.
 	agentDefaults, err := h.agentDefaults()
 	if err != nil {
@@ -376,10 +371,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "features":
 		list, _ := array(get(msg, "features"))
 		c.sessionDiffs = slices.Contains(list, any("machine.sessions"))
-		c.pluginViews = slices.Contains(list, any("plugin.views"))
 		h.betaSaid(c, msg)
-	case "beta.set":
-		return h.betaSet(c, msg)
 	case "senju.policy.set":
 		if rid, ok := requestID(); ok {
 			return h.senjuSetPolicy(c, rid, msg)
@@ -473,12 +465,6 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			h.broadcast(map[string]any{"type": "event", "event": event})
 		}
 		h.serverResult(c, rid, result)
-	case "server.channel.set":
-		rid, ok := requestID()
-		if !ok {
-			return nil
-		}
-		return h.setReleaseChannel(c, rid, msg)
 	case "defaultAgent.set":
 		rid, ok := requestID()
 		if !ok {
@@ -1190,7 +1176,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return "この Senju は登録されていません。"
 		}
 		if d := h.daemons[machine]; known && d != nil && !d.senjuTold {
-			return "この working server の gasho-daemon は、Senju の画面の許可を扱えません。Beta 機能「Senju」を On にして、gasho-daemon を更新してください。"
+			return "この working server の gasho-daemon は、Senju の画面の許可を扱えません。gasho-daemon を更新してください。"
 		}
 		return ""
 	case "daemon.update":
@@ -1249,17 +1235,15 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 		return old("タブを固定できません。gasho-daemon を更新してください。")
 	case "session.switchAccount":
-		// Said only while the Beta feature session-account-switch is enabled for that gasho-daemon (4rtofl/Gasho.Epic#994).
 		if !known || truthy(mf("canSwitchAccount")) {
 			return ""
 		}
-		return old("セッションのアカウントを切り替えられません。gasho-daemon を更新し、Beta 機能「セッションのアカウントの切り替え」を On にしてください。")
+		return old("セッションのアカウントを切り替えられません。gasho-daemon を更新してください。")
 	case "schedule.create", "schedule.edit", "schedule.cancel":
-		// Said only while the Beta feature scheduled-messages is enabled for that gasho-daemon (4rtofl/Gasho.Epic#849).
 		if !known || truthy(mf("canScheduleMessages")) {
 			return ""
 		}
-		return old("メッセージを予約できません。gasho-daemon を更新し、Beta 機能「メッセージの予約」を On にしてください。")
+		return old("メッセージを予約できません。gasho-daemon を更新してください。")
 	case "session.cancelInput":
 		if !known || truthy(mf("canCancelInput")) {
 			return ""
@@ -1275,7 +1259,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		if !known || truthy(mf("canReadGitHubRefs")) {
 			return ""
 		}
-		return old("GitHub の Issue・PR を読めません。gasho-daemon を更新し、Beta 機能「返答の中の Issue・PR のカード」を On にしてください。")
+		return old("GitHub の Issue・PR を読めません。gasho-daemon を更新してください。")
 	case "session.skills":
 		if !known || truthy(mf("canListSkills")) {
 			return ""
