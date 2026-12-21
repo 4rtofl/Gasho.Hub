@@ -17,11 +17,7 @@ import (
 	"sync"
 
 	"github.com/coder/websocket"
-	"go.laravel.com/db"
 )
-
-// A trial of the ael job (4rtofl/Gasho.Hub#339): an import that .ael/ forbids. Reverted right after.
-var _ db.Migration
 
 // MaxMessage is the largest message, as the TypeScript gasho-hub's ws (maxPayload) and the Rust gasho-hub take: 16 MB.
 // coder/websocket limits the bytes of a message as read, inflated where it was compressed.

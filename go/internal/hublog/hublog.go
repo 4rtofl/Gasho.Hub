@@ -14,12 +14,7 @@ import (
 	"os"
 	"strings"
 	"sync"
-
-	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
-
-// A trial of the ael job (4rtofl/Gasho.Hub#339): an import that .ael/ forbids. Reverted right after.
-var _ store.Kind
 
 var (
 	outMu sync.Mutex
