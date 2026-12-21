@@ -95,25 +95,43 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TITLE: ${{ github.event.pull_request.title }}
-      - uses: actions/checkout@v4
+      # One built for this commit of Gasho.Daemon is kept: built again only when there is none (a push to main keeps
+      # main's gitlink's, which pull requests read).
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-linux-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
         with:
           repository: 4rtofl/Gasho.Daemon
           ref: ${{ steps.daemon.outputs.ref }}
           path: gasho-daemon
       # The Rust of its rust-toolchain.toml.
-      - run: rustup toolchain install
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install
         working-directory: gasho-daemon
       # The static build for Linux links with musl, as gasho-daemon's.
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - uses: Swatinem/rust-cache@v2
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             gasho-daemon -> target
             gasho-daemon/plugin-host/probe -> target
-      - run: node scripts/plugin-host.ts build linux-x64 gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts build linux-x64 gasho-daemon dist/plugin-host
         env:
           GASHO_CARGO_PROFILE: ci
-      - run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-linux-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
       # Unsigned on Linux, it runs the tests' hub part here; darwin-arm64's runs once native.ts signed it (darwin).
       - run: dist/plugin-host/gasho-plugin-host check dist/plugin-host/hub-probe.wasm
       - uses: actions/upload-artifact@v4
@@ -143,23 +161,40 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TITLE: ${{ github.event.pull_request.title }}
-      - uses: actions/checkout@v4
+      # One built for this commit of Gasho.Daemon is kept: built again only when there is none (a push to main keeps
+      # main's gitlink's, which pull requests read).
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-darwin-arm64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
         with:
           repository: 4rtofl/Gasho.Daemon
           ref: ${{ steps.daemon.outputs.ref }}
           path: gasho-daemon
       # The Rust of its rust-toolchain.toml.
-      - run: rustup toolchain install
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install
         working-directory: gasho-daemon
-      - uses: Swatinem/rust-cache@v2
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             gasho-daemon -> target
             gasho-daemon/plugin-host/probe -> target
-      - run: node scripts/plugin-host.ts build darwin-arm64 gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts build darwin-arm64 gasho-daemon dist/plugin-host
         env:
           GASHO_CARGO_PROFILE: ci
-      - run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-darwin-arm64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
       - uses: actions/upload-artifact@v4
         with:
           name: plugin-host-darwin-arm64
