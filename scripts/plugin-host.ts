@@ -8,8 +8,9 @@
 // notarized) with it on darwin (native.ts, sign.ts, with the entitlement allow-jit). It is built from the commit
 // Gasho.Epic's main points its submodule Gasho.Daemon at (the gitlink), as the release of gasho-hub is from Gasho.Hub's.
 // A pull request's CI builds it from the head of Gasho.Daemon's open pull request of the same Epic (the one its title
-// ends with) while there is one, else from the gitlink of the Epic's branch (epic/<number>) when it moved Gasho.Daemon,
-// else from main's: a change of the two repositories in one Epic is tried together.
+// ends with; of a branch of Gasho.Daemon, never of a fork) while there is one, else from the gitlink of the Epic's
+// branch (epic/<number>) when it moved Gasho.Daemon, else from main's: a change of the two repositories in one Epic is
+// tried together.
 //
 //   node scripts/plugin-host.ts ref                                   the commit (TITLE: the pull request's title);
 //                                                                     ref=<commit> into $GITHUB_OUTPUT too
@@ -75,8 +76,11 @@ export async function daemonRef(opts: { get?: Get; title?: string } = {}): Promi
   const main = (await gitlink(get, "main", true))!;
   const parent = parentOf(opts.title ?? "");
   if (parent === undefined) return { ref: main, from: "Gasho.Epic main" };
-  const pulls = JSON.parse(await get(`${API}/repos/${DAEMON_REPO}/pulls?state=open&per_page=100`)) as { number: number; title: string; head: { sha: string } }[];
-  const sub = pulls.find((p) => parentOf(p.title) === parent);
+  type Pull = { number: number; title: string; head: { sha: string; repo?: { full_name?: string } | null } };
+  const pulls = JSON.parse(await get(`${API}/repos/${DAEMON_REPO}/pulls?state=open&per_page=100`)) as Pull[];
+  // Only a branch of Gasho.Daemon itself: anyone can open one from a fork with the same title, and this CI would build
+  // and run its code.
+  const sub = pulls.find((p) => p.head.repo?.full_name === DAEMON_REPO && parentOf(p.title) === parent);
   if (sub) return { ref: sub.head.sha, from: `${DAEMON_REPO}#${sub.number}` };
   const epic = await gitlink(get, `epic/${parent}`, false);
   if (epic && epic !== main) return { ref: epic, from: `Gasho.Epic epic/${parent}` };
