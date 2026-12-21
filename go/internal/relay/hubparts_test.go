@@ -623,7 +623,7 @@ func TestAScreenCallsAHubPartsMethodAndHasItsPagesTree(t *testing.T) {
 }
 
 // 4. The hub part's daemons.call reaches the daemon part on the working server it names, and its answer comes back; a
-// working server not connected fails.
+// working server not connected fails, and one whose gasho-daemon does not take the caller (canTakePluginCaller).
 func TestAHubPartCallsADaemonPartThroughDaemonsCall(t *testing.T) {
 	h, host, registry := withHubParts(t)
 	w := h.wasmRegistered(wasmVersion)
@@ -640,8 +640,22 @@ func TestAHubPartCallsADaemonPartThroughDaemonsCall(t *testing.T) {
 		}
 	}
 
+	// A gasho-daemon that does not say it takes the caller (canTakePluginCaller) would run the call as the app's: it is
+	// not sent one (docs/compatibility.md).
+	c.send(map[string]any{"type": "daemons.call", "requestId": "d0", "plugin": "rewind", "machine": w.machine, "method": "list"})
+	if got := c.next("daemons.result"); got["requestId"] != "d0" || got["error"] != "この working server の gasho-daemon は古いため、hub の part からは呼べません。" {
+		t.Errorf("a gasho-daemon without canTakePluginCaller: %v", got)
+	}
+	w.daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canTakePluginCaller": true})
+	if m := w.browser.next("machine")["machine"].(map[string]any); m["canTakePluginCaller"] != true {
+		t.Errorf("MachineInfo: %v", m)
+	}
+
 	c.send(map[string]any{"type": "daemons.call", "requestId": "d1", "plugin": "rewind", "machine": w.machine, "method": "list", "params": map[string]any{"q": "x"}})
 	r := w.daemon.next("plugin.request")
+	if r["requestId"] == "d0" {
+		t.Errorf("the call refused was sent: %v", r)
+	}
 	if r["plugin"] != "rewind" || r["method"] != "list" || r["caller"] != "hub" || asJSON(r["params"]) != `{"q":"x"}` ||
 		r["timeoutMs"] != float64(5000) || r["requestId"] == "d1" {
 		t.Errorf("plugin.request: %v", r)
