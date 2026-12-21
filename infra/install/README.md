@@ -27,14 +27,14 @@ SPDX-License-Identifier: MPL-2.0
 
 ### Stable チャネル（`/hub/stable/`）
 
-チャネル（Beta・Stable）は 4rtofl/Gasho.Epic#261 で足した（このリポジトリは #119。決まりと gasho-hub 側は [docs/release-channel.md](../../docs/release-channel.md)）。今の `/hub/install.sh`・`/hub/latest.json` は、変えずに Beta として返す。
+チャネル（Beta・Stable）は 4rtofl/Gasho.Epic#261 で足した（このリポジトリは #119）。4rtofl/Gasho.Hub#333 で gasho-hub からチャネルをやめたが、この Worker の `/hub/stable/` は 4rtofl/Gasho.Epic#1017 で消すまで残す（[docs/compatibility.md](../../docs/compatibility.md#配信の-hubstable)）。今の版の install.sh と `gasho-hub install` は、差し込んだ `GASHO_HUB_CHANNEL` を見ない。今の `/hub/install.sh`・`/hub/latest.json` は、変えずに最新を返す。
 
 - Stable の版は、4rtofl/Gasho.Epic の main の `stable.json`（`wrangler.jsonc` の `vars.STABLE`、`https://raw.githubusercontent.com/4rtofl/Gasho.Epic/main/stable.json`）の `hub` を読む。トークンは持たない（Gasho.Epic は公開）。形は `{"epic": "<コミット>", "daemon": "x.y.z", "hub": "x.y.z", "web": "x.y.z"}`
 - 要求のたびに `stable.json` を読み、その版の `hub-v<版>` のリリースのファイルを返す。答えは、ほかと同じくパスをキーに Cache API に置く（200 は 5 分、404 は 1 分）。そのため `stable.json` が書き換わってから `/hub/stable/latest.json` が新しい版を返すまで、raw.githubusercontent.com のキャッシュ（5 分ほど）と合わせて、最長 10 分ほどかかる
 - `stable.json` が無いあいだ（Gasho.Epic#265 が main に入るまで）は、`/hub/stable/*` は 404（1 分キャッシュ）
 - `stable.json` が読めない（404 のほかの失敗・つながらない）、JSON でない、`hub` に `x.y.z` の版が無いときは 502（キャッシュしない）。ログに理由を出す
 - `stable.json` の版のリリースが無いときは 404
-- `/hub/stable/install.sh` で入れた gasho-hub は、チャネルを Stable で始める。install.sh は、gasho-web を `/web/stable/install.sh` から入れる。**一時的な動き**：Gasho.Web#130 の Worker がデプロイされるまでは、そこが 404 なので、install.sh はそう一行出して、Beta の `/web/install.sh` で gasho-web を入れる
+- `/hub/stable/install.sh` は `stable.json` の版（チャネルのあった古い版）を入れるので、その版の install.sh が `GASHO_HUB_CHANNEL` を読む。チャネルの無い版（4rtofl/Gasho.Hub#333 から）の install.sh は読まない
 - `/daemon/stable/…`・`/web/stable/…` は、それぞれのリポジトリの Worker が返す（Gasho.Daemon#161・Gasho.Web#130）
 
 ## デプロイの手順

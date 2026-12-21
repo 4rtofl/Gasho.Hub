@@ -11,24 +11,18 @@ import (
 	"testing"
 )
 
-// The views of plugins of plugin API 2 on Gasho.GPUI's screens (4rtofl/Gasho.Hub#341): a screen that says it takes
-// them (features plugin.views) decides for itself whether to use them, and is not judged by the Beta feature
-// wasm-plugins as a page of gasho-web is.
+// The views of plugins of plugin API 2 on Gasho.GPUI's screens (4rtofl/Gasho.Hub#341): gasho-hub does not tell the
+// screens of Gasho.GPUI from the pages of gasho-web, and carries the views of both alike.
 
-// gpuiViews is what a screen says it takes when it decides for itself whether to use the views of plugins.
-const gpuiViews = "plugin.views"
-
-// gpuiPage is a screen of Gasho.GPUI: it says no version of gasho-web, and the Beta features it knows, wasm-plugins
-// among them.
-func (h *hubT) gpuiPage(cookie string, features ...any) *peer {
+// gpuiPage is a screen of Gasho.GPUI: it says no version of gasho-web.
+func (h *hubT) gpuiPage(cookie string) *peer {
 	h.t.Helper()
 	p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	p.next("snapshot")
-	p.send(map[string]any{"type": "features", "features": append([]any{"machine.sessions"}, features...), "beta": []any{"sidebar-items", wasmFeature}})
-	p.next("beta")
+	p.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}})
 	return p
 }
 
@@ -45,15 +39,14 @@ func refusedView(t *testing.T, w wasmPeers, p *peer, rid, says string) {
 }
 
 // A screen of Gasho.GPUI asks for the tree of a view and has it from the daemon part, sends it an event and has its
-// result, and is told to draw the view again when the daemon part asks it; while gasho-daemon runs the components,
-// whatever the Beta feature says of the screen (conditions 1, 2 and 3 of 4rtofl/Gasho.Hub#341).
+// result, and is told to draw the view again when the daemon part asks it, as a page of gasho-web does (conditions 1, 2
+// and 3 of 4rtofl/Gasho.Hub#341).
 func TestAScreenOfGashoGPUIHasTheTreesEventsAndWordsToDrawAgainOfTheDaemonPart(t *testing.T) {
 	h, registry := withWasmPlugins(t)
 	w := h.wasmRegistered(wasmVersion)
-	gpui := h.gpuiPage(w.cookie, gpuiViews)
-	// Not while gasho-daemon does not run the components: it is told it cannot.
+	gpui := h.gpuiPage(w.cookie)
+	// Not while gasho-daemon does not say it runs the components: it is told it cannot.
 	refusedView(t, w, gpui, "before", "wasm のプラグインを動かせません")
-	w.wasmOn(t)
 	hello, _ := registry.Get("hello")
 	w.wasmStatus(t, hello.Revision.Hash)
 
@@ -121,39 +114,40 @@ func TestAScreenOfGashoGPUIHasTheTreesEventsAndWordsToDrawAgainOfTheDaemonPart(t
 		t.Errorf("offline: %v", got)
 	}
 
-	// Once the person turns wasm-plugins Off, gasho-daemon runs no components: refused as before it ran them.
-	w.browser.send(map[string]any{"type": "beta.set", "requestId": "off", "id": wasmFeature, "on": false})
-	w.browser.next("server.result")
-	refusedView(t, w, gpui, "off", "wasm のプラグインを動かせません")
 }
 
-// A page of gasho-web is refused the views while wasm-plugins is not enabled for it, as it was (condition 4 of
-// 4rtofl/Gasho.Hub#341); so is a screen that says neither the version of gasho-web nor that it takes the views.
-func TestAPageOfGashoWebIsRefusedTheViewsWhileWasmPluginsIsNotEnabledForIt(t *testing.T) {
+// Whether the screen is of Gasho.GPUI or gasho-web, the views of a plugin are
+// refused alike when the plugin is disabled or has no daemon.wasm, the working server is offline, or its gasho-daemon
+// does not run the components, as they were (condition 4 of 4rtofl/Gasho.Hub#341).
+func TestTheScreensOfGashoGPUIAndGashoWebAreRefusedTheViewsAlikeWhenTheirConditionsAreNotMet(t *testing.T) {
 	h, registry := withWasmPlugins(t)
 	w := h.wasmRegistered(wasmVersion)
-	w.wasmOn(t)
+	screens := map[string]*peer{"web": w.browser, "gpui": h.gpuiPage(w.cookie)}
+	refusedAll := func(rid, says string) {
+		t.Helper()
+		for name, p := range screens {
+			refusedView(t, w, p, rid+" "+name, says)
+		}
+	}
+	refusedAll("no wasmApi", "wasm のプラグインを動かせません")
 	hello, _ := registry.Get("hello")
 	w.wasmStatus(t, hello.Revision.Hash)
-	gpui := h.gpuiPage(w.cookie, gpuiViews)
-	openView(t, w, gpui, "g", "i1")
-
-	const off = "この画面では有効になっていません"
-	// Too old a gasho-web, and one that does not know wasm-plugins.
-	refusedView(t, w, h.wasmPage(w.cookie, "1.108.0", wasmFeature), "old", off)
-	refusedView(t, w, h.wasmPage(w.cookie, wasmVersion, "sidebar-items"), "undeclared", off)
-	// A screen that does not say it takes the views (an older Gasho.GPUI).
-	refusedView(t, w, h.gpuiPage(w.cookie), "unnamed", off)
-	// One that said nothing of itself.
-	silent, err := h.dial("/ws/client", http.Header{"Cookie": {w.cookie}})
-	if err != nil {
-		t.Fatal(err)
+	for name, p := range screens {
+		openView(t, w, p, name, "i1")
 	}
-	silent.next("snapshot")
-	refusedView(t, w, silent, "silent", off)
-	// The page that knows it has the views; once the person turns wasm-plugins Off, it is refused them.
-	openView(t, w, w.browser, "web", "i1")
-	w.browser.send(map[string]any{"type": "beta.set", "requestId": "off", "id": wasmFeature, "on": false})
-	w.browser.next("server.result")
-	refusedView(t, w, w.browser, "web off", off)
+	for name, p := range screens {
+		p.send(map[string]any{"type": "plugin.view.render", "requestId": "plain " + name, "plugin": "plain", "machine": w.machine, "instance": "i2",
+			"view": map[string]any{"slot": "answer-selection", "id": "meaning"}})
+		if got := p.next("plugin.view.tree"); got["requestId"] != "plain "+name || !strings.Contains(asJSON(got["error"]), "daemon.wasm") {
+			t.Errorf("plain %s: %v", name, got)
+		}
+		p.send(map[string]any{"type": "plugin.view.render", "requestId": "offline " + name, "plugin": "hello", "machine": "elsewhere", "instance": "i2",
+			"view": map[string]any{"slot": "answer-selection", "id": "meaning"}})
+		if got := p.next("plugin.view.tree"); got["requestId"] != "offline "+name || !strings.Contains(asJSON(got["error"]), "オフライン") {
+			t.Errorf("offline %s: %v", name, got)
+		}
+	}
+	w.browser.send(map[string]any{"type": "plugin.enable", "requestId": "off", "plugin": "hello", "enabled": false})
+	w.browser.next("plugin.result")
+	refusedAll("disabled", "無効")
 }

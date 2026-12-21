@@ -93,8 +93,12 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	case "capabilities":
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
+		// A default model of Claude Code's list is told only once the working server's list has it (launchModelFor).
+		if err := h.sendLaunchDefaultsOnceListed(c); err != nil {
+			return err
+		}
 		h.daemonBetaSaid(c, msg)
-		return h.betaChanged()
+		h.senjuSaid(c, msg)
 	case "repos":
 		if repos, ok := array(get(msg, "repos")); ok {
 			m["repos"] = repos
@@ -233,12 +237,6 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// It may tell only the sessions that changed (sessions.changed); one that does not know it passes it by and tells
 	// the whole list, as before. docs/sessions.md.
 	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed"}})
-	// Always, so that gasho-daemon need not take a channel for granted (one that does not know it passes it by).
-	ch, err := h.storedChannel()
-	if err != nil {
-		return err
-	}
-	h.send(c, releaseChannelMessage(ch))
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
 	if err != nil {
@@ -247,6 +245,11 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	model, err := h.defaultModel()
 	if err != nil {
 		return err
+	}
+	// A model of Claude Code's list waits for the capabilities, which say whether this gasho-daemon takes it: an older
+	// one does not take launch.defaults with it at all.
+	if !isAlias(model) {
+		model = ""
 	}
 	if effort != "" || model != "" {
 		h.send(c, launchDefaults(effort, model))
@@ -261,10 +264,6 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	h.broadcastMachine(device.ID)
 	// What the connection it replaces told: this gasho-daemon may be one that does not tell it.
 	h.forgetMemory(device.ID)
-	// Its version may have changed; what it knows, it says again in its capabilities.
-	if err := h.betaChanged(); err != nil {
-		return err
-	}
 	return h.onPluginDaemonReady(c)
 }
 
@@ -317,13 +316,15 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 		kept := []any{}
 		for _, o := range list {
 			name, ok := str(get(o, "name"))
-			if isModel(get(o, "id")) && ok && jsLen(name) >= 1 && jsLen(name) <= 60 {
+			if isAlias(get(o, "id")) && ok && jsLen(name) >= 1 && jsLen(name) <= 60 {
 				kept = append(kept, map[string]any{"id": get(o, "id"), "name": name})
 			}
 		}
 		models = kept
 	}
 	set(m, "models", models)
+	// The models the default account offers, which the sessions started from now on choose among (4rtofl/Gasho.Epic#1159).
+	set(m, "modelCatalog", catalogOf(get(msg, "modelCatalog")))
 	sub := undefined
 	if s, ok := str(get(msg, "claudeSubscriptionType")); ok && isSubscriptionType(s) {
 		sub = s
@@ -335,7 +336,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canReadGitHubRefs"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canReadGitHubRefs"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -547,8 +548,5 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
 	h.failMedia(id, gone)
 	h.onTerminalDaemonClose(id, gone)
-	if err := h.betaChanged(); err != nil {
-		return err
-	}
 	return h.onPluginDaemonClose(id)
 }

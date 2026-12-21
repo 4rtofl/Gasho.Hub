@@ -69,7 +69,7 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"heartbeat", true,
 		"memory", h.memory,
 		"usage", h.defaultUsage(),
-		"beta", h.betaInfo(c),
+		"beta", betaInfo,
 		"senju", h.senjuSnapshot(),
 	))
 	h.clients = append(h.clients, c)
@@ -141,11 +141,6 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	} else if changed {
 		info["sidebarItems"] = map[string]any{"order": items.Order, "hidden": items.Hidden}
 	}
-	ch, err := h.storedChannel()
-	if err != nil {
-		return nil, err
-	}
-	info["releaseChannel"] = string(ch)
 	// Always there, so that a screen can tell a Gasho server that keeps them.
 	agentDefaults, err := h.agentDefaults()
 	if err != nil {
@@ -202,10 +197,63 @@ func (h *Hub) sendAgentDefaults() error {
 // defaultModel is the model every launch of Claude Code starts with; "" for Claude Code's own ("default" is not kept).
 func (h *Hub) defaultModel() (string, error) {
 	m, _, err := store.GetMeta(h.ctx, defaultModelKey)
-	if err != nil || m == "default" || !slices.Contains(models, m) {
+	if err != nil || m == "default" || !isModelValue(m) {
 		return "", err
 	}
 	return m, nil
+}
+
+// catalogFor is the list of models a launch on a working server chooses among: the account's, when the launch names
+// one that has a list, and the working server's (its default account's) otherwise; undefined when it told none.
+func (h *Hub) catalogFor(machine, account string) any {
+	if account != "" {
+		if c := get(h.account(machine, "claude", account), "modelCatalog"); defined(c) {
+			return c
+		}
+	}
+	return get(h.machines[machine], "modelCatalog")
+}
+
+// launchModelFor is the model a working server is to launch with by default: an alias, or a model of Claude Code's
+// list that the list the launch chooses among has (4rtofl/Gasho.Epic#1159); "" otherwise, as an older gasho-daemon does
+// not take one, and an account without it could not run it.
+func (h *Hub) launchModelFor(machine, account, model string) string {
+	if model == "" || isAlias(model) || catalogHas(h.catalogFor(machine, account), model) {
+		return model
+	}
+	return ""
+}
+
+// sendLaunchDefaultsOnceListed tells a gasho-daemon the defaults again once it said its capabilities, when the default
+// model is a model of Claude Code's list (one it was not told as it connected).
+func (h *Hub) sendLaunchDefaultsOnceListed(c *conn) error {
+	model, err := h.defaultModel()
+	if err != nil || isAlias(model) || model == "" {
+		return err
+	}
+	effort, err := h.defaultEffort()
+	if err != nil {
+		return err
+	}
+	h.send(c, launchDefaults(effort, h.launchModelFor(c.machine, "", model)))
+	return nil
+}
+
+// knowsCatalog is whether a working server's gasho-daemon takes a model of Claude Code's list: it tells such a list,
+// its own or an account's, or says it knows the Beta feature model-catalog.
+func (h *Hub) knowsCatalog(machine string) bool {
+	m := h.machines[machine]
+	if defined(get(m, "modelCatalog")) {
+		return true
+	}
+	list, _ := array(get(get(get(m, "accounts"), "claude"), "accounts"))
+	for _, a := range list {
+		if defined(get(a, "modelCatalog")) {
+			return true
+		}
+	}
+	d := h.daemons[machine]
+	return d != nil && slices.Contains(d.betaFeatures, "model-catalog")
 }
 
 // homeKinds is the kinds of notification the screens show on their home: all until they are changed. Every kind is
@@ -264,9 +312,8 @@ func (h *Hub) sendLaunchDefaults() error {
 	if err != nil {
 		return err
 	}
-	msg := launchDefaults(effort, model)
 	for _, d := range h.daemonList() {
-		h.send(d, msg)
+		h.send(d, launchDefaults(effort, h.launchModelFor(d.machine, "", model)))
 	}
 	return nil
 }
@@ -296,7 +343,7 @@ var commandTypes = []string{
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
-	"account.logout", "account.default.set", "account.api.add", "automation.set", "automation.runs", "automation.create",
+	"account.logout", "account.default.set", "account.api.add", "account.cvp.set", "automation.set", "automation.runs", "automation.create",
 	"automation.edit", "automation.remove", "automation.run", "automation.chat",
 	"screen.grant", "screen.revoke",
 }
@@ -324,10 +371,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "features":
 		list, _ := array(get(msg, "features"))
 		c.sessionDiffs = slices.Contains(list, any("machine.sessions"))
-		c.pluginViews = slices.Contains(list, any("plugin.views"))
 		h.betaSaid(c, msg)
-	case "beta.set":
-		return h.betaSet(c, msg)
 	case "senju.policy.set":
 		if rid, ok := requestID(); ok {
 			return h.senjuSetPolicy(c, rid, msg)
@@ -421,12 +465,6 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			h.broadcast(map[string]any{"type": "event", "event": event})
 		}
 		h.serverResult(c, rid, result)
-	case "server.channel.set":
-		rid, ok := requestID()
-		if !ok {
-			return nil
-		}
-		return h.setReleaseChannel(c, rid, msg)
 	case "defaultAgent.set":
 		rid, ok := requestID()
 		if !ok {
@@ -726,7 +764,7 @@ func commandTimeout(t string) time.Duration {
 		return cloneableTimeout
 	case "worktree.remove":
 		return worktreeRemoveTimeout
-	case "account.login.start", "account.login.cancel", "account.logout", "account.api.add":
+	case "account.login.start", "account.login.cancel", "account.logout", "account.api.add", "account.cvp.set":
 		return accountTimeout
 	case "account.login.code":
 		return loginCodeTimeout
@@ -734,6 +772,26 @@ func commandTimeout(t string) time.Duration {
 		return defaultAccountTimeout
 	}
 	return requestTimeout
+}
+
+// cannotTakeModel is the error for a session asked to launch with, or switch to, a model of Claude Code's list (not an
+// alias, 4rtofl/Gasho.Epic#1159) where it cannot be: on a gasho-daemon that does not take one, or in a session of another
+// agent; "" otherwise.
+func (h *Hub) cannotTakeModel(machine string, cmd map[string]any) string {
+	t := strOr(cmd["type"])
+	model := get(cmd, "model")
+	if t != "session.launch" && t != "session.input" || !defined(model) || isAlias(model) {
+		return ""
+	}
+	if t == "session.input" {
+		if agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent")); agent != "" && agent != "claude" {
+			return "モデルの指定が正しくありません。"
+		}
+	}
+	if !h.knowsCatalog(machine) {
+		return "この working server の gasho-daemon は古いため、Claude Code の一覧のモデルを扱えません。gasho-daemon を更新してください。"
+	}
+	return ""
 }
 
 // relayCommand checks a browser's command and relays it to its working server, which answers with command.result.
@@ -773,6 +831,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 			cmd["effort"] = effort
 		}
 		pro := hasMachine && strOr(get(h.machines[machineID], "claudeSubscriptionType")) == "pro"
+		model = h.launchModelFor(machineID, strOr(cmd["account"]), model)
 		if _, has := cmd["model"]; !has && model != "" && (model != "fable" || !pro) {
 			cmd["model"] = model
 		}
@@ -1107,6 +1166,9 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		if e := h.cannotSetDefault(machine, cmd); e != "" {
 			return e
 		}
+		if e := h.cannotTakeModel(machine, cmd); e != "" {
+			return e
+		}
 	}
 	switch t {
 	case "screen.grant", "screen.revoke":
@@ -1114,7 +1176,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return "この Senju は登録されていません。"
 		}
 		if d := h.daemons[machine]; known && d != nil && !d.senjuTold {
-			return "この working server の gasho-daemon は、Senju の画面の許可を扱えません。Beta 機能「Senju」を On にして、gasho-daemon を更新してください。"
+			return "この working server の gasho-daemon は、Senju の画面の許可を扱えません。gasho-daemon を更新してください。"
 		}
 		return ""
 	case "daemon.update":
@@ -1173,17 +1235,15 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 		return old("タブを固定できません。gasho-daemon を更新してください。")
 	case "session.switchAccount":
-		// Said only while the Beta feature session-account-switch is enabled for that gasho-daemon (4rtofl/Gasho.Epic#994).
 		if !known || truthy(mf("canSwitchAccount")) {
 			return ""
 		}
-		return old("セッションのアカウントを切り替えられません。gasho-daemon を更新し、Beta 機能「セッションのアカウントの切り替え」を On にしてください。")
+		return old("セッションのアカウントを切り替えられません。gasho-daemon を更新してください。")
 	case "schedule.create", "schedule.edit", "schedule.cancel":
-		// Said only while the Beta feature scheduled-messages is enabled for that gasho-daemon (4rtofl/Gasho.Epic#849).
 		if !known || truthy(mf("canScheduleMessages")) {
 			return ""
 		}
-		return old("メッセージを予約できません。gasho-daemon を更新し、Beta 機能「メッセージの予約」を On にしてください。")
+		return old("メッセージを予約できません。gasho-daemon を更新してください。")
 	case "session.cancelInput":
 		if !known || truthy(mf("canCancelInput")) {
 			return ""
@@ -1199,7 +1259,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		if !known || truthy(mf("canReadGitHubRefs")) {
 			return ""
 		}
-		return old("GitHub の Issue・PR を読めません。gasho-daemon を更新し、Beta 機能「返答の中の Issue・PR のカード」を On にしてください。")
+		return old("GitHub の Issue・PR を読めません。gasho-daemon を更新してください。")
 	case "session.skills":
 		if !known || truthy(mf("canListSkills")) {
 			return ""
@@ -1222,6 +1282,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old(addAPITooOld)
+	case "account.cvp.set":
+		if !known || truthy(mf("canSetAccountCvp")) {
+			return ""
+		}
+		return old(cvpTooOld)
 	case "automation.set", "automation.runs":
 		if !known || truthy(mf("canAutomations")) {
 			return ""

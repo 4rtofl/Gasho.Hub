@@ -11,3 +11,16 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 4rtofl"
 SPDX-License-Identifier = "MPL-2.0"
+
+# The AEL specification (.ael/): KCL and the pin file cannot hold a header that reuse reads.
+[[annotations]]
+path = [".ael/**"]
+SPDX-FileCopyrightText = "2026 4rtofl"
+SPDX-License-Identifier = "MPL-2.0"
+
+# The skills of AEL (https://github.com/0xff-ai/ael, skills/ at the tag v0.3.0), placed where `ael setup` puts them and
+# left as they are.
+[[annotations]]
+path = [".claude/skills/ael-*/SKILL.md", ".agents/skills/ael-*/SKILL.md"]
+SPDX-FileCopyrightText = "2026 The AEL authors <https://github.com/0xff-ai/ael>"
+SPDX-License-Identifier = "Apache-2.0"

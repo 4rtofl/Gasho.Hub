@@ -30,9 +30,10 @@ var humanInputs = map[string]bool{
 	"folder.create": true, "repo.clone": true, "repo.register": true, "repo.unregister": true, "file.write": true,
 	"worktree.remove": true, "daemon.update": true, "account.login.start": true, "account.login.code": true,
 	"account.login.cancel": true, "account.logout": true, "account.default.set": true, "account.api.add": true,
-	"automation.set": true, "automation.create": true, "automation.edit": true, "automation.remove": true,
+	"account.cvp.set": true, "automation.set": true, "automation.create": true, "automation.edit": true, "automation.remove": true,
 	"automation.run": true, "automation.chat": true,
-	// The Gasho server's own settings and the screen's arrangement.
+	// The Gasho server's own settings and the screen's arrangement. beta.set and server.channel.set are not taken any
+	// more (docs/compatibility.md), but an older screen's are still a person's.
 	"beta.set": true, "hub.update": true, "server.channel.set": true, "defaultAgent.set": true,
 	"homeNotificationKinds.set": true, "defaultEffort.set": true, "defaultModel.set": true, "agentDefault.set": true,
 	"worktree.name": true, "heading.add": true, "heading.rename": true, "heading.move": true, "heading.remove": true,
