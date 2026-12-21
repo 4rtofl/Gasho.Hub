@@ -107,6 +107,13 @@ var formerBeta = func() []formerFeature {
 			Requires:    map[string]string{"web": "1.91.0", "daemon": "1.91.0"},
 		},
 		{
+			ID:          "ctrl-enter-send",
+			Name:        "Ctrl+Enter で送信する設定",
+			Description: "設定 › 一般 に「Ctrl+Enter で送信する」のスイッチを出します。オンにすると、入力欄で Enter は改行になり、Ctrl+Enter（macOS は ⌘+Enter）で送信します。オフ（初期値）のときは今までどおり、Enter で送信、Shift+Enter で改行です（タッチ端末では Enter で改行）。設定は端末ごとに保存し、Web と GPUI の入力欄に効きます。IME で変換中の Enter は、どちらでも送信しません。",
+			Epic:        "4rtofl/Gasho.Epic#1035",
+			Requires:    map[string]string{"web": "1.99.0"},
+		},
+		{
 			ID:          "chat-attachments",
 			Name:        "プラグインの Chat からの添付",
 			Description: "プラグインの Chat（Just Chat など）の入力欄から、セッションの画面と同じように、ボタン・ドロップ・貼り付けでファイルを添付して送れるようにします。Claude Code のチャットは、そのチャットに添付されたファイルだけを読めます。ほかのファイルは、今までどおり読めません。Antigravity のチャットに添付できるのは画像だけです。前から開いているチャットは、次に休止から戻ったときから使えます。Off のときは、Chat の入力欄では添付できません。",

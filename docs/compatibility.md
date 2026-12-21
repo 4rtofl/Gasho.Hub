@@ -41,7 +41,7 @@ gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（
 ```ts
 interface BetaInfo {
   channel: "beta";          // いつも beta
-  features: BetaFeature[];  // 下の 17 件。いつも同じ
+  features: BetaFeature[];  // 下の 18 件。いつも同じ
   concluded: [];            // いつも空
 }
 
@@ -60,7 +60,7 @@ interface BetaFeature {
 }
 ```
 
-- 中身は、On/Off をやめたときに trial だった 17 の機能（4rtofl/Gasho.Hub の cbe2382 の `go/internal/beta/features.json`）を固めたものです：`sidebar-items`・`unified-accounts`・`prompt-tools`・`qwen-code`・`worktree-remove-background`・`session-tab-pin`・`reactions`・`senju`・`reply-data-table`・`chat-attachments`・`session-account-switch`・`scheduled-messages`・`tab-question-bubble`・`plugin-session-run`・`antigravity-usage`・`tab-shortcuts`・`github-ref-cards`
+- 中身は、On/Off をやめたときに trial だった 18 の機能（4rtofl/Gasho.Hub の cbe2382 の `go/internal/beta/features.json`）を固めたものです：`sidebar-items`・`unified-accounts`・`prompt-tools`・`qwen-code`・`worktree-remove-background`・`session-tab-pin`・`reactions`・`senju`・`reply-data-table`・`ctrl-enter-send`・`chat-attachments`・`session-account-switch`・`scheduled-messages`・`tab-question-bubble`・`plugin-session-run`・`antigravity-usage`・`tab-shortcuts`・`github-ref-cards`
 - 4rtofl/Gasho.Hub#333 のあとに足す機能は、この表に載せません。Canary だけに入れる機能は、アプリがビルドの指定（Gasho.GPUI の `canary` の feature など）で分け、gasho-hub と gasho-daemon は口を足すだけにします
 - どれも、いつも On で有効です。前に利用者が Off にしていた機能も On になります（4rtofl/Gasho.Web#384 で Gasho.Web の trial の機能を On に固めるのと同じ）。gasho-daemon がつながっていない・古いときも、`missing` は空です（gasho-daemon の版も 1 本なので）
 - 中身は変わらないので、gasho-daemon がつながる・外れるときも送り直しません
@@ -74,7 +74,7 @@ interface BetaFeature {
 | 口 | 形 |
 |---|---|
 | gasho-daemon → gasho-hub：`capabilities` の `betaFeatures` | 文字列の配列。その gasho-daemon が知っている Beta 機能の ID |
-| gasho-hub → gasho-daemon：`{ type: "beta", enabled: string[] }` | `betaFeatures` を言った gasho-daemon に、言った ID のうち上の 17 件にあるものを、表の順に返す。中身が前と同じなら送り直さない |
+| gasho-hub → gasho-daemon：`{ type: "beta", enabled: string[] }` | `betaFeatures` を言った gasho-daemon に、言った ID のうち上の 18 件にあるものを、表の順に返す。中身が前と同じなら送り直さない |
 
 - 使う gasho-daemon：4rtofl/Gasho.Daemon#343 より前の版。受けた `enabled` の機能だけを動かすので、全部を有効として返し、Beta の機能を出したままにする。新しい gasho-daemon は `betaFeatures` を言わず、`beta` を受けません
 - Senju：`betaFeatures` に `senju` を言った gasho-daemon にも、`canSenju` を言ったものと同じく Senju を知らせます（[senju.md](senju.md#senju-を受けるか)）

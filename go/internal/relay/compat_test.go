@@ -26,7 +26,7 @@ var mobileBeta = []any{"prompt-tools", "unified-accounts", "session-tab-pin", "s
 // formerTrial are the ids of the Beta features on trial when the list (go/internal/beta/features.json) was taken
 // away, in its order: every one is told.
 var formerTrial = []any{"sidebar-items", "unified-accounts", "prompt-tools", "qwen-code", "worktree-remove-background",
-	"session-tab-pin", "reactions", "senju", "reply-data-table", "chat-attachments", "session-account-switch",
+	"session-tab-pin", "reactions", "senju", "reply-data-table", "ctrl-enter-send", "chat-attachments", "session-account-switch",
 	"scheduled-messages", "tab-question-bubble", "plugin-session-run", "antigravity-usage", "tab-shortcuts",
 	"github-ref-cards"}
 
