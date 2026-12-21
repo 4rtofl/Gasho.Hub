@@ -536,6 +536,17 @@ func TestAScreenCallsAHubPartsMethodAndHasItsPagesTree(t *testing.T) {
 	if got := w.browser.next("plugin.view.tree"); got["requestId"] != "c1" {
 		t.Errorf("the contributions: %v", got)
 	}
+	// A worktree dropped on a grouping of the sidebar: an event of the place, with no instance nor machine.
+	w.browser.send(map[string]any{"type": "plugin.view.event", "requestId": "d1", "plugin": "rewind", "place": "worktree-groupings",
+		"worktree": "/w/app", "event": map[string]any{"action": "drop", "key": "group-1"}})
+	d := c.next("plugin.view.event")
+	if d["place"] != "worktree-groupings" || d["worktree"] != "/w/app" || d["instance"] != nil || asJSON(d["event"]) != `{"action":"drop","key":"group-1"}` {
+		t.Errorf("a drop: %v", d)
+	}
+	c.send(map[string]any{"type": "plugin.view.result", "requestId": d["requestId"]})
+	if got := w.browser.next("plugin.view.result"); got["requestId"] != "d1" || got["error"] != nil {
+		t.Errorf("the drop's result: %v", got)
+	}
 	// The screen closes the page: so is the view in gasho-plugin-host.
 	w.browser.send(map[string]any{"type": "plugin.view.close", "plugin": "rewind", "instance": "page-1"})
 	if got := c.next("plugin.view.close"); got["instance"] != v["instance"] {
