@@ -287,3 +287,117 @@ func TestJSHelpers(t *testing.T) {
 		t.Error("trailing")
 	}
 }
+
+// wasmManifest is a plugin of the plugin API 1.x with its 2.x part (gasho-plugin.json `wasm`, 4rtofl/Gasho.Epic#1174):
+// word-meaning as it moves to wasm.
+const wasmManifest = `{
+	"id": "hello", "name": "Hello", "version": "1.1.0", "api": "1.21",
+	"web": { "js": "web.js", "css": "web.css" },
+	"daemon": { "js": "daemon.js" },
+	"methods": { "meaning": { "kind": "read", "timeoutSeconds": 60 } },
+	"wasm": {
+		"api": "2.0",
+		"daemon": "daemon.wasm",
+		"app": "app.wasm",
+		"permissions": ["process"],
+		"commands": ["claude"],
+		"contributes": {
+			"answerSelection": [{ "id": "meaning", "label": "意味を調べる", "parts": ["app", "daemon"] }]
+		}
+	}
+}`
+
+// A plugin with its 2.x part (4rtofl/Gasho.Hub#334) is taken with it, as it was written, beside its 1.x part; one whose
+// 2.x part is not right is refused, with why.
+func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T) {
+	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "app.wasm", "hub.wasm")
+	m, err := CheckManifest(value(t, wasmManifest), "hello", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, m); got != `{"id":"hello","name":"Hello","version":"1.1.0","api":"1.21","web":{"js":"web.js","css":"web.css"},"daemon":{"js":"daemon.js"},"methods":{"meaning":{"kind":"read","timeoutSeconds":60}},"wasm":{"api":"2.0","daemon":"daemon.wasm","app":"app.wasm","permissions":["process"],"commands":["claude"],"contributes":{"answerSelection":[{"id":"meaning","label":"意味を調べる","parts":["app","daemon"]}]}}}` {
+		t.Errorf("%s", got)
+	}
+	// Its 1.x permissions stay as they were: process is of the 2.x part only.
+	if HasPermission(m, "process") {
+		t.Error("process is not a permission of the 1.x part")
+	}
+	if !WasmHasPermission(m, "process") || WasmHasPermission(m, "terminal") || WasmHasPermission(nil, "process") {
+		t.Error("WasmHasPermission")
+	}
+	// A plugin of the 2.x part alone, with methods for it: no web, daemon or theme of 1.x.
+	only := `{"id":"hello","name":"Hello","version":"1.1.0","api":"1.21","methods":{"meaning":{"kind":"read"}},"wasm":{"api":"2.0","daemon":"daemon.wasm"}}`
+	if _, err := CheckManifest(value(t, only), "hello", all); err != nil {
+		t.Errorf("2.x alone: %v", err)
+	}
+	// 2.0 and the 2.0 of the hub part too.
+	for _, extra := range []string{
+		`{"wasm":{"api":"2.0","hub":"hub.wasm"}}`,
+		`{"wasm":{"api":"2.0","daemon":"daemon.wasm","permissions":["process","process"],"commands":["git","claude","git"]}}`,
+		`{"wasm":{"api":"2.0","daemon":"daemon.wasm","permissions":["process"]}}`,
+		`{"wasm":{"api":"2.0","daemon":"daemon.wasm","permissions":[]}}`,
+	} {
+		if _, err := CheckManifest(with(t, wasmManifest, extra), "hello", all); err != nil {
+			t.Errorf("%s: %v", extra, err)
+		}
+	}
+	once, _ := CheckManifest(with(t, wasmManifest, `{"wasm":{"api":"2.0","daemon":"daemon.wasm","permissions":["process","process"],"commands":["git","claude","git"]}}`), "hello", all)
+	if w, _ := once.Get("wasm"); text(t, w) != `{"api":"2.0","daemon":"daemon.wasm","permissions":["process"],"commands":["git","claude"]}` {
+		t.Errorf("kept once: %s", text(t, w))
+	}
+
+	bad := func(extra string, fs map[string]bool) string {
+		_, err := CheckManifest(with(t, wasmManifest, extra), "hello", fs)
+		if err == nil {
+			return ""
+		}
+		return err.Error()
+	}
+	says := func(said, part string) {
+		t.Helper()
+		if !strings.Contains(said, part) {
+			t.Errorf("%q should say %q", said, part)
+		}
+	}
+	// Its files must be there.
+	says(bad(`{}`, files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "app.wasm")), "daemon.wasm のファイル（daemon.wasm）がありません")
+	says(bad(`{}`, files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm")), "app.wasm のファイル（app.wasm）がありません")
+	says(bad(`{"wasm":{"api":"2.0","hub":"../hub.wasm"}}`, all), "hub.wasm のファイルの指定")
+	says(bad(`{"wasm":{"api":"2.0"}}`, all), "wasm に daemon・hub・app のどれか")
+	says(bad(`{"wasm":"daemon.wasm"}`, all), "wasm が正しくありません")
+	// Up to the plugin API 2.0.
+	says(bad(`{"wasm":{"api":"2.1","daemon":"daemon.wasm"}}`, all), "プラグインの API 2.1 が要りますが、この Gasho は 2.0 までです")
+	says(bad(`{"wasm":{"api":"3.0","daemon":"daemon.wasm"}}`, all), "API 3.0")
+	says(bad(`{"wasm":{"api":"1.21","daemon":"daemon.wasm"}}`, all), "wasm.api は 2.0 の形")
+	says(bad(`{"wasm":{"daemon":"daemon.wasm"}}`, all), "wasm.api は 2.0 の形")
+	// process only, and commands only with it.
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","permissions":["terminal"]}}`, all), "wasm.permissions に使えるのは process だけ")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","permissions":["process","session.input"]}}`, all), "wasm.permissions に使えるのは process だけ")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","commands":["claude"]}}`, all), "commands は、wasm.permissions に process があるときだけ")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","permissions":[],"commands":["claude"]}}`, all), "commands は、wasm.permissions に process があるときだけ")
+	// A command is a name, not a path or a line.
+	for _, c := range []string{`"/usr/bin/claude"`, `"../claude"`, `""`, `"claude --yes"`, `1`} {
+		says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","permissions":["process"],"commands":[`+c+`]}}`, all), "wasm.commands")
+	}
+	// Its contributes: lists of items with ids of their own, drawn by parts it has.
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":[]}}`, all), "wasm.contributes")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":{"id":"x"}}}}`, all), "wasm.contributes.answerSelection")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"label":"x"}]}}}`, all), "wasm.contributes.answerSelection の id")
+	for _, id := range []string{`"Meaning"`, `"a_b"`, `""`, `"` + strings.Repeat("a", 65) + `"`, `1`} {
+		says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":`+id+`}]}}}`, all), "wasm.contributes.answerSelection の id")
+	}
+	if said := bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"1"},{"id":"`+strings.Repeat("a", 64)+`"}]}}}`, all); said != "" {
+		t.Errorf("ids of 1 and 64: %s", said)
+	}
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"a"},{"id":"a"}]}}}`, all), "wasm.contributes.answerSelection の id（a）が重なっています")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"a","parts":["hub"]}]}}}`, all), "hub の part がありません")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"a","parts":["web"]}]}}}`, all), "parts")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"a","parts":[]}]}}}`, all), "parts")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"x":[{"id":"a","label":"`+strings.Repeat("x", 70*1024)+`"}]}}}`, all), "64KB")
+	// The same id in two kinds is fine: a view is found by its kind and id.
+	if said := bad(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","contributes":{"answerSelection":[{"id":"a"}],"sessionPanel":[{"id":"a"}]}}}`, all); said != "" {
+		t.Errorf("two kinds: %s", said)
+	}
+	// process stays out of the 1.x permissions, which a Gasho server that knows no wasm checks.
+	says(bad(`{"permissions":["process"]}`, all), "permissions に使えるのは")
+}

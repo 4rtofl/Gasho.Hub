@@ -341,6 +341,16 @@ func parse(data []byte, daemon bool) (map[string]any, map[string]json.RawMessage
 	if daemon && bytes.Equal(raw["type"], []byte(`"terminal.output"`)) {
 		return map[string]any{"type": "terminal.output"}, raw, true
 	}
+	// The tree of a view (up to 1 MiB) is relayed as it came too, unread (views.go).
+	if daemon && bytes.Equal(raw["type"], []byte(`"plugin.view.tree"`)) {
+		msg := make(map[string]any, len(raw))
+		for k, v := range raw {
+			if k != "tree" {
+				msg[k] = decode(v)
+			}
+		}
+		return msg, raw, true
+	}
 	msg := make(map[string]any, len(raw))
 	for k, v := range raw {
 		msg[k] = decode(v)

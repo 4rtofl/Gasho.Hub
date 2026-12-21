@@ -28,7 +28,6 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
-	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/serve"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
@@ -82,7 +81,7 @@ func (h *hubT) serve(src relay.Sources) {
 	}
 	relayCtx, endConnections := context.WithCancel(context.Background())
 	r := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
-	s := httptest.NewServer(serve.Handler(h.app, r, &files.Files{WebPort: 7740}))
+	s := httptest.NewServer(serve.Handler(h.app, r, serve.PluginFiles(h.ctx, 7740, src.Plugins)))
 	var once sync.Once
 	stop := func() {
 		once.Do(func() {

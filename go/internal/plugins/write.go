@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.laravel.com/db"
@@ -113,30 +114,64 @@ func DisableOtherThemes(ctx context.Context, entries []Entry, id, themeName, dev
 }
 
 // DaemonEntries is the plugins with a daemon part among entries, as gasho-daemons are told to run them
-// (plugin_daemon_entries of the Rust gasho-hub).
-func DaemonEntries(ctx context.Context, entries []Entry) ([]any, error) {
+// (DaemonPluginEntry of the protocol). wasm: the Beta feature wasm-plugins is enabled for the gasho-daemons, which are
+// told then the parts of plugin API 2 too (DaemonPluginWasm: the components, all the permissions, the commands) and the
+// plugin's shared values; and of a plugin of the 2.x part alone. Otherwise each is as for a plugin of 1.x alone.
+func DaemonEntries(ctx context.Context, entries []Entry, wasm bool) ([]any, error) {
 	out := []any{}
 	for _, e := range entries {
-		if e.Revision == nil || !e.Revision.Manifest.Has("daemon") {
+		if e.Revision == nil {
+			continue
+		}
+		m := e.Revision.Manifest
+		component := wasm && WasmFile(m, "daemon") != ""
+		if !m.Has("daemon") && !component {
 			continue
 		}
 		run, err := Enabled(ctx, e.ID)
 		if err != nil {
 			return nil, err
 		}
-		settings, err := Values(ctx, e.ID, e.Revision.Manifest)
+		settings, err := Values(ctx, e.ID, m)
 		if err != nil {
 			return nil, err
 		}
 		entry := map[string]any{"id": e.ID, "hash": e.Revision.Hash, "run": run, "settings": settings}
-		if permissions, ok := e.Revision.Manifest.Get("permissions"); ok {
+		var perms []any
+		if permissions, ok := m.Get("permissions"); ok {
 			if list, ok := permissions.([]any); ok {
+				perms = list
 				for _, p := range list {
 					if p == "session.notification" {
 						entry["sessionStop"] = true
 					}
 				}
 			}
+		}
+		if component {
+			w, _ := m.Get("wasm")
+			api, _ := get(w, "api")
+			told := map[string]any{"api": api, "components": e.Revision.Components}
+			all := slices.Clone(perms)
+			if more, ok := get(w, "permissions"); ok {
+				for _, p := range more.([]any) {
+					if !slices.Contains(all, p) {
+						all = append(all, p)
+					}
+				}
+			}
+			if len(all) > 0 {
+				told["permissions"] = all
+			}
+			if commands, ok := get(w, "commands"); ok {
+				told["commands"] = commands
+			}
+			entry["wasm"] = told
+			shared, err := Shared(ctx, e.ID)
+			if err != nil {
+				return nil, err
+			}
+			entry["shared"] = shared
 		}
 		out = append(out, entry)
 	}

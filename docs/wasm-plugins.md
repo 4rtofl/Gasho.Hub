@@ -1,0 +1,102 @@
+<!--
+SPDX-FileCopyrightText: 2026 4rtofl
+
+SPDX-License-Identifier: MPL-2.0
+-->
+
+# wasm のプラグイン（プラグインの API 2）
+
+プラグインの 2.x の部分（WebAssembly の component、WIT の package `gasho:plugin@2.0.0`）を、gasho-hub が受け付け、配り、画面と gasho-daemon のあいだで view の木と `ui-event` を運ぶ仕組みです（4rtofl/Gasho.Epic#1174・#1175、4rtofl/Gasho.Hub#334）。Beta 機能 `wasm-plugins` で包みます（[beta-features.md](beta-features.md)）。
+
+メッセージの形の正は Gasho.Daemon の `protocol/schema/protocol.ts` で（4rtofl/Gasho.Daemon#344）、gasho-hub の実装（`go/internal/plugins`・`go/internal/files`・`go/internal/relay/views.go`）と試験（`manifest_test.go`・`install_test.go`・`registry_test.go`・`files/plugins_test.go`・`relay/wasm_test.go`）は、それに合わせます。
+
+## gasho-plugin.json の `wasm`
+
+移す間は、1 つのプラグインに 1.x の部分（`web`・`daemon`）と 2.x の部分（`wasm`）を両方入れます。`api` は 1.x のままにし、2.x の部分は `wasm` の欄にまとめます。`wasm` の欄を知らない gasho-hub・gasho-daemon・画面は、それを読まずに今と同じに動きます。
+
+```json
+{
+  "id": "word-meaning",
+  "version": "1.1.0",
+  "api": "1.21",
+  "web": { "js": "web.js", "css": "web.css" },
+  "daemon": { "js": "daemon.js" },
+  "methods": { "meaning": { "kind": "read", "timeoutSeconds": 60 } },
+  "wasm": {
+    "api": "2.0",
+    "daemon": "daemon.wasm",
+    "app": "app.wasm",
+    "permissions": ["process"],
+    "commands": ["claude"],
+    "contributes": {
+      "answerSelection": [{ "id": "meaning", "label": "意味を調べる", "parts": ["app", "daemon"] }]
+    }
+  }
+}
+```
+
+gasho-hub が確かめること（`plugins.CheckManifest`）：
+
+- `wasm.api` は `2.0` の形で、この gasho-hub が受ける 2.0 まで（`plugins.WasmAPI`）。2.1 以上と 3.x は断ります
+- `daemon`・`hub`・`app` のどれか 1 つ以上があり、どれもプラグインのフォルダーの中のファイルを指し、そのファイルがあること
+- `wasm.permissions` は `process` だけ。1.x の権限（`session.input` など）は今までどおり `permissions` に書きます。`process` は `permissions` に書けません（`wasm` を知らない gasho-hub が知らない権限で断らないように）
+- `wasm.commands` は、`wasm.permissions` に `process` があるときだけ。コマンドの名前（英数字と `.`・`_`・`+`・`-`、64 文字まで、32 個まで）で、パスや引数は書けません
+- `wasm.contributes` は、場所ごとの項目の並びのオブジェクト（JSON で 64KB まで）。各項目に `id`（英小文字・数字・`-` の 1〜64 文字）があり、同じ場所の中で重なりません。`parts` があれば、`app`・`daemon`・`hub` から 1 つ以上で、そのプラグインがその part の component を持つこと。ほかの中身は、書いたまま残します
+- `web`・`daemon`・`theme` が無くても、`wasm` があればプラグインです。`methods` は、`daemon` か `wasm.daemon`・`wasm.hub` があるときに書けます
+
+## component を覚えて配る
+
+- gasho-hub はプラグインのフォルダーを読むとき（カタログから入れるとき、`plugin add`、開発中のリンク）に、`wasm` の欄の component のファイルの SHA-256 と大きさを覚えます（`plugins.Revision.Components`）
+- 配る口：`GET /plugins/<id>/components/<sha256>`（`sha256` は 64 桁の小文字の hex）
+  - gasho-daemon は `Authorization: Bearer <machine id>.<token>`（hello と同じ id と token）で取ります。画面（ブラウザー・Gasho.GPUI）は、`/plugins/` のほかのファイルと同じく cookie で取ります
+  - 200：`Content-Type: application/wasm`、`Cache-Control: private, max-age=31536000, immutable`。gzip にはしません（受けた側が SHA-256 をそのまま確かめるため）
+  - 401：認証が無い・違う。404：そのプラグインに、その SHA-256 の component が無い（ほかのプラグインのもの、覚えていないもの）
+  - 前の版の component も、その版の写し（キャッシュ。5 つの版まで）が残るあいだは取れます
+- gasho-daemon の token で取れるのは component だけで、web の部分のファイル（`/plugins/<id>/<hash>/<file>`）は今までどおりブラウザーだけです
+
+## gasho-daemon に伝えること（`plugins`）
+
+`wasm-plugins` が gasho-daemon に有効なとき（その gasho-daemon に送る `beta` の `enabled` に `wasm-plugins` があるとき）だけ、`DaemonPluginEntry` に次を載せます。有効でないときは、今までどおり 1.x の部分（`id`・`hash`・`run`・`settings`・`sessionStop`）だけを伝えます。
+
+- `wasm`（`DaemonPluginWasm`）：`api`、`components`（`part`・`sha256`・`size`）、`permissions`（`permissions` と `wasm.permissions` を合わせた全部）、`commands`
+- `shared`：プラグインが Gasho サーバーに置く JSON の値（`PluginInfo.shared` と同じ）。画面の `plugin.shared` か component の `plugin.shared.set` で変わると、`plugins` を送り直します
+- `daemon.js` の無い、2.x の部分だけのプラグインも入れます
+- 有効か無効かが変わると（On/Off、チャネル、gasho-daemon のつなぎ直し）、`plugins` を送り直します
+- `daemon.js` は、今までどおり `plugin.code.get` で配ります
+
+component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type: "plugin.shared.set", requestId, plugin, key, value }`。画面の `plugin.shared` と同じ上限（キー 100 文字、値 64KB、全部で 256KB）で確かめ、答えは `{ type: "plugin.shared.result", requestId, error? }` です。
+
+## 画面に伝えること
+
+- `PluginInfo.manifest.wasm`：`gasho-plugin.json` の `wasm` の欄（入れたあとの確かめに出す `process` と `commands` もここ）
+- `PluginInfo.components`：component（`part`・`sha256`・`size`）。app の part を動かすアプリ（Gasho.GPUI）が取ります
+- `PluginInfo.daemon[machine].wasm`：その working server で動いているのが component のとき `true`（`plugin.status` の `sha256`）
+- `MachineInfo.wasmApi`：その gasho-daemon が動かす component の API（`plugin.status` の `wasmApi`）
+- カタログの項目（`CatalogPlugin.wasm`）：`api`・`permissions`・`commands`。入れる前の確かめに出します
+
+## view の木と `ui-event`
+
+画面 → gasho-hub → gasho-daemon。gasho-hub は、`wasm-plugins` がその画面で有効で、プラグインが有効で `wasm.daemon` を持ち、working server がつながっていて、その gasho-daemon の `wasmApi` がプラグインの `wasm.api` を受けるときだけ送ります。そうでなければ、答えの `error` で理由を返します。
+
+| type | フィールド（画面から） | gasho-daemon に送るもの | 答え |
+|---|---|---|---|
+| `plugin.view.render` | `requestId`・`plugin`・`machine`・`instance`（100 文字まで）・`view`（64KB まで） | `instance` を gasho-hub の ID にしたもの | `plugin.view.tree` |
+| `plugin.view.contributions` | `requestId`・`plugin`・`machine`・`place`・`sessionId?`・`worktree?`・`app` | `machine` を除いたもの | `plugin.view.tree` |
+| `plugin.view.event` | `requestId`・`plugin`・`machine`・`instance?` か `place?`（＋`sessionId?`・`worktree?`）・`event`（64KB まで） | `instance` を gasho-hub の ID にしたもの | `plugin.view.result` |
+| `plugin.view.close` | `plugin`・`machine`・`instance` | `instance` を gasho-hub の ID にしたもの | なし |
+
+- `instance` は画面が決める view の ID です。gasho-hub は、画面（WebSocket の接続）・working server・プラグイン・`instance` の組ごとに、自分の ID（UUID）を作って gasho-daemon に送ります。2 つの画面が同じ `instance` を使っても、gasho-daemon には別の view です。1 つの画面で開ける view は 200 まで
+- `plugin.view.render` は「無ければ作って描く」です。gasho-daemon がつなぎ直すと、その working server の view を開いている画面に `plugin.view.invalidate` を送り、描き直させます
+- 画面が閉じると、その画面の view をすべて `plugin.view.close` で gasho-daemon に送ります
+- 待つ時間：render と contributions は 15 秒、event は 63 秒（どちらも gasho-daemon が自分で打ち切る時間より長い）。過ぎたら `error` で答えます。gasho-daemon が切れたら、待っている要求は `error` で答えます
+
+gasho-daemon → gasho-hub → 画面：
+
+| type | フィールド（gasho-daemon から） | 画面に送るもの |
+|---|---|---|
+| `plugin.view.tree` | `requestId`・`revision?`・`tree?`・`error?` | 頼んだ画面に、`requestId` を画面のものにして。`tree` は中を読まず、届いた JSON のまま送る。1MiB を超えたら `error` |
+| `plugin.view.result` | `requestId`・`screen?`・`error?` | 頼んだ画面に。`screen` は 256KB まで |
+| `plugin.view.invalidate` | `plugin`・`instance`（gasho-hub の ID） | その view を開いた画面にだけ、`{ plugin, machine, instance }`（画面の `instance`） |
+| `plugin.view.refresh` | `plugin` | すべての画面に、`{ plugin, machine }` |
+
+木と WIT の値の JSON は jco の JS の形（variant は `{ tag, val }`）です。gasho-hub は中を読まないので、形は確かめません（gasho-daemon が、番号が前を指すか・1 つの node が 2 か所に入らないか・10000 node と 1MiB までかを確かめてから送ります）。
