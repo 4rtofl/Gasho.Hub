@@ -96,6 +96,14 @@ func (h *Hub) wasmOnFor(c *conn) bool {
 	return false
 }
 
+// wasmOffFor is why the page c cannot have the views while wasm-plugins is not enabled for it (wasmOnFor).
+func wasmOffFor(c *conn) string {
+	if c.pluginViews {
+		return wasmOld
+	}
+	return wasmOff
+}
+
 // ---- browsers ----
 
 // onViewClientMessage is plugin.view.render, plugin.view.contributions, plugin.view.event and plugin.view.close of a
