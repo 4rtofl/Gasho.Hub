@@ -1,0 +1,130 @@
+{
+  "entities": {
+    "invariant.failed_update_goes_back": {
+      "verifier_symbols": {
+        "go::internal::selfupdate::selfupdate_test::TestAStartCountsOnceOnTrialAndGoesBackAfterThat": {
+          "file": "go/internal/selfupdate/selfupdate_test.go",
+          "signature_hash": "6fb2071a58e945ba728556398a1f330376a44082169807548919497f3d1f86b0",
+          "body_hash": "42c3459459289c7d0aad0ce6aef7aec4448cf4137bb8569f7ce4ef391db970d5"
+        },
+        "go::internal::selfupdate::selfupdate_test::TestAVersionOnTrialThatEndedGoesBackToTheTypeScriptOneWithWhy": {
+          "file": "go/internal/selfupdate/selfupdate_test.go",
+          "signature_hash": "40b398eb9a5360843fb61b2379f1e0e89cfd1974a56f02f00518b3b03afe5d25",
+          "body_hash": "4a42f85cea762d94026f5317460d422a9ec85a4cc38b74d1a125e153d12cb218"
+        }
+      }
+    },
+    "invariant.hub_db_opens_only_where_safe": {
+      "verifier_symbols": {
+        "go::internal::hubdb::hubdb_test::TestADatabaseOnlyANewerGashoHubMayOpenIsRefusedAndLeftAsItWas": {
+          "file": "go/internal/hubdb/hubdb_test.go",
+          "signature_hash": "b77e12a76811a58ee83c0c9b289abec94aa3bc0bfa6f0d514def517721b4f053",
+          "body_hash": "362ec74583399a0a45838bcf7927522652ee8b25d967c568962dc49a0ebba9f6"
+        },
+        "go::internal::hubdb::hubdb_test::TestATableOrColumnGoneOrChangedNeedsMinSchemaRaised": {
+          "file": "go/internal/hubdb/hubdb_test.go",
+          "signature_hash": "ad10d9af2c4bd5d3d8a2fb4f7b98cb012b09a9085b156b2140e63d9a59303680",
+          "body_hash": "4d8cac0addab9b72c3881288478a61cd33b3ab8d7ee84eb46de0ab0f919aaaaf"
+        },
+        "go::internal::hubdb::hubdb_test::TestNoMigrationLeavesUserVersionBelow7OrLowersIt": {
+          "file": "go/internal/hubdb/hubdb_test.go",
+          "signature_hash": "c964b048fef33fbdd8983483ce57a4e628f9f3fef56e938ce90b6abf69ee0793",
+          "body_hash": "94f4ac1938fede3aabb851b6bf6b7b4b21e3718bc61921fe46d403218de6f3c5"
+        }
+      }
+    },
+    "invariant.only_allowed_networks_connect": {
+      "verifier_symbols": {
+        "go::internal::netallow::netallow_test::TestAllowListLanByDefaultTailscaleOnRequestPublicAddressesRefused": {
+          "file": "go/internal/netallow/netallow_test.go",
+          "signature_hash": "eb208ac7e2656852e426962d4410f8c11764fb49b6a0e5e9bd787db16c98466b",
+          "body_hash": "5d8faebbfa74acd82bc68096e30fc24c56b64ebd8f4b76afd67db8464f0a8ba9"
+        },
+        "go::internal::serve::allow_test::TestOnlyTheAllowedNetworksMayConnect": {
+          "file": "go/internal/serve/allow_test.go",
+          "signature_hash": "03560648d9d87cd20e771a8f436ddb0ec01549999d7b5e724e8b6130b8feaca8",
+          "body_hash": "ecd6d53d41a8cbdc613e9087d732ff9a5d265a21fe9011eb1f17ea02f6ba46c0"
+        }
+      }
+    },
+    "invariant.plugin_archive_stays_contained": {
+      "verifier_symbols": {
+        "go::internal::tgz::tgz_test::TestReadReadsFilesAndFoldersAndRefusesLinksOddPathsAndArchivesOverTheLimits": {
+          "file": "go/internal/tgz/tgz_test.go",
+          "signature_hash": "5bf2ba838495b615379ee55a39260ce5cfa4018e28e5cac3ea6b04847669b2c9",
+          "body_hash": "420b6162f3eec20ec252192bc68bbd14b8dbf0917febe929d5a0c619489ef852"
+        }
+      }
+    },
+    "invariant.plugin_files_for_registered_browsers": {
+      "verifier_symbols": {
+        "go::internal::files::plugins_test::TestAPluginsFilesGoToRegisteredBrowsersOnly": {
+          "file": "go/internal/files/plugins_test.go",
+          "signature_hash": "36a7c8a618f9f0f4f9bfd20f50e1dd5887884b9443e054a5d226391105a4c257",
+          "body_hash": "6808a8143c0ee4f8716a6014bb86f215c9449b1f79e4a3adc3ab37319b4bb696"
+        },
+        "go::internal::serve::serve_test::TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs": {
+          "file": "go/internal/serve/serve_test.go",
+          "signature_hash": "d1a1df8195b39ed2f78abec19a78f152db87eadae0a7f492d7245239afa0b7d1",
+          "body_hash": "4178bf41f10c34d467172348a6912395f56de6c940cf0d9b52a6b64aa7622ff3"
+        }
+      }
+    },
+    "invariant.releases_are_checked_before_use": {
+      "verifier_symbols": {
+        "go::internal::release::release_test::TestADownloadIsCheckedAgainstItsSizeAndSHA256": {
+          "file": "go/internal/release/release_test.go",
+          "signature_hash": "92d6038a45cd7d00cc3418b55de5daab6250c28325a1a66106d7f87bc5008161",
+          "body_hash": "78f7b29d0524f3db6616f9f2820d0917eb555b28aa00f6c0de1900d4418d2627"
+        },
+        "go::internal::release::release_test::TestAnUnpackStaysInItsFolder": {
+          "file": "go/internal/release/release_test.go",
+          "signature_hash": "a42bb19c3da3b171f505dc18723d71060cc1a2355fde1dbc1270766312c129be",
+          "body_hash": "279089830a1bf34804511da13900a454fdf948aec7a6536469a461ac2f7b0712"
+        },
+        "go::internal::selfupdate::selfupdate_test::TestCurrentIsNeverSwitchedToAVersionThatIsNotWhole": {
+          "file": "go/internal/selfupdate/selfupdate_test.go",
+          "signature_hash": "7b862ddbd7c6bb40a12564806fc8a99f99985b14d19232ffd8a44168b54383e2",
+          "body_hash": "560f57b56d909447613c780047c4a0bf7f1575ac5acf532c36e75f94e1f8fd71"
+        }
+      }
+    },
+    "invariant.self_mark_is_never_told": {
+      "verifier_symbols": {
+        "go::internal::hubself::hubself_test::TestTheMarkIsRandomAndAskedWithOnly": {
+          "file": "go/internal/hubself/hubself_test.go",
+          "signature_hash": "c423909488bcb924fea97a55275744c3b861c4df6a959bcae1aa5c30c7508919",
+          "body_hash": "dfa4bf008afd1b9330e5f0aebe0e18dabfe774fdb25b477f93749cce8d561742"
+        },
+        "go::internal::serve::allow_test::TestThisGashoServerIsToldItIsItselfOnlyWithItsMark": {
+          "file": "go/internal/serve/allow_test.go",
+          "signature_hash": "ec54b006282bd3b13d6744d378e4fffa9c1896e4232ee630c6cfdb21992926d1",
+          "body_hash": "e1cd0b5d96e6a0b1ac7952d210dcd73ffb0c1ad4a8020b6fb739ac47f0008c5c"
+        }
+      }
+    },
+    "invariant.session_files_never_run_on_the_hub_origin": {
+      "verifier_symbols": {
+        "go::internal::media::media_test::TestDispositionIsInlineOnlyForImagesAndVideosNotToBeDownloaded": {
+          "file": "go/internal/media/media_test.go",
+          "signature_hash": "e0e1a906786debb9928c595678a2e6859f568b08c81b9d8ae2f7457403874e72",
+          "body_hash": "a660eec3e97d16a5ccb867a539c527ac8757f13d5af2e883ec47bd9aad70af47"
+        }
+      }
+    },
+    "invariant.slow_screen_is_cut_not_waited_for": {
+      "verifier_symbols": {
+        "go::internal::relay::slow_test::TestAScreenFarBehindIsCutAndCatchesUpFromItsSnapshot": {
+          "file": "go/internal/relay/slow_test.go",
+          "signature_hash": "046f887654f2666491275525836e726381c424e500e1aca18f25181a25d6fbd2",
+          "body_hash": "07f7586bad65df75919c62f66e121797a00c1433f387b76d3ec626b4312a8c46"
+        },
+        "go::internal::relay::slow_test::TestAScreenReadingALargePageSlowlyIsNotCut": {
+          "file": "go/internal/relay/slow_test.go",
+          "signature_hash": "993c052b0fa6b2052b9493bf28b16ebab8ede46383c3842de5f7142ed48c02a1",
+          "body_hash": "2df2a18e23f8bef0926873e9e9cb27fa71c2cab78d06ee1a00156b9cd13dc48f"
+        }
+      }
+    }
+  }
+}
