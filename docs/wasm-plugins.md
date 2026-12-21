@@ -100,3 +100,31 @@ gasho-daemon → gasho-hub → 画面：
 | `plugin.view.refresh` | `plugin` | すべての画面に、`{ plugin, machine }` |
 
 木と WIT の値の JSON は jco の JS の形（variant は `{ tag, val }`）です。gasho-hub は中を読まないので、形は確かめません（gasho-daemon が、番号が前を指すか・1 つの node が 2 か所に入らないか・10000 node と 1MiB までかを確かめてから送ります）。
+
+## hub の part（gasho-plugin-host）
+
+`wasm.hub` のあるプラグインの hub の part（world `gasho:plugin/hub-plugin`）は、gasho-hub が子のプロセスにした gasho-plugin-host（Gasho.Daemon の `plugin-host/`、4rtofl/Gasho.Daemon#362）で動きます（4rtofl/Gasho.Epic#1176、4rtofl/Gasho.Hub#335）。実装は `go/internal/pluginhost`（プロセス）と `go/internal/relay/hubparts.go`（中継）、試験は `relay/hubparts_test.go` です。メッセージの形の正は Gasho.Daemon の `protocol/schema/protocol.ts` の `HubToPluginHost`・`PluginHostToHub` で、決まりは Gasho.Daemon の `docs/plugin-host.md` にあります。
+
+- 動かすのは、Beta チャネルで `wasm-plugins` が On のあいだ、hub.wasm を持つ有効なプラグインがあるときだけです（画面や gasho-daemon の版には依らない）。Off にする・最後の 1 つを無効にすると、各 part に `plugin.stop` を送り、受けた呼び出しの答えを待って（130 秒まで）socket を閉じます
+- 起動：`gasho-plugin-host --cache-dir <folder>`。socket は fd 3（Unix の socketpair）、stderr の行は gasho-hub の log に出します。gasho-plugin-host は gasho-hub の隣のもの（`GASHO_PLUGIN_HOST` で替えられる）、キャッシュは `GASHO_PLUGIN_HOST_CACHE`（既定 `~/.cache/gasho/hub-plugin-host`）、part のデータは `GASHO_PLUGIN_DATA/<plugin>`（既定 `~/.local/share/gasho/hub-plugin-data/<plugin>`）です
+- `hello` を受けたら、`daemons` を送ってから、part ごとに `plugin.start`（`path` は component のキャッシュのファイル、`settings` は scope `hub` の値、`shared` は共有の値）を送ります。そのあとは、版か component が変われば `plugin.start`、設定が変われば `plugin.settings`、共有の値が変われば鍵ごとに `plugin.shared`（消えたら `value` 無し）です
+- `plugin.status`（毎回、全部）を `PluginInfo.hub`（`state`・`error`）にして画面に配ります。gasho-hub が hub の part を動かしていないプラグインには `hub` がありません
+- 落ちたら（gasho-hub が閉じたのでなく終わったら）、受けた呼び出しと view の要求を `error` で返し、1 秒あけて起動し直します。起動してから 1 分たたずに落ちるたびに間を倍にし、60 秒までです。起動し直して `hello` を受けたら、hub の part の view を開いている画面に `plugin.view.invalidate` を送ります
+- `daemons`：working server（`id`・`name`・`online`・そこで動いている daemon の part の版 `plugins`）、すべての working server のセッション（最後に使った順）、worktree（Gasho.Web の `SessionListContext.worktrees` と同じ集め方：管理された、チャットでないセッションの worktree を最後に使った順に、次に各 working server の登録したリポジトリの worktree）。変わったら、250 ms まとめて送ります
+
+画面 → gasho-hub → gasho-plugin-host：
+
+- `machine` の無い `plugin.request` は hub の part のメソッドです（`caller: "app"`、`timeoutMs` は `methods` の `timeoutSeconds`、`write` の処理は操作の記録に残す）。`sessionId` があれば、そのセッションの working server を `machine` に添えます
+- `machine` の無い `plugin.view.render`・`contributions`・`event`・`close` は hub の part の view です。`sessionId`・`worktree` があれば、それのある working server を `machine` に添えます（同じ path の worktree が 2 台にあれば添えない）
+- hub の part の view を通す画面：web の画面は `wasm-plugins` を知っていて web の版が足りていれば（gasho-daemon が 0 台でもよい）、Gasho.GPUI の画面（`features` に `plugin.views`）はそのまま。そのうえで、その part が running でなければ `error` で答えます
+- gasho-plugin-host の `plugin.view.invalidate` は開いた画面に、`plugin.view.refresh` はすべての画面に、`machine` 無しで送ります
+
+hub の part と daemon の part：
+
+- hub の part の `daemons.call` は、指した working server の gasho-daemon に `plugin.request`（`caller: "hub"`）として送り、答えを `daemons.result` で返します。無い・つながっていない・その daemon の part が動いていない working server は `error` です
+- daemon の part の `hub.call` は、gasho-daemon からの `plugin.hub.call`（`requestId`・`plugin`・`method`・`params?`）を、hub の part への `plugin.request`（`caller: "daemon"` と `machine`）にし、答えを `plugin.hub.result` で返します。gasho-hub は `hub.features` で `plugin.hub` を名乗ります（gasho-daemon は、名乗る gasho-hub にだけ送る）
+- hub の part の `plugin.shared.set` は、画面の `plugin.shared` と同じ上限で確かめて保存し、`plugin.shared.result` で答えます
+
+設定：`wasm.settings` は、hub の part の設定です。形は `settings` と同じで、scope は `hub` だけ、名前はトップの `settings` と重ならないこと（`wasm.hub` の無いプラグインには書けない）。値は `PluginInfo.values` に載り、画面の `plugin.setting` で保存します。hub の part の `hub-host.settings` に渡るのは scope `hub` の値だけです。
+
+リリース：gasho-plugin-host は、gasho-hub の tarball（darwin-arm64・linux-x64）に gasho-hub と並んで入ります（README の「リリース」）。
