@@ -46,12 +46,15 @@ const (
 	noPlugin  = "このプラグインはありません。"
 )
 
-// pendingCall is a call of a web part, waiting for the working server's answer.
+// pendingCall is a call of a web part, waiting for the working server's answer; or of a hub part (daemons.call:
+// host, of the gasho-plugin-host hostGen, whose request id is clientRequestID).
 type pendingCall struct {
 	seq             uint64
 	client          *conn
 	clientRequestID string
 	machine         string
+	host            bool
+	hostGen         uint64
 }
 
 // pluginHub is what the relay keeps for plugins (PluginHub of the Rust gasho-hub).
@@ -74,17 +77,23 @@ type pluginHub struct {
 	viewCalls map[string]*viewCall
 	// wasmTold: gasho-daemons were last told the plugins with wasm-plugins enabled.
 	wasmTold bool
+	// host is gasho-plugin-host, which runs the hub parts (hubparts.go).
+	host hubHost
 }
 
-func newPluginHub() pluginHub {
+func newPluginHub(host *PluginHost) pluginHub {
 	return pluginHub{
 		status: map[string]plugins.DaemonStatus{}, calls: map[string]*pendingCall{}, busy: map[string]bool{},
 		views: map[string]*view{}, viewKeys: map[viewKey]*view{}, viewCalls: map[string]*viewCall{},
+		host: newHubHost(host),
 	}
 }
 
-// inFlight is the calls waiting for a working server's answer, and the plugins being added, updated or removed.
-func (p *pluginHub) inFlight() int { return len(p.calls) + len(p.busy) + len(p.viewCalls) }
+// inFlight is the calls waiting for a working server's or a hub part's answer, and the plugins being added, updated or
+// removed.
+func (p *pluginHub) inFlight() int {
+	return len(p.calls) + len(p.busy) + len(p.viewCalls) + len(p.host.calls)
+}
 
 // ---- what browsers and gasho-daemons are told ----
 
@@ -105,7 +114,7 @@ func (h *Hub) pluginEntry(id any) (plugins.Entry, bool) {
 
 // pluginInfos is the installed plugins, as browsers see them.
 func (h *Hub) pluginInfos() (any, error) {
-	return plugins.Infos(h.ctx, h.pluginEntries(), h.pluginDaemonStates)
+	return plugins.Infos(h.ctx, h.pluginEntries(), h.pluginDaemonStates, h.hubPartState)
 }
 
 // pluginDaemonStates is how the daemon part of e stands on each working server the relay knows.
@@ -157,6 +166,8 @@ func (h *Hub) pluginEvents() any { return h.plugins.retained.Events() }
 // pluginsToClients tells browsers of the plugins when what they see changed (a daemon part's state, a working server
 // connected or gone).
 func (h *Hub) pluginsToClients() error {
+	// What a hub part is told of the working servers holds which daemon parts run on each.
+	h.hubDaemonsChanged()
 	infos, err := h.pluginInfos()
 	if err != nil {
 		return err
@@ -176,6 +187,9 @@ func (h *Hub) pluginsChanged() error {
 		return err
 	}
 	if err := h.closeTerminalsNotAllowed(); err != nil {
+		return err
+	}
+	if err := h.hubSync(); err != nil {
 		return err
 	}
 	if err := h.pluginsToClients(); err != nil {
@@ -217,9 +231,13 @@ func (h *Hub) onPluginDaemonClose(machine string) error {
 	}
 	slices.SortFunc(gone, func(a, b *pendingCall) int { return compareSeq(a.seq, b.seq) })
 	for _, c := range gone {
+		if c.host {
+			h.daemonsAnswer(c, nil, "working server との接続が切れました。")
+			continue
+		}
 		h.send(c.client, responseError(c.clientRequestID, "working server との接続が切れました。"))
 	}
-	h.onViewDaemonClose(machine)
+	h.onViewDaemonClose(machine, "working server との接続が切れました。")
 	return h.pluginsToClients()
 }
 
@@ -241,6 +259,7 @@ func (h *Hub) onPluginClientClose(c *conn) {
 		}
 	}
 	h.onViewClientClose(c)
+	h.onHubClientClose(c)
 }
 
 // responseError is what a browser's plugin.request is answered with when it is refused.
@@ -270,6 +289,8 @@ func (h *Hub) audit(event map[string]any) {
 // gasho-daemon.
 func (h *Hub) onPluginDaemonMessage(machine string, c *conn, msg map[string]any) error {
 	switch strOr(get(msg, "type")) {
+	case "plugin.hub.call":
+		return h.onHubCall(machine, c, msg)
 	case "plugin.shared.set":
 		return h.onSharedSet(c, msg)
 	case "plugin.event":
@@ -308,6 +329,14 @@ func (h *Hub) onPluginDaemonMessage(machine string, c *conn, msg map[string]any)
 			return nil
 		}
 		delete(h.plugins.calls, rid)
+		if call.host {
+			if e, ok := str(get(msg, "error")); ok {
+				h.daemonsAnswer(call, nil, jsSlice(e, 2000))
+			} else {
+				h.daemonsAnswer(call, get(msg, "result"), "")
+			}
+			return nil
+		}
 		if e, ok := str(get(msg, "error")); ok {
 			h.send(call.client, map[string]any{"type": "plugin.response", "requestId": call.clientRequestID, "error": jsSlice(e, 2000)})
 			return nil
@@ -434,6 +463,10 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 	if !enabled {
 		return reply(name + " は無効になっています。")
 	}
+	// Without machine: a method of its hub part, on the Gasho server.
+	if !defined(get(msg, "machine")) {
+		return h.hubMethodCall(c, rid, entry, msg)
+	}
 	if !plugins.HasDaemonPart(manifest) {
 		return reply(name + " には working server で動く部分がありません。")
 	}
@@ -514,6 +547,10 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 func (h *Hub) onPluginCallTimeout(id string) {
 	if c := h.plugins.calls[id]; c != nil {
 		delete(h.plugins.calls, id)
+		if c.host {
+			h.daemonsAnswer(c, nil, "working server から応答がありません。")
+			return
+		}
 		h.send(c.client, responseError(c.clientRequestID, "working server から応答がありません。"))
 	}
 }
@@ -557,13 +594,13 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		var spec any
 		hasSpec := false
 		if isKey {
-			settings, _ := manifest.Get("settings")
-			spec, hasSpec = child(settings, key)
+			spec, hasSpec = plugins.SettingSpec(manifest, key)
 		}
 		if !hasSpec {
 			return "この設定はありません。", nil
 		}
-		if scope, _ := child(spec, "scope"); scope != "server" {
+		// The Gasho server keeps those of the working servers (server) and of the hub part (hub, wasm.settings).
+		if scope := plugins.ScopeOf(spec); scope != "server" && scope != "hub" {
 			return "この設定は、ブラウザーごとの設定です。", nil
 		}
 		value := get(cmd, "value")
@@ -596,6 +633,10 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		// Not in the operations log: a web part writes them as the person drags. gasho-daemons hear of them while they
 		// are told the plugins' components, whose shared interface reads them.
 		if err := h.pluginsToClients(); err != nil {
+			return "", err
+		}
+		// The hub parts hear of them too (plugin.shared).
+		if err := h.hubSync(); err != nil {
 			return "", err
 		}
 		if h.plugins.wasmTold {

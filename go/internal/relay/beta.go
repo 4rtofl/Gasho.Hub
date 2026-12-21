@@ -117,6 +117,10 @@ func (h *Hub) betaChanged() error {
 		}
 	}
 	h.senjuBetaChanged()
+	// The hub parts run while wasm-plugins is On.
+	if err := h.hubSync(); err != nil {
+		return err
+	}
 	// What gasho-daemons are told to run holds the plugins' components while wasm-plugins is enabled for them.
 	return h.wasmChanged()
 }

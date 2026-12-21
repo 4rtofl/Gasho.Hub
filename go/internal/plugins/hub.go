@@ -43,7 +43,7 @@ func values(ctx context.Context, table, id string) (*Object, error) {
 	return out, nil
 }
 
-// Settings is the settings of a plugin that the Gasho server keeps (scope "server"), as saved.
+// Settings is the settings of a plugin that the Gasho server keeps (scope "server" and "hub"), as saved.
 func Settings(ctx context.Context, id string) (*Object, error) {
 	return values(ctx, "plugin_settings", id)
 }
@@ -51,9 +51,20 @@ func Settings(ctx context.Context, id string) (*Object, error) {
 // Shared is the JSON values a plugin's web part keeps for every browser (useSharedState), as saved.
 func Shared(ctx context.Context, id string) (*Object, error) { return values(ctx, "plugin_shared", id) }
 
-// Values is the values of the settings the Gasho server keeps (scope "server") of a plugin with manifest, with the
-// defaults of those not set.
+// Values is the values of the settings the Gasho server keeps (scope "server", and "hub" in wasm.settings) of a plugin
+// with manifest, with the defaults of those not set: PluginInfo.values.
 func Values(ctx context.Context, id string, manifest *Object) (*Object, error) {
+	return kept(ctx, id, manifest, "server", "hub")
+}
+
+// HubValues is the values of the settings of a plugin's hub part (scope "hub", wasm.settings), with the defaults of
+// those not set: hub-host.settings.
+func HubValues(ctx context.Context, id string, manifest *Object) (*Object, error) {
+	return kept(ctx, id, manifest, "hub")
+}
+
+// kept is the values of the settings of scopes of a plugin with manifest, with the defaults of those not set.
+func kept(ctx context.Context, id string, manifest *Object, scopes ...string) (*Object, error) {
 	saved, err := Settings(ctx, id)
 	if err != nil {
 		return nil, err
@@ -61,15 +72,17 @@ func Values(ctx context.Context, id string, manifest *Object) (*Object, error) {
 	out := NewObject()
 	settingsV, _ := manifest.Get("settings")
 	settings, _ := asObject(settingsV)
-	for _, key := range settings.Keys() {
-		spec := settings.values[key]
-		scope, _ := get(spec, "scope")
-		if s, _ := asString(scope); s != "server" {
-			continue
-		}
-		value, present := saved.Get(key)
-		if v, ok := SettingValue(spec, value, present); ok {
-			out.Set(key, v)
+	hub := HubSettings(manifest)
+	for _, list := range []*Object{settings, hub} {
+		for _, key := range list.Keys() {
+			spec := list.values[key]
+			if !slices.Contains(scopes, ScopeOf(spec)) {
+				continue
+			}
+			value, present := saved.Get(key)
+			if v, ok := SettingValue(spec, value, present); ok {
+				out.Set(key, v)
+			}
 		}
 	}
 	return out, nil
@@ -249,6 +262,10 @@ func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) Daemo
 // the working servers (DaemonStateOf for each).
 type DaemonStates func(e Entry, enabled bool) map[string]DaemonState
 
+// HubStates says how the hub part of e stands on the Gasho server (gasho-plugin-host): nil when it does not run there
+// (the Beta feature wasm-plugins is off, the plugin is disabled or has no hub.wasm).
+type HubStates func(e Entry, enabled bool) *DaemonState
+
 // WebURLs is where a browser loads a plugin's web part from.
 type WebURLs struct {
 	JS  string `json:"js,omitempty"`
@@ -270,6 +287,8 @@ type Info struct {
 	Components []Component `json:"components,omitempty"`
 	// Daemon is there for a plugin with a daemon part, of 1.x or 2.x (an empty object with no working server).
 	Daemon map[string]DaemonState `json:"-"`
+	// Hub is how its hub part (plugin API 2) stands in gasho-plugin-host, while the Gasho server runs it.
+	Hub *DaemonState `json:"hub,omitempty"`
 }
 
 // MarshalJSON writes daemon as an object (empty too) for a plugin with a daemon part, and leaves it out for others.
@@ -285,8 +304,9 @@ func (i Info) MarshalJSON() ([]byte, error) {
 	}{plain(i), daemon})
 }
 
-// InfoOf is the plugin e as browsers see it; daemon says how its daemon part stands (nil: no working server).
-func InfoOf(ctx context.Context, e Entry, daemon DaemonStates) (Info, error) {
+// InfoOf is the plugin e as browsers see it; daemon says how its daemon part stands (nil: no working server), hub how
+// its hub part does (nil: none runs).
+func InfoOf(ctx context.Context, e Entry, daemon DaemonStates, hub HubStates) (Info, error) {
 	manifest := NewObject()
 	if e.Revision != nil {
 		manifest = e.Revision.Manifest
@@ -323,6 +343,9 @@ func InfoOf(ctx context.Context, e Entry, daemon DaemonStates) (Info, error) {
 		}
 		info.Components = e.Revision.Components
 	}
+	if hub != nil && e.Revision != nil {
+		info.Hub = hub(e, enabled)
+	}
 	if HasDaemonPart(manifest) {
 		info.Daemon = map[string]DaemonState{}
 		if daemon != nil {
@@ -335,10 +358,10 @@ func InfoOf(ctx context.Context, e Entry, daemon DaemonStates) (Info, error) {
 }
 
 // Infos is the installed plugins as browsers see them, in JSON: snapshot.plugins (and plugin.list).
-func Infos(ctx context.Context, entries []Entry, daemon DaemonStates) (json.RawMessage, error) {
+func Infos(ctx context.Context, entries []Entry, daemon DaemonStates, hub HubStates) (json.RawMessage, error) {
 	out := make([]Info, 0, len(entries))
 	for _, e := range entries {
-		info, err := InfoOf(ctx, e, daemon)
+		info, err := InfoOf(ctx, e, daemon, hub)
 		if err != nil {
 			return nil, err
 		}

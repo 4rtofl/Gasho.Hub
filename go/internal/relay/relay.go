@@ -162,6 +162,9 @@ type Sources struct {
 	// Beta is the list of the Beta features (package beta). Default: beta.Defined, the list this Gasho server is built
 	// with.
 	Beta *beta.List
+	// PluginHost is how gasho-plugin-host is started, which runs the hub parts of plugins (hubparts.go). Default: none
+	// (the hub parts do not run).
+	PluginHost *PluginHost
 	// Notify sends a notification by Web Push (label: the session's; badge: the app icon's; onScreen: the browsers
 	// with a page on screen, sent nothing). It is called in a goroutine of its own. Default: nothing.
 	Notify func(n map[string]any, label string, badge int, onScreen []string)
@@ -312,7 +315,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
-		plugins:     newPluginHub(),
+		plugins:     newPluginHub(src.PluginHost),
 		mediaParts:  map[string]*pendingMedia{},
 		terminals:   map[string]*terminal{},
 		betaChoices: choices,
@@ -342,6 +345,8 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 	if _, err := h.placeHeadings(); err != nil {
 		return nil, err
 	}
+	// The hub parts of the plugins enabled run from the start (gasho-plugin-host, hubparts.go).
+	h.enqueue(h.hubSync)
 	go h.run()
 	// Devices revoked from the command line (another process) are found here, until the event loop ends.
 	go func() {
@@ -487,6 +492,8 @@ func (h *Hub) run() {
 			ending := h.ending
 			h.mu.Unlock()
 			if ending {
+				// gasho-plugin-host ends with the relay.
+				h.closeHub()
 				return
 			}
 			<-h.wake
@@ -550,6 +557,8 @@ func (h *Hub) broadcast(msg any) {
 func (h *Hub) broadcastMachine(id string) {
 	if m := h.machines[id]; m != nil {
 		h.broadcast(map[string]any{"type": "machine", "machine": m})
+		// The hub parts are told the working servers too (daemons).
+		h.hubDaemonsChanged()
 	}
 }
 

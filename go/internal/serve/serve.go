@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -270,7 +271,14 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	// The WebSocket connections end when the server stops (a hijacked connection is not one that Shutdown waits for).
 	relayCtx, stopRelay := context.WithCancel(context.Background())
 	defer stopRelay()
-	hub, err := relay.New(appCtx, f.sources())
+	src := f.sources()
+	// The plugins' hub parts run in gasho-plugin-host, beside gasho-hub in a release (4rtofl/Gasho.Hub#335).
+	host := cfg.PluginHost
+	if host == "" {
+		host = install.PluginHostIn(filepath.Dir(install.ThisProgram()))
+	}
+	src.PluginHost = &relay.PluginHost{Path: host, CacheDir: cfg.PluginHostCacheDir, DataDir: cfg.PluginDataDir}
+	hub, err := relay.New(appCtx, src)
 	if err != nil {
 		return err
 	}
