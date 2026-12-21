@@ -283,6 +283,37 @@ func TestRemovingAWorktreeInTheBackgroundIsAFeatureOfTheScreen(t *testing.T) {
 	}
 }
 
+// Pinning a session's tab (4rtofl/Gasho.Epic#800, 4rtofl/Gasho.Hub#318) is a feature on trial of the screens and
+// gasho-daemon, enabled on the Beta channel only for a page and every gasho-daemon of 1.90.1 or later that know it: the
+// first versions that have it. Those of 1.90.0 are told as too old.
+func TestPinningASessionsTabIsAFeatureOfTheScreensAndGashoDaemonFrom1901(t *testing.T) {
+	const id = "session-tab-pin"
+	f, ok := beta.Defined.Find(id)
+	if !ok || f.Epic != "4rtofl/Gasho.Epic#800" || f.Status != beta.Trial || !f.Default ||
+		!reflect.DeepEqual(f.Requires, map[string]string{beta.Web: "1.90.1", beta.Daemon: "1.90.1"}) {
+		t.Fatalf("%s: %+v (%v)", id, f, ok)
+	}
+	part := func(version string) beta.Part { return beta.Part{Version: version, Features: []string{id}} }
+	daemon := func(version string) []beta.DaemonPart {
+		return []beta.DaemonPart{{Part: part(version), Machine: "m", Name: "m"}}
+	}
+	web := part("1.90.1")
+	if got := beta.Defined.Enabled(beta.Situation{Channel: beta.ChannelBeta, Web: &web, Daemons: daemon("1.90.1")}); !slices.Contains(got, id) {
+		t.Fatalf("on Beta: %v", got)
+	}
+	old := part("1.90.0")
+	s := beta.Situation{Channel: beta.ChannelBeta, Web: &old, Daemons: daemon("1.90.0")}
+	want := []beta.Missing{
+		{Part: "web", Need: "1.90.1", Have: "1.90.0", Reason: beta.TooOld},
+		{Part: "daemon", Need: "1.90.1", Have: "1.90.0", Reason: beta.TooOld, Machine: "m", Name: "m"},
+	}
+	states := beta.Defined.States(s).Features
+	at := slices.IndexFunc(states, func(st beta.State) bool { return st.ID == id })
+	if at < 0 || states[at].Enabled || !reflect.DeepEqual(states[at].Missing, want) {
+		t.Fatalf("1.90.0: %+v", states)
+	}
+}
+
 // The Reactions (4rtofl/Gasho.Epic#823, 4rtofl/Gasho.Hub#248) are a feature on trial of the screens and gasho-daemon:
 // enabled on the Beta channel only for a page and every gasho-daemon of 1.91.0 or later that know it; never on Stable.
 // The relay passes their messages whether it is enabled or not (docs/automations.md).

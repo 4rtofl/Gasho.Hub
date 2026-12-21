@@ -52,7 +52,7 @@
       "epic": "4rtofl/Gasho.Epic#800",
       "status": "trial",
       "default": true,
-      "requires": { "web": "1.90.0", "daemon": "1.90.0" }
+      "requires": { "web": "1.90.1", "daemon": "1.90.1" }
     },
     {
       "id": "reactions",
