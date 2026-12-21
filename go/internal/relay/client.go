@@ -202,10 +202,63 @@ func (h *Hub) sendAgentDefaults() error {
 // defaultModel is the model every launch of Claude Code starts with; "" for Claude Code's own ("default" is not kept).
 func (h *Hub) defaultModel() (string, error) {
 	m, _, err := store.GetMeta(h.ctx, defaultModelKey)
-	if err != nil || m == "default" || !slices.Contains(models, m) {
+	if err != nil || m == "default" || !isModelValue(m) {
 		return "", err
 	}
 	return m, nil
+}
+
+// catalogFor is the list of models a launch on a working server chooses among: the account's, when the launch names
+// one that has a list, and the working server's (its default account's) otherwise; undefined when it told none.
+func (h *Hub) catalogFor(machine, account string) any {
+	if account != "" {
+		if c := get(h.account(machine, "claude", account), "modelCatalog"); defined(c) {
+			return c
+		}
+	}
+	return get(h.machines[machine], "modelCatalog")
+}
+
+// launchModelFor is the model a working server is to launch with by default: an alias, or a model of Claude Code's
+// list that the list the launch chooses among has (4rtofl/Gasho.Epic#1159); "" otherwise, as an older gasho-daemon does
+// not take one, and an account without it could not run it.
+func (h *Hub) launchModelFor(machine, account, model string) string {
+	if model == "" || isAlias(model) || catalogHas(h.catalogFor(machine, account), model) {
+		return model
+	}
+	return ""
+}
+
+// sendLaunchDefaultsOnceListed tells a gasho-daemon the defaults again once it said its capabilities, when the default
+// model is a model of Claude Code's list (one it was not told as it connected).
+func (h *Hub) sendLaunchDefaultsOnceListed(c *conn) error {
+	model, err := h.defaultModel()
+	if err != nil || isAlias(model) || model == "" {
+		return err
+	}
+	effort, err := h.defaultEffort()
+	if err != nil {
+		return err
+	}
+	h.send(c, launchDefaults(effort, h.launchModelFor(c.machine, "", model)))
+	return nil
+}
+
+// knowsCatalog is whether a working server's gasho-daemon takes a model of Claude Code's list: it tells such a list,
+// its own or an account's, or says it knows the Beta feature model-catalog.
+func (h *Hub) knowsCatalog(machine string) bool {
+	m := h.machines[machine]
+	if defined(get(m, "modelCatalog")) {
+		return true
+	}
+	list, _ := array(get(get(get(m, "accounts"), "claude"), "accounts"))
+	for _, a := range list {
+		if defined(get(a, "modelCatalog")) {
+			return true
+		}
+	}
+	d := h.daemons[machine]
+	return d != nil && slices.Contains(d.betaFeatures, "model-catalog")
 }
 
 // homeKinds is the kinds of notification the screens show on their home: all until they are changed. Every kind is
@@ -264,9 +317,8 @@ func (h *Hub) sendLaunchDefaults() error {
 	if err != nil {
 		return err
 	}
-	msg := launchDefaults(effort, model)
 	for _, d := range h.daemonList() {
-		h.send(d, msg)
+		h.send(d, launchDefaults(effort, h.launchModelFor(d.machine, "", model)))
 	}
 	return nil
 }
@@ -735,6 +787,26 @@ func commandTimeout(t string) time.Duration {
 	return requestTimeout
 }
 
+// cannotTakeModel is the error for a session asked to launch with, or switch to, a model of Claude Code's list (not an
+// alias, 4rtofl/Gasho.Epic#1159) where it cannot be: on a gasho-daemon that does not take one, or in a session of another
+// agent; "" otherwise.
+func (h *Hub) cannotTakeModel(machine string, cmd map[string]any) string {
+	t := strOr(cmd["type"])
+	model := get(cmd, "model")
+	if t != "session.launch" && t != "session.input" || !defined(model) || isAlias(model) {
+		return ""
+	}
+	if t == "session.input" {
+		if agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent")); agent != "" && agent != "claude" {
+			return "モデルの指定が正しくありません。"
+		}
+	}
+	if !h.knowsCatalog(machine) {
+		return "この working server の gasho-daemon は古いため、Claude Code の一覧のモデルを扱えません。gasho-daemon を更新してください。"
+	}
+	return ""
+}
+
 // relayCommand checks a browser's command and relays it to its working server, which answers with command.result.
 func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string]any) error {
 	reply := func(result any) {
@@ -772,6 +844,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 			cmd["effort"] = effort
 		}
 		pro := hasMachine && strOr(get(h.machines[machineID], "claudeSubscriptionType")) == "pro"
+		model = h.launchModelFor(machineID, strOr(cmd["account"]), model)
 		if _, has := cmd["model"]; !has && model != "" && (model != "fable" || !pro) {
 			cmd["model"] = model
 		}
@@ -1104,6 +1177,9 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return e
 		}
 		if e := h.cannotSetDefault(machine, cmd); e != "" {
+			return e
+		}
+		if e := h.cannotTakeModel(machine, cmd); e != "" {
 			return e
 		}
 	}

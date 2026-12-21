@@ -437,7 +437,8 @@ func machineAccountsOf(v any) any {
 	return kept
 }
 
-// agentAccountsOf is one agent's accounts (AgentAccounts): those that are not as expected are left out.
+// agentAccountsOf is one agent's accounts (AgentAccounts): those that are not as expected are left out. An account of
+// Claude Code's, not an API connection, keeps the models Claude Code offers it (modelCatalog, 4rtofl/Gasho.Epic#1159).
 func agentAccountsOf(kind string, v any) any {
 	list, ok := array(get(v, "accounts"))
 	if !isObject(v) || !ok {
@@ -471,6 +472,9 @@ func agentAccountsOf(kind string, v any) any {
 			// and Antigravity's accounts have none.
 			if kind == "claude" && isTrue(get(a, "cvp")) {
 				account["cvp"] = true
+			}
+			if catalog := catalogOf(get(a, "modelCatalog")); kind == "claude" && defined(catalog) {
+				account["modelCatalog"] = catalog
 			}
 		}
 		seen[id] = true
