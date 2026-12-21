@@ -64,6 +64,8 @@ const (
 	hubNoPart  = "には、Gasho サーバーで動く部分（hub の part）がありません。"
 	hubDown    = "Gasho サーバーの gasho-plugin-host が止まりました。起動し直しています。"
 	hubStopped = "の hub の part は、Gasho サーバーで動いていません。"
+	// hubCallerOld: the working server's gasho-daemon does not say canTakePluginCaller.
+	hubCallerOld = "この working server の gasho-daemon は古いため、hub の part からは呼べません。"
 )
 
 // hubHost is what the relay keeps of gasho-plugin-host.
@@ -777,6 +779,10 @@ func (h *Hub) onDaemonsCall(gen uint64, msg map[string]any) error {
 	daemon := h.daemons[machine]
 	if daemon == nil {
 		return reply("この working server はオフラインです。")
+	}
+	// One that does not take plugin.request's caller would run the call as the app's (docs/compatibility.md).
+	if !isTrue(get(h.machines[machine], "canTakePluginCaller")) {
+		return reply(hubCallerOld)
 	}
 	enabled, err := plugins.Enabled(h.ctx, entry.ID)
 	if err != nil {

@@ -122,7 +122,7 @@ gasho-daemon → gasho-hub → 画面：
 
 hub の part と daemon の part：
 
-- hub の part の `daemons.call` は、指した working server の gasho-daemon に `plugin.request`（`caller: "hub"`）として送り、答えを `daemons.result` で返します。無い・つながっていない・その daemon の part が動いていない working server は `error` です
+- hub の part の `daemons.call` は、指した working server の gasho-daemon に `plugin.request`（`caller: "hub"`）として送り、答えを `daemons.result` で返します。無い・つながっていない・その daemon の part が動いていない working server は `error` です。`capabilities` で `canTakePluginCaller`（`plugin.request` の `caller` を受け、part の call-context に渡す。gasho-hub は `MachineInfo` にも写す）を言わない gasho-daemon には送らず、「この working server の gasho-daemon は古いため、hub の part からは呼べません。」で返します。caller を知らない gasho-daemon は、呼び出しを app からのものとして動かしてしまうためです（版の数では決めない。[compatibility.md](compatibility.md)）
 - daemon の part の `hub.call` は、gasho-daemon からの `plugin.hub.call`（`requestId`・`plugin`・`method`・`params?`）を、hub の part への `plugin.request`（`caller: "daemon"` と `machine`）にし、答えを `plugin.hub.result` で返します。gasho-hub は `hub.features` で `plugin.hub` を名乗ります（gasho-daemon は、名乗る gasho-hub にだけ送る）
 - hub の part の `plugin.shared.set` は、画面の `plugin.shared` と同じ上限で確かめて保存し、`plugin.shared.result` で答えます
 

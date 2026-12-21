@@ -647,8 +647,8 @@ func TestAHubPartCallsADaemonPartThroughDaemonsCall(t *testing.T) {
 		t.Errorf("a gasho-daemon without canTakePluginCaller: %v", got)
 	}
 	w.daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canTakePluginCaller": true})
-	if m := w.browser.next("machine")["machine"].(map[string]any); m["canTakePluginCaller"] != true {
-		t.Errorf("MachineInfo: %v", m)
+	// MachineInfo says it too (after what the screen was told of plugin.status).
+	for w.browser.next("machine")["machine"].(map[string]any)["canTakePluginCaller"] != true {
 	}
 
 	c.send(map[string]any{"type": "daemons.call", "requestId": "d1", "plugin": "rewind", "machine": w.machine, "method": "list", "params": map[string]any{"q": "x"}})
