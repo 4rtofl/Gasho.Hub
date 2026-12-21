@@ -67,11 +67,20 @@ jobs:
           git fetch --no-tags origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
           git merge-base --is-ancestor "origin/$BASE" HEAD
           ael check --allow-spec-edit --incremental --base "origin/$BASE" --strict </dev/null
+      # Where the base has no spec yet (the pull request that brings .ael/ in), everything in it counts as added, and
+      # each ignore pattern of kcl.mod as a breaking change: the diff is then only shown, and the people who review the
+      # Epic's pull request read the first spec as a whole.
       - name: Diff the spec against the base (pull request)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:
           BASE: ${{ github.base_ref }}
-        run: ael diff --base "origin/$BASE" --fail-on-breaking HEAD </dev/null
+        run: |
+          if git cat-file -e "origin/$BASE:.ael/kcl.mod" 2>/dev/null; then
+            ael diff --base "origin/$BASE" --fail-on-breaking HEAD </dev/null
+          else
+            echo "::notice::origin/$BASE has no .ael/ yet: the diff is shown, not used as a gate"
+            ael diff --base "origin/$BASE" HEAD </dev/null
+          fi
       - name: Check the spec (main)
         if: github.event_name == 'push'
         run: ael check --strict </dev/null

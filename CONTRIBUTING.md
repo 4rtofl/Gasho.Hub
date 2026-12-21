@@ -75,7 +75,7 @@ node --test scripts/*.test.ts scripts/*/*.test.ts
 `.github/workflows/ael.yml` の `ael` の job です。main のルールセットの必須のチェックには入れていません（2 週の様子見のあと、別の Issue で決めます）。
 
 - 0xff-ai/ael のリリースから `ael-x86_64-unknown-linux-gnu.tar.gz` を落とし、同じリリースの `SHA256SUMS` と合うときだけ使います。合わない、または `SHA256SUMS` にその行が無いと、job は落ちます。版は、workflow の `AEL_VERSION` の 1 か所にあります。上げるときは、そこだけを変えます
-- PR では、`ael check --allow-spec-edit --incremental --base origin/<base> --strict` と `ael diff --base origin/<base> --fail-on-breaking HEAD` を流します。`--allow-spec-edit` は、`.ael/` の変更をコードと合わせて確かめるためで、変更を受け入れることではありません。受け入れるかは、Epic の PR の人のレビューで決めます
+- PR では、`ael check --allow-spec-edit --incremental --base origin/<base> --strict` と `ael diff --base origin/<base> --fail-on-breaking HEAD` を流します。`--allow-spec-edit` は、`.ael/` の変更をコードと合わせて確かめるためで、変更を受け入れることではありません。受け入れるかは、Epic の PR の人のレビューで決めます。base にまだ `.ael/` が無い PR（`.ael/` を初めて入れる PR）では、すべてが「足した」に、kcl.mod の `ignore` の各パターンが breaking に数えられるので、`ael diff` は表示だけにし、`--fail-on-breaking` を付けません
 - main への push では、`ael check --strict` を流します
 - 落ちたら、`gh run view <run> --log-failed` で読んで直します
 
@@ -84,8 +84,10 @@ node --test scripts/*.test.ts scripts/*/*.test.ts
 `.ael/ael.pins` のハッシュは `ael pin` でしか作れず、`ael` は CI でしか動かさないので、`ael` の job の最後で `ael pin` を流し、作り直した `.ael/ael.pins` を Artifact `ael-pins` に上げます。check が落ちても上げます。
 
 ```sh
-gh run download <run> -R 4rtofl/Gasho.Hub -n ael-pins -D .ael   # .ael/ael.pins を、job が作ったもので置き換える
-git diff -- .ael/ael.pins                                       # 結び先が意図どおりかを読む
+tmp=$(mktemp -d)
+gh run download <run> -R 4rtofl/Gasho.Hub -n ael-pins -D "$tmp"   # 置く先にファイルがあると落ちるので、一時フォルダーに落とす
+cp "$tmp/ael.pins" .ael/ael.pins                                 # job が作ったもので置き換える
+git diff -- .ael/ael.pins                                        # 結び先が意図どおりかを読む
 ```
 
 - `verified_by` や `code` を足した・変えたときと、結んだ試験を直したとき（`drift/verifier-modified`・`pin/needs-update`）に受け取ります
