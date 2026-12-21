@@ -6,21 +6,24 @@
 //
 //   - manifest.json has the version in the source, "gashoWeb": true (the screen is gasho-web's: Gasho.Hub#29), and a
 //     SHA-256 and size that match each tarball; with GASHO_NATIVE_REQUIRED=1, a tarball for each of RELEASE_TARGETS
-//   - each tarball has gasho-hub at its top, and nothing else
+//   - each tarball has gasho-hub and gasho-plugin-host at its top, and nothing else (gasho-hub alone for one built by
+//     hand without gasho-plugin-host; never with GASHO_NATIVE_REQUIRED=1)
 //   - install.sh has the version and the SHA-256 of each tarball of manifest.json, and is scripts/install.sh with them
 //   - the tarball of this machine, unpacked, runs: `gasho-hub version` says the version
 //   - on macOS, gasho-hub's designated requirement (`codesign -d -r-`) and flags are said; with GASHO_SIGNING_REQUIRED,
 //     its signature must be as sign.ts signs it: trial (CI's: the identifier, a certificate and the hardened runtime)
 //     or developer-id (the release's, with APPLE_TEAM_ID: Developer ID of that team, the identifier, the hardened
-//     runtime and Apple's timestamp, the same in every version)
+//     runtime and Apple's timestamp, the same in every version); gasho-plugin-host's too, with its identifier and the
+//     entitlement allow-jit
 //
 //   node scripts/check-release.ts [dir]      dir: dist/release by default
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { RELEASE_TARGETS } from "./native.ts";
-import { designated, details, IDENTIFIER, signedProblems } from "./sign.ts";
+import { designated, details, entitlementProblems, entitlementsOf, IDENTIFIER, SIGNED, signedProblems } from "./sign.ts";
+import { BINARY, RELEASE_TARGETS } from "./native.ts";
+import { PLUGIN_HOST } from "./plugin-host.ts";
 import { CONTENTS, hubVersion, INSTALL_SH, INSTALL_TEMPLATE, installScript, MANIFEST, OUT, readInstallScript, readManifest, sha256, tarballName } from "./pack.ts";
 
 function check(dir: string): void {
@@ -50,7 +53,9 @@ function check(dir: string): void {
     if (size !== p.size) problems.push(`${platform}: ${p.file} is ${size} bytes, ${MANIFEST} says ${p.size}`);
     if (hash !== p.sha256) problems.push(`${platform}: ${p.file} has sha256 ${hash}, ${MANIFEST} says ${p.sha256}`);
     const tops = [...new Set(execFileSync("tar", ["-tzf", file], { encoding: "utf8" }).split("\n").filter(Boolean).map((e) => e.replace(/^\.\//, "").split("/")[0]))].sort();
-    if (tops.join(" ") !== [...CONTENTS].sort().join(" ")) problems.push(`${platform}: ${p.file} has ${tops.join(", ")} at its top, not ${CONTENTS.join(", ")}`);
+    // gasho-hub, and gasho-plugin-host beside it: both in a release (GASHO_NATIVE_REQUIRED=1).
+    const want = process.env.GASHO_NATIVE_REQUIRED === "1" || tops.includes(PLUGIN_HOST) ? CONTENTS : [BINARY];
+    if (tops.join(" ") !== [...want].sort().join(" ")) problems.push(`${platform}: ${p.file} has ${tops.join(", ")} at its top, not ${want.join(", ")}`);
     console.log(`${platform}: ${p.file} ${size} bytes, sha256 ${hash}`);
   }
 
@@ -77,6 +82,7 @@ function check(dir: string): void {
       execFileSync("tar", ["-xzf", path.join(dir, mine.file), "-C", into]);
       const said = execFileSync(path.join(into, "gasho-hub"), ["version"], { encoding: "utf8" }).trim();
       console.log(`${here}: gasho-hub version: ${said}`);
+      if (fs.existsSync(path.join(into, PLUGIN_HOST))) console.log(`${here}: ${PLUGIN_HOST} --version: ${execFileSync(path.join(into, PLUGIN_HOST), ["--version"], { encoding: "utf8" }).trim()}`);
       if (said !== want) problems.push(`${here}: gasho-hub version says ${said}, not ${want}`);
       if (process.platform === "darwin") {
         const program = path.join(into, "gasho-hub");
@@ -84,6 +90,12 @@ function check(dir: string): void {
         console.log(`${here}: gasho-hub ${details(program).split("\n").filter((l) => /^(CodeDirectory|Authority|Timestamp|TeamIdentifier)/.test(l)).join("; ")}`);
         if (required === "trial" || required === "developer-id") {
           for (const p of signedProblems(program, IDENTIFIER, required, { team: process.env.APPLE_TEAM_ID?.trim() })) problems.push(`${here}: gasho-hub is not signed as ${required}: ${p}`);
+          // gasho-plugin-host too, with the entitlement allow-jit (4rtofl/Gasho.Hub#335).
+          const host = path.join(into, PLUGIN_HOST);
+          if (fs.existsSync(host)) {
+            for (const p of signedProblems(host, SIGNED[PLUGIN_HOST], required, { team: process.env.APPLE_TEAM_ID?.trim() })) problems.push(`${here}: ${PLUGIN_HOST} is not signed as ${required}: ${p}`);
+            for (const p of entitlementProblems(entitlementsOf(host))) problems.push(`${here}: ${PLUGIN_HOST}: ${p}`);
+          }
         }
       }
     } finally {

@@ -10,7 +10,8 @@
 # is merged and moves the gitlink. It runs only when started (workflow_dispatch): by hand, or by the Cloudflare Worker
 # that starts the releases of Gasho every 15 minutes.
 #
-# A release has gasho-hub-darwin-arm64.tar.gz and gasho-hub-linux-x64.tar.gz (each with gasho-hub alone: the screen is
+# A release has gasho-hub-darwin-arm64.tar.gz and gasho-hub-linux-x64.tar.gz (each with gasho-hub and gasho-plugin-host,
+# which runs the hub parts of plugins and is built from Gasho.Daemon at Gasho.Epic's gitlink of it: the screen is
 # gasho-web's, 4rtofl/Gasho.Web, released apart), manifest.json ("gashoWeb": true), and install.sh with the version and
 # the SHA-256 of each tarball written into it (scripts/pack.ts), and the provenance of each tarball (artifact attestations:
 # gh attestation verify <tarball> -R 4rtofl/Gasho.Hub). gasho.4rtofl.org/hub/ (infra/install) serves them. While the
@@ -114,9 +115,36 @@ jobs:
           ' "${PENDING#hub-v}"
         env:
           PENDING: ${{ needs.plan.outputs.pending }}
+      # gasho-plugin-host (4rtofl/Gasho.Hub#335), which runs the hub parts of plugins beside gasho-hub: Gasho.Daemon's,
+      # built with the release's profile from the commit Gasho.Epic's main points Gasho.Daemon at (scripts/plugin-host.ts),
+      # and the tests' hub part, which darwin-arm64's runs once signed.
+      - id: daemon
+        run: node scripts/plugin-host.ts ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v4
+        with:
+          repository: 4rtofl/Gasho.Daemon
+          ref: ${{ steps.daemon.outputs.ref }}
+          path: gasho-daemon
+      - run: rustup toolchain install
+        working-directory: gasho-daemon
+      # The static build for Linux links with musl, as gasho-daemon's.
+      - if: matrix.platform == 'linux-x64'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: node scripts/plugin-host.ts build ${{ matrix.platform }} gasho-daemon dist/plugin-host
+      - if: matrix.platform == 'darwin-arm64'
+        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
       # Static (CGO_ENABLED=0), on a runner of the machine, which also checks that it says its version. darwin-arm64's
-      # is signed (and notarized) before that, or left ad hoc with a warning (above).
+      # is signed (and notarized) before that, or left ad hoc with a warning (above), with gasho-plugin-host beside it.
       - run: node scripts/native.ts ${{ matrix.platform }}
+        env:
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
+      # The signed gasho-plugin-host runs wasmtime's code under the hardened runtime (the entitlement allow-jit).
+      - if: matrix.platform == 'darwin-arm64'
+        run: |
+          codesign -d --entitlements - native/darwin-arm64/gasho-plugin-host
+          native/darwin-arm64/gasho-plugin-host check dist/plugin-host/hub-probe.wasm
       # Signed with Developer ID: the tarball of it, as the release job packs it, is checked here, on a Mac (the release
       # job runs on Linux, which has no codesign): Developer ID of APPLE_TEAM_ID, the identifier, the hardened runtime and
       # Apple's timestamp (scripts/check-release.ts). dist/ is not uploaded: the release job packs its own.

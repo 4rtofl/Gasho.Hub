@@ -5,8 +5,9 @@
 // Builds the files of a release of gasho-hub (GitHub Releases of 4rtofl/Gasho.Hub) in dist/release, as Gasho.Daemon's
 // scripts/pack.ts does for gasho-daemon:
 //
-//   gasho-hub-<platform>-<arch>.tar.gz   for each machine built in native/<platform>-<arch>/ (native.ts): gasho-hub, at
-//                                        the top of the tarball (no folder above it). The screen is gasho-web's
+//   gasho-hub-<platform>-<arch>.tar.gz   for each machine built in native/<platform>-<arch>/ (native.ts): gasho-hub, and
+//                                        gasho-plugin-host beside it (plugin-host.ts, 4rtofl/Gasho.Hub#335), at the top
+//                                        of the tarball (no folder above them). The screen is gasho-web's
 //                                        (4rtofl/Gasho.Web, Gasho.Epic#4), not packed here.
 //   manifest.json                        the version, the file, SHA-256 and size of each tarball, and "gashoWeb": true
 //                                        (the release serves no screen: Gasho.Hub#29). The update of gasho-hub checks
@@ -15,20 +16,31 @@
 //                                        into it (installScript): it checks what it downloads with them.
 //
 // The version is the one in the source (version.ts), the one gasho-hub says to `version`. With GASHO_NATIVE_REQUIRED=1
-// (the release and CI), the program missing for one of RELEASE_TARGETS fails the build.
+// (the release and CI), a program missing for one of RELEASE_TARGETS (gasho-hub or gasho-plugin-host) fails the build;
+// without it (by hand), a machine built without gasho-plugin-host has gasho-hub alone.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BINARY, NATIVE_DIR, RELEASE_TARGETS, ROOT, SOURCE_FILE, sourceHash } from "./native.ts";
+import { PLUGIN_HOST } from "./plugin-host.ts";
 import { hubVersion as versionIn } from "./version.ts";
 export const OUT = path.join(ROOT, "dist/release");
 export const MANIFEST = "manifest.json";
 export const INSTALL_SH = "install.sh";
 /** The template of install.sh: "@VERSION@" and "@SHA256_<PLATFORM>@" (DARWIN_ARM64, LINUX_X64) are filled in. */
 export const INSTALL_TEMPLATE = path.join(ROOT, "scripts", INSTALL_SH);
-/** What a tarball has at its top, and nothing else. */
-export const CONTENTS = [BINARY];
+/** What a tarball of a release has at its top, and nothing else. */
+export const CONTENTS = [BINARY, PLUGIN_HOST];
+
+/** The programs of CONTENTS built in dir (native/<platform>): gasho-hub, and gasho-plugin-host, which required needs. */
+export function programsOf(dir: string, platform: string, required: boolean): string[] {
+  const there = CONTENTS.filter((name) => fs.existsSync(path.join(dir, name)));
+  for (const name of CONTENTS) {
+    if ((name === BINARY || required) && !there.includes(name)) throw new Error(`no ${name} built for ${platform} in native/`);
+  }
+  return there;
+}
 
 export interface Manifest {
   version: string;
@@ -81,10 +93,10 @@ export function readManifest(dir = OUT): Manifest {
 }
 
 /** The same bytes from the same files where GNU tar is there (the release and CI): no owner, no time, sorted. */
-function tar(out: string, dir: string): void {
+function tar(out: string, dir: string, names: string[]): void {
   const gnu = /GNU tar/.test(execFileSync("tar", ["--version"], { encoding: "utf8" }));
   const args = gnu ? ["--sort=name", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@0", "--use-compress-program=gzip -n"] : ["-z"];
-  execFileSync("tar", [...args, "-cf", out, "-C", dir, ...CONTENTS], { stdio: "inherit" });
+  execFileSync("tar", [...args, "-cf", out, "-C", dir, ...names], { stdio: "inherit" });
 }
 
 export function pack(): Manifest {
@@ -106,11 +118,14 @@ export function pack(): Manifest {
     if (built !== source) throw new Error(`native/${platform} was built from another source: build it again (scripts/native.ts)`);
     const dir = path.join(stage, platform);
     fs.mkdirSync(dir, { recursive: true });
-    fs.copyFileSync(path.join(NATIVE_DIR, platform, BINARY), path.join(dir, BINARY));
-    // An artifact of GitHub Actions does not keep the mode.
-    fs.chmodSync(path.join(dir, BINARY), 0o755);
+    const names = programsOf(path.join(NATIVE_DIR, platform), platform, process.env.GASHO_NATIVE_REQUIRED === "1");
+    for (const name of names) {
+      fs.copyFileSync(path.join(NATIVE_DIR, platform, name), path.join(dir, name));
+      // An artifact of GitHub Actions does not keep the mode.
+      fs.chmodSync(path.join(dir, name), 0o755);
+    }
     const file = tarballName(platform);
-    tar(path.join(OUT, file), dir);
+    tar(path.join(OUT, file), dir, names);
     manifest.platforms[platform] = { file, sha256: sha256(path.join(OUT, file)), size: fs.statSync(path.join(OUT, file)).size };
   }
   fs.rmSync(stage, { recursive: true, force: true });
