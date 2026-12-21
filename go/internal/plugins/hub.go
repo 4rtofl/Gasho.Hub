@@ -57,6 +57,12 @@ func Values(ctx context.Context, id string, manifest *Object) (*Object, error) {
 	return kept(ctx, id, manifest, "server", "hub")
 }
 
+// ServerValues is the values of the settings of scope "server" of a plugin with manifest, with the defaults of those not
+// set: what gasho-daemons are told (DaemonEntries). Those of scope "hub" are the hub part's alone.
+func ServerValues(ctx context.Context, id string, manifest *Object) (*Object, error) {
+	return kept(ctx, id, manifest, "server")
+}
+
 // HubValues is the values of the settings of a plugin's hub part (scope "hub", wasm.settings), with the defaults of
 // those not set: hub-host.settings.
 func HubValues(ctx context.Context, id string, manifest *Object) (*Object, error) {

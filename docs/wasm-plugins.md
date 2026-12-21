@@ -125,6 +125,6 @@ hub の part と daemon の part：
 - daemon の part の `hub.call` は、gasho-daemon からの `plugin.hub.call`（`requestId`・`plugin`・`method`・`params?`）を、hub の part への `plugin.request`（`caller: "daemon"` と `machine`）にし、答えを `plugin.hub.result` で返します。gasho-hub は `hub.features` で `plugin.hub` を名乗ります（gasho-daemon は、名乗る gasho-hub にだけ送る）
 - hub の part の `plugin.shared.set` は、画面の `plugin.shared` と同じ上限で確かめて保存し、`plugin.shared.result` で答えます
 
-設定：`wasm.settings` は、hub の part の設定です。形は `settings` と同じで、scope は `hub` だけ、名前はトップの `settings` と重ならないこと（`wasm.hub` の無いプラグインには書けない）。値は `PluginInfo.values` に載り、画面の `plugin.setting` で保存します。hub の part の `hub-host.settings` に渡るのは scope `hub` の値だけです。
+設定：`wasm.settings` は、hub の part の設定です。形は `settings` と同じで、scope は `hub` だけ、名前はトップの `settings` と重ならないこと（`wasm.hub` の無いプラグインには書けない）。値は `PluginInfo.values` に載り、画面の `plugin.setting` で保存します。hub の part の `hub-host.settings` に渡るのは scope `hub` の値だけです。gasho-daemon に送る `plugins` の `settings` には、今までどおり scope `server` の値だけを載せ、scope `hub` の値は載せません。
 
 リリース：gasho-plugin-host は、gasho-hub の tarball（darwin-arm64・linux-x64）に gasho-hub と並んで入ります（README の「リリース」）。

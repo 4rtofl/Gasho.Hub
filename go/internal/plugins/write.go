@@ -132,7 +132,7 @@ func DaemonEntries(ctx context.Context, entries []Entry, wasm bool) ([]any, erro
 		if err != nil {
 			return nil, err
 		}
-		settings, err := Values(ctx, e.ID, m)
+		settings, err := ServerValues(ctx, e.ID, m)
 		if err != nil {
 			return nil, err
 		}
