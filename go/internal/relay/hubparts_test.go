@@ -312,8 +312,8 @@ func hubRunning(t *testing.T, h *hubT, host *hostT, browser *peer) (*hostConn, m
 	}
 }
 
-// 1. With wasm-plugins On, a plugin with wasm.hub makes gasho-hub start gasho-plugin-host, and its hub part runs.
-func TestAHubPartRunsInGashoPluginHostWhileWasmPluginsIsOn(t *testing.T) {
+// 1. A plugin with wasm.hub makes gasho-hub start gasho-plugin-host, and its hub part runs.
+func TestAHubPartRunsInGashoPluginHost(t *testing.T) {
 	h, host, registry := withHubParts(t)
 	// rewind is enabled from the start: gasho-plugin-host starts with the relay.
 	c := host.started()
@@ -378,26 +378,18 @@ func TestAHubPartRunsInGashoPluginHostWhileWasmPluginsIsOn(t *testing.T) {
 	}
 }
 
-// 7. With wasm-plugins Off, gasho-plugin-host is not started, and is stopped when it is turned Off.
-func TestGashoPluginHostIsNotStartedWhileWasmPluginsIsOff(t *testing.T) {
+// 7. With no plugin enabled that has wasm.hub, gasho-plugin-host is not started: it is stopped when the last one is
+// disabled, and a plugin without a hub part starts none.
+func TestGashoPluginHostIsNotStartedWithoutAPluginWithAHubPart(t *testing.T) {
 	h, host, _ := withHubParts(t)
 	w := h.wasmRegistered(wasmVersion)
 	c, _ := hubRunning(t, h, host, w.browser)
 
-	w.browser.send(map[string]any{"type": "beta.set", "requestId": "off", "id": wasmFeature, "on": false})
-	c.ended()
-	for {
-		m := w.browser.next("plugins", "server.result")
-		if m["type"] == "plugins" && hubOf(m, "rewind") == nil {
-			break
-		}
+	enable(t, w.browser, "rewind", false)
+	if s := c.next("plugin.stop"); s["plugin"] != "rewind" {
+		t.Errorf("plugin.stop: %v", s)
 	}
-	// A plugin turned on while it is Off starts none either; a plugin without a hub part neither, when it is On.
-	enable(t, w.browser, "rewind", false)
-	enable(t, w.browser, "rewind", true)
-	host.notStarted(500 * time.Millisecond)
-	enable(t, w.browser, "rewind", false)
-	w.browser.send(map[string]any{"type": "beta.set", "requestId": "on", "id": wasmFeature, "on": true})
+	c.ended()
 	enable(t, w.browser, "plain", true)
 	host.notStarted(500 * time.Millisecond)
 	// And the screens are not given the hub part's calls.
@@ -486,17 +478,16 @@ func TestAGashoPluginHostThatAnswersNothingIsKilledAndStartedAgain(t *testing.T)
 	}
 }
 
-// hubGPUIPage is a screen of Gasho.GPUI that takes the views of plugins (features plugin.views, 4rtofl/Gasho.Hub#341):
-// it says no version of gasho-web.
-func (h *hubT) hubGPUIPage(cookie string) *peer {
+// hubScreen is a screen that says neither a version of gasho-web nor the Beta features (features without beta, as
+// Gasho.Web's and Gasho.GPUI's since 4rtofl/Gasho.Epic#1016), and not plugin.views either.
+func (h *hubT) hubScreen(cookie string) *peer {
 	h.t.Helper()
 	p, err := h.dial("/ws/client", http.Header{"Cookie": {cookie}})
 	if err != nil {
 		h.t.Fatal(err)
 	}
 	p.next("snapshot")
-	p.send(map[string]any{"type": "features", "features": []any{"machine.sessions", "plugin.views"}, "beta": []any{wasmFeature}})
-	p.next("beta")
+	p.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}})
 	return p
 }
 
@@ -606,19 +597,24 @@ func TestAScreenCallsAHubPartsMethodAndHasItsPagesTree(t *testing.T) {
 	if v := c.next("plugin.view.render"); v["plugin"] != "rewind" || v["machine"] != nil {
 		t.Errorf("with no working server: %v", v)
 	}
-	// A screen of Gasho.GPUI that takes the views (plugin.views, 4rtofl/Gasho.Hub#341) has them too, with no working
-	// server.
-	gpui := h.hubGPUIPage(w.cookie)
-	gpui.send(map[string]any{"type": "plugin.view.render", "requestId": "g1", "plugin": "rewind", "instance": "page-3",
+	// A screen that says no beta, no version and no plugin.views has them too, with no working server: gasho-hub tells
+	// no screen apart (one that does not know the views sends none). Its method calls too.
+	screen := h.hubScreen(w.cookie)
+	screen.send(map[string]any{"type": "plugin.view.render", "requestId": "g1", "plugin": "rewind", "instance": "page-3",
 		"view": map[string]any{"slot": "page", "id": "main"}})
-	if v := c.next("plugin.view.render"); v["plugin"] != "rewind" || v["machine"] != nil {
-		t.Errorf("a screen of Gasho.GPUI: %v", v)
+	v = c.next("plugin.view.render")
+	if v["plugin"] != "rewind" || v["machine"] != nil {
+		t.Errorf("a screen that says no beta: %v", v)
 	}
-	// A screen that does not know wasm-plugins is given none.
-	old := h.wasmPage(w.cookie, wasmVersion)
-	old.send(map[string]any{"type": "plugin.view.render", "requestId": "o", "plugin": "rewind", "instance": "x", "view": map[string]any{"slot": "page", "id": "main"}})
-	if got := old.next("plugin.view.tree"); got["requestId"] != "o" || got["error"] == nil {
-		t.Errorf("a screen without wasm-plugins: %v", got)
+	c.send(map[string]any{"type": "plugin.view.tree", "requestId": v["requestId"], "revision": 1, "tree": map[string]any{"root": 0}})
+	if got := screen.next("plugin.view.tree"); got["requestId"] != "g1" || got["error"] != nil || asJSON(got["tree"]) != `{"root":0}` {
+		t.Errorf("the tree to a screen that says no beta: %v", got)
+	}
+	screen.send(map[string]any{"type": "plugin.request", "requestId": "g2", "plugin": "rewind", "method": "list"})
+	r = c.next("plugin.request")
+	c.send(map[string]any{"type": "plugin.response", "requestId": r["requestId"], "result": []any{"b"}})
+	if got := screen.next("plugin.response"); got["requestId"] != "g2" || asJSON(got["result"]) != `["b"]` {
+		t.Errorf("a call of a screen that says no beta: %v", got)
 	}
 }
 
@@ -758,7 +754,7 @@ func TestADaemonPartCallsTheHubPartThroughHubCall(t *testing.T) {
 	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
 	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
 	cookie := strings.Split(headers.Get("Set-Cookie"), ";")[0]
-	browser := h.wasmPage(cookie, wasmVersion, wasmFeature)
+	browser := h.wasmPage(cookie, wasmVersion)
 	daemon, _ := h.dial("/ws/daemon", nil)
 	machine := m["deviceId"].(string)
 	daemon.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": wasmVersion})
