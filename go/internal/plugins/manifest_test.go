@@ -448,7 +448,7 @@ func TestTheSettingsOfAHubPartAreOfScopeHubInWasmSettings(t *testing.T) {
 	says(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number"}}}}`, "wasm.settings は、wasm に hub があるときだけ")
 	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"scope":"hub","type":"number"}}}}`, "wasm.settings.limit.label")
 	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"color"}}}}`, "wasm.settings.limit")
-	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"Limit":{"label":"件数","scope":"hub","type":"number"}}}}`, "wasm.settings の名前（Limit）")
+	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"1limit":{"label":"件数","scope":"hub","type":"number"}}}}`, "wasm.settings の名前（1limit）")
 	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":[]}}`, "wasm.settings が正しくありません")
 	says(`{"settings":{"limit":{"label":"件数","scope":"server","type":"number"}},"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number"}}}}`,
 		"wasm.settings の limit は settings にもあります")

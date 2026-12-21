@@ -302,7 +302,7 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 			"m4": DaemonStateOf(e, true, true, &DaemonStatus{API: "1.1"}),
 		}
 	}
-	got, err := Infos(ctx, r.Entries(), daemon)
+	got, err := Infos(ctx, r.Entries(), daemon, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	// With no working server, a daemon part's state is an empty object.
-	got, _ = Infos(ctx, r.Entries(), nil)
+	got, _ = Infos(ctx, r.Entries(), nil, nil)
 	if !strings.Contains(string(got), `"daemon":{}`) {
 		t.Errorf("%s", got)
 	}
@@ -486,7 +486,7 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 	states := func(e Entry, enabled bool) map[string]DaemonState {
 		return map[string]DaemonState{"m1": DaemonStateOf(e, enabled, true, &status)}
 	}
-	infos, err := Infos(ctx, r.Entries(), states)
+	infos, err := Infos(ctx, r.Entries(), states, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

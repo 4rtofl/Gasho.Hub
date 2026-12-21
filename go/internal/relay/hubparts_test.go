@@ -247,9 +247,25 @@ func withHubParts(t *testing.T) (*hubT, *hostT, *plugins.Registry) {
 // enable turns a plugin on, as a browser does.
 func enable(t *testing.T, browser *peer, plugin string, on bool) {
 	t.Helper()
-	browser.send(map[string]any{"type": "plugin.enable", "requestId": "enable-" + plugin, "plugin": plugin, "enabled": on})
-	if r := browser.next("plugin.result"); r["result"].(map[string]any)["ok"] != true {
-		t.Fatalf("plugin.enable: %v", r)
+	command(t, browser, map[string]any{"type": "plugin.enable", "requestId": "enable-" + plugin, "plugin": plugin, "enabled": on})
+}
+
+// command sends a browser's plugin command, which is to be done: the last plugins the browser was told before its
+// answer (what it changed goes to every browser first), nil when none.
+func command(t *testing.T, browser *peer, msg map[string]any) map[string]any {
+	t.Helper()
+	browser.send(msg)
+	var last map[string]any
+	for {
+		m := browser.next("plugins", "plugin.result")
+		if m["type"] == "plugins" {
+			last = m
+			continue
+		}
+		if m["result"].(map[string]any)["ok"] != true {
+			t.Fatalf("%v: %v", msg, m)
+		}
+		return last
 	}
 }
 
@@ -276,10 +292,10 @@ func infoOf(t *testing.T, msg map[string]any, plugin string) map[string]any {
 	return nil
 }
 
-// hubRunning: rewind enabled, gasho-plugin-host started and its hub part running: the host, and its plugin.start.
+// hubRunning: rewind (enabled, as a plugin is from the start) running in the gasho-plugin-host the relay started: the
+// host, and its plugin.start.
 func hubRunning(t *testing.T, h *hubT, host *hostT, browser *peer) (*hostConn, map[string]any) {
 	t.Helper()
-	enable(t, browser, "rewind", true)
 	c := host.started()
 	c.next("daemons")
 	start := c.next("plugin.start")
@@ -294,26 +310,16 @@ func hubRunning(t *testing.T, h *hubT, host *hostT, browser *peer) (*hostConn, m
 // 1. With wasm-plugins On, a plugin with wasm.hub makes gasho-hub start gasho-plugin-host, and its hub part runs.
 func TestAHubPartRunsInGashoPluginHostWhileWasmPluginsIsOn(t *testing.T) {
 	h, host, registry := withHubParts(t)
-	w := h.wasmRegistered(wasmVersion)
-	// Not before the plugin is enabled.
-	host.notStarted(300 * time.Millisecond)
-
-	enable(t, w.browser, "rewind", true)
+	// rewind is enabled from the start: gasho-plugin-host starts with the relay.
 	c := host.started()
 	if i := slices.Index(c.args, "--cache-dir"); i < 0 || i+1 >= len(c.args) || !filepath.IsAbs(c.args[i+1]) {
 		t.Errorf("arguments: %v", c.args)
 	}
 	// The working servers first, then the parts to run.
-	d := c.next("daemons", "plugin.start")
-	if d["type"] != "daemons" {
+	if d := c.next("daemons", "plugin.start"); d["type"] != "daemons" || asJSON(d["machines"]) != `[]` {
 		t.Fatalf("before plugin.start: %v", d)
 	}
-	machines := d["machines"].([]any)
-	if len(machines) != 1 || asJSON(machines[0]) != `{"id":"`+w.machine+`","name":"ubuntu","online":true,"plugins":{}}` {
-		t.Errorf("machines: %v", machines)
-	}
 	start := c.next("plugin.start")
-	rewind, _ := registry.Get("rewind")
 	path, ok := registry.ComponentPath("rewind", shaOf(rewindHub))
 	if start["plugin"] != "rewind" || start["version"] != "1.2.0" || start["api"] != "2.0" || start["sha256"] != shaOf(rewindHub) ||
 		start["path"] != path || !ok || asJSON(start["settings"]) != `{"limit":20}` || asJSON(start["shared"]) != `{}` {
@@ -324,6 +330,14 @@ func TestAHubPartRunsInGashoPluginHostWhileWasmPluginsIsOn(t *testing.T) {
 	}
 	if b, err := os.ReadFile(path); err != nil || string(b) != rewindHub {
 		t.Errorf("the component at %s: %q, %v", path, b, err)
+	}
+	// A working server that connects is told.
+	w := h.wasmRegistered(wasmVersion)
+	for {
+		machines := c.next("daemons")["machines"]
+		if asJSON(machines) == `[{"id":"`+w.machine+`","name":"ubuntu","online":true,"plugins":{}}]` {
+			break
+		}
 	}
 	// It runs: the screens are told.
 	c.running(start)
@@ -340,13 +354,23 @@ func TestAHubPartRunsInGashoPluginHostWhileWasmPluginsIsOn(t *testing.T) {
 			break
 		}
 	}
-	_ = rewind
 	// Disabled: its part is stopped, and gasho-plugin-host, which has none left to run.
-	enable(t, w.browser, "rewind", false)
+	command(t, w.browser, map[string]any{"type": "plugin.enable", "requestId": "off", "plugin": "rewind", "enabled": false})
+	if m := command(t, w.browser, map[string]any{"type": "plugin.shared", "requestId": "look", "plugin": "rewind", "key": "k", "value": 1}); m == nil || hubOf(m, "rewind") != nil {
+		t.Errorf("a plugin disabled: %v", m)
+	}
 	if s := c.next("plugin.stop"); s["plugin"] != "rewind" {
 		t.Errorf("plugin.stop: %v", s)
 	}
 	c.ended()
+	host.notStarted(300 * time.Millisecond)
+	// Enabled again: started again.
+	enable(t, w.browser, "rewind", true)
+	again := host.started()
+	again.next("daemons")
+	if s := again.next("plugin.start"); s["plugin"] != "rewind" {
+		t.Errorf("plugin.start again: %v", s)
+	}
 }
 
 // 7. With wasm-plugins Off, gasho-plugin-host is not started, and is stopped when it is turned Off.
@@ -679,18 +703,12 @@ func TestASettingOfScopeHubGoesToTheHubPart(t *testing.T) {
 	if asJSON(start["settings"]) != `{"limit":20}` {
 		t.Errorf("the settings it starts with: %v", start["settings"])
 	}
-	w.browser.send(map[string]any{"type": "plugin.setting", "requestId": "s1", "plugin": "rewind", "key": "limit", "value": 50})
-	if r := w.browser.next("plugin.result"); r["result"].(map[string]any)["ok"] != true {
-		t.Fatalf("plugin.setting: %v", r)
-	}
+	m := command(t, w.browser, map[string]any{"type": "plugin.setting", "requestId": "s1", "plugin": "rewind", "key": "limit", "value": 50})
 	if s := c.next("plugin.settings"); s["plugin"] != "rewind" || asJSON(s["settings"]) != `{"limit":50}` {
 		t.Errorf("plugin.settings: %v", s)
 	}
-	for {
-		info := infoOf(t, w.browser.next("plugins"), "rewind")
-		if asJSON(info["values"]) == `{"color":"blue","limit":50}` {
-			break
-		}
+	if m == nil || asJSON(infoOf(t, m, "rewind")["values"]) != `{"color":"blue","limit":50}` {
+		t.Errorf("values: %v", m)
 	}
 	// A value that does not fit is refused.
 	w.browser.send(map[string]any{"type": "plugin.setting", "requestId": "s2", "plugin": "rewind", "key": "limit", "value": "many"})

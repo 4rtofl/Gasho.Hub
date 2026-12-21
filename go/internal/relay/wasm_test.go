@@ -26,8 +26,8 @@ import (
 
 const (
 	wasmFeature = "wasm-plugins"
-	// wasmVersion is the least version of gasho-web and gasho-daemon that the Beta feature needs.
-	wasmVersion  = "1.110.0"
+	// wasmVersion is a version of gasho-web and gasho-daemon the Beta feature needs (web 1.115.0, daemon 1.114.0).
+	wasmVersion  = "1.115.0"
 	helloDaemon  = "module.exports = { methods: {} }"
 	helloWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of hello"
 	helloAppWasm = "\x00asm\x01\x00\x00\x00 the app part of hello"
