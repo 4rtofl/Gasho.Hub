@@ -192,7 +192,7 @@ impl.Bind(ref.component("hub_data")) {
 
 ael.Component("plugins") {
     title = "プラグイン"
-    statement = "プラグインの目録を読み、リリースのファイルを確かめて入れ、入れたプラグインの状態と設定を持つ。"
+    statement = "プラグインの目録を読み、リリースのファイルを確かめて入れ、入れたプラグインの状態と設定を持つ。hub の part を動かす gasho-plugin-host を、子のプロセスとして起こして話す。"
     satisfies = [ref.requirement("plugins_from_the_catalog")]
     preserves = [ref.invariant("plugin_archive_stays_contained")]
     uses = [
@@ -211,6 +211,7 @@ ael.Component("plugins") {
 impl.Bind(ref.component("plugins")) {
     owns = [
         impl.glob("go/internal/plugins/**")
+        impl.glob("go/internal/pluginhost/**")
         impl.glob("go/internal/catalog/**")
         impl.glob("go/internal/tgz/**")
     ]
