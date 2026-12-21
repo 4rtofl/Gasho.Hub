@@ -44,6 +44,9 @@ type PluginHost struct {
 	// RestartDelay is the first wait before it is started again once it ended by itself: doubled each time it ends
 	// again within a minute, up to 60 s. Default: 1 s.
 	RestartDelay time.Duration
+	// HelloWait is how long it may take to say hello once started, before it is taken to hang: killed and started
+	// again. Default: 30 s.
+	HelloWait time.Duration
 }
 
 const (
@@ -53,6 +56,8 @@ const (
 	// hubDrain is how long the calls a gasho-plugin-host took are waited for, at most, before it is stopped.
 	hubDrain      = 130 * time.Second
 	hubRestartMax = 60 * time.Second
+	// hubHelloWait is PluginHost.HelloWait's default.
+	hubHelloWait = 30 * time.Second
 	// hubQuickEnd: one that ends within this after it started ends quickly, and waits longer to start again.
 	hubQuickEnd = time.Minute
 
@@ -337,6 +342,27 @@ func (h *Hub) hubStart() {
 	}
 	host.proc, host.ready, host.startedAt, host.startError = proc, false, time.Now(), ""
 	hublog.Logf("gasho-plugin-host started (pid %d)", proc.Pid())
+	wait := host.src.HelloWait
+	if wait <= 0 {
+		wait = hubHelloWait
+	}
+	h.after(wait, func() {
+		if host.gen == gen && host.proc == proc && !host.ready {
+			h.hubHangs("it did not say hello in " + wait.String())
+		}
+	})
+}
+
+// hubHangs kills a gasho-plugin-host that runs but answers nothing (why): its end (onHubEnd) fails the calls under way,
+// and it is started again. It has no ping: it is taken to hang when it does not say hello, or does not answer a call by
+// the relay's time-out, though it answers a part's call that takes too long itself (docs/plugin-host.md).
+func (h *Hub) hubHangs(why string) {
+	host := &h.plugins.host
+	if host.proc == nil {
+		return
+	}
+	hublog.Logf("gasho-plugin-host (pid %d) hangs: %s; killed", host.proc.Pid(), why)
+	host.proc.Kill()
 }
 
 // hubStop stops gasho-plugin-host: its parts first, then itself once the calls it took are answered.
@@ -578,6 +604,10 @@ func (h *Hub) hubCallTo(c *hubCall, out map[string]any, timeoutMs uint64) {
 		if call := host.calls[id]; call != nil {
 			delete(host.calls, id)
 			h.hubAnswer(call, nil, "Gasho サーバーの hub の part から応答がありません。")
+			// The gasho-plugin-host it went to hangs (it answers a call that takes too long itself).
+			if call.gen == host.gen {
+				h.hubHangs(fmt.Sprintf("no answer to a call of %s in %d ms", call.plugin, timeoutMs))
+			}
 			h.hubDrained()
 		}
 	})

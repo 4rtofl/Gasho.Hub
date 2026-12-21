@@ -110,6 +110,7 @@ gasho-daemon → gasho-hub → 画面：
 - `hello` を受けたら、`daemons` を送ってから、part ごとに `plugin.start`（`path` は component のキャッシュのファイル、`settings` は scope `hub` の値、`shared` は共有の値）を送ります。そのあとは、版か component が変われば `plugin.start`、設定が変われば `plugin.settings`、共有の値が変われば鍵ごとに `plugin.shared`（消えたら `value` 無し）です
 - `plugin.status`（毎回、全部）を `PluginInfo.hub`（`state`・`error`）にして画面に配ります。gasho-hub が hub の part を動かしていないプラグインには `hub` がありません
 - 落ちたら（gasho-hub が閉じたのでなく終わったら）、受けた呼び出しと view の要求を `error` で返し、1 秒あけて起動し直します。起動してから 1 分たたずに落ちるたびに間を倍にし、60 秒までです。起動し直して `hello` を受けたら、hub の part の view を開いている画面に `plugin.view.invalidate` を送ります
+- 生きたまま答えなくなったものも、止めて（SIGKILL）同じように起動し直します。protocol に ping は無いので、起動して 30 秒のうちに `hello` を言わないとき、またはメソッドの呼び出しに gasho-hub の時間切れ（`timeoutMs` と 3 秒）までに答えないときに、答えなくなったと見ます。gasho-plugin-host は、part の呼び出しが `timeoutMs` を超えたら自分で答えるので（Gasho.Daemon の `docs/plugin-host.md`）、それより後まで答えが無いのは、gasho-plugin-host 自身が止まっているときです
 - `daemons`：working server（`id`・`name`・`online`・そこで動いている daemon の part の版 `plugins`）、すべての working server のセッション（最後に使った順）、worktree（Gasho.Web の `SessionListContext.worktrees` と同じ集め方：管理された、チャットでないセッションの worktree を最後に使った順に、次に各 working server の登録したリポジトリの worktree）。変わったら、250 ms まとめて送ります
 
 画面 → gasho-hub → gasho-plugin-host：
