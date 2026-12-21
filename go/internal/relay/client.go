@@ -635,6 +635,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		return h.onTerminalClientMessage(c, t, msg)
 	case "plugin.request", "plugin.enable", "plugin.setting", "plugin.shared", "plugin.install", "plugin.update", "plugin.remove":
 		return h.onPluginClientMessage(c, msg)
+	case "plugin.view.render", "plugin.view.contributions", "plugin.view.event", "plugin.view.close":
+		return h.onViewClientMessage(c, t, msg)
 	default:
 		if !slices.Contains(commandTypes, t) {
 			return nil

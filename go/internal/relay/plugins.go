@@ -67,14 +67,24 @@ type pluginHub struct {
 	retained plugins.Retained
 	// generation is the registry's last change the relay took in.
 	generation uint64
+	// The views of plugins of plugin API 2 the pages show (views.go): by the relay's instance, and by what names them
+	// on a page; and the requests about them waiting for an answer.
+	views     map[string]*view
+	viewKeys  map[viewKey]*view
+	viewCalls map[string]*viewCall
+	// wasmTold: gasho-daemons were last told the plugins with wasm-plugins enabled.
+	wasmTold bool
 }
 
 func newPluginHub() pluginHub {
-	return pluginHub{status: map[string]plugins.DaemonStatus{}, calls: map[string]*pendingCall{}, busy: map[string]bool{}}
+	return pluginHub{
+		status: map[string]plugins.DaemonStatus{}, calls: map[string]*pendingCall{}, busy: map[string]bool{},
+		views: map[string]*view{}, viewKeys: map[viewKey]*view{}, viewCalls: map[string]*viewCall{},
+	}
 }
 
 // inFlight is the calls waiting for a working server's answer, and the plugins being added, updated or removed.
-func (p *pluginHub) inFlight() int { return len(p.calls) + len(p.busy) }
+func (p *pluginHub) inFlight() int { return len(p.calls) + len(p.busy) + len(p.viewCalls) }
 
 // ---- what browsers and gasho-daemons are told ----
 
@@ -112,9 +122,33 @@ func (h *Hub) pluginDaemonStates(e plugins.Entry, enabled bool) map[string]plugi
 	return out
 }
 
-// pluginDaemonEntries is what gasho-daemons are told to run.
+// pluginDaemonEntries is what gasho-daemons are told to run: with the parts of plugin API 2 while wasm-plugins is
+// enabled for them.
 func (h *Hub) pluginDaemonEntries() (any, error) {
-	return plugins.DaemonEntries(h.ctx, h.pluginEntries())
+	h.plugins.wasmTold = h.wasmOn()
+	return plugins.DaemonEntries(h.ctx, h.pluginEntries(), h.plugins.wasmTold)
+}
+
+// pluginsToDaemons tells every gasho-daemon what to run.
+func (h *Hub) pluginsToDaemons() error {
+	entries, err := h.pluginDaemonEntries()
+	if err != nil {
+		return err
+	}
+	msg := encode(map[string]any{"type": "plugins", "plugins": entries})
+	for _, d := range h.daemonList() {
+		h.sendBytes(d, msg)
+	}
+	return nil
+}
+
+// wasmChanged tells the gasho-daemons what to run again when wasm-plugins was enabled or disabled for them since they
+// were last told.
+func (h *Hub) wasmChanged() error {
+	if h.wasmOn() == h.plugins.wasmTold {
+		return nil
+	}
+	return h.pluginsToDaemons()
 }
 
 // pluginEvents is the kept events of daemon parts (retain), for a browser that connects.
@@ -147,15 +181,7 @@ func (h *Hub) pluginsChanged() error {
 	if err := h.pluginsToClients(); err != nil {
 		return err
 	}
-	entries, err := h.pluginDaemonEntries()
-	if err != nil {
-		return err
-	}
-	msg := encode(map[string]any{"type": "plugins", "plugins": entries})
-	for _, d := range h.daemonList() {
-		h.sendBytes(d, msg)
-	}
-	return nil
+	return h.pluginsToDaemons()
 }
 
 // onPluginsChanged: the registry read the plugins folder again (generation: its change, taken in once).
@@ -174,6 +200,7 @@ func (h *Hub) onPluginDaemonReady(c *conn) error {
 		return err
 	}
 	h.send(c, map[string]any{"type": "plugins", "plugins": entries})
+	h.onViewDaemonReady(c.machine)
 	return h.pluginsToClients()
 }
 
@@ -192,6 +219,7 @@ func (h *Hub) onPluginDaemonClose(machine string) error {
 	for _, c := range gone {
 		h.send(c.client, responseError(c.clientRequestID, "working server との接続が切れました。"))
 	}
+	h.onViewDaemonClose(machine)
 	return h.pluginsToClients()
 }
 
@@ -212,6 +240,7 @@ func (h *Hub) onPluginClientClose(c *conn) {
 			delete(h.plugins.calls, id)
 		}
 	}
+	h.onViewClientClose(c)
 }
 
 // responseError is what a browser's plugin.request is answered with when it is refused.
@@ -237,9 +266,12 @@ func (h *Hub) audit(event map[string]any) {
 
 // ---- gasho-daemons ----
 
-// onPluginDaemonMessage is plugin.status, plugin.code.get, plugin.response and plugin.event from a gasho-daemon.
+// onPluginDaemonMessage is plugin.status, plugin.code.get, plugin.response, plugin.event and plugin.shared.set from a
+// gasho-daemon.
 func (h *Hub) onPluginDaemonMessage(machine string, c *conn, msg map[string]any) error {
 	switch strOr(get(msg, "type")) {
+	case "plugin.shared.set":
+		return h.onSharedSet(c, msg)
 	case "plugin.event":
 		return h.onPluginEvent(machine, msg)
 	case "plugin.status":
@@ -289,7 +321,7 @@ func (h *Hub) onPluginDaemonMessage(machine string, c *conn, msg map[string]any)
 // asks for it (retain). Others are dropped (gasho-daemon checks them already).
 func (h *Hub) onPluginEvent(machine string, msg map[string]any) error {
 	entry, ok := h.pluginEntry(get(msg, "plugin"))
-	if !ok || entry.Revision == nil || !entry.Revision.Manifest.Has("daemon") {
+	if !ok || entry.Revision == nil || !plugins.HasDaemonPart(entry.Revision.Manifest) {
 		return nil
 	}
 	enabled, err := plugins.Enabled(h.ctx, entry.ID)
@@ -402,7 +434,7 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 	if !enabled {
 		return reply(name + " は無効になっています。")
 	}
-	if !manifest.Has("daemon") {
+	if !plugins.HasDaemonPart(manifest) {
 		return reply(name + " には working server で動く部分がありません。")
 	}
 	method := get(msg, "method")
@@ -560,9 +592,16 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		if err := h.headingsFromPlugin(entry.ID, strOr(get(cmd, "key"))); err != nil {
 			return "", err
 		}
-		// Only browsers read them, and they go to every browser before this answer does: a web part that waits for
-		// the answer already has the value. Not in the operations log: a web part writes them as the person drags.
-		return "", h.pluginsToClients()
+		// They go to every browser before this answer does: a web part that waits for the answer already has the value.
+		// Not in the operations log: a web part writes them as the person drags. gasho-daemons hear of them while they
+		// are told the plugins' components, whose shared interface reads them.
+		if err := h.pluginsToClients(); err != nil {
+			return "", err
+		}
+		if h.plugins.wasmTold {
+			return "", h.pluginsToDaemons()
+		}
+		return "", nil
 	default:
 		return "不明な命令です。", nil
 	}

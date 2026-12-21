@@ -50,6 +50,18 @@ type Revision struct {
 	Manifest *Object
 	// Dir is its copy in the cache.
 	Dir string
+	// Components are its components of plugin API 2 (gasho-plugin.json `wasm`), in the order of WasmParts.
+	Components []Component
+}
+
+// Component is a component of a plugin (plugin API 2): its part, its file, and the SHA-256 (64 lowercase hex digits)
+// and size of its bytes. The SHA-256 names it: gasho-daemon and the apps get it by it (PluginComponent of the
+// protocol: part, sha256, size).
+type Component struct {
+	Part   string `json:"part"`
+	File   string `json:"-"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
 }
 
 // Entry is a plugin folder, as the registry last read it.
@@ -67,7 +79,7 @@ func (e Entry) same(o Entry) bool {
 	if e.ID != o.ID || e.Dev != o.Dev || e.Error != o.Error || (e.Revision == nil) != (o.Revision == nil) {
 		return false
 	}
-	// A manifest is made from the files (whose hash it is) and the folder's name (the id).
+	// A manifest and the components are made from the files (whose hash it is) and the folder's name (the id).
 	return e.Revision == nil || e.Revision.Hash == o.Revision.Hash && e.Revision.Dir == o.Revision.Dir
 }
 
@@ -189,9 +201,10 @@ type File struct {
 
 // Read is what a plugin folder holds when it passed the checks.
 type Read struct {
-	Manifest *Object
-	Hash     string
-	Files    []File
+	Manifest   *Object
+	Hash       string
+	Files      []File
+	Components []Component
 }
 
 // ReadPluginFolder reads and checks a plugin folder: its manifest, and its files with their hash. name is the name
@@ -237,7 +250,39 @@ func ReadPluginFolder(folder, name string) (Read, error) {
 		h.Write([]byte{0})
 		h.Write(f.Data)
 	}
-	return Read{Manifest: m, Hash: hex.EncodeToString(h.Sum(nil))[:16], Files: files}, nil
+	return Read{Manifest: m, Hash: hex.EncodeToString(h.Sum(nil))[:16], Files: files, Components: componentsOf(m, files)}, nil
+}
+
+// componentsOf is the components of plugin API 2 a manifest names, with the SHA-256 and size of their files.
+func componentsOf(m *Object, files []File) []Component {
+	var out []Component
+	for _, part := range WasmParts {
+		rel := WasmFile(m, part)
+		if rel == "" {
+			continue
+		}
+		for _, f := range files {
+			if f.Rel == rel {
+				sum := sha256.Sum256(f.Data)
+				out = append(out, Component{Part: part, File: rel, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(f.Data))})
+				break
+			}
+		}
+	}
+	return out
+}
+
+// isSHA256 is 64 lowercase hex digits.
+func isSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func isHash(s string) bool {
@@ -264,8 +309,11 @@ type Registry struct {
 	// Quiet: nothing is logged (for the command line).
 	Quiet bool
 
-	mu         sync.Mutex
-	plugins    map[string]Entry
+	mu      sync.Mutex
+	plugins map[string]Entry
+	// components is the components of the versions read, by plugin and SHA-256: their files in the cache. Those of a
+	// version before the one in use stay while its copy does (keepVersions), for a gasho-daemon that still asks for it.
+	components map[string]map[string]string
 	generation uint64
 	watchers   map[chan struct{}]struct{}
 	// watched is the folders to look at for changes: the plugins folder, and the folders the links point at.
@@ -286,9 +334,10 @@ type Registry struct {
 func NewRegistry(dir, cacheDir string) *Registry {
 	return &Registry{
 		Dir: dir, CacheDir: cacheDir,
-		plugins:  map[string]Entry{},
-		watchers: map[chan struct{}]struct{}{},
-		again:    make(chan time.Duration, 1),
+		plugins:    map[string]Entry{},
+		components: map[string]map[string]string{},
+		watchers:   map[chan struct{}]struct{}{},
+		again:      make(chan time.Duration, 1),
 	}
 }
 
@@ -350,6 +399,18 @@ func (r *Registry) Scan() {
 	for id := range r.plugins {
 		if _, ok := next[id]; !ok && IsID(id) {
 			_ = os.RemoveAll(filepath.Join(r.CacheDir, id))
+			delete(r.components, id)
+		}
+	}
+	for id, e := range next {
+		if e.Revision == nil {
+			continue
+		}
+		for _, c := range e.Revision.Components {
+			if r.components[id] == nil {
+				r.components[id] = map[string]string{}
+			}
+			r.components[id][c.SHA256] = filepath.Join(e.Revision.Dir, filepath.FromSlash(c.File))
 		}
 	}
 	changed := len(next) != len(r.plugins)
@@ -566,6 +627,25 @@ func (r *Registry) FilePath(id, hash, rel string) (string, bool) {
 	return file, true
 }
 
+// ComponentPath is the file of a component of a plugin (plugin API 2), by its SHA-256, to serve: false when the plugin
+// has no such component (one of another plugin's, or of a version whose copy is gone).
+func (r *Registry) ComponentPath(id, sha256 string) (string, bool) {
+	if !IsID(id) || !isSHA256(sha256) {
+		return "", false
+	}
+	r.mu.Lock()
+	file, ok := r.components[id][sha256]
+	r.mu.Unlock()
+	if !ok {
+		return "", false
+	}
+	st, err := os.Stat(file)
+	if err != nil || !st.Mode().IsRegular() {
+		return "", false
+	}
+	return file, true
+}
+
 // DaemonCode is the daemon part of a version of a plugin (still in the cache), for gasho-daemon.
 func (r *Registry) DaemonCode(id, hash string) (string, bool) {
 	var manifest any
@@ -665,7 +745,7 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 			next[name] = Entry{ID: name, Dev: dev, Revision: revision, Error: "プラグインを用意できません：" + err.Error()}
 			continue
 		}
-		next[name] = Entry{ID: name, Dev: dev, Revision: &Revision{Hash: read.Hash, Manifest: read.Manifest, Dir: kept}}
+		next[name] = Entry{ID: name, Dev: dev, Revision: &Revision{Hash: read.Hash, Manifest: read.Manifest, Dir: kept, Components: read.Components}}
 	}
 	return next, folders, again
 }

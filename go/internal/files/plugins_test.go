@@ -284,3 +284,75 @@ func TestAPluginsFileIsGzippedOnce(t *testing.T) {
 		t.Errorf("not gzipped again: %s", gunzipped(t, w.Body.Bytes()))
 	}
 }
+
+// A plugin's component (4rtofl/Gasho.Hub#334) goes, by its SHA-256, to gasho-daemons (their token) and to registered
+// browsers and apps (their cookie): never without either, nor by a SHA-256 the plugin does not have.
+func TestAPluginsComponentGoesByItsSHA256ToGashoDaemonsAndRegisteredBrowsersOnly(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "daemon.wasm")
+	body := "\x00asm\x01\x00\x00\x00 the daemon part"
+	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const sha = "edb563c9cf2bd777ed33936c84f69faebf9dd766e96a26089b3df672bd35173e"
+	var failure error
+	f := &Files{
+		Registered: func(r *http.Request) (bool, error) { return r.Header.Get("Cookie") == "ok", failure },
+		Machine:    func(r *http.Request) (bool, error) { return r.Header.Get("Authorization") == "Bearer m.token", failure },
+		PluginFile: func(id, hash, rel string) (string, bool) { return "", false },
+		PluginComponent: func(id, sha256 string) (string, bool) {
+			return file, id == "hello" && sha256 == sha
+		},
+	}
+	get := func(path string, headers ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		for i := 0; i+1 < len(headers); i += 2 {
+			r.Header.Set(headers[i], headers[i+1])
+		}
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		return w
+	}
+	path := "/plugins/hello/components/" + sha
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"a gasho-daemon": get(path, "Authorization", "Bearer m.token"),
+		"a browser":      get(path, "Cookie", "ok"),
+	} {
+		if w.Code != 200 || w.Body.String() != body || w.Header().Get("Content-Type") != "application/wasm" ||
+			w.Header().Get("Content-Length") != strconv.Itoa(len(body)) ||
+			w.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" || w.Header().Get("X-Content-Type-Options") != "nosniff" ||
+			w.Header().Get("Content-Encoding") != "" {
+			t.Errorf("%s: %d %v %q", name, w.Code, w.Header(), w.Body)
+		}
+	}
+	// Gzipped for none: it is checked by its SHA-256 as it is.
+	if w := get(path, "Cookie", "ok", "Accept-Encoding", "gzip"); w.Header().Get("Content-Encoding") != "" || w.Body.String() != body {
+		t.Errorf("gzip: %v", w.Header())
+	}
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"no one":         get(path),
+		"a wrong token":  get(path, "Authorization", "Bearer m.wrong"),
+		"a wrong cookie": get(path, "Cookie", "no"),
+	} {
+		if w.Code != 401 || w.Body.String() != "not registered" {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	for _, p := range []string{
+		"/plugins/other/components/" + sha,
+		"/plugins/hello/components/" + strings.Repeat("0", 64),
+		"/plugins/hello/components/" + sha + "/x",
+		"/plugins/hello/components/",
+	} {
+		if w := get(p, "Authorization", "Bearer m.token"); w.Code != 404 || w.Body.String() != "not found" {
+			t.Errorf("%s: %d %s", p, w.Code, w.Body)
+		}
+	}
+	// A gasho-daemon's token is for the components only, not for the files of the web parts.
+	if w := get("/plugins/hello/0123456789abcdef/web.js", "Authorization", "Bearer m.token"); w.Code != 401 {
+		t.Errorf("a web part's file: %d", w.Code)
+	}
+	failure = errors.New("db")
+	if w := get(path, "Authorization", "Bearer m.token"); w.Code != 500 || w.Body.String() != "internal error" {
+		t.Errorf("a failure: %d %s", w.Code, w.Body)
+	}
+}

@@ -288,6 +288,17 @@ type Entry struct {
 	Description string   `json:"description,omitempty"`
 	Genre       string   `json:"genre,omitempty"`
 	Permissions []string `json:"permissions,omitempty"`
+	// Wasm is its parts of plugin API 2 (gasho-plugin.json `wasm`), for the screen to show before it is installed: nil
+	// for a plugin of 1.x alone.
+	Wasm *EntryWasm `json:"wasm,omitempty"`
+}
+
+// EntryWasm is what the catalog says of a plugin's parts of plugin API 2: the API they are built for, their
+// permissions (process) and the commands process may run.
+type EntryWasm struct {
+	API         string   `json:"api"`
+	Permissions []string `json:"permissions,omitempty"`
+	Commands    []string `json:"commands,omitempty"`
 }
 
 // Genre is a genre of the catalog.
@@ -395,15 +406,28 @@ func entryOf(v any) (Entry, error) {
 	if g, ok := text(p, "genre"); ok && IsID(g) {
 		e.Genre = g
 	}
-	if perms, ok := p["permissions"].([]any); ok {
-		for _, x := range perms {
-			s, ok := x.(string)
-			if ok && s != "" && utf16Len(s) <= 40 && !slices.Contains(e.Permissions, s) {
-				e.Permissions = append(e.Permissions, s)
-			}
+	e.Permissions = names(p["permissions"], 40)
+	if w, ok := p["wasm"].(map[string]any); ok {
+		api, _ := text(w, "api")
+		x, y, found := strings.Cut(api, ".")
+		if found && x != "" && y != "" && isDigits(x+y) {
+			e.Wasm = &EntryWasm{API: api, Permissions: names(w["permissions"], 40), Commands: names(w["commands"], 64)}
 		}
 	}
 	return e, nil
+}
+
+// names is the strings of a list (each once, of up to max characters); nil for none.
+func names(v any, max int) []string {
+	list, _ := v.([]any)
+	var out []string
+	for _, x := range list {
+		s, ok := x.(string)
+		if ok && s != "" && utf16Len(s) <= max && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Parse reads catalog.json: its plugins, its genres, and what was left out (Parsed). It fails when it is not

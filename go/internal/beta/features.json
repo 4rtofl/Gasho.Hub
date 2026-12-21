@@ -82,6 +82,15 @@
       "requires": { "web": "1.91.0", "daemon": "1.91.0" }
     },
     {
+      "id": "ctrl-enter-send",
+      "name": "Ctrl+Enter で送信する設定",
+      "description": "設定 › 一般 に「Ctrl+Enter で送信する」のスイッチを出します。オンにすると、入力欄で Enter は改行になり、Ctrl+Enter（macOS は ⌘+Enter）で送信します。オフ（初期値）のときは今までどおり、Enter で送信、Shift+Enter で改行です（タッチ端末では Enter で改行）。設定は端末ごとに保存し、Web と GPUI の入力欄に効きます。IME で変換中の Enter は、どちらでも送信しません。",
+      "epic": "4rtofl/Gasho.Epic#1035",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.99.0" }
+    },
+    {
       "id": "chat-attachments",
       "name": "プラグインの Chat からの添付",
       "description": "プラグインの Chat（Just Chat など）の入力欄から、セッションの画面と同じように、ボタン・ドロップ・貼り付けでファイルを添付して送れるようにします。Claude Code のチャットは、そのチャットに添付されたファイルだけを読めます。ほかのファイルは、今までどおり読めません。Antigravity のチャットに添付できるのは画像だけです。前から開いているチャットは、次に休止から戻ったときから使えます。Off のときは、Chat の入力欄では添付できません。",
@@ -152,6 +161,15 @@
       "status": "trial",
       "default": true,
       "requires": { "web": "1.109.0", "daemon": "1.109.0" }
+    },
+    {
+      "id": "wasm-plugins",
+      "name": "wasm のプラグイン",
+      "description": "プラグインの daemon の部分を、gasho-daemon が wasm（WebAssembly の component）で動かします。wasm の部分を持つプラグイン（まず word-meaning）は、working server で daemon.js の代わりに daemon.wasm が動き、画面は、プラグインが返す画面の木を Gasho の部品で描きます。daemon.wasm は、プラグインのデータのフォルダーの外のファイルを開けず、環境変数とネットワークを使えず、gasho-plugin.json の commands に書いたコマンドしか動かせません。入れるときの確かめに、コマンドを動かす権限（process）と、動かすコマンドを出します。Off のときは、今までどおり daemon.js と web.js で動きます。",
+      "epic": "4rtofl/Gasho.Epic#1175",
+      "status": "trial",
+      "default": true,
+      "requires": { "web": "1.110.0", "daemon": "1.110.0" }
     },
     {
       "id": "github-ref-cards",

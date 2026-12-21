@@ -1,0 +1,419 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
+package relay
+
+// The views of plugins of plugin API 2 (4rtofl/Gasho.Epic#1175, 4rtofl/Gasho.Hub#334; docs/wasm-plugins.md): a
+// plugin's component on a working server draws a view as a tree, which gasho-daemon checks and the relay passes to
+// the screen that asked for it without reading it (only its size is looked at). A screen asks for the tree of a view
+// (plugin.view.render) or for the contributions to a place (plugin.view.contributions); what the person does goes back
+// to the component (plugin.view.event). The component asks for a view to be drawn again (plugin.view.invalidate):
+// that goes to the screen that showed it, and to no other; and for its contributions to be read again
+// (plugin.view.refresh), to every screen.
+//
+// Each view a screen shows has an instance of the relay's (newID), which gasho-daemon is told in place of the
+// screen's: two screens that show the same view have two. All this only while the Beta feature wasm-plugins is
+// enabled for the screen, for a plugin with a daemon.wasm on a gasho-daemon that runs components of its API
+// (plugin.status wasmApi).
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
+)
+
+const (
+	wasmFeature = "wasm-plugins"
+	// maxTreeBytes is a tree of a view, at most (as JSON); gasho-daemon sends none larger.
+	maxTreeBytes = 1 << 20
+	// maxViewBytes is what a screen sends with a request of a view (its context, an event), at most (as JSON).
+	maxViewBytes = 64 * 1024
+	// maxScreenBytes is what gasho-daemon says to do on the screen after an event, at most (as JSON).
+	maxScreenBytes = 256 * 1024
+	// maxViewsPerPage is the views one page (connection) may show at once.
+	maxViewsPerPage = 200
+	// renderTimeout is how long a render or the contributions may take; eventTimeout, an event. Both are longer than
+	// gasho-daemon's own cut, so that its answer with the error comes first.
+	renderTimeout = requestTimeout
+	eventTimeout  = 60*time.Second + relayMargin
+
+	wasmOff  = "Beta 機能「wasm のプラグイン」が、この画面では有効になっていません。"
+	wasmOld  = "この working server の gasho-daemon は、wasm のプラグインを動かせません（Beta 機能「wasm のプラグイン」が有効でないか、古いため）。"
+	tooLarge = "%sが大きすぎます（%dKB まで）。"
+)
+
+// view is a view a page shows, of a plugin's component on a working server.
+type view struct {
+	// id is the relay's instance, which gasho-daemon is told.
+	id              string
+	client          *conn
+	machine, plugin string
+	instance        string
+}
+
+// viewKey is what names a view on a page: the page, the working server, the plugin and the page's instance.
+type viewKey struct {
+	client                    *conn
+	machine, plugin, instance string
+}
+
+func (v *view) key() viewKey { return viewKey{v.client, v.machine, v.plugin, v.instance} }
+
+// viewCall is a request of a page about a view (plugin.view.render, plugin.view.contributions, plugin.view.event),
+// waiting for gasho-daemon's answer: answer is the type it is answered with (plugin.view.tree, plugin.view.result).
+type viewCall struct {
+	seq             uint64
+	client          *conn
+	clientRequestID string
+	machine, plugin string
+	answer          string
+}
+
+// wasmOn says whether wasm-plugins is enabled for the gasho-daemons (as they are told: the screen left out).
+func (h *Hub) wasmOn() bool {
+	for _, id := range h.betaList.Enabled(h.betaSituation(nil)) {
+		if id == wasmFeature {
+			return true
+		}
+	}
+	return false
+}
+
+// wasmOnFor says whether wasm-plugins is enabled for the page c.
+func (h *Hub) wasmOnFor(c *conn) bool {
+	if c.web == nil {
+		return false
+	}
+	for _, f := range h.betaInfo(c).Features {
+		if f.ID == wasmFeature {
+			return f.Enabled
+		}
+	}
+	return false
+}
+
+// ---- browsers ----
+
+// onViewClientMessage is plugin.view.render, plugin.view.contributions, plugin.view.event and plugin.view.close of a
+// browser.
+func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
+	plugin, _ := str(get(msg, "plugin"))
+	machine, _ := str(get(msg, "machine"))
+	if t == "plugin.view.close" {
+		instance, _ := str(get(msg, "instance"))
+		if v := h.plugins.viewKeys[viewKey{c, machine, plugin, instance}]; v != nil {
+			h.closeView(v, true)
+		}
+		return nil
+	}
+	rid, ok := str(get(msg, "requestId"))
+	if !ok || rid == "" || jsLen(rid) > 100 {
+		return nil
+	}
+	answer := "plugin.view.tree"
+	if t == "plugin.view.event" {
+		answer = "plugin.view.result"
+	}
+	reply := func(e string) error {
+		h.send(c, map[string]any{"type": answer, "requestId": rid, "error": e})
+		return nil
+	}
+	if wrong, err := h.viewRefused(c, plugin, machine); err != nil || wrong != "" {
+		if err != nil {
+			return err
+		}
+		return reply(wrong)
+	}
+	daemon := h.daemons[machine]
+	out := map[string]any{"type": t, "plugin": plugin}
+	timeout := renderTimeout
+	switch t {
+	case "plugin.view.render":
+		instance, ok := str(get(msg, "instance"))
+		if !ok || instance == "" || jsLen(instance) > 100 {
+			return reply("view の instance の指定が正しくありません。")
+		}
+		context := get(msg, "view")
+		if !isObject(context) {
+			return reply("view の指定が正しくありません。")
+		}
+		if len(encode(context)) > maxViewBytes {
+			return reply(fmt.Sprintf(tooLarge, "view の指定", maxViewBytes/1024))
+		}
+		v := h.plugins.viewKeys[viewKey{c, machine, plugin, instance}]
+		if v == nil {
+			open := 0
+			for _, other := range h.plugins.views {
+				if other.client == c {
+					open++
+				}
+			}
+			if open >= maxViewsPerPage {
+				return reply(fmt.Sprintf("1 つの画面で開ける view は %d までです。", maxViewsPerPage))
+			}
+			v = &view{id: newID(), client: c, machine: machine, plugin: plugin, instance: instance}
+			h.plugins.views[v.id] = v
+			h.plugins.viewKeys[v.key()] = v
+		}
+		out["instance"], out["view"] = v.id, context
+	case "plugin.view.contributions":
+		place, ok := str(get(msg, "place"))
+		if !ok || place == "" || jsLen(place) > 100 {
+			return reply("場所の指定が正しくありません。")
+		}
+		out["place"] = place
+		if !h.viewTarget(msg, out) {
+			return reply("セッションか worktree の指定が正しくありません。")
+		}
+		if app := get(msg, "app"); defined(app) {
+			out["app"] = app
+		}
+		if len(encode(out)) > maxViewBytes {
+			return reply(fmt.Sprintf(tooLarge, "指定", maxViewBytes/1024))
+		}
+	case "plugin.view.event":
+		if instance, ok := str(get(msg, "instance")); ok {
+			v := h.plugins.viewKeys[viewKey{c, machine, plugin, instance}]
+			if v == nil {
+				return reply("この view は開かれていません。開き直してください。")
+			}
+			out["instance"] = v.id
+		} else {
+			place, ok := str(get(msg, "place"))
+			if !ok || place == "" || jsLen(place) > 100 {
+				return reply("view か場所の指定が正しくありません。")
+			}
+			out["place"] = place
+			if !h.viewTarget(msg, out) {
+				return reply("セッションか worktree の指定が正しくありません。")
+			}
+		}
+		event := get(msg, "event")
+		if !defined(event) {
+			return reply("event の指定が正しくありません。")
+		}
+		if len(encode(event)) > maxViewBytes {
+			return reply(fmt.Sprintf(tooLarge, "event", maxViewBytes/1024))
+		}
+		out["event"] = event
+		timeout = eventTimeout
+	default:
+		return nil
+	}
+	id := newID()
+	out["requestId"] = id
+	h.plugins.viewCalls[id] = &viewCall{seq: h.nextSeq(), client: c, clientRequestID: rid, machine: machine, plugin: plugin, answer: answer}
+	h.after(timeout, func() {
+		if call := h.plugins.viewCalls[id]; call != nil {
+			delete(h.plugins.viewCalls, id)
+			h.send(call.client, map[string]any{"type": call.answer, "requestId": call.clientRequestID, "error": noAnswer})
+		}
+	})
+	h.send(daemon, out)
+	return nil
+}
+
+// viewTarget copies the session (sessionId) or the worktree (worktree, its top folder) a request is about into out:
+// false when one is not right.
+func (h *Hub) viewTarget(msg, out map[string]any) bool {
+	for key, most := range map[string]int{"sessionId": 100, "worktree": 4096} {
+		v := get(msg, key)
+		if !defined(v) {
+			continue
+		}
+		s, ok := str(v)
+		if !ok || s == "" || jsLen(s) > most {
+			return false
+		}
+		out[key] = s
+	}
+	return true
+}
+
+// viewRefused is why a page cannot have the views of plugin on machine ("" when it can).
+func (h *Hub) viewRefused(c *conn, plugin, machine string) (string, error) {
+	if h.holding != "" {
+		return h.holding, nil
+	}
+	if !h.wasmOnFor(c) {
+		return wasmOff, nil
+	}
+	entry, ok := h.pluginEntry(plugin)
+	if !ok || entry.Revision == nil {
+		return noPlugin, nil
+	}
+	manifest := entry.Revision.Manifest
+	name := manifestString(manifest, "name")
+	enabled, err := plugins.Enabled(h.ctx, entry.ID)
+	if err != nil {
+		return "", err
+	}
+	if !enabled {
+		return name + " は無効になっています。", nil
+	}
+	if plugins.WasmFile(manifest, "daemon") == "" {
+		return name + " には、working server で動く wasm の部分（daemon.wasm）がありません。", nil
+	}
+	if h.daemons[machine] == nil {
+		return "この working server はオフラインです。", nil
+	}
+	w, _ := manifest.Get("wasm")
+	api, _ := child(w, "api")
+	if s, ok := h.plugins.status[machine]; !ok || !plugins.WasmSupports(s.WasmAPI, strOr(api)) {
+		return wasmOld, nil
+	}
+	return "", nil
+}
+
+// closeView forgets a view, and tells gasho-daemon (tell) when it is connected.
+func (h *Hub) closeView(v *view, tell bool) {
+	delete(h.plugins.views, v.id)
+	delete(h.plugins.viewKeys, v.key())
+	if d := h.daemons[v.machine]; tell && d != nil {
+		h.send(d, map[string]any{"type": "plugin.view.close", "plugin": v.plugin, "instance": v.id})
+	}
+}
+
+// onViewClientClose: a page is gone. Its views are closed on gasho-daemon, and its requests forgotten.
+func (h *Hub) onViewClientClose(c *conn) {
+	var gone []*view
+	for _, v := range h.plugins.views {
+		if v.client == c {
+			gone = append(gone, v)
+		}
+	}
+	for _, v := range gone {
+		h.closeView(v, true)
+	}
+	for id, call := range h.plugins.viewCalls {
+		if call.client == c {
+			delete(h.plugins.viewCalls, id)
+		}
+	}
+}
+
+// ---- gasho-daemons ----
+
+// onViewDaemonMessage is plugin.view.tree, plugin.view.result, plugin.view.invalidate and plugin.view.refresh of a
+// gasho-daemon. raw is plugin.view.tree as it came: its tree is passed on as it is.
+func (h *Hub) onViewDaemonMessage(machine, t string, msg map[string]any, raw map[string]json.RawMessage) error {
+	switch t {
+	case "plugin.view.tree", "plugin.view.result":
+		rid, _ := str(get(msg, "requestId"))
+		call := h.plugins.viewCalls[rid]
+		if call == nil || call.machine != machine || call.answer != t {
+			return nil
+		}
+		delete(h.plugins.viewCalls, rid)
+		reply := map[string]any{"type": t, "requestId": call.clientRequestID}
+		if e, ok := str(get(msg, "error")); ok {
+			reply["error"] = jsSlice(e, 2000)
+			h.send(call.client, reply)
+			return nil
+		}
+		if t == "plugin.view.tree" {
+			tree := raw["tree"]
+			if len(tree) > maxTreeBytes {
+				reply["error"] = fmt.Sprintf("画面の木が大きすぎます（%dMiB まで）。", maxTreeBytes>>20)
+				h.send(call.client, reply)
+				return nil
+			}
+			if tree != nil {
+				reply["tree"] = tree
+			}
+			if r, ok := safeInteger(get(msg, "revision")); ok {
+				reply["revision"] = r
+			}
+		} else if screen := get(msg, "screen"); defined(screen) {
+			if len(encode(screen)) > maxScreenBytes {
+				reply["error"] = fmt.Sprintf(tooLarge, "画面への操作", maxScreenBytes/1024)
+				h.send(call.client, reply)
+				return nil
+			}
+			reply["screen"] = screen
+		}
+		h.send(call.client, reply)
+	case "plugin.view.invalidate":
+		plugin, _ := str(get(msg, "plugin"))
+		instance, _ := str(get(msg, "instance"))
+		v := h.plugins.views[instance]
+		if v == nil || v.machine != machine || v.plugin != plugin {
+			return nil
+		}
+		h.send(v.client, map[string]any{"type": t, "plugin": plugin, "machine": machine, "instance": v.instance})
+	case "plugin.view.refresh":
+		entry, ok := h.pluginEntry(get(msg, "plugin"))
+		if !ok || entry.Revision == nil || plugins.WasmFile(entry.Revision.Manifest, "daemon") == "" {
+			return nil
+		}
+		h.broadcast(map[string]any{"type": t, "plugin": entry.ID, "machine": machine})
+	}
+	return nil
+}
+
+// onViewDaemonReady: a gasho-daemon (re)connected, with none of the views it had: the pages that show views of its
+// working server are told to draw them again, which makes them anew there.
+func (h *Hub) onViewDaemonReady(machine string) {
+	for _, v := range h.plugins.views {
+		if v.machine == machine {
+			h.send(v.client, map[string]any{"type": "plugin.view.invalidate", "plugin": v.plugin, "machine": machine, "instance": v.instance})
+		}
+	}
+}
+
+// onViewDaemonClose: a working server is gone; the requests of views under way on it fail. Its views stay, to be
+// drawn again once it is back (onViewDaemonReady).
+func (h *Hub) onViewDaemonClose(machine string) {
+	var gone []*viewCall
+	for id, call := range h.plugins.viewCalls {
+		if call.machine == machine {
+			gone = append(gone, call)
+			delete(h.plugins.viewCalls, id)
+		}
+	}
+	slices.SortFunc(gone, func(a, b *viewCall) int { return compareSeq(a.seq, b.seq) })
+	for _, call := range gone {
+		h.send(call.client, map[string]any{"type": call.answer, "requestId": call.clientRequestID, "error": "working server との接続が切れました。"})
+	}
+}
+
+// onSharedSet is a component's plugin.shared.set (the shared interface of plugin API 2): the value is kept as a
+// browser's plugin.shared is, every browser and gasho-daemon hears of it, and it is answered.
+func (h *Hub) onSharedSet(c *conn, msg map[string]any) error {
+	rid, ok := str(get(msg, "requestId"))
+	if !ok || rid == "" || jsLen(rid) > 100 {
+		return nil
+	}
+	reply := func(e string) {
+		h.send(c, obj("type", "plugin.shared.result", "requestId", rid, "error", orUndefined(e)))
+	}
+	entry, ok := h.pluginEntry(get(msg, "plugin"))
+	if !ok || entry.Revision == nil {
+		reply(noPlugin)
+		return nil
+	}
+	if plugins.WasmFile(entry.Revision.Manifest, "daemon") == "" {
+		reply(entry.Name() + " には、working server で動く wasm の部分（daemon.wasm）がありません。")
+		return nil
+	}
+	wrong, err := h.saveShared(entry.ID, get(msg, "key"), get(msg, "value"))
+	if err != nil || wrong != "" {
+		reply(wrong)
+		return err
+	}
+	if err := h.headingsFromPlugin(entry.ID, strOr(get(msg, "key"))); err != nil {
+		return err
+	}
+	if err := h.pluginsToClients(); err != nil {
+		return err
+	}
+	if err := h.pluginsToDaemons(); err != nil {
+		return err
+	}
+	reply("")
+	return nil
+}
