@@ -20,8 +20,8 @@ import (
 // The plugin API this Gasho server serves: plugins written for 1.0 ... 1.APIMinor.
 const (
 	APIMajor = 1
-	APIMinor = 30
-	API      = "1.30"
+	APIMinor = 31
+	API      = "1.31"
 )
 
 // The plugin API 2 whose parts (gasho-plugin.json `wasm`, WebAssembly components) this Gasho server takes: 2.0 ...
