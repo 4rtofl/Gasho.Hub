@@ -32,9 +32,11 @@ export const IDENTIFIER = "org.4rtofl.gasho-hub";
  * (plugin-host.ts, 4rtofl/Gasho.Hub#335). */
 export const SIGNED: Record<string, string> = { "gasho-hub": IDENTIFIER, [PLUGIN_HOST]: PLUGIN_HOST_IDENTIFIER };
 /** The entitlements of the programs that need any: gasho-plugin-host runs the code wasmtime compiles, which the
- * hardened runtime refuses without com.apple.security.cs.allow-jit. */
+ * hardened runtime refuses without them (the file says why each). */
 export const ENTITLEMENTS: Record<string, string> = { [PLUGIN_HOST]: path.join(import.meta.dirname, "gasho-plugin-host.entitlements") };
-const ALLOW_JIT = "com.apple.security.cs.allow-jit";
+/** Those gasho-plugin-host must have: allow-jit alone does not do on a Mac with System Integrity Protection on, since
+ * wasmtime maps its code without MAP_JIT (4rtofl/Gasho.Epic#1319). */
+const PLUGIN_HOST_ENTITLEMENTS = ["com.apple.security.cs.allow-jit", "com.apple.security.cs.allow-unsigned-executable-memory"];
 
 /** The programs of SIGNED in dir, in its order: gasho-hub is needed. */
 export function signedIn(dir: string): string[] {
@@ -44,9 +46,11 @@ export function signedIn(dir: string): string[] {
 
 /** What is wrong with the entitlements of gasho-plugin-host, as `codesign -d --entitlements -` says them. */
 export function entitlementProblems(said: string): string[] {
-  return new RegExp(`<key>${ALLOW_JIT.replaceAll(".", "\\.")}</key>\\s*<true/>`).test(said) || /\[Key\] com\.apple\.security\.cs\.allow-jit\s*\n\s*\[Value\]\s*\n\s*\[Bool\] true/.test(said)
-    ? []
-    : [`it has not the entitlement ${ALLOW_JIT}`];
+  return PLUGIN_HOST_ENTITLEMENTS.filter((key) => {
+    const k = key.replaceAll(".", "\\.");
+    // The XML, or the list of newer codesigns.
+    return !new RegExp(`<key>${k}</key>\\s*<true/>`).test(said) && !new RegExp(`\\[Key\\] ${k}\\s*\\n\\s*\\[Value\\]\\s*\\n\\s*\\[Bool\\] true`).test(said);
+  }).map((key) => `it has not the entitlement ${key}`);
 }
 
 /** What `codesign -d --entitlements -` says of a program. */

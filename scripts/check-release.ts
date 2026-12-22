@@ -14,7 +14,7 @@
 //     its signature must be as sign.ts signs it: trial (CI's: the identifier, a certificate and the hardened runtime)
 //     or developer-id (the release's, with APPLE_TEAM_ID: Developer ID of that team, the identifier, the hardened
 //     runtime and Apple's timestamp, the same in every version); gasho-plugin-host's too, with its identifier and the
-//     entitlement allow-jit
+//     entitlements allow-jit and allow-unsigned-executable-memory
 //
 //   node scripts/check-release.ts [dir]      dir: dist/release by default
 import { execFileSync } from "node:child_process";
@@ -90,7 +90,8 @@ function check(dir: string): void {
         console.log(`${here}: gasho-hub ${details(program).split("\n").filter((l) => /^(CodeDirectory|Authority|Timestamp|TeamIdentifier)/.test(l)).join("; ")}`);
         if (required === "trial" || required === "developer-id") {
           for (const p of signedProblems(program, IDENTIFIER, required, { team: process.env.APPLE_TEAM_ID?.trim() })) problems.push(`${here}: gasho-hub is not signed as ${required}: ${p}`);
-          // gasho-plugin-host too, with the entitlement allow-jit (4rtofl/Gasho.Hub#335).
+          // gasho-plugin-host too, with the entitlements allow-jit and allow-unsigned-executable-memory (4rtofl/Gasho.Hub#335,
+          // 4rtofl/Gasho.Epic#1319).
           const host = path.join(into, PLUGIN_HOST);
           if (fs.existsSync(host)) {
             for (const p of signedProblems(host, SIGNED[PLUGIN_HOST], required, { team: process.env.APPLE_TEAM_ID?.trim() })) problems.push(`${here}: ${PLUGIN_HOST} is not signed as ${required}: ${p}`);

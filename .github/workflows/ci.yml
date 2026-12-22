@@ -454,8 +454,10 @@ jobs:
         env:
           GASHO_SIGNING: trial
           GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
-      # gasho-plugin-host, signed beside gasho-hub with the entitlement allow-jit (sign.ts), runs wasmtime's code under the
-      # hardened runtime: the tests' hub part, once (4rtofl/Gasho.Hub#335).
+      # gasho-plugin-host, signed beside gasho-hub with the entitlements allow-jit and allow-unsigned-executable-memory
+      # (sign.ts), runs wasmtime's code under the hardened runtime: the tests' hub part, once (4rtofl/Gasho.Hub#335). This
+      # Mac runs it without allow-unsigned-executable-memory too, which one with System Integrity Protection on does not
+      # (4rtofl/Gasho.Epic#1319): sign.test.ts checks the entitlements, and sign.ts what codesign -d says of them.
       - name: the signed gasho-plugin-host runs a hub part
         if: github.event_name == 'pull_request'
         run: |

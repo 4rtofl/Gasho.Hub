@@ -127,7 +127,8 @@ test("gasho-plugin-host is built from Gasho.Daemon for each machine, and runs th
   assert.match(steps("native").map((s) => s.text).join("\n"), /run: node scripts\/native\.ts linux-x64\n\s+env:\n\s+GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
   // The version the update goes to has it too.
   assert.match(steps("update").map((s) => s.text).join("\n"), /GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
-  // darwin-arm64: signed by native.ts beside gasho-hub, it runs wasmtime's code with the entitlement allow-jit.
+  // darwin-arm64: signed by native.ts beside gasho-hub, it runs wasmtime's code with the entitlements allow-jit and
+  // allow-unsigned-executable-memory.
   assert.match(named("native").text, /GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
   const check = named("the signed gasho-plugin-host runs a hub part").text;
   assert.match(check, /codesign -d --entitlements - native\/darwin-arm64\/gasho-plugin-host/);

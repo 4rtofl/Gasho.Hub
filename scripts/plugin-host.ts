@@ -5,8 +5,9 @@
 // gasho-plugin-host, which runs the hub parts of plugins of plugin API 2 beside gasho-hub (4rtofl/Gasho.Epic#1176,
 // 4rtofl/Gasho.Hub#335), is Gasho.Daemon's program (its crate plugin-host/), but no part of gasho-daemon's release: a
 // release of gasho-hub builds it from Gasho.Daemon and puts it beside gasho-hub in each tarball (pack.ts), signed (and
-// notarized) with it on darwin (native.ts, sign.ts, with the entitlement allow-jit). It is built from the commit
-// Gasho.Epic's main points its submodule Gasho.Daemon at (the gitlink), as the release of gasho-hub is from Gasho.Hub's.
+// notarized) with it on darwin (native.ts, sign.ts, with the entitlements allow-jit and
+// allow-unsigned-executable-memory). It is built from the commit Gasho.Epic's main points its submodule Gasho.Daemon
+// at (the gitlink), as the release of gasho-hub is from Gasho.Hub's.
 // A pull request's CI builds it from the head of Gasho.Daemon's open pull request of the same Epic (the one its title
 // ends with; of a branch of Gasho.Daemon, never of a fork) while there is one, else from the gitlink of the Epic's
 // branch (epic/<number>) when it moved Gasho.Daemon, else from main's: a change of the two repositories in one Epic is
