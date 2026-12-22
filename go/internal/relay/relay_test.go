@@ -1442,6 +1442,13 @@ func (h *hubT) failWritesOf(fail bool, tables ...string) {
 	}
 }
 
+// isNotSaved says whether e is what is answered when hub.db could not keep what: with the database's own error, as the
+// trigger of failWritesOf raises it (on a full disk, "database or disk is full (13)").
+func isNotSaved(e any, what string) bool {
+	s, _ := e.(string)
+	return strings.HasPrefix(s, what+"を保存できませんでした（hub.db に書き込めません：") && strings.HasSuffix(s, "database or disk is full (1811)）。")
+}
+
 // While hub.db cannot be written, what the relay keeps is lost and all else goes on; browsers are told that the writes
 // fail, and that they work again (4rtofl/Gasho.Epic#40).
 func TestTheRelayGoesOnWhileHubDbCannotBeWritten(t *testing.T) {
@@ -1567,11 +1574,7 @@ func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 		if r["type"] != "server.result" || r["requestId"] != rid {
 			t.Fatalf("%s: %v", rid, r)
 		}
-		// The database's own error, as the trigger raises it: on a full disk, "database or disk is full (13)".
-		got := r["result"].(map[string]any)
-		e, _ := got["error"].(string)
-		if got["ok"] != false || !strings.HasPrefix(e, c.what+"を保存できませんでした（hub.db に書き込めません：") ||
-			!strings.HasSuffix(e, "database or disk is full (1811)）。") {
+		if got := r["result"].(map[string]any); got["ok"] != false || !isNotSaved(got["error"], c.what) {
 			t.Fatalf("%s: %v", rid, got)
 		}
 	}
