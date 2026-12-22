@@ -21,6 +21,7 @@ gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（
   - gasho-daemon が対応しているか：`MachineInfo` の `can*`（`canSenju`・`canPinSessions`・`canScheduleMessages` など）、`features`、`AgentInfo.operations`
 - gasho-hub は、対応していない gasho-daemon に命令を送らず、理由を返します（今までどおり `can*` を見て断る）
 - gasho-daemon が自分から動きを変える機能は、アプリが頼んだときだけ動かします。例：返答の表の決まりをエージェントに渡すかは、`session.launch` の `tables`（真偽値）でアプリが頼みます（4rtofl/Gasho.Daemon#352）。`tables` を受ける gasho-daemon は `capabilities` で `canLaunchTables: true` を言い、gasho-hub はそれを `MachineInfo` に写します。アプリは、`canLaunchTables` を言う working server にだけ `tables` を送ります（古い gasho-daemon は、知らないフィールドのある `session.launch` を断るため）。gasho-hub は、`tables` が真偽値でなければ「返答の表の指定が正しくありません。」で断り、ほかはそのまま中継します
+- `file.get` の `encoding`（読む文字コード。`auto` か名前）も同じです。受ける gasho-daemon は `canReadFileEncodings: true` を言います。言わない gasho-daemon に `encoding` を付けて頼むと、gasho-hub が送らずに理由を返します。`encoding` の無い `file.get` には、gasho-daemon は今までどおり、UTF-8 でないテキストを `binary` と答えます（4rtofl/Gasho.Epic#1273）
 
 ### 口は、使うアプリが残っていないときだけ消す
 

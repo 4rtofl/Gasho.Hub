@@ -704,6 +704,17 @@ func (h *Hub) fileGet(c *conn, t string, msg map[string]any) {
 		fail(wrong)
 		return
 	}
+	// The encoding to read a file's text in, which gasho-daemon knows the names of (4rtofl/Gasho.Epic#1273).
+	encoding := undefined
+	if kind == "file" {
+		encoding = get(msg, "encoding")
+	}
+	if defined(encoding) {
+		if e, ok := str(encoding); !ok || e == "" || jsLen(e) > 40 {
+			fail("文字コードの指定が正しくありません。")
+			return
+		}
+	}
 	daemon := h.daemons[strOr(machine)]
 	if _, isString := str(machine); !isString || daemon == nil {
 		fail("この working server はオフラインです。")
@@ -713,12 +724,16 @@ func (h *Hub) fileGet(c *conn, t string, msg map[string]any) {
 		fail(filesTooOld)
 		return
 	}
+	if defined(encoding) && !isTrue(get(h.machines[strOr(machine)], "canReadFileEncodings")) {
+		fail(encodingTooOld)
+		return
+	}
 	k := dirRequest
 	if kind == "file" {
 		k = fileRequest
 	}
 	rid := h.request(&pendingRequest{kind: k, client: c, machine: orNull(machine), sessionID: orNull(sessionID), repo: undefined, path: path})
-	h.send(daemon, obj("type", t, "requestId", rid, "sessionId", sessionID, "path", path))
+	h.send(daemon, obj("type", t, "requestId", rid, "sessionId", sessionID, "path", path, "encoding", encoding))
 }
 
 // request keeps a request to a working server until it is answered, or for requestTimeout: its id.
