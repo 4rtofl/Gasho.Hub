@@ -67,6 +67,22 @@ CREATE TABLE senju_policies (device_id TEXT PRIMARY KEY, policy TEXT NOT NULL);
 
 migration `2026_12_15_120000_senju_policies`（schema 12）が足します。足すだけの変更です。
 
+## 画面の操作の問い
+
+gasho-daemon は、画面の道具を使う前の問いを、セッションの `permissionRequests` に `screen` を付けて送ります。Gasho サーバーは、`screen` のある問いを、自分の持つ情報で組み立ててから画面に配ります（4rtofl/Gasho.Hub#352）。`sessions` で全体を受けたときも、`sessions.changed` で変わった分だけを受けたときも同じです。
+
+- 問いから読むのは、`id`・`at` と、`screen` の `device`・`level` だけです。ほかの欄は、次の値にします。ここに無い欄（`questions`・`plan`・`unanswerable`・`answerAsMessage` や、あとから足した欄）は入りません
+  - `toolName`：「Gasho の画面の道具」。`input`：空の文字列
+  - `summary`：「<端末>の画面を見る」か「<端末>の画面を操作する」。`always`：「このセッションのあいだ、画面を見る」か「このセッションのあいだ、画面を操作する」
+  - `screen.deviceName`：端末の登録の名前
+  - `screen.holder`：操作する問いで、ほかのセッションがいまの操作の持ち主（`SenjuInfo.operator`）のときだけ付けます。そのとき、`summary` の終わりに「（いまは「<セッション>」が操作できます）」、`always` の終わりに「（ほかのセッションから移す）」を足します
+- `device` が登録に無い問い、`level` が `view`・`operate` のどちらでもない問い、`id` が文字列でない問いは、配りません
+- 文は、gasho-daemon（`daemon/src/senju.rs`）の書く文と同じです。変えるときは、両方を変えます
+- 同じ一覧からは、いつも同じ問いを作ります。操作の持ち主か端末の名前が変わったときは、その working server の一覧を次に受けたときに書き直します
+- `screen` の無い問い（質問・計画・権限の確認）は、届いたまま配ります
+
+同じ `sessionId` のセッションと、1 つのセッションの中の同じ `id` の問いは、`screen` の有る無しによらず、最初の 1 つだけを配ります。セッションが違えば、同じ `id` でも別の問いです（Codex の問いの `id` は、サーバーごとに数えるため）。
+
 ## 許可の記録と確かめ
 
 Gasho サーバーは、gasho-daemon の言う許可（`SessionInfo.screenGrants`）を根拠にしません。daemon の資格を盗まれても、画面を操作されないようにするためです。Gasho サーバーは、自分が中継した人の操作だけから記録し、それと端末の設定で確かめます。
@@ -76,7 +92,9 @@ Gasho サーバーは、gasho-daemon の言う許可（`SessionInfo.screenGrants
   - セッションの記録がその段を含む（`operate` は `view` を含む）
   - `permissionId` が、人が allow と答えた問いで、そのセッション・その端末・その段を含む。1 回使うと消す
 - 記録するもの（アプリからの命令を gasho-daemon に中継するとき）
-  - `screen` のある問いへの `permission.answer`。Gasho サーバーは、問いの `screen`（端末と段）を、セッションの `permissionRequests` から読む
+  - `screen` のある問いへの `permission.answer`。Gasho サーバーは、画面に配った問い（上の「画面の操作の問い」）の `screen`（端末と段）を記録する
+    - 問いの `id` ごとに、その gasho-daemon の接続で最初に配ったときの端末と段を覚える。`screen` が無かったことも覚える。そのあとで一度でも変わった問いと、まだその接続で配っていない問いには、答えても記録しない。gasho-daemon は、命令が `notAllowed` で断られると、新しい `id` で聞き直す
+    - 覚えるのは 1 つの接続で 1,000 件まで。超えるときは、いまの一覧に無い問いから忘れる
     - `allow`：その問いの id で 1 回だけ。`screen.holder` があるとき（allow を出さない問い）は記録しない
     - `always`：そのセッションのあいだ、その段
     - `deny`：記録しない（まだ使っていない allow があれば消す）
@@ -94,6 +112,8 @@ Gasho サーバーは、gasho-daemon の言う許可（`SessionInfo.screenGrants
 - 記録は hub.db に置かず、メモリーだけに置きます。Gasho サーバーが起動し直すと消えます
 
 アプリからの `screen.grant`・`screen.revoke` は、`senju` を送った gasho-daemon（下の「Senju を受けるか」）にだけ中継します。ほかの gasho-daemon には中継せず、理由を `command.result` で返します。登録されていない端末も断ります。どちらも操作の記録（`Gasho:screen.grant`・`Gasho:screen.revoke`）に残します。
+
+問いへの答えで許可を記録したときは、操作の記録（`Gasho:permission.answer`）の `summary` を、`[allow] 画面の許可 <端末>の画面を操作する` の形にします（`always` は `[always]`、見る段は「見る」）。許可を記録しなかった答えには、「画面の許可」と書きません。
 
 ## Senju を受けるか
 

@@ -51,6 +51,9 @@ type conn struct {
 	sessionsAsked bool
 	sessionIDs    []string
 	leftOutIDs    map[string]bool
+	// asks are the questions of the gasho-daemon's sessions told to the browsers on this connection, by their id
+	// (rememberAsks).
+	asks map[string]shownAsk
 	// accountUsage: the browser asked for the usage of an account (usage.get with agent or account), so it reads
 	// machine.usage's agent and account: it is told the usage of every account (usage.go).
 	accountUsage bool
