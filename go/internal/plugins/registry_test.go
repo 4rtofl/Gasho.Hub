@@ -537,13 +537,17 @@ func TestALinkedFolderMadeAfterTheStartIsRead(t *testing.T) {
 	changedInPlace(t, r, work)
 }
 
-// A folder being developed that is replaced at once, taken away or renamed, is watched as the one before it was: a file
-// of the new one written in place is seen, in the folder and under it.
+// A folder being developed that is replaced at once, taken away or renamed, or with the folder it is in, is watched as
+// the one before it was: a file of the new one written in place is seen, in the folder and under it.
 func TestALinkedFolderReplacedAtOnceIsStillWatched(t *testing.T) {
 	t.Parallel()
 	for name, away := range map[string]func(work string) error{
 		"taken away": os.RemoveAll,
 		"renamed":    func(work string) error { return os.Rename(work, work+".old") },
+		// Neither inotify nor kqueue says it of the folders under the one renamed.
+		"renamed with the folder it is in": func(work string) error {
+			return os.Rename(filepath.Dir(work), filepath.Dir(work)+".old")
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
