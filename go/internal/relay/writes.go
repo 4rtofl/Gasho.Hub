@@ -121,8 +121,11 @@ func dbError(err error) string {
 
 // notSaved answers a browser's request whose choice hub.db could not keep: what was not kept, and the database's own
 // error (4rtofl/Gasho.Epic#450). Until then the request went unanswered, and the screen told of a time-out.
-func notSaved(what string, err error) map[string]any {
-	return failed(fmt.Sprintf("%sを保存できませんでした（hub.db に書き込めません：%s）。", what, dbError(err)))
+func notSaved(what string, err error) map[string]any { return failed(whyNotSaved(what, err)) }
+
+// whyNotSaved is what notSaved says, for the answers that are not a server.result.
+func whyNotSaved(what string, err error) string {
+	return fmt.Sprintf("%sを保存できませんでした（hub.db に書き込めません：%s）。", what, dbError(err))
 }
 
 // kept takes how a write the relay goes on without went (what: its table).

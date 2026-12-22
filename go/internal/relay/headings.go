@@ -5,8 +5,11 @@
 package relay
 
 import (
+	"context"
 	"fmt"
 	"maps"
+
+	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/headings"
 )
@@ -88,19 +91,17 @@ func (h *Hub) worktreesPlaced() error {
 }
 
 // headingsFromPlugin moves again what the plugin Worktree Status wrote to its shared values, as long as no browser has
-// changed the headings here: a screen that still runs it (one not updated yet) loses nothing it does meanwhile.
-func (h *Hub) headingsFromPlugin(plugin, key string) error {
+// changed the headings here: a screen that still runs it (one not updated yet) loses nothing it does meanwhile. Whether
+// it moved them: every browser is to be told then (headingsChanged).
+func headingsFromPlugin(ctx context.Context, plugin, key string) (bool, error) {
 	if plugin != headings.Plugin || (key != headings.PluginTitles && key != headings.PluginPlaced) {
-		return nil
+		return false, nil
 	}
-	own, err := headings.Own(h.ctx)
+	own, err := headings.Own(ctx)
 	if err != nil || own {
-		return err
+		return false, err
 	}
-	if err := headings.FromPlugin(h.ctx); err != nil {
-		return err
-	}
-	return h.headingsChanged()
+	return true, headings.FromPlugin(ctx)
 }
 
 // onHeadingMessage is a browser's heading.add, heading.rename, heading.move, heading.remove or worktree.place.
@@ -110,54 +111,47 @@ func (h *Hub) onHeadingMessage(c *conn, t string, msg map[string]any) error {
 		return nil
 	}
 	result, err := h.headingCommand(t, msg)
-	if err != nil {
-		return err
+	if result != nil {
+		h.serverResult(c, rid, result)
 	}
-	h.serverResult(c, rid, result)
-	return nil
+	return err
 }
 
+// headingCommand does what onHeadingMessage was asked: the answer (nil when there is none to give), and the error to
+// log.
 func (h *Hub) headingCommand(t string, msg map[string]any) (map[string]any, error) {
 	id, _ := str(get(msg, "id"))
+	result, what, refused := succeeded(), "見出し", noHeading
+	// change makes the change; false when it cannot be made (refused).
+	var change func(ctx context.Context) (bool, error)
 	switch t {
 	case "heading.add":
 		title, wrong := headingTitleOf(get(msg, "title"))
 		if wrong != "" {
 			return failed(wrong), nil
 		}
-		added, err := headings.Add(h.ctx, title)
-		if err != nil {
-			return nil, err
+		refused = fmt.Sprintf("見出しは%d個までです。", headings.MaxHeadings)
+		change = func(ctx context.Context) (bool, error) {
+			added, err := headings.Add(ctx, title)
+			result["headingId"] = added
+			return added != "", err
 		}
-		if added == "" {
-			return failed(fmt.Sprintf("見出しは%d個までです。", headings.MaxHeadings)), nil
-		}
-		if err := h.headingsTakenOver(); err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": true, "headingId": added}, nil
 	case "heading.rename":
 		title, wrong := headingTitleOf(get(msg, "title"))
 		if wrong != "" {
 			return failed(wrong), nil
 		}
-		found, err := headings.Rename(h.ctx, id, title)
-		if err != nil || !found {
-			return failed(noHeading), err
-		}
+		change = func(ctx context.Context) (bool, error) { return headings.Rename(ctx, id, title) }
 	case "heading.move":
 		delta, _ := number(get(msg, "delta"))
 		if delta != -1 && delta != 1 {
 			return failed("並べ替えの向きが正しくありません。"), nil
 		}
-		found, err := headings.Move(h.ctx, id, int(delta))
-		if err != nil || !found {
-			return failed(noHeading), err
-		}
+		change = func(ctx context.Context) (bool, error) { return headings.Move(ctx, id, int(delta)) }
 	case "heading.remove":
-		found, _, err := headings.Remove(h.ctx, id)
-		if err != nil || !found {
-			return failed(noHeading), err
+		change = func(ctx context.Context) (bool, error) {
+			found, _, err := headings.Remove(ctx, id)
+			return found, err
 		}
 	case "worktree.place":
 		machine, isString := str(get(msg, "machine"))
@@ -173,22 +167,29 @@ func (h *Hub) headingCommand(t string, msg map[string]any) (map[string]any, erro
 		if defined(heading) && heading != nil && (!isString || into == "") {
 			return failed(noHeading), nil
 		}
-		found, err := headings.Place(h.ctx, machine, strOr(path), into)
-		if err != nil || !found {
-			return failed(noHeading), err
-		}
-		if err := headings.TakeOver(h.ctx); err != nil {
-			return nil, err
-		}
-		return succeeded(), h.worktreesPlaced()
+		what = "worktree を入れた見出し"
+		change = func(ctx context.Context) (bool, error) { return headings.Place(ctx, machine, strOr(path), into) }
 	}
-	return succeeded(), h.headingsTakenOver()
-}
-
-// headingsTakenOver records that a browser changed the headings here, and tells every browser.
-func (h *Hub) headingsTakenOver() error {
-	if err := headings.TakeOver(h.ctx); err != nil {
-		return err
+	// The change and the record that a browser made one here are both kept or neither is: one answered as not kept can
+	// be asked for again.
+	done, err := db.TransactionValue(h.ctx, func(ctx context.Context) (bool, error) {
+		if done, err := change(ctx); err != nil || !done {
+			return false, err
+		}
+		return true, headings.TakeOver(ctx)
+	})
+	if err != nil {
+		return notSaved(what, err), err
 	}
-	return h.headingsChanged()
+	if !done {
+		return failed(refused), nil
+	}
+	tell := h.headingsChanged
+	if t == "worktree.place" {
+		tell = h.worktreesPlaced
+	}
+	if err := tell(); err != nil {
+		return nil, err
+	}
+	return result, nil
 }

@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
+
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 )
@@ -832,5 +834,108 @@ func TestASettingOfScopeHubGoesToTheHubPart(t *testing.T) {
 		if asJSON(info["shared"]) == `{"last":7,"order":["b","a"]}` {
 			break
 		}
+	}
+}
+
+// A value a hub part sets that hub.db cannot keep is answered with why, not as kept (4rtofl/Gasho.Epic#1481).
+func TestAValueOfAHubPartThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunning(t, h, host, w.browser)
+	set := map[string]any{"type": "plugin.shared.set", "requestId": "x1", "plugin": "rewind", "key": "last", "value": 7}
+	for _, fail := range []bool{true, false} {
+		h.failWritesOf(fail, "plugin_shared")
+		c.send(set)
+		r := c.next("plugin.shared.result")
+		if r["requestId"] != "x1" || isNotSaved(r["error"], "プラグインの共有の値") != fail || (r["error"] != nil) != fail {
+			t.Fatalf("hub.db fails: %v: %v", fail, r)
+		}
+		want := `{"last":7}`
+		if fail {
+			want = `{}`
+		}
+		if got := infoOf(t, h.browserOfSnapshot(w.cookie), "rewind")["shared"]; asJSON(got) != want {
+			t.Fatalf("hub.db fails: %v: kept %v", fail, got)
+		}
+	}
+}
+
+// A browser's change of a plugin that hub.db cannot keep is answered with why, not left unanswered (the screen told of a
+// time-out; 4rtofl/Gasho.Epic#1481): nothing of it is kept, and no one is told of a change.
+func TestAChangeOfAPluginThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	hubRunning(t, h, host, w.browser)
+	tables := []string{"plugins", "plugin_settings", "plugin_shared"}
+	changes := []struct {
+		what string
+		msg  map[string]any
+	}{
+		{"プラグインの設定", map[string]any{"type": "plugin.setting", "key": "limit", "value": 50}},
+		{"プラグインの共有の値", map[string]any{"type": "plugin.shared", "key": "order", "value": []any{"b", "a"}}},
+		{"プラグインの有効・無効", map[string]any{"type": "plugin.enable", "enabled": false}},
+	}
+	h.failWritesOf(true, tables...)
+	for _, ch := range changes {
+		rid := ch.msg["type"].(string)
+		ch.msg["requestId"], ch.msg["plugin"] = rid, "rewind"
+		w.browser.send(ch.msg)
+		r := w.browser.next("plugin.result", "plugins", "event")
+		if r["type"] != "plugin.result" || r["requestId"] != rid {
+			t.Fatalf("%s: %v", rid, r)
+		}
+		if got := r["result"].(map[string]any); got["ok"] != false || !isNotSaved(got["error"], ch.what) {
+			t.Fatalf("%s: %v", rid, got)
+		}
+	}
+	info := infoOf(t, h.browserOfSnapshot(w.cookie), "rewind")
+	if info["enabled"] != true || asJSON(info["values"]) != `{"color":"blue","limit":20}` || asJSON(info["shared"]) != `{}` {
+		t.Fatalf("kept: %v", info)
+	}
+
+	// Once hub.db is written again, the same are kept.
+	h.failWritesOf(false, tables...)
+	for _, ch := range changes {
+		command(t, w.browser, ch.msg)
+	}
+	info = infoOf(t, h.browserOfSnapshot(w.cookie), "rewind")
+	if info["enabled"] != false || asJSON(info["values"]) != `{"color":"blue","limit":50}` || asJSON(info["shared"]) != `{"order":["b","a"]}` {
+		t.Fatalf("kept, again: %v", info)
+	}
+}
+
+// A change of a plugin that takes more than one write is kept whole or not at all: a theme enabled with the one it takes
+// the place of still enabled, or a value of Worktree Status whose headings were not moved, would not be what the browser
+// is answered with.
+func TestAChangeOfAPluginThatHubDbCannotKeepWholeIsNotKept(t *testing.T) {
+	theme := func(id string) string {
+		return `{"id":"` + id + `","name":"` + id + `","version":"1.0.0","api":"1.6","theme":{"background":"#000"}}`
+	}
+	h := withManifests(t, map[string]string{"worktree-status": worktreeStatus, "ayu": theme("ayu"), "light": theme("light")})
+	_, _, browser, cookie := h.registered("1.24.0")
+	enable(t, browser, "light", false)
+	refused := func(what string, msg map[string]any) {
+		t.Helper()
+		msg["requestId"] = "r"
+		browser.send(msg)
+		r := browser.next("plugin.result", "plugins", "event", "server")
+		if got, _ := r["result"].(map[string]any); r["type"] != "plugin.result" || got["ok"] != false || !isNotSaved(got["error"], what) {
+			t.Fatalf("%v: %v", msg, r)
+		}
+	}
+
+	if _, err := db.Unprepared(h.ctx, "CREATE TRIGGER fail_ayu BEFORE INSERT ON plugins WHEN NEW.id = 'ayu' BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	refused("プラグインの有効・無効", map[string]any{"type": "plugin.enable", "plugin": "light", "enabled": true})
+	h.failWritesOf(true, "headings")
+	refused("プラグインの共有の値", map[string]any{"type": "plugin.shared", "plugin": "worktree-status", "key": "headings", "value": []any{heading("h-x", "完了")}})
+
+	snapshot := h.browserOfSnapshot(cookie)
+	if infoOf(t, snapshot, "light")["enabled"] != false || infoOf(t, snapshot, "ayu")["enabled"] != true {
+		t.Errorf("the themes: %v", snapshot["plugins"])
+	}
+	if got := infoOf(t, snapshot, "worktree-status")["shared"]; asJSON(got) != `{}` {
+		t.Errorf("the plugin's values: %v", got)
 	}
 }
