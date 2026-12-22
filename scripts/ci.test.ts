@@ -78,17 +78,39 @@ test("a push to main runs the darwin-arm64 job, with the Go tests and vet, the s
 });
 
 // macOS runners are few, so a draft does not take one (4rtofl/Gasho.Hub#358). GitHub counts a skipped job as passed, and
-// the auto-merge merges at once when a draft whose required checks passed is made ready: the skipped job of a draft must
-// not have the required check's name.
-test("a draft runs no job of macOS and has no darwin-arm64 check; ready for review runs them", () => {
+// the auto-merge merges at once when a draft whose required checks passed is made ready: no skipped job may have the
+// required check's name. GitHub does not evaluate the name of a skipped job, and shows the expression itself.
+test("the darwin-arm64 check: none for a draft, macOS's when the change needs it, Linux's when it does not", () => {
   assert.ok(CI.includes(TYPES));
-  const macos = [...CI.matchAll(/^  ([a-z][a-z0-9-]*):\n(?:    .*\n)*?    runs-on: macos/gm)].map((m) => m[1]);
-  assert.deepEqual(macos, ["plugin-host-darwin", "darwin"]);
-  for (const key of macos) assert.ok(job(key).includes(NEEDS_DARWIN), `${key} does not run for a draft`);
-  assert.ok(job("darwin").includes("    name: ${{ github.event.pull_request.draft && 'macOS (not for a draft)' || 'darwin-arm64' }}"));
-  for (const key of ["changes", "scripts", "plugin-host-linux", "native", "gasho-web", "package", "tarball", "install", "update", "go", "install-worker"]) {
-    assert.ok(!job(key).some((l) => l.startsWith("    if:")), `${key} runs for a draft too`);
+  const keys = [...CI.slice(CI.indexOf("\njobs:\n")).matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]);
+  /** The jobs of a run: the name of each one's check, and its runner ("" when skipped). */
+  const run = (draft: boolean, darwin: boolean) => {
+    const evaluate = (expression: string): unknown => new Function("github", "needs", `return ${expression}`)(
+      { event_name: "pull_request", event: { pull_request: { draft } } },
+      { changes: { outputs: { darwin: String(darwin) } } },
+    );
+    return keys.map((key) => {
+      const field = (name: string) => job(key).find((l) => l.startsWith(`    ${name}: `))?.slice(`    ${name}: `.length) ?? "";
+      const skipped = field("if") !== "" && !evaluate(field("if"));
+      const expression = /^\$\{\{ (.*) \}\}$/.exec(field("name"))?.[1];
+      // One that is a string alone may be read as the string, and not as an expression.
+      if (expression) assert.match(expression, /^github\./, `${key}'s name reads a context`);
+      return { name: expression && !skipped ? evaluate(expression) : (expression ?? field("name")), runner: skipped ? "" : field("runs-on") };
+    });
+  };
+  const checks = (jobs: ReturnType<typeof run>) => jobs.filter((j) => j.name === "darwin-arm64").map((j) => j.runner);
+  const macos = (jobs: ReturnType<typeof run>) => jobs.filter((j) => j.runner.startsWith("macos")).map((j) => j.name);
+  const linux = (jobs: ReturnType<typeof run>) => jobs.filter((j) => j.runner === "ubuntu-latest" && j.name !== "darwin-arm64").map((j) => j.name);
+  for (const darwin of [true, false]) {
+    assert.deepEqual(checks(run(true, darwin)), [], "a draft has no darwin-arm64 check, not even a skipped one");
+    assert.deepEqual(macos(run(true, darwin)), []);
+    assert.deepEqual(linux(run(true, darwin)), linux(run(false, true)), "a draft runs every job of Linux");
   }
+  assert.equal(linux(run(true, true)).length, 11);
+  assert.deepEqual(checks(run(false, true)), ["macos-15"]);
+  assert.deepEqual(macos(run(false, true)), ["gasho-plugin-host (darwin-arm64)", "darwin-arm64"]);
+  assert.deepEqual(checks(run(false, false)), ["ubuntu-latest"]);
+  assert.deepEqual(macos(run(false, false)), []);
 });
 
 test("a draft measures (perf.yml) on linux-x64 alone, and any other run on darwin-arm64 too", () => {
