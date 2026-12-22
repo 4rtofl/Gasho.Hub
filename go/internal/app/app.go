@@ -151,8 +151,9 @@ func Migrate(ctx context.Context, a *laravel.App) (int, error) {
 // api is the routes of the API (/api/...). Each answers its own method only; any other is "not found", as the
 // TypeScript gasho-hub answers.
 func api(route *routing.Router, _ *config.Config) {
+	limiter := newPairLimiter()
 	route.Any("/health", health)
-	route.Any("/pair", pair)
+	route.Any("/pair", func(r *web.Request) *web.Response { return pair(r, limiter) })
 	route.Any("/me", me)
 	route.Any("/logout", logout)
 	route.Any("/devices", devices)

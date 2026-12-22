@@ -31,8 +31,9 @@ const (
 	maxBody = 64 * 1024
 )
 
-// pairLimiter slows down guessing pairing codes: 10 wrong ones in 10 minutes from one address.
-var pairLimiter = auth.NewRateLimiter(10, 10*60_000)
+// newPairLimiter slows down guessing pairing codes: 10 wrong ones in 10 minutes from one address. Each application has
+// its own (api), so the wrong codes a test sends do not count for the tests after it.
+func newPairLimiter() *auth.RateLimiter { return auth.NewRateLimiter(10, 10*60_000) }
 
 // pair is POST /api/pair (server.ts of the TypeScript gasho-hub, web.rs of the Rust one): a browser or a working server
 // registers with a pairing code. A working server and a Senju get their token in the answer; a browser gets it as its
@@ -41,7 +42,7 @@ var pairLimiter = auth.NewRateLimiter(10, 10*60_000)
 // The cookie is Secure when the request came over HTTPS, as Laravel Go's kernel reads it of a proxy
 // (X-Forwarded-Proto; every proxy is trusted: Options). The limit on wrong codes is by the socket's address, whatever
 // X-Forwarded-For says.
-func pair(r *web.Request) *web.Response {
+func pair(r *web.Request, limiter *auth.RateLimiter) *web.Response {
 	if r.Method != http.MethodPost {
 		return notFound(r)
 	}
@@ -49,7 +50,7 @@ func pair(r *web.Request) *web.Response {
 		return res
 	}
 	ip := peer(r)
-	if pairLimiter.Blocked(ip, auth.NowMs()) {
+	if limiter.Blocked(ip, auth.NowMs()) {
 		return Error(http.StatusTooManyRequests, "too many attempts; wait a few minutes")
 	}
 	body, res := readJSON(r)
@@ -77,7 +78,7 @@ func pair(r *web.Request) *web.Response {
 		}
 	}
 	if !consumed {
-		pairLimiter.Fail(ip, auth.NowMs())
+		limiter.Fail(ip, auth.NowMs())
 		return Error(http.StatusBadRequest, "the code is wrong, used or expired")
 	}
 	device, token, err := store.CreateDevice(r.Context(), kind, name, auth.NowMs())
