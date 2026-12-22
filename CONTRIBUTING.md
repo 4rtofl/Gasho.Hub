@@ -75,7 +75,7 @@ node --test scripts/*.test.ts scripts/*/*.test.ts
 `.github/workflows/ael.yml` の `ael` の job です。main のルールセットの必須のチェックには入れていません（2 週の様子見のあと、別の Issue で決めます）。
 
 - 0xff-ai/ael のリリースから `ael-x86_64-unknown-linux-gnu.tar.gz` を落とし、同じリリースの `SHA256SUMS` と合うときだけ使います。合わない、または `SHA256SUMS` にその行が無いと、job は落ちます。版は、workflow の `AEL_VERSION` の 1 か所にあります。上げるときは、そこだけを変えます
-- PR では、`ael check --allow-spec-edit --incremental --base origin/<base> --strict` と `ael diff --base origin/<base> --fail-on-breaking HEAD` を流します。`--allow-spec-edit` は、`.ael/` の変更をコードと合わせて確かめるためで、変更を受け入れることではありません。受け入れるかは、Epic の PR の人のレビューで決めます。base にまだ `.ael/` が無い PR（`.ael/` を初めて入れる PR）では、すべてが「足した」に、kcl.mod の `ignore` の各パターンが breaking に数えられるので、`ael diff` は表示だけにし、`--fail-on-breaking` を付けません
+- PR では、`ael check --allow-spec-edit --incremental --base <比べる相手> --strict` と `ael diff --base <比べる相手> --fail-on-breaking HEAD` を流します。比べる相手は、checkout したマージのコミットの 1 つめの親（`HEAD^1`）で、そのマージを作ったときの base です。base のブランチの今の先端ではないので、CI を待つあいだに base が進んでも、それだけでは落ちません（4rtofl/Gasho.Epic#1456）。`--allow-spec-edit` は、`.ael/` の変更をコードと合わせて確かめるためで、変更を受け入れることではありません。受け入れるかは、Epic の PR の人のレビューで決めます。base にまだ `.ael/` が無い PR（`.ael/` を初めて入れる PR）では、すべてが「足した」に、kcl.mod の `ignore` の各パターンが breaking に数えられるので、`ael diff` は表示だけにし、`--fail-on-breaking` を付けません
 - main への push では、`ael check --strict` を流します
 - 落ちたら、`gh run view <run> --log-failed` で読んで直します
 
