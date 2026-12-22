@@ -126,8 +126,9 @@ func (s PortSetting) Check() error {
 }
 
 // NotFollowingError is why the move waits for the gasho-daemons connected, in words for the screen; nil when every one
-// follows the Gasho server to its new port.
-func NotFollowingError(list []relay.NotFollowing) error {
+// follows the Gasho server to its new port. It says too which URLs a gasho-daemon does not follow to, and how to
+// register it again then: with server, the URL gasho-web tells of (web.env's GASHO_HUB_URL, "" when it is not set).
+func NotFollowingError(list []relay.NotFollowing, server string) error {
 	if len(list) == 0 {
 		return nil
 	}
@@ -146,7 +147,10 @@ func NotFollowingError(list []relay.NotFollowing) error {
 	if len(byURL) > 0 {
 		text += fmt.Sprintf("GASHO_HUB_URL でつないでいる gasho-daemon（%s）は、つなぎ先を覚え直せないので、GASHO_HUB_URL を外すか、ポートを %d にしてください。", strings.Join(byURL, "、"), HubPort)
 	}
-	return fmt.Errorf("%s済んでから、もう一度更新してください。", text)
+	if server == "" {
+		server = "<新しい URL>"
+	}
+	return fmt.Errorf("%s済んでから、もう一度更新してください。更新のあとに gasho-daemon が自分で付いていくのは、同じホストの中での変更（ポートの変更と、http:// から https:// への変更）だけです。別のホストの URL や、https:// から http:// に変わるときは、更新のあとに、その機械で gasho-daemon register --server %s --code <登録コード> を実行して、登録し直してください。", text, server)
 }
 
 // readyToMove checks, before an update to a version that moves to gasho-web, that the port setting allows it and, when
@@ -166,7 +170,7 @@ func (u *Updater) readyToMove(ctx context.Context) (PortSetting, error) {
 	if err != nil {
 		return s, fmt.Errorf("つながっている gasho-daemon を確かめられなかったので、更新をやめました：%v", err)
 	}
-	return s, NotFollowingError(list)
+	return s, NotFollowingError(list, s.WebHubURL)
 }
 
 // ---- since 1.2.0: gasho-web serves the screen ----
