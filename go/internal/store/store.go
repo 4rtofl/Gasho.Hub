@@ -110,19 +110,23 @@ type PairingCode struct {
 	ExpiresAt int64
 }
 
-// CreatePairingCode issues a pairing code.
-func CreatePairingCode(ctx context.Context, createdBy string, now int64) (PairingCode, error) {
+// ByDevice is who issued a pairing code (createdBy), for a device.
+func ByDevice(id string) string { return "device:" + id }
+
+// CreatePairingCode issues a pairing code that registers a device of the kind, or of any when kind is "".
+func CreatePairingCode(ctx context.Context, kind Kind, createdBy string, now int64) (PairingCode, error) {
 	code := auth.NewPairingCode()
 	expires := now + auth.PairingCodeTTL.Milliseconds()
-	_, err := db.Exec(ctx, "INSERT INTO pairing_codes (code_hash, created_at, expires_at, created_by) VALUES (?, ?, ?, ?)",
-		auth.HashSecret(code), now, expires, createdBy)
+	_, err := db.Exec(ctx, "INSERT INTO pairing_codes (code_hash, created_at, expires_at, created_by, kind) VALUES (?, ?, ?, ?, ?)",
+		auth.HashSecret(code), now, expires, createdBy, sql.NullString{String: string(kind), Valid: kind != ""})
 	return PairingCode{code, expires}, err
 }
 
-// ConsumePairingCode marks the code used: true only for the first use of a code not expired.
-func ConsumePairingCode(ctx context.Context, input string, now int64) (bool, error) {
-	res, err := db.Exec(ctx, "UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?",
-		now, auth.HashSecret(auth.NormalizeCode(input)), now)
+// ConsumePairingCode marks the code used to register a device of the kind: true only for the first use of a code not
+// expired, and issued for that kind or for any. A code of another kind is left as it was.
+func ConsumePairingCode(ctx context.Context, input string, kind Kind, now int64) (bool, error) {
+	res, err := db.Exec(ctx, "UPDATE pairing_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ? AND (kind IS NULL OR kind = ?)",
+		now, auth.HashSecret(auth.NormalizeCode(input)), now, string(kind))
 	if err != nil {
 		return false, err
 	}
@@ -170,28 +174,34 @@ func RevokedSince(ctx context.Context, ids []string) ([]string, error) {
 	return out, nil
 }
 
-// RevokeDevice revokes a device and forgets what was kept for it; false when there is no such device not revoked yet.
+// RevokeDevice revokes a device and forgets what was kept for it, the pairing codes it issued that are not used yet
+// included, all of it or nothing; false when there is no such device not revoked yet.
 func RevokeDevice(ctx context.Context, id string, now int64) (bool, error) {
-	res, err := db.Exec(ctx, "UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", now, id)
-	if err != nil {
-		return false, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return false, err
-	}
-	for _, q := range []string{
-		"DELETE FROM machines WHERE id = ?",
-		"DELETE FROM token_days WHERE machine = ?",
-		"DELETE FROM worktree_names WHERE machine = ?",
-		"DELETE FROM worktree_headings WHERE machine = ?",
-		"DELETE FROM push_subscriptions WHERE device_id = ?",
-		"DELETE FROM senju_policies WHERE device_id = ?",
-	} {
-		if _, err := db.Exec(ctx, q, id); err != nil {
+	return db.TransactionValue(ctx, func(ctx context.Context) (bool, error) {
+		res, err := db.Exec(ctx, "UPDATE devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", now, id)
+		if err != nil {
 			return false, err
 		}
-	}
-	return true, nil
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return false, err
+		}
+		if _, err := db.Exec(ctx, "DELETE FROM pairing_codes WHERE created_by = ? AND used_at IS NULL", ByDevice(id)); err != nil {
+			return false, err
+		}
+		for _, q := range []string{
+			"DELETE FROM machines WHERE id = ?",
+			"DELETE FROM token_days WHERE machine = ?",
+			"DELETE FROM worktree_names WHERE machine = ?",
+			"DELETE FROM worktree_headings WHERE machine = ?",
+			"DELETE FROM push_subscriptions WHERE device_id = ?",
+			"DELETE FROM senju_policies WHERE device_id = ?",
+		} {
+			if _, err := db.Exec(ctx, q, id); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	})
 }
 
 // RenameDevice renames a device not revoked; false when there is none.

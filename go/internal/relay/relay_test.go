@@ -113,7 +113,7 @@ func (h *hubT) restart() {
 
 func (h *hubT) code() string {
 	h.t.Helper()
-	p, err := store.CreatePairingCode(h.ctx, "cli", time.Now().UnixMilli())
+	p, err := store.CreatePairingCode(h.ctx, "", "cli", time.Now().UnixMilli())
 	if err != nil {
 		h.t.Fatal(err)
 	}
