@@ -37,6 +37,13 @@ type Config struct {
 	PluginsDir string
 	// PluginCacheDir holds the checked versions of the plugins, served from there (GASHO_PLUGIN_CACHE).
 	PluginCacheDir string
+	// PluginHost is gasho-plugin-host, which runs the plugins' hub parts (GASHO_PLUGIN_HOST): "" for the one beside
+	// gasho-hub.
+	PluginHost string
+	// PluginHostCacheDir is where gasho-plugin-host keeps the compiled components (GASHO_PLUGIN_HOST_CACHE).
+	PluginHostCacheDir string
+	// PluginDataDir holds the hub parts' own folders, one per plugin (GASHO_PLUGIN_DATA).
+	PluginDataDir string
 	// Origins is which pages may use gasho-hub from a browser: gasho-web's port (GASHO_WEB_PORT) and the origins
 	// added (GASHO_HUB_ALLOW_ORIGINS), beside gasho-hub's own.
 	Origins origins.Policy
@@ -81,8 +88,12 @@ func FromEnv() (Config, error) {
 		DBFile:         DBFile(),
 		PluginsDir:     PluginsDir(),
 		PluginCacheDir: PluginCacheDir(),
-		Origins:        policy,
-		Staging:        os.Getenv("GASHO_STAGING") == "1",
+		PluginHost:     os.Getenv("GASHO_PLUGIN_HOST"),
+		// Its own: the components it compiles are not the checked versions the Gasho server serves.
+		PluginHostCacheDir: cacheDir("GASHO_PLUGIN_HOST_CACHE", "hub-plugin-host"),
+		PluginDataDir:      envOr("GASHO_PLUGIN_DATA", filepath.Join(dataDir(), "hub-plugin-data")),
+		Origins:            policy,
+		Staging:            os.Getenv("GASHO_STAGING") == "1",
 	}, nil
 }
 
@@ -108,15 +119,26 @@ func PluginsDir() string {
 }
 
 // PluginCacheDir is GASHO_PLUGIN_CACHE, or $XDG_CACHE_HOME/gasho/hub-plugins (~/.cache/gasho/hub-plugins).
-func PluginCacheDir() string {
-	if d, ok := os.LookupEnv("GASHO_PLUGIN_CACHE"); ok {
+func PluginCacheDir() string { return cacheDir("GASHO_PLUGIN_CACHE", "hub-plugins") }
+
+// cacheDir is the variable env, or $XDG_CACHE_HOME/gasho/<name> (~/.cache/gasho/<name>).
+func cacheDir(env, name string) string {
+	if d, ok := os.LookupEnv(env); ok {
 		return d
 	}
 	cache := os.Getenv("XDG_CACHE_HOME")
 	if cache == "" {
 		cache = filepath.Join(home(), ".cache")
 	}
-	return filepath.Join(cache, "gasho", "hub-plugins")
+	return filepath.Join(cache, "gasho", name)
+}
+
+// envOr is the variable env, or or when it is not set.
+func envOr(env, or string) string {
+	if v, ok := os.LookupEnv(env); ok {
+		return v
+	}
+	return or
 }
 
 // EnvFile is hub.env, the Gasho server's own settings (GASHO_HUB_PORT and the like): GASHO_HUB_ENV, or

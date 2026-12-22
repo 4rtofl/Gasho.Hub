@@ -26,6 +26,9 @@ const (
 	TSPackage = "@4rtofl/gasho-hub"
 	// Program is the program of a release (before 1.2.0, the screen in web/ was beside it).
 	Program = "gasho-hub"
+	// PluginHost runs the hub parts of plugins (plugin API 2), beside Program in a release (4rtofl/Gasho.Hub#335):
+	// built from Gasho.Daemon (its plugin-host/), as gasho-hub starts it.
+	PluginHost = "gasho-plugin-host"
 	// Web is the screen of a release before 1.2.0, beside the program (since then, gasho-web's).
 	Web = "web"
 	// LauncherEnv is how the service marks the process it starts (the TypeScript launcher's GASHO_HUB_LAUNCHER): with
@@ -129,6 +132,9 @@ func TSLauncherIn(dir string) string { return filepath.Join(TSPackageIn(dir), "l
 
 // BinaryIn is gasho-hub in a folder of `versions` (or wherever a release is unpacked).
 func BinaryIn(dir string) string { return filepath.Join(dir, Program) }
+
+// PluginHostIn is gasho-plugin-host in the folder of a release.
+func PluginHostIn(dir string) string { return filepath.Join(dir, PluginHost) }
 
 // Executable says whether a file may be run (fs.accessSync(file, X_OK)).
 func Executable(file string) bool {

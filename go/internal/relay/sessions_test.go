@@ -132,7 +132,8 @@ func TestAGashoDaemonIsToldRightAfterItsWelcomeThatItMayTellOnlyTheSessionsThatC
 	daemon, _ := h.dial("/ws/daemon", nil)
 	daemon.send(map[string]any{"type": "hello", "machineId": m["deviceId"], "token": m["token"], "daemonVersion": "1.92.0"})
 	daemon.next("welcome")
-	if got := daemon.next(""); got["type"] != "hub.features" || !reflect.DeepEqual(got["features"], []any{"sessions.changed"}) {
+	// plugin.hub too: it relays the daemon parts' hub.call (4rtofl/Gasho.Hub#335).
+	if got := daemon.next(""); got["type"] != "hub.features" || !reflect.DeepEqual(got["features"], []any{"sessions.changed", "plugin.hub"}) {
 		t.Fatalf("after the welcome: %v", got)
 	}
 }

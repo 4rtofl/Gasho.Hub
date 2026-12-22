@@ -172,7 +172,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		return h.onPluginDaemonMessage(id, c, msg)
 	case "terminal.opened", "terminal.output", "terminal.exit":
 		h.onTerminalDaemonMessage(id, t, msg, raw)
-	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set":
+	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set", "plugin.hub.call":
 		return h.onPluginDaemonMessage(id, c, msg)
 	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.refresh":
 		return h.onViewDaemonMessage(id, t, msg, raw)
@@ -236,7 +236,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	h.send(c, map[string]any{"type": "welcome"})
 	// It may tell only the sessions that changed (sessions.changed); one that does not know it passes it by and tells
 	// the whole list, as before. docs/sessions.md.
-	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed"}})
+	// plugin.hub: it relays the daemon parts' hub.call to the hub parts (plugin.hub.call, hubparts.go).
+	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed", "plugin.hub"}})
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
 	if err != nil {
@@ -281,6 +282,7 @@ func (h *Hub) sessionsTaken(id string, m map[string]any, sessions []any, leftOut
 		return err
 	}
 	h.forgetEndedScreenSessions(id)
+	h.hubDaemonsChanged()
 	return nil
 }
 
@@ -336,7 +338,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canReadGitHubRefs", "canReadFileEncodings"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canReadGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -548,5 +550,6 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
 	h.failMedia(id, gone)
 	h.onTerminalDaemonClose(id, gone)
+	h.onHubDaemonClose(c)
 	return h.onPluginDaemonClose(id)
 }

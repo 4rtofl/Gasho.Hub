@@ -86,6 +86,8 @@ func (h *Hub) wasmFor(d *conn) bool {
 func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 	plugin, _ := str(get(msg, "plugin"))
 	machine, _ := str(get(msg, "machine"))
+	// Without machine: a view of the plugin's hub part, on the Gasho server (hubparts.go).
+	hub := !defined(get(msg, "machine"))
 	if t == "plugin.view.close" {
 		instance, _ := str(get(msg, "instance"))
 		if v := h.plugins.viewKeys[viewKey{c, machine, plugin, instance}]; v != nil {
@@ -105,7 +107,11 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 		h.send(c, map[string]any{"type": answer, "requestId": rid, "error": e})
 		return nil
 	}
-	if wrong, err := h.viewRefused(c, plugin, machine); err != nil || wrong != "" {
+	refused := h.viewRefused
+	if hub {
+		refused = h.hubViewRefused
+	}
+	if wrong, err := refused(c, plugin, machine); err != nil || wrong != "" {
 		if err != nil {
 			return err
 		}
@@ -196,8 +202,44 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 			h.send(call.client, map[string]any{"type": call.answer, "requestId": call.clientRequestID, "error": noAnswer})
 		}
 	})
+	if hub {
+		// The working server of the session or the worktree it is about, as a hub part finds them in daemons.
+		if s, ok := str(out["sessionId"]); ok {
+			set(out, "machine", orUndefined(h.machineOfSession(s)))
+		} else if w, ok := str(out["worktree"]); ok {
+			set(out, "machine", orUndefined(h.machineOfWorktree(w)))
+		}
+		h.hubSend(out)
+		return nil
+	}
 	h.send(daemon, out)
 	return nil
+}
+
+// hubViewRefused is why a page cannot have the views of plugin's hub part ("" when it can).
+func (h *Hub) hubViewRefused(c *conn, plugin, _ string) (string, error) {
+	if h.holding != "" {
+		return h.holding, nil
+	}
+	entry, ok := h.pluginEntry(plugin)
+	if !ok || entry.Revision == nil {
+		return noPlugin, nil
+	}
+	name := manifestString(entry.Revision.Manifest, "name")
+	enabled, err := plugins.Enabled(h.ctx, entry.ID)
+	if err != nil {
+		return "", err
+	}
+	if !enabled {
+		return name + " は無効になっています。", nil
+	}
+	if !plugins.HasHubPart(entry.Revision.Manifest) {
+		return name + hubNoPart, nil
+	}
+	if !h.hubRunning(entry.ID) {
+		return name + hubStopped, nil
+	}
+	return "", nil
 }
 
 // viewTarget copies the session (sessionId) or the worktree (worktree, its top folder) a request is about into out:
@@ -253,6 +295,12 @@ func (h *Hub) viewRefused(c *conn, plugin, machine string) (string, error) {
 func (h *Hub) closeView(v *view, tell bool) {
 	delete(h.plugins.views, v.id)
 	delete(h.plugins.viewKeys, v.key())
+	if v.machine == "" {
+		if tell {
+			h.hubSend(map[string]any{"type": "plugin.view.close", "plugin": v.plugin, "instance": v.id})
+		}
+		return
+	}
 	if d := h.daemons[v.machine]; tell && d != nil {
 		h.send(d, map[string]any{"type": "plugin.view.close", "plugin": v.plugin, "instance": v.id})
 	}
@@ -324,13 +372,18 @@ func (h *Hub) onViewDaemonMessage(machine, t string, msg map[string]any, raw map
 		if v == nil || v.machine != machine || v.plugin != plugin {
 			return nil
 		}
-		h.send(v.client, map[string]any{"type": t, "plugin": plugin, "machine": machine, "instance": v.instance})
+		h.send(v.client, invalidateOf(v))
 	case "plugin.view.refresh":
+		// machine "": of a hub part (gasho-plugin-host's).
+		part := "daemon"
+		if machine == "" {
+			part = "hub"
+		}
 		entry, ok := h.pluginEntry(get(msg, "plugin"))
-		if !ok || entry.Revision == nil || plugins.WasmFile(entry.Revision.Manifest, "daemon") == "" {
+		if !ok || entry.Revision == nil || plugins.WasmFile(entry.Revision.Manifest, part) == "" {
 			return nil
 		}
-		h.broadcast(map[string]any{"type": t, "plugin": entry.ID, "machine": machine})
+		h.broadcast(obj("type", t, "plugin", entry.ID, "machine", orUndefined(machine)))
 	}
 	return nil
 }
@@ -340,14 +393,19 @@ func (h *Hub) onViewDaemonMessage(machine, t string, msg map[string]any, raw map
 func (h *Hub) onViewDaemonReady(machine string) {
 	for _, v := range h.plugins.views {
 		if v.machine == machine {
-			h.send(v.client, map[string]any{"type": "plugin.view.invalidate", "plugin": v.plugin, "machine": machine, "instance": v.instance})
+			h.send(v.client, invalidateOf(v))
 		}
 	}
 }
 
-// onViewDaemonClose: a working server is gone; the requests of views under way on it fail. Its views stay, to be
-// drawn again once it is back (onViewDaemonReady).
-func (h *Hub) onViewDaemonClose(machine string) {
+// invalidateOf is what tells the page of v to draw it again: without machine for a view of a hub part.
+func invalidateOf(v *view) map[string]any {
+	return obj("type", "plugin.view.invalidate", "plugin", v.plugin, "machine", orUndefined(v.machine), "instance", v.instance)
+}
+
+// onViewDaemonClose: a working server is gone (machine "": gasho-plugin-host); the requests of views under way on it
+// fail, saying why. Its views stay, to be drawn again once it is back (onViewDaemonReady).
+func (h *Hub) onViewDaemonClose(machine, why string) {
 	var gone []*viewCall
 	for id, call := range h.plugins.viewCalls {
 		if call.machine == machine {
@@ -357,7 +415,7 @@ func (h *Hub) onViewDaemonClose(machine string) {
 	}
 	slices.SortFunc(gone, func(a, b *viewCall) int { return compareSeq(a.seq, b.seq) })
 	for _, call := range gone {
-		h.send(call.client, map[string]any{"type": call.answer, "requestId": call.clientRequestID, "error": "working server との接続が切れました。"})
+		h.send(call.client, map[string]any{"type": call.answer, "requestId": call.clientRequestID, "error": why})
 	}
 }
 
@@ -368,27 +426,42 @@ func (h *Hub) onSharedSet(c *conn, msg map[string]any) error {
 	if !ok || rid == "" || jsLen(rid) > 100 {
 		return nil
 	}
-	reply := func(e string) {
+	return h.sharedSet(msg, func(e string) {
 		h.send(c, obj("type", "plugin.shared.result", "requestId", rid, "error", orUndefined(e)))
-	}
+	}, "daemon")
+}
+
+// sharedSet keeps the value a component of the part (daemon, hub) of a plugin set, and answers it with reply.
+func (h *Hub) sharedSet(msg map[string]any, reply func(e string), part string) error {
 	entry, ok := h.pluginEntry(get(msg, "plugin"))
 	if !ok || entry.Revision == nil {
 		reply(noPlugin)
 		return nil
 	}
-	if plugins.WasmFile(entry.Revision.Manifest, "daemon") == "" {
-		reply(entry.Name() + " には、working server で動く wasm の部分（daemon.wasm）がありません。")
+	if plugins.WasmFile(entry.Revision.Manifest, part) == "" {
+		if part == "hub" {
+			reply(entry.Name() + hubNoPart)
+		} else {
+			reply(entry.Name() + " には、working server で動く wasm の部分（daemon.wasm）がありません。")
+		}
 		return nil
 	}
+	key := strOr(get(msg, "key"))
 	wrong, err := h.saveShared(entry.ID, get(msg, "key"), get(msg, "value"))
 	if err != nil || wrong != "" {
 		reply(wrong)
 		return err
 	}
-	if err := h.headingsFromPlugin(entry.ID, strOr(get(msg, "key"))); err != nil {
+	if part == "hub" {
+		h.hubAfterShared(entry.ID, key)
+	}
+	if err := h.headingsFromPlugin(entry.ID, key); err != nil {
 		return err
 	}
 	if err := h.pluginsToClients(); err != nil {
+		return err
+	}
+	if err := h.hubSync(); err != nil {
 		return err
 	}
 	if err := h.pluginsToDaemons(false); err != nil {

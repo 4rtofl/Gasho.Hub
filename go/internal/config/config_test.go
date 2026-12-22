@@ -64,7 +64,8 @@ func TestHubEnvIsReadAValueSetInTheShellWinsAndOnlyAFileThereButUnreadableIsRepo
 }
 
 func TestSettingsTakeTheTypeScriptDefaults(t *testing.T) {
-	for _, name := range []string{"GASHO_HUB_PORT", "GASHO_HUB_HOST", "GASHO_DB", "GASHO_PLUGINS_DIR", "GASHO_PLUGIN_CACHE", "XDG_CACHE_HOME"} {
+	for _, name := range []string{"GASHO_HUB_PORT", "GASHO_HUB_HOST", "GASHO_DB", "GASHO_PLUGINS_DIR", "GASHO_PLUGIN_CACHE", "XDG_CACHE_HOME",
+		"GASHO_PLUGIN_HOST", "GASHO_PLUGIN_HOST_CACHE", "GASHO_PLUGIN_DATA"} {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
@@ -76,6 +77,10 @@ func TestSettingsTakeTheTypeScriptDefaults(t *testing.T) {
 	if c.Host != "0.0.0.0" || c.Port != 7742 || c.DBFile != "/home/x/.local/share/gasho/hub.db" ||
 		c.PluginsDir != "/home/x/.local/share/gasho/plugins" || c.PluginCacheDir != "/home/x/.cache/gasho/hub-plugins" {
 		t.Fatalf("%+v", c)
+	}
+	// gasho-plugin-host (4rtofl/Gasho.Hub#335): the one beside gasho-hub, its own cache, and the hub parts' folders.
+	if c.PluginHost != "" || c.PluginHostCacheDir != "/home/x/.cache/gasho/hub-plugin-host" || c.PluginDataDir != "/home/x/.local/share/gasho/hub-plugin-data" {
+		t.Fatalf("gasho-plugin-host: %+v", c)
 	}
 
 	t.Setenv("GASHO_HUB_PORT", "77x")
