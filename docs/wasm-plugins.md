@@ -78,6 +78,8 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 
 画面 → gasho-hub → gasho-daemon。gasho-hub は、プラグインが有効で `wasm.daemon` を持ち、working server がつながっていて、その gasho-daemon の `wasmApi` がプラグインの `wasm.api` を受けるときだけ送ります。そうでなければ、答えの `error` で理由を返します。
 
+画面が Gasho.Web か Gasho.GPUI かは見分けず、どちらにも同じ条件で運びます（4rtofl/Gasho.Hub#341）。view を知らない画面は `plugin.view.*` を送らないので、画面の名乗り（`features` など）は見ません。Gasho.GPUI が view を使うかどうかは、Gasho.GPUI の中で決めます。
+
 | type | フィールド（画面から） | gasho-daemon に送るもの | 答え |
 |---|---|---|---|
 | `plugin.view.render` | `requestId`・`plugin`・`machine`・`instance`（100 文字まで）・`view`（64KB まで） | `instance` を gasho-hub の ID にしたもの | `plugin.view.tree` |
