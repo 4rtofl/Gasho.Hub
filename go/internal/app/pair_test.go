@@ -26,9 +26,6 @@ func pairApp(t *testing.T) (http.Handler, context.Context) {
 	if _, err := Migrate(context.Background(), a); err != nil {
 		t.Fatal(err)
 	}
-	limiter := pairLimiter
-	pairLimiter = auth.NewRateLimiter(10, 10*60_000)
-	t.Cleanup(func() { pairLimiter = limiter })
 	return a, a.Context(context.Background())
 }
 
@@ -79,5 +76,22 @@ func TestTheLimitIsNotLedByXForwardedFor(t *testing.T) {
 	w := postPair(h, `{"code":"AAAA-AAAA","kind":"browser","name":"x"}`, map[string]string{"X-Forwarded-For": "203.0.113.9"})
 	if w.Code != 429 || !strings.Contains(w.Body.String(), "too many attempts; wait a few minutes") {
 		t.Fatalf("the 11th: %d %s", w.Code, w.Body)
+	}
+}
+
+// The wrong codes sent to one application do not count for another, so a test that sends some leaves none to the tests
+// after it, those of other packages too (4rtofl/Gasho.Epic#870).
+func TestTheLimitIsOfOneApplication(t *testing.T) {
+	const wrong = `{"code":"AAAA-AAAA","kind":"browser","name":"x"}`
+	h, _ := pairApp(t)
+	for range 10 {
+		postPair(h, wrong, nil)
+	}
+	if w := postPair(h, wrong, nil); w.Code != 429 {
+		t.Fatalf("the 11th: %d %s", w.Code, w.Body)
+	}
+	other, _ := pairApp(t)
+	if w := postPair(other, wrong, nil); w.Code != 400 {
+		t.Fatalf("another application: %d %s", w.Code, w.Body)
 	}
 }
