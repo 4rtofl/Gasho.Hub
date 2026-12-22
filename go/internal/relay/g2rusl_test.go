@@ -88,7 +88,6 @@ func TestSimplifyIsToldRelayedAndRecordedOnlyForASessionThatCan(t *testing.T) {
 		if r := browser.next("command.result"); r["requestId"] != id || r["result"].(map[string]any)["ok"] != false || r["result"].(map[string]any)["error"] != want {
 			t.Fatalf("refused: %v", r)
 		}
-		daemon.notSent("session.input")
 	}
 	browser.send(input("wrong", "c1", "on"))
 	refused("wrong", "回答を簡略化の指定が正しくありません。")
@@ -100,6 +99,14 @@ func TestSimplifyIsToldRelayedAndRecordedOnlyForASessionThatCan(t *testing.T) {
 	browser.next("machine")
 	browser.send(input("old", "c1", true))
 	refused("old", "この working server の gasho-daemon は古いため、次のものを扱えません：回答を簡略化。gasho-daemon を更新してください。")
+	// Had one of those been relayed, it would come before this one.
+	last := input("last", "c1", nil)
+	delete(last, "simplify")
+	last["text"] = "次"
+	browser.send(last)
+	if got := daemon.next("session.input"); got["text"] != "次" {
+		t.Fatalf("relayed though refused: %v", got)
+	}
 }
 
 // The cards of a reply, its G2RUSL and its words, reach the screens whole: with what is appended, and with a page, of

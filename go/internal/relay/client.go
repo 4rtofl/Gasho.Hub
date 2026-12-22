@@ -961,7 +961,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]"),
 			tagged("agentModel", "[model: %s]"), tagged("agentEffort", "[effort: %s]"),
 		}
-		for _, k := range []string{"ultracode", "fast"} {
+		for _, k := range []string{"ultracode", "fast", "simplify"} {
 			if u := v(k); defined(u) {
 				onOff := "off"
 				if truthy(u) {
@@ -1357,15 +1357,16 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 	} else {
 		have = legacyFeatures(daemonVersion)
 	}
+	// What the session's agent can do, as gasho-daemon says; said is whether it says it at all.
+	agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent"))
+	if agent == "" {
+		agent = "claude"
+	}
+	info := get(mf("agents"), agent)
+	ops, said := array(get(info, "operations"))
 	// A model of the agent's own list (agentModel, agentEffort) needs a gasho-daemon that lists the models of the
 	// session's agent, and switches them.
 	agentCan := func(op string) bool {
-		agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent"))
-		if agent == "" {
-			agent = "claude"
-		}
-		info := get(mf("agents"), agent)
-		ops, _ := array(get(info, "operations"))
 		_, listed := array(get(info, "models"))
 		return listed && slices.Contains(ops, any(op))
 	}
@@ -1382,6 +1383,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		{defined(get(cmd, "agentEffort")), agentCan("effort"), "Effort"},
 		{defined(get(cmd, "ultracode")), slices.Contains(have, "ultracode"), "Ultracode"},
 		{defined(get(cmd, "fast")), slices.Contains(have, "fast"), "Fast"},
+		{defined(get(cmd, "simplify")), slices.Contains(have, "simplify"), "回答を簡略化"},
 		{len(files) > 0, slices.Contains(have, "files"), "ファイルの添付"},
 	} {
 		if x.asked && !x.can && !slices.Contains(missing, x.name) {
@@ -1389,6 +1391,10 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 	}
 	if len(missing) == 0 {
+		// The gasho-daemon is new enough, and the session's agent is not one it simplifies the answers of.
+		if defined(get(cmd, "simplify")) && said && !slices.Contains(ops, any("simplify")) {
+			return "このセッションのエージェントでは、回答を簡略化を使えません。"
+		}
 		return ""
 	}
 	return old("次のものを扱えません：" + strings.Join(missing, "、") + "。gasho-daemon を更新してください。")
