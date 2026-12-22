@@ -111,7 +111,8 @@ func (h *Hub) saveUnsaved(id string, u *unsavedSessions) {
 // changedSessions is the whole list a sessions.changed makes of the list before: the sessions it tells (added or
 // changed) in place of those before, in the order and of the set of its ids when it has them, of the ids before when
 // it does not. ids are every session's id as the gasho-daemon told them, those of the sessions left out with them; a
-// session told without the fields a session must have is left out, as sessionsOf leaves it out of the whole list, and
+// session told without the fields a session must have is left out, as sessionsOf leaves it out of the whole list (of the
+// sessions told of one id, the first one with them is taken, as shownSessions takes it of the whole list), and
 // leftOut are the ids of the sessions so left out, those before (leftOutBefore) with them. ok is false when the list
 // cannot be made of it: what it tells is not a list, a session it tells has no id, its ids are not a list of ids, or a
 // session of the ids is neither told nor known (without ids: a session it tells is not among the ids before). The
@@ -147,11 +148,13 @@ func changedSessions(before []any, idsBefore []string, leftOutBefore map[string]
 		if !ok || !among[sid] {
 			return nil, nil, nil, false
 		}
+		if bodies[sid] != nil {
+			continue
+		}
 		if isSession(s) {
 			bodies[sid] = s
 			delete(invalid, sid)
 		} else {
-			delete(bodies, sid)
 			invalid[sid] = true
 		}
 	}

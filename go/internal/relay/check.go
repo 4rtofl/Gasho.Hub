@@ -47,6 +47,9 @@ const (
 	maxCatalogName      = 60
 	maxCatalogDescribed = 300
 	maxCatalog          = 50
+
+	// maxPermissionID is the longest id of a question an answer can name.
+	maxPermissionID = 100
 )
 
 var (
@@ -1152,7 +1155,7 @@ func validateCommand(cmd any) string {
 		}
 		return sessionAccountError(cmd)
 	case "permission.answer":
-		if p, ok := str(v("permissionId")); !ok || p == "" || jsLen(p) > 100 {
+		if p, ok := str(v("permissionId")); !ok || p == "" || jsLen(p) > maxPermissionID {
 			return "確認の指定が正しくありません。"
 		}
 		if !oneOf(v("decision"), []string{"allow", "always", "deny"}) {
