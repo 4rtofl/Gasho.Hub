@@ -2165,9 +2165,12 @@ func TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead(t *testin
 	}
 	review := map[string]any{"id": "a1", "name": "triage", "enabled": true, "createdAt": 1, "activeSince": 1, "prompt": "/auto-review-triage {number}",
 		"trigger": map[string]any{"type": "review", "repo": "o/r", "body": "判定: ❌ Reject"}, "folder": map[string]any{"type": "worktree"}}
-	daemon.send(map[string]any{"type": "automations", "automations": []any{review, "not one", map[string]any{"name": "no id"}}})
+	// One of an event gasho-hub does not know of (a session that stopped; 4rtofl/Gasho.Epic#1251) is passed as it is.
+	answer := map[string]any{"id": "a3", "name": "answer", "enabled": true, "createdAt": 1, "activeSince": 1, "prompt": "{session}",
+		"trigger": map[string]any{"type": "session", "in": "/w/epic", "state": "ended", "body": "❓"}, "folder": map[string]any{"type": "worktree"}}
+	daemon.send(map[string]any{"type": "automations", "automations": []any{review, answer, "not one", map[string]any{"name": "no id"}}})
 	got, _ := json.Marshal(browser.next("machine")["machine"].(map[string]any)["automations"])
-	want, _ := json.Marshal([]any{review})
+	want, _ := json.Marshal([]any{review, answer})
 	if string(got) != string(want) {
 		t.Fatalf("automations: %s", got)
 	}
@@ -2220,10 +2223,12 @@ func TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead(t *testin
 	}
 	run := map[string]any{"id": "r1", "automationId": "a1", "name": "triage", "at": 5, "sessionId": "s1",
 		"event": map[string]any{"kind": "review", "at": 4, "repo": "o/r", "number": 12, "state": "commented"}}
-	daemon.send(map[string]any{"type": "command.result", "requestId": runs["requestId"], "result": map[string]any{"ok": true, "automationRuns": []any{run}}})
+	stopped := map[string]any{"id": "r2", "automationId": "a3", "name": "answer", "at": 7, "sessionId": "s3",
+		"event": map[string]any{"kind": "session", "at": 6, "state": "question", "title": "#241 直す", "sessionId": "s2", "cwd": "/w/epic/1"}}
+	daemon.send(map[string]any{"type": "command.result", "requestId": runs["requestId"], "result": map[string]any{"ok": true, "automationRuns": []any{stopped, run}}})
 	r := browser.next("command.result")
 	got, _ = json.Marshal(r["result"].(map[string]any)["automationRuns"])
-	want, _ = json.Marshal([]any{run})
+	want, _ = json.Marshal([]any{stopped, run})
 	if r["requestId"] != "e" || string(got) != string(want) {
 		t.Fatalf("runs: %v", r)
 	}
@@ -2353,6 +2358,13 @@ func TestReactionsAreMadeChangedRemovedRunAndTheirRunsTold(t *testing.T) {
 	r := told["run"].(map[string]any)
 	if told["machine"] != machine || r["id"] != "r1" || r["finishedAt"] != float64(9) || r["summary"] != strings.Repeat("あ", 4000) || r["event"].(map[string]any)["kind"] != "manual" {
 		t.Fatalf("run: %v", told)
+	}
+	// Of a session that stopped: with that session, and its folder.
+	event := map[string]any{"kind": "session", "at": 6, "state": "ended", "title": "#241 直す", "sessionId": "s2", "cwd": "/w/epic/1"}
+	daemon.send(map[string]any{"type": "automationRun", "run": map[string]any{"id": "r4", "automationId": "a2", "name": "ci-fix", "at": 7, "event": event}})
+	got, _ = json.Marshal(browser.next("automationRun")["run"].(map[string]any)["event"])
+	if want, _ := json.Marshal(event); string(got) != string(want) {
+		t.Fatalf("event: %s", got)
 	}
 	daemon.send(map[string]any{"type": "automationRun", "run": map[string]any{"id": "r2"}})
 	daemon.send(map[string]any{"type": "automationRun", "run": "r3"})
