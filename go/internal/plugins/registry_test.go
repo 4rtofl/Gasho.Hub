@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -425,6 +426,209 @@ func TestALinkPointedElsewhereIsSeenWithNoWordFromTheSystem(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("the link pointed elsewhere was not seen")
+}
+
+// linked is a registry, not started, whose only plugin, hello, is a link to work, a folder being developed (not made
+// yet).
+func linked(t *testing.T) (r *Registry, work string) {
+	t.Helper()
+	// The real path: macOS's temporary folders are under a link (/var → /private/var).
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "plugins")
+	work = filepath.Join(root, "work", "hello")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(work, filepath.Join(dir, "hello")); err != nil {
+		t.Fatal(err)
+	}
+	r = NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	return r, work
+}
+
+// start starts r until the test ends.
+func start(t *testing.T, r *Registry) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	r.Start(ctx)
+}
+
+// built writes hello with css as its web.css in folder, as a build does: gasho-plugin.json last.
+func built(t *testing.T, folder, css string) {
+	t.Helper()
+	write(t, folder, hello())
+	write(t, folder, map[string]string{"web.css": css, "assets/deep.js": css})
+	time.Sleep(10 * time.Millisecond)
+	write(t, folder, map[string]string{"gasho-plugin.json": manifest})
+}
+
+// serves waits until the version of hello in use has css as rel, with no error.
+func serves(t *testing.T, r *Registry, what, rel, css string) {
+	t.Helper()
+	var e Entry
+	for limit := time.Now().Add(10 * time.Second); time.Now().Before(limit); time.Sleep(20 * time.Millisecond) {
+		if e, _ = r.Get("hello"); e.Revision == nil || e.Error != "" {
+			continue
+		}
+		if data, err := os.ReadFile(filepath.Join(e.Revision.Dir, rel)); err == nil && string(data) == css {
+			return
+		}
+	}
+	t.Fatalf("%s: not seen (%+v)", what, e)
+}
+
+// changedInPlace writes the files of hello again, without taking its folder away, once the reads its last change asked
+// for are over: what is seen then is seen by the watch of the folder. The files are older than gasho-plugin.json, so
+// not a build under way.
+func changedInPlace(t *testing.T, r *Registry, folder string) {
+	t.Helper()
+	time.Sleep(4 * settle)
+	past := time.Now().Add(-time.Hour)
+	for _, rel := range []string{"web.css", "assets/deep.js"} {
+		write(t, folder, map[string]string{rel: "in place"})
+		if err := os.Chtimes(filepath.Join(folder, rel), past, past); err != nil {
+			t.Fatal(err)
+		}
+		serves(t, r, rel+" written in place", rel, "in place")
+		time.Sleep(4 * settle)
+	}
+}
+
+// A folder being developed that is taken away, said to be gone, and made again later is read again, and watched as
+// before (4rtofl/Gasho.Epic#1482).
+func TestALinkedFolderMadeAgainLaterIsReadAgain(t *testing.T) {
+	t.Parallel()
+	r, work := linked(t)
+	built(t, work, "first")
+	start(t, r)
+	serves(t, r, "at the start", "web.css", "first")
+	if err := os.RemoveAll(work); err != nil {
+		t.Fatal(err)
+	}
+	for limit := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if e, _ := r.Get("hello"); e.Error == "リンク先のフォルダーがありません。" {
+			break
+		} else if time.Now().After(limit) {
+			t.Fatalf("not said to be gone: %+v", e)
+		}
+	}
+	built(t, work, "second")
+	serves(t, r, "made again", "web.css", "second")
+	changedInPlace(t, r, work)
+}
+
+// A link whose folder is not there at the start (nor the folder it is in) is read once the folder is made.
+func TestALinkedFolderMadeAfterTheStartIsRead(t *testing.T) {
+	t.Parallel()
+	r, work := linked(t)
+	start(t, r)
+	if e, ok := r.Get("hello"); !ok || e.Error != "リンク先のフォルダーがありません。" {
+		t.Fatalf("at the start: %+v", e)
+	}
+	// Once the reads of the start are over.
+	time.Sleep(4 * settle)
+	built(t, work, "first")
+	serves(t, r, "made after the start", "web.css", "first")
+	changedInPlace(t, r, work)
+}
+
+// A folder being developed that is replaced at once, taken away or renamed, is watched as the one before it was: a file
+// of the new one written in place is seen, in the folder and under it.
+func TestALinkedFolderReplacedAtOnceIsStillWatched(t *testing.T) {
+	t.Parallel()
+	for name, away := range map[string]func(work string) error{
+		"taken away": os.RemoveAll,
+		"renamed":    func(work string) error { return os.Rename(work, work+".old") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, work := linked(t)
+			built(t, work, "first")
+			start(t, r)
+			serves(t, r, "at the start", "web.css", "first")
+			if err := away(work); err != nil {
+				t.Fatal(err)
+			}
+			built(t, work, "second")
+			serves(t, r, "replaced", "web.css", "second")
+			changedInPlace(t, r, work)
+		})
+	}
+}
+
+// What is beside a folder being developed is not watched: on macOS, fsnotify (kqueue) opens every file of a folder it
+// watches, and gasho-hub would run out of files (4rtofl/Gasho.Epic#1482).
+func TestWhatIsBesideALinkedFolderIsNotWatched(t *testing.T) {
+	r, work := linked(t)
+	built(t, work, "first")
+	const beside = 300
+	for i := range beside {
+		name := strconv.Itoa(i)
+		write(t, filepath.Dir(work), map[string]string{name: "", "node_modules/" + name: ""})
+	}
+	// Not in parallel with other tests: they open files too.
+	open := func() int {
+		list, err := os.ReadDir("/dev/fd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	before := open()
+	start(t, r)
+	if after := open(); after-before >= beside {
+		t.Errorf("%d files open, %d before", after, before)
+	}
+	for _, dir := range r.fsw.WatchList() {
+		if dir != r.Dir && dir != work && !strings.HasPrefix(dir, work+string(filepath.Separator)) {
+			t.Errorf("%s is watched", dir)
+		}
+	}
+}
+
+// While the plugins folder cannot be read, the plugins read before stay, with their copies; it is read again once it
+// can be, with no word from the system.
+func TestThePluginsStayWhileTheirFolderCannotBeRead(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	built(t, filepath.Join(dir, "hello"), "first")
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	r.noFsnotify = true
+	start(t, r)
+	before, ok := r.Get("hello")
+	if !ok || before.Revision == nil {
+		t.Fatalf("at the start: %+v", before)
+	}
+	// A file in its place: it cannot be read as a folder, even by root.
+	away := filepath.Join(root, "away")
+	if err := os.Rename(dir, away); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.Scan()
+	if e, ok := r.Get("hello"); !ok || !e.same(before) {
+		t.Errorf("while it cannot be read: %+v", e)
+	}
+	if _, ok := r.FilePath("hello", before.Revision.Hash, "web.js"); !ok {
+		t.Error("its copy is gone")
+	}
+	built(t, filepath.Join(away, "hello"), "second")
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(away, dir); err != nil {
+		t.Fatal(err)
+	}
+	serves(t, r, "once it can be read", "web.css", "second")
 }
 
 // What gasho-daemons are told of a plugin with its 2.x part (4rtofl/Gasho.Hub#334): while wasm-plugins is enabled, its
