@@ -16,6 +16,11 @@ import (
 // /.well-known/gasho-hub and keeps the URL it is given. One connected by GASHO_HUB_URL says false (it cannot change
 // that), and one older than that says nothing. An update to a version that moves the Gasho server off gasho-web's
 // port waits until every gasho-daemon connected follows (package selfupdate).
+//
+// It follows only on the host it registered with: to another port, or from http:// to https://
+// (4rtofl/Gasho.Daemon#389). The move an update waits for is such a one, so true is enough for it. To any other URL
+// (another host, or https:// to http://, as web.env's GASHO_HUB_URL may name one) one that says true does not follow
+// either: it is registered again by hand, as the update says (selfupdate.NotFollowingError).
 
 // NotFollowing is a connected gasho-daemon that would not find the Gasho server once it moves.
 type NotFollowing struct {

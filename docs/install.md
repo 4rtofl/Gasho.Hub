@@ -60,11 +60,56 @@ gasho-web が配る画面は、gasho-hub の `/api/`・`/ws/client`・`/plugins/
 
 ログインの Cookie（`gasho_device`）は `SameSite=Strict` のままです。SameSite はホスト名で決まり、ポートを見ないので、同じホスト名の別のポートの画面からも送られます。
 
-Linux では、ログアウトしているあいだも動かすために、`loginctl enable-linger <ユーザー>` が要ります（要るときは install が出します）。
+### ログインしていないあいだも動かす（Linux）
+
+Linux では、`loginctl enable-linger <ユーザー>` を一度流しておきます（要るときは install が出します）。gasho-hub と gasho-web は、マシンの起動のあとログインを待たずに始まり、ログアウトしても止まりません。ほかの利用者もログインするマシンでは、必ず有効にします。
+
+## `http://` を使ってよい場面
+
+gasho-hub（7742）と gasho-web（7740）は `http://` で待ち受けます。`http://` は通信を暗号化しないので、ブラウザー・gasho-daemon・gasho-senju・Gasho.GPUI からつなぐ URL は、次のように選びます。
+
+- `http://<ホスト名>` は、自宅の LAN のような、信頼できるネットワークの中だけで使います。同じマシンの中（`127.0.0.1`）と、Tailscale のアドレス（Tailscale が暗号化する。Tailscale は動かしたままにする）でも使えます
+- ノート PC やスマートフォンのように外へ持ち出す機械は、LAN の中で使うときも、Tailscale のアドレスか、HTTPS の中継の `https://` の URL でつなぎます。LAN の `http://` の URL で登録した機械を持ち出すときは、先に登録し直します（[Gasho サーバーの URL を変えるとき](#gasho-サーバーの-url-を変えるとき)）
+- Tailscale のアドレスでつなぐときは、`hub.env` と `web.env` に `GASHO_ALLOW_NETS=lan,tailscale` を書きます（既定は `lan` だけ）
+
+4rtofl/Gasho.Daemon#389 からの gasho-daemon は、同じマシンの中と Tailscale のほかの `http://` で登録していると、注意を出します。公の IP アドレスへの `http://` の新しい登録は、`--allow-http` を付けないと断ります。
+
+### HTTPS の中継を同じマシンに置くとき
+
+Tailscale Serve などの中継を Gasho サーバーと同じマシンに置くときは、gasho-hub と gasho-web が `127.0.0.1` だけで待ち受けるようにして、`http://` の口をほかのマシンに開きません。待ち受けるアドレスは、gasho-hub が `GASHO_HUB_HOST`、gasho-web が `GASHO_WEB_HOST` で、既定はどちらも `0.0.0.0`（すべてのアドレス）です。
+
+中継が `https://gasho.example.ts.net` を 7740 へ、`https://gasho.example.ts.net:8443` を 7742 へ渡すときは、次のように書きます。
+
+```sh
+# ~/.config/gasho/hub.env
+GASHO_HUB_HOST=127.0.0.1
+GASHO_HUB_ALLOW_ORIGINS=https://gasho.example.ts.net
+
+# ~/.config/gasho/web.env
+GASHO_WEB_HOST=127.0.0.1
+GASHO_HUB_URL=https://gasho.example.ts.net:8443
+```
+
+- 書いたら、`gasho-hub service install` と `gasho-web service install` で起動し直します
+- `http://<ホスト名>:7740`・`http://<ホスト名>:7742` ではつながらなくなります。その URL で登録していた機械は、中継の URL で登録し直します（同じマシンの gasho-daemon は `http://127.0.0.1:7742` でもよい）
+- 中継を通る接続は、接続元が `127.0.0.1` になり、`GASHO_ALLOW_NETS` では絞れません。つないでよい相手は、中継の側で絞ります
+
+### Gasho サーバーの URL を変えるとき
+
+つながらなくなった gasho-daemon・gasho-senju・Gasho.GPUI は、`/.well-known/gasho-hub` を読んで、新しい URL に自分で付いていきます。付いていくのは、登録したときと同じホストの中での変更（ポートの変更と、`http://` から `https://` への変更）だけです（4rtofl/Gasho.Epic#1430）。
+
+別のホストの URL に変えたとき（IP アドレスから名前に変えたときも）と、`https://` から `http://` に変えたときは、登録は変わりません。それぞれの機械で登録し直します。gasho-daemon は次のようにします。
+
+```sh
+gasho-hub pair                                                   # Gasho サーバーで、登録コードを出す
+gasho-daemon register --server <新しい URL> --code <登録コード>   # working server で
+```
+
+登録し直した機械は、新しい端末として一覧に出ます。前の登録は、「端末」の画面か `gasho-hub revoke <ID>` で取り消します。
 
 ## 新しいマシン
 
-install.sh を流すと、置いてから常駐を始め、gasho-web も入れます。始まったら、ブラウザーやマシンを登録します（ブラウザーは `http://<ホスト名>:7740` を開き、gasho-daemon は `--server http://<ホスト名>:7742` で登録する）。hub.db がすでにある（前に手で動かした）ときは、切り替えの前に `hub.db.before-<版>` に写して残します。
+install.sh を流すと、置いてから常駐を始め、gasho-web も入れます。始まったら、ブラウザーやマシンを登録します（ブラウザーは `http://<ホスト名>:7740` を開き、gasho-daemon は `--server http://<ホスト名>:7742` で登録する。信頼できるネットワークの外からもつなぐ機械の URL は、[`http://` を使ってよい場面](#http-を使ってよい場面)）。hub.db がすでにある（前に手で動かした）ときは、切り替えの前に `hub.db.before-<版>` に写して残します。
 
 ```sh
 gasho-hub pair
@@ -128,7 +173,7 @@ gasho-hub が自分で `<取り先>/` から新しい版を取って入れ替え
 画面を配らず、gasho-web（[4rtofl/Gasho.Web](https://github.com/4rtofl/Gasho.Web)）に 7740 を渡す版は、`manifest.json` に `"gashoWeb": true` と書いてあります（4rtofl/Gasho.Epic#4）。1.1.0 からの版は、その版へ上げる前に、次のことを確かめます。どれかがだめなら、何も変えずに失敗し、理由を画面に出します。Gasho サーバーは今の版・今のポートのまま、画面もそのまま動きます。
 
 1. `hub.env` の `GASHO_HUB_PORT`：書いていなければ、Gasho サーバーは 7742 に移る。gasho-web のポート（web.env の `GASHO_WEB_PORT`、既定 7740）と同じなら断る（その行を消す）。7742 以外のポートなら、gasho-web の `web.env`（`~/.config/gasho/web.env`）に `GASHO_HUB_URL` が無ければ断る（その行を消すか、web.env に `GASHO_HUB_URL=http://<ホスト名>:<ポート>` を書く）。gasho-hub は web.env を書かない
-2. Gasho サーバーが 7742 に移るなら、つながっている gasho-daemon がどれも、capabilities で `canFollowHub: true` を言っていること（4rtofl/Gasho.Daemon#50。移ったあと、`/.well-known/gasho-hub` で見つけ直せる）。古い gasho-daemon は「先に gasho-daemon を上げてください」、`GASHO_HUB_URL` でつないでいるもの（`false` を言う）は「`GASHO_HUB_URL` を外すか、ポートを 7742 にする」と、機械の名前を付けて出す。実行中のコマンドを待ったあと、切り替える前にもう一度確かめる
+2. Gasho サーバーが 7742 に移るなら、つながっている gasho-daemon がどれも、capabilities で `canFollowHub: true` を言っていること（4rtofl/Gasho.Daemon#50。移ったあと、`/.well-known/gasho-hub` で見つけ直せる。付いていくのは、同じホストの中での変更だけ：[Gasho サーバーの URL を変えるとき](#gasho-サーバーの-url-を変えるとき)）。古い gasho-daemon は「先に gasho-daemon を上げてください」、`GASHO_HUB_URL` でつないでいるもの（`false` を言う）は「`GASHO_HUB_URL` を外すか、ポートを 7742 にする」と、機械の名前を付けて出し、付いていかない URL に変わるときの登録し直し方も添える。実行中のコマンドを待ったあと、切り替える前にもう一度確かめる
 3. 新しい版を取って確かめたあと（画面が無いことは断る理由にしない）、gasho-web の最新のリリースを、gasho-web の install.sh と同じ所（`GASHO_WEB_RELEASES`、既定は `https://gasho.4rtofl.org/web`）から取る。`latest.json` を読み、大きさと SHA-256 を確かめて、`~/.local/share/gasho/hub/web-release/<版>/` に展開する（隠したフォルダーで組んでから名前を変える。置くのは 1 つの版だけで、前のものは消してから置く）。そこで `gasho-web version` と、127.0.0.1 の空いたポートで一度だけ `gasho-web start` を流し、`/web/config.json` がその版を答えるのを確かめてから止める（web.env はそのまま読む）
 
 `web-release/` には gasho-web を置くだけで、gasho-web の `~/.local/share/gasho/web/`・常駐の設定・`~/.local/bin/gasho-web` には触りません（今の版が 7740 で画面を配っているあいだに gasho-web が起動しないように）。更新が途中で失敗したら、`web-release/` は消します。
