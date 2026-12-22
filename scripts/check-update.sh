@@ -78,13 +78,16 @@ fail() {
 
 work=$(mktemp -d)
 server= relay= another=
+# It ends with the status the check ended with: macOS's sh would end a check that failed with the last command's here.
 cleanup() {
+  code=$?
   for p in $server $relay $another; do kill "$p" || true; done
   if [ "$(uname -s)" != Darwin ]; then
     systemctl --user stop gasho-hub || true
     systemctl --user stop gasho-web || true
   fi
   rm -rf "$work"
+  exit "$code"
 }
 trap cleanup EXIT
 cp -R "$releases/$from" "$releases/$to" "$work/"
@@ -205,7 +208,7 @@ until [ -e "$root/rollback.json" ]; do
   [ "$i" -lt 240 ] || fail "$to did not go back to $from"
   sleep 1
 done
-grep -q "gasho-web が教える Gasho サーバー（$another_url）が、この Gasho サーバー（ポート $to_port）ではありません" "$root/rollback.json" || fail "rollback.json does not say why: $(cat "$root/rollback.json")"
+grep -q "gasho-web が教える Gasho サーバー（${another_url}）が、この Gasho サーバー（ポート ${to_port}）ではありません" "$root/rollback.json" || fail "rollback.json does not say why: $(cat "$root/rollback.json")"
 first_serves_the_screen
 info "$from_url" | grep -q "\"rolledBack\":{[^}]*gasho-web" || fail "the Gasho server does not say it went back, and why: $(info "$from_url")"
 [ -x "$data_dir/web/current/gasho-web" ] || fail "gasho-web was not installed"
@@ -226,6 +229,11 @@ grep -q "\"to\": \"$to\"" "$root/update.json" || fail "update.json does not say 
 [ -f "$db.before-$to" ] || fail "the database from before ($db.before-$to) is not kept"
 [ "$("$bin" version)" = "$to" ] || fail "~/.local/bin/gasho-hub version is not $to"
 [ ! -e "$root/versions/$to/web" ] || fail "versions/$to has a screen"
+# The update puts the gasho-plugin-host of $to beside its gasho-hub, when its release has one (4rtofl/Gasho.Hub#335).
+if tar -tzf "$(ls "$releases/$to"/*.tar.gz | head -n 1)" | grep -qx '\(\./\)\{0,1\}gasho-plugin-host'; then
+  [ -x "$root/versions/$to/gasho-plugin-host" ] || fail "versions/$to/gasho-plugin-host is not there"
+  echo "✓ the update put gasho-plugin-host of $to beside gasho-hub"
+fi
 [ ! -e "$root/web-release" ] || fail "web-release/ is left: $(ls -a "$root/web-release")"
 web_answers || fail "gasho-web does not answer on $web_port"
 hub=$(curl -fs "$web_url/.well-known/gasho-hub") || fail "gasho-web does not say where the Gasho server is"

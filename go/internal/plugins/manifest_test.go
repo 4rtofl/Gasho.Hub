@@ -405,3 +405,74 @@ func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T
 	// process stays out of the 1.x permissions, which a Gasho server that knows no wasm checks.
 	says(bad(`{"permissions":["process"]}`, all), "permissions に使えるのは")
 }
+
+// The settings of a hub part (4rtofl/Gasho.Hub#335): in wasm.settings, of the scope hub alone, with keys of their own,
+// for a plugin with a hub.wasm; a Gasho server that knows no wasm does not read them, and still refuses the scope hub in
+// settings.
+func TestTheSettingsOfAHubPartAreOfScopeHubInWasmSettings(t *testing.T) {
+	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "app.wasm", "hub.wasm")
+	hub := `{"settings":{"color":{"label":"色","scope":"server","type":"string"}},` +
+		`"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20,"min":1}}}}`
+	m, err := CheckManifest(with(t, wasmManifest, hub), "hello", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := m.Get("wasm"); text(t, w) != `{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20,"min":1}}}` {
+		t.Errorf("wasm: %s", text(t, w))
+	}
+	if s, _ := m.Get("settings"); text(t, s) != `{"color":{"label":"色","scope":"server","type":"string"}}` {
+		t.Errorf("settings: %s", text(t, s))
+	}
+	keys := []string{}
+	for _, k := range HubSettings(m).Keys() {
+		keys = append(keys, k)
+	}
+	if strings.Join(keys, " ") != "limit" || HubSettings(nil).Len() != 0 {
+		t.Errorf("HubSettings: %v", keys)
+	}
+	if spec, ok := SettingSpec(m, "limit"); !ok || ScopeOf(spec) != "hub" {
+		t.Errorf("SettingSpec limit: %v %v", spec, ok)
+	}
+	if spec, ok := SettingSpec(m, "color"); !ok || ScopeOf(spec) != "server" {
+		t.Errorf("SettingSpec color: %v %v", spec, ok)
+	}
+	if _, ok := SettingSpec(m, "nope"); ok {
+		t.Error("SettingSpec nope")
+	}
+
+	says := func(extra, part string) {
+		t.Helper()
+		_, err := CheckManifest(with(t, wasmManifest, extra), "hello", all)
+		if err == nil || !strings.Contains(err.Error(), part) {
+			t.Errorf("%s: %v (should say %q)", extra, err, part)
+		}
+	}
+	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"server","type":"number"}}}}`, "wasm.settings.limit.scope は hub です")
+	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"browser","type":"number"}}}}`, "wasm.settings.limit.scope は hub です")
+	says(`{"wasm":{"api":"2.0","daemon":"daemon.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number"}}}}`, "wasm.settings は、wasm に hub があるときだけ")
+	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"scope":"hub","type":"number"}}}}`, "wasm.settings.limit.label")
+	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"color"}}}}`, "wasm.settings.limit")
+	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"1limit":{"label":"件数","scope":"hub","type":"number"}}}}`, "wasm.settings の名前（1limit）")
+	says(`{"wasm":{"api":"2.0","hub":"hub.wasm","settings":[]}}`, "wasm.settings が正しくありません")
+	says(`{"settings":{"limit":{"label":"件数","scope":"server","type":"number"}},"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number"}}}}`,
+		"wasm.settings の limit は settings にもあります")
+	// The scope hub stays out of settings, which a Gasho server that knows no wasm checks.
+	says(`{"settings":{"limit":{"label":"件数","scope":"hub","type":"number"}}}`, "settings.limit.scope は browser か server です")
+}
+
+// The contributions of a hub part to Gasho's own lists: session-list-rewind's (4rtofl/Gasho.Plugins#392).
+func TestAHubPartsContributionsToTheSidebarAreTaken(t *testing.T) {
+	all := files("gasho-plugin.json", "hub.wasm")
+	rewind := `{"id":"session-list-rewind","name":"Rewind","version":"2.0.0","api":"1.21","wasm":{"api":"2.0","hub":"hub.wasm",` +
+		`"contributes":{"sessionCategories":[{"id":"sessions","hideSessionTabs":true}],"page":[{"id":"main","label":"巻き戻し","parts":["hub"]}]}}}`
+	m, err := CheckManifest(value(t, rewind), "session-list-rewind", all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := m.Get("wasm"); text(t, w) != `{"api":"2.0","hub":"hub.wasm","contributes":{"sessionCategories":[{"id":"sessions","hideSessionTabs":true}],"page":[{"id":"main","label":"巻き戻し","parts":["hub"]}]}}` {
+		t.Errorf("wasm: %s", text(t, w))
+	}
+	if WasmFile(m, "hub") != "hub.wasm" || WasmFile(m, "daemon") != "" || HasDaemonPart(m) || !HasHubPart(m) {
+		t.Errorf("parts: %v %v %v", WasmFile(m, "hub"), HasDaemonPart(m), HasHubPart(m))
+	}
+}

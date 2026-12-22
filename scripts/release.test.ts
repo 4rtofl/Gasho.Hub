@@ -339,3 +339,41 @@ test("a run that publishes a tag still to publish writes its version before buil
     assert.equal(fs.readFileSync(file, "utf8"), 'package version\n\nvar Version = "1.64.0"\n');
   }
 });
+
+// gasho-plugin-host in a release (4rtofl/Gasho.Hub#335): a job of its own builds it with the release's profile from the
+// commit Gasho.Epic's main points Gasho.Daemon at, with none of Apple's secrets (Gasho.Daemon's build runs code of its
+// crates); the native job takes it and native.ts puts it beside gasho-hub and signs (and notarizes) both.
+test("a release builds gasho-plugin-host from Gasho.Epic's gitlink of Gasho.Daemon in a job without Apple's secrets", () => {
+  const release = fs.readFileSync(path.join(import.meta.dirname, "../.github/workflows/release.yml"), "utf8");
+  const jobText = (key: string) => {
+    const from = release.indexOf(`\n  ${key}:\n`);
+    assert.notEqual(from, -1, `the job ${key} is in release.yml`);
+    const rest = release.slice(from + 1);
+    const next = rest.slice(1).search(/\n  [a-z][a-z0-9-]*:\n/);
+    return next === -1 ? rest : rest.slice(0, next + 1);
+  };
+  const host = jobText("plugin-host");
+  const steps = jobSteps("plugin-host");
+  const at = (run: string) => steps.findIndex((s) => s.run?.startsWith(run));
+  assert.ok(at("node scripts/plugin-host.ts ref") >= 0, "it reads the commit");
+  assert.equal(steps[at("node scripts/plugin-host.ts build")]?.run, "node scripts/plugin-host.ts build ${{ matrix.platform }} gasho-daemon dist/plugin-host");
+  assert.ok(at("node scripts/plugin-host.ts probe") >= 0, "with the tests' hub part");
+  // From Gasho.Epic's main: no pull request's title; with the release's profile.
+  assert.ok(!/TITLE:/.test(host));
+  assert.ok(!/GASHO_CARGO_PROFILE/.test(host), "with the release's profile");
+  assert.match(host, /repository: 4rtofl\/Gasho\.Daemon\n\s+ref: \$\{\{ steps\.daemon\.outputs\.ref \}\}\n\s+path: gasho-daemon/);
+  assert.match(host, /needs: plan\n\s+if: needs\.plan\.outputs\.todo == 'true'/);
+  assert.match(host, /name: plugin-host-\$\{\{ matrix\.platform \}\}\n\s+path: dist\/plugin-host\//);
+  assert.ok(!/APPLE_|secrets\.(?!GITHUB_TOKEN)/.test(host), "none of Apple's secrets where Gasho.Daemon is built");
+
+  // The native job builds no Rust: it takes the job's, and signs it beside gasho-hub.
+  const native = jobText("native");
+  assert.match(native, /needs: \[plan, plugin-host\]/);
+  assert.ok(!/cargo|rustup|plugin-host\.ts (ref|build|probe)|Gasho\.Daemon\n/.test(native), "the native job builds none of Gasho.Daemon");
+  assert.match(native, /actions\/download-artifact@v4\n\s+with:\n\s+name: plugin-host-\$\{\{ matrix\.platform \}\}\n\s+path: dist\/plugin-host/);
+  assert.match(native, /run: node scripts\/native\.ts \$\{\{ matrix\.platform \}\}\n\s+env:\n\s+GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
+  const nativeSteps = jobSteps("native");
+  assert.ok(nativeSteps.findIndex((s) => s.run?.includes("chmod +x dist/plugin-host/gasho-plugin-host")) < nativeSteps.findIndex((s) => s.run?.startsWith("node scripts/native.ts")), "an artifact keeps no mode: it is made a program again");
+  // darwin-arm64's, signed, runs the tests' hub part.
+  assert.match(native, /native\/darwin-arm64\/gasho-plugin-host check dist\/plugin-host\/hub-probe\.wasm/);
+});

@@ -18,17 +18,47 @@
 //               hardened runtime and no timestamp, not notarized: CI's (pull requests have none of the secrets)
 //   ad-hoc      left as the linker signed it, with no warning
 //
-//   node scripts/sign.ts <dir>     signs <dir>/gasho-hub so. One at a time: it changes the keychain search list while
+//   node scripts/sign.ts <dir>     signs <dir>/gasho-hub (and <dir>/gasho-plugin-host when it is there) so. One at a time: it changes the keychain search list while
 //                                  it signs
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { PLUGIN_HOST, PLUGIN_HOST_IDENTIFIER } from "./plugin-host.ts";
 
 export const IDENTIFIER = "org.4rtofl.gasho-hub";
-/** The programs signed, and the identifier of each. */
-export const SIGNED: Record<string, string> = { "gasho-hub": IDENTIFIER };
+/** The programs signed, and the identifier of each: gasho-hub, and gasho-plugin-host beside it when the build has it
+ * (plugin-host.ts, 4rtofl/Gasho.Hub#335). */
+export const SIGNED: Record<string, string> = { "gasho-hub": IDENTIFIER, [PLUGIN_HOST]: PLUGIN_HOST_IDENTIFIER };
+/** The entitlements of the programs that need any: gasho-plugin-host runs the code wasmtime compiles, which the
+ * hardened runtime refuses without them (the file says why each). */
+export const ENTITLEMENTS: Record<string, string> = { [PLUGIN_HOST]: path.join(import.meta.dirname, "gasho-plugin-host.entitlements") };
+/** Those gasho-plugin-host must have: allow-jit alone does not do on a Mac with System Integrity Protection on, since
+ * wasmtime maps its code without MAP_JIT (4rtofl/Gasho.Epic#1319). */
+const PLUGIN_HOST_ENTITLEMENTS = ["com.apple.security.cs.allow-jit", "com.apple.security.cs.allow-unsigned-executable-memory"];
+
+/** The programs of SIGNED in dir, in its order: gasho-hub is needed. */
+export function signedIn(dir: string): string[] {
+  if (!fs.existsSync(path.join(dir, "gasho-hub"))) throw new Error(`no gasho-hub in ${dir} to sign`);
+  return Object.keys(SIGNED).filter((name) => fs.existsSync(path.join(dir, name)));
+}
+
+/** What is wrong with the entitlements of gasho-plugin-host, as `codesign -d --entitlements -` says them. */
+export function entitlementProblems(said: string): string[] {
+  return PLUGIN_HOST_ENTITLEMENTS.filter((key) => {
+    const k = key.replaceAll(".", "\\.");
+    // The XML, or the list of newer codesigns.
+    return !new RegExp(`<key>${k}</key>\\s*<true/>`).test(said) && !new RegExp(`\\[Key\\] ${k}\\s*\\n\\s*\\[Value\\]\\s*\\n\\s*\\[Bool\\] true`).test(said);
+  }).map((key) => `it has not the entitlement ${key}`);
+}
+
+/** What `codesign -d --entitlements -` says of a program. */
+export function entitlementsOf(file: string): string {
+  const r = spawnSync("codesign", ["-d", "--entitlements", "-", file], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`codesign -d --entitlements ${file}: ${r.stderr.trim()}`);
+  return r.stdout;
+}
 /** The Actions secrets of Developer ID and of Apple's notary service (README.md「公開に要る設定」), as Gasho.Daemon and
  * Gasho.Senju name them. */
 export const APPLE_SECRETS = [
@@ -151,9 +181,23 @@ export function signedProblems(file: string, identifier: string, mode: "trial" |
   return [...(problem ? [problem] : []), ...signatureProblems(details(file), mode === "developer-id", opts.team)];
 }
 
-/** codesign's arguments to sign file: the hardened runtime, the identifier, and Apple's timestamp or none. */
-export function codesignArgs(file: string, identifier: string, hash: string, keychain: string, timestamp: boolean): string[] {
-  return ["--force", "--options", "runtime", timestamp ? "--timestamp" : "--timestamp=none", "--identifier", identifier, "--keychain", keychain, "--sign", hash, file];
+/** codesign's arguments to sign file: the hardened runtime, the identifier, the entitlements (a plist) when it needs any,
+ * and Apple's timestamp or none. */
+export function codesignArgs(file: string, identifier: string, hash: string, keychain: string, timestamp: boolean, entitlements?: string): string[] {
+  return [
+    "--force",
+    "--options",
+    "runtime",
+    timestamp ? "--timestamp" : "--timestamp=none",
+    "--identifier",
+    identifier,
+    ...(entitlements ? ["--entitlements", entitlements] : []),
+    "--keychain",
+    keychain,
+    "--sign",
+    hash,
+    file,
+  ];
 }
 
 /** The App Store Connect API key notarytool signs in with: the .p8's file, its ID and its issuer's. */
@@ -253,17 +297,18 @@ export function sign(dir: string, how: { kind: "developer-id"; keys: AppleKeys }
     process.on("SIGINT", wait).on("SIGTERM", wait);
     try {
       security("list-keychains", "-d", "user", "-s", keychain, ...saved);
-      for (const [name, identifier] of Object.entries(SIGNED)) {
-        execFileSync("codesign", codesignArgs(path.join(dir, name), identifier, hash, keychain, how.kind === "developer-id"), { stdio: "inherit" });
+      for (const name of signedIn(dir)) {
+        execFileSync("codesign", codesignArgs(path.join(dir, name), SIGNED[name], hash, keychain, how.kind === "developer-id", ENTITLEMENTS[name]), { stdio: "inherit" });
       }
     } finally {
       security("list-keychains", "-d", "user", "-s", ...saved);
       process.off("SIGINT", wait).off("SIGTERM", wait);
     }
-    for (const [name, identifier] of Object.entries(SIGNED)) {
+    for (const name of signedIn(dir)) {
       const file = path.join(dir, name);
       execFileSync("codesign", ["--verify", "--strict", "--verbose=2", file], { stdio: "inherit" });
-      const problems = signedProblems(file, identifier, how.kind, how.kind === "developer-id" ? { team: how.keys.team } : { hash });
+      const problems = signedProblems(file, SIGNED[name], how.kind, how.kind === "developer-id" ? { team: how.keys.team } : { hash });
+      if (ENTITLEMENTS[name]) problems.push(...entitlementProblems(entitlementsOf(file)));
       if (problems.length > 0) throw new Error(`${file} was signed, but ${problems.join("; ")}`);
       console.log(`signed ${path.relative(process.cwd(), file)} (${how.kind}): ${designated(file)}`);
     }
@@ -287,18 +332,19 @@ export function notarize(dir: string, keys: AppleKeys): void {
     fs.writeFileSync(keyFile, keys.notaryKey.endsWith("\n") ? keys.notaryKey : `${keys.notaryKey}\n`, { mode: 0o600 });
     const programs = path.join(tmp, "programs");
     fs.mkdirSync(programs);
-    for (const name of Object.keys(SIGNED)) fs.copyFileSync(path.join(dir, name), path.join(programs, name));
+    const names = signedIn(dir);
+    for (const name of names) fs.copyFileSync(path.join(dir, name), path.join(programs, name));
     const zip = path.join(tmp, "notarize.zip");
     execFileSync("ditto", ["-c", "-k", "--keepParent", programs, zip], { stdio: "inherit" });
-    console.log(`sign.ts: submitting ${Object.keys(SIGNED).join(", ")} to Apple's notary service (this takes some minutes)`);
+    console.log(`sign.ts: submitting ${names.join(", ")} to Apple's notary service (this takes some minutes)`);
     const r = spawnSync("xcrun", notarytoolArgs("submit", zip, auth), { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
     const result = notaryResult(r.stdout ?? "");
     if (result.status !== "Accepted") {
       console.error(r.stdout);
       if (result.id) spawnSync("xcrun", notarytoolArgs("log", result.id, auth), { stdio: ["ignore", "inherit", "inherit"] });
-      throw new Error(`Apple did not notarize ${Object.keys(SIGNED).join(", ")}: ${result.status}${result.id ? ` (${result.id})` : ""}`);
+      throw new Error(`Apple did not notarize ${names.join(", ")}: ${result.status}${result.id ? ` (${result.id})` : ""}`);
     }
-    console.log(`notarized ${Object.keys(SIGNED).join(", ")}: ${result.id}`);
+    console.log(`notarized ${names.join(", ")}: ${result.id}`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -14,7 +14,7 @@
 #     another program, on 0.0.0.0 for IPv4 alone (macOS would let gasho-hub open [::] beside it), and gasho-web has no
 #     release yet: install.sh puts the release in place and sets the service up, says the port is in use, does not
 #     start it, and ends with 1, saying how to install the screen (gasho-web); once the port is free, the service starts
-#   - the release: versions/<version>/ (gasho-hub alone), `current`, ~/.local/bin/gasho-hub, the service's file
+#   - the release: versions/<version>/ (gasho-hub, and gasho-plugin-host when the release has it), `current`, ~/.local/bin/gasho-hub, the service's file
 #     (/bin/sh, which starts current's gasho-hub)
 #   - install.sh again: gasho-hub is installed already, and gasho-web is installed (0); gasho-web serves the screen on
 #     7740 and says where the Gasho server is (7742), and the Gasho server shows the way to it
@@ -74,13 +74,16 @@ web_version=$(ls "$web_releases" | sort -t . -k1,1n -k2,2n -k3,3n | tail -n 1)
 
 work=$(mktemp -d)
 holder=
+# It ends with the status the check ended with: macOS's sh would end a check that failed with the last command's here.
 cleanup() {
+  code=$?
   [ -z "$holder" ] || kill "$holder" 2>/dev/null || true
   if [ "$(uname -s)" != Darwin ]; then
     systemctl --user stop gasho-hub || true
     systemctl --user stop gasho-web || true
   fi
   rm -rf "$work"
+  exit "$code"
 }
 trap cleanup EXIT
 mkdir -p "$work/good/$version" "$work/bad/$version" "$work/web" "$work/no-web"
@@ -165,6 +168,11 @@ echo "✓ set up while the port was held, said how to install gasho-web, and sta
 
 [ "$(readlink "$root/current")" = "versions/$version" ] || fail "current links to $(readlink "$root/current"), not versions/$version"
 [ -x "$root/versions/$version/gasho-hub" ] || fail "versions/$version/gasho-hub is not there"
+# gasho-plugin-host beside it, when the release has it (4rtofl/Gasho.Hub#335): the hub parts of plugins run in it.
+if tar -tzf "$work/good/$version/gasho-hub-$mine.tar.gz" | grep -qx '\(\./\)\{0,1\}gasho-plugin-host'; then
+  [ -x "$root/versions/$version/gasho-plugin-host" ] || fail "versions/$version/gasho-plugin-host is not there"
+  echo "✓ gasho-plugin-host is beside gasho-hub in versions/$version"
+fi
 [ ! -e "$root/versions/$version/web" ] || fail "versions/$version has a screen"
 [ ! -e "$root/trial.json" ] || fail "trial.json is left: $version is not confirmed"
 [ -z "$(find "$root/versions" -mindepth 1 -maxdepth 1 -name '.*')" ] || fail "a hidden folder is left in versions/"

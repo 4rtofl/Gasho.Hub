@@ -114,8 +114,12 @@ func PlaceRelease(l install.Layout, v, from string) (string, error) {
 	if err := os.Mkdir(staged, 0o755); err != nil {
 		return "", fmt.Errorf("%s: %v", staged, errText(err))
 	}
-	// The release is gasho-hub alone; gasho-web serves the screen (4rtofl/Gasho.Epic#4).
-	for _, name := range []string{install.Program} {
+	// The release is gasho-hub, and gasho-plugin-host beside it from 4rtofl/Gasho.Hub#335 on (one before has none);
+	// gasho-web serves the screen (4rtofl/Gasho.Epic#4).
+	for _, name := range []string{install.Program, install.PluginHost} {
+		if name != install.Program && !install.IsFile(filepath.Join(from, name)) {
+			continue
+		}
 		if err := copyTree(filepath.Join(from, name), filepath.Join(staged, name)); err != nil {
 			return "", fmt.Errorf("%s: %v", filepath.Join(from, name), errText(err))
 		}

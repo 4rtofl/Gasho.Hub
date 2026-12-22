@@ -76,8 +76,135 @@ jobs:
   # (scripts/native.ts), packed into a tarball with manifest.json and install.sh (scripts/pack.ts), which Linux checks as install.sh and an update read it, and runs
   # (scripts/check-release.ts). The darwin-arm64 job packs the release of both machines, as the release does, and checks
   # it on macOS.
+  # gasho-plugin-host (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335), which runs the hub parts of plugins beside
+  # gasho-hub, is built from Gasho.Daemon (its crate plugin-host/) once for linux-x64, at the commit plugin-host.ts says
+  # for this pull request (Gasho.Daemon's pull request of the same Epic, else the Epic's gitlink), with CI's profile;
+  # the jobs that build gasho-hub put it beside it (GASHO_PLUGIN_HOST). With the tests' hub part (plugin-host/probe).
+  plugin-host-linux:
+    name: gasho-plugin-host (linux-x64)
+    needs: [changes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: daemon
+        run: node scripts/plugin-host.ts ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: ${{ github.event.pull_request.title }}
+      # One built for this commit of Gasho.Daemon is kept: built again only when there is none (a push to main keeps
+      # main's gitlink's, which pull requests read).
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-linux-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: 4rtofl/Gasho.Daemon
+          ref: ${{ steps.daemon.outputs.ref }}
+          path: gasho-daemon
+      # The Rust of its rust-toolchain.toml.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+        working-directory: gasho-daemon
+      # The static build for Linux links with musl, as gasho-daemon's.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            gasho-daemon -> target
+            gasho-daemon/plugin-host/probe -> target
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts build linux-x64 gasho-daemon dist/plugin-host
+        env:
+          GASHO_CARGO_PROFILE: ci
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-linux-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      # Unsigned on Linux, it runs the tests' hub part here; darwin-arm64's runs once native.ts signed it (darwin).
+      - run: dist/plugin-host/gasho-plugin-host check dist/plugin-host/hub-probe.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-host-linux-x64
+          path: dist/plugin-host/
+          if-no-files-found: error
+          retention-days: 3
+
+  # gasho-plugin-host (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335), which runs the hub parts of plugins beside
+  # gasho-hub, is built from Gasho.Daemon (its crate plugin-host/) once for darwin-arm64, at the commit plugin-host.ts says
+  # for this pull request (Gasho.Daemon's pull request of the same Epic, else the Epic's gitlink), with CI's profile;
+  # the jobs that build gasho-hub put it beside it (GASHO_PLUGIN_HOST). With the tests' hub part (plugin-host/probe).
+  plugin-host-darwin:
+    name: gasho-plugin-host (darwin-arm64)
+    needs: [changes]
+    if: needs.changes.outputs.darwin == 'true'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: daemon
+        run: node scripts/plugin-host.ts ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: ${{ github.event.pull_request.title }}
+      # One built for this commit of Gasho.Daemon is kept: built again only when there is none (a push to main keeps
+      # main's gitlink's, which pull requests read).
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-darwin-arm64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: 4rtofl/Gasho.Daemon
+          ref: ${{ steps.daemon.outputs.ref }}
+          path: gasho-daemon
+      # The Rust of its rust-toolchain.toml.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+        working-directory: gasho-daemon
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            gasho-daemon -> target
+            gasho-daemon/plugin-host/probe -> target
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts build darwin-arm64 gasho-daemon dist/plugin-host
+        env:
+          GASHO_CARGO_PROFILE: ci
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-darwin-arm64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-host-darwin-arm64
+          path: dist/plugin-host/
+          if-no-files-found: error
+          retention-days: 3
+
   native:
     name: native (linux-x64)
+    needs: [plugin-host-linux]
     permissions:
       contents: read
       actions: write
@@ -95,7 +222,13 @@ jobs:
       - uses: ./.github/actions/go-cache
         with:
           mode: restore
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-host-linux-x64
+          path: dist/plugin-host
       - run: node scripts/native.ts linux-x64
+        env:
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
       - uses: ./.github/actions/go-cache
         with:
           mode: save
@@ -217,7 +350,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    needs: [gasho-web]
+    needs: [gasho-web, plugin-host-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -238,11 +371,18 @@ jobs:
         with:
           name: web-releases
           path: dist/web-releases
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-host-linux-x64
+          path: dist/plugin-host
       - name: 1.1.0 and this source
         run: |
           git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
           node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform linux-x64
           node scripts/next-release.ts 1.2.0 --platform linux-x64
+        env:
+          # This source's version has gasho-plugin-host, which the update puts in place (1.1.0's scripts leave it).
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
       - run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
       - uses: ./.github/actions/go-cache
         with:
@@ -264,7 +404,7 @@ jobs:
     permissions:
       contents: read
       actions: write
-    needs: [changes, native, gasho-web]
+    needs: [changes, native, gasho-web, plugin-host-darwin]
     if: needs.changes.outputs.darwin == 'true'
     runs-on: macos-15
     timeout-minutes: 90
@@ -303,11 +443,27 @@ jobs:
           GOARCH: arm64
       # Signed as the release signs it (scripts/sign.ts), with the hardened runtime, but with a certificate made for the
       # run (a trial): Developer ID's is a secret of the release alone. install.sh and the update below run it so.
+      - if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: plugin-host-darwin-arm64
+          path: dist/plugin-host
       - name: native
         if: github.event_name == 'pull_request'
         run: node scripts/native.ts darwin-arm64
         env:
           GASHO_SIGNING: trial
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
+      # gasho-plugin-host, signed beside gasho-hub with the entitlements allow-jit and allow-unsigned-executable-memory
+      # (sign.ts), runs wasmtime's code under the hardened runtime: the tests' hub part, once (4rtofl/Gasho.Hub#335). This
+      # Mac runs it without allow-unsigned-executable-memory too, which one with System Integrity Protection on does not
+      # (4rtofl/Gasho.Epic#1319): sign.test.ts checks the entitlements, and sign.ts what codesign -d says of them.
+      - name: the signed gasho-plugin-host runs a hub part
+        if: github.event_name == 'pull_request'
+        run: |
+          codesign -d --entitlements - native/darwin-arm64/gasho-plugin-host
+          native/darwin-arm64/gasho-plugin-host --version
+          native/darwin-arm64/gasho-plugin-host check dist/plugin-host/hub-probe.wasm
       - if: github.event_name == 'pull_request'
         uses: actions/download-artifact@v4
         with:
@@ -342,8 +498,9 @@ jobs:
           node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform darwin-arm64
           node scripts/next-release.ts 1.2.0 --platform darwin-arm64
         env:
-          # This source's version, signed as the native step's (1.1.0's scripts do not sign).
+          # This source's version, signed as the native step's (1.1.0's scripts do not sign), with gasho-plugin-host.
           GASHO_SIGNING: trial
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
       - name: update
         if: github.event_name == 'pull_request'
         run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases

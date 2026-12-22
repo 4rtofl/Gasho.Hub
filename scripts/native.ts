@@ -7,7 +7,8 @@
 // (the version in go/go.mod). It is built statically (CGO_ENABLED=0), so any machine can build it for any other. For
 // darwin, it is then signed as GASHO_SIGNING says (sign.ts): with Developer ID and notarized when the Actions secrets
 // of Apple are given (the release), with a certificate made for the run (trial: CI), or left as the linker signed it
-// (ad hoc), with a warning when the secrets are missing.
+// (ad hoc), with a warning when the secrets are missing. With GASHO_PLUGIN_HOST (the file of a gasho-plugin-host built
+// for the machine: plugin-host.ts), it is put beside gasho-hub first, and signed with it (4rtofl/Gasho.Hub#335).
 //
 //   node scripts/native.ts                       for this machine
 //   node scripts/native.ts <platform>-<arch>     for one of RELEASE_TARGETS (the release builds each on a runner of its
@@ -16,6 +17,7 @@ import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { PLUGIN_HOST } from "./plugin-host.ts";
 import { signRelease } from "./sign.ts";
 import { hubVersion } from "./version.ts";
 
@@ -66,6 +68,13 @@ export function build(platform: string, root = ROOT): void {
     env: { ...process.env, CGO_ENABLED: "0", GOOS: target[0], GOARCH: target[1] },
   });
   fs.chmodSync(path.join(dir, BINARY), 0o755);
+  // gasho-plugin-host, built from Gasho.Daemon apart: what was built before is not left behind.
+  const host = path.join(dir, PLUGIN_HOST);
+  fs.rmSync(host, { force: true });
+  if (process.env.GASHO_PLUGIN_HOST) {
+    fs.copyFileSync(path.resolve(process.env.GASHO_PLUGIN_HOST), host);
+    fs.chmodSync(host, 0o755);
+  }
   // Signed before it is run: what is checked is what is released (with the hardened runtime).
   if (target[0] === "darwin") signRelease(dir);
   // What it says is the version of its source.

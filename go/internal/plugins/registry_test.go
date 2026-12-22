@@ -302,7 +302,7 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 			"m4": DaemonStateOf(e, true, true, &DaemonStatus{API: "1.1"}),
 		}
 	}
-	got, err := Infos(ctx, r.Entries(), daemon)
+	got, err := Infos(ctx, r.Entries(), daemon, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	// With no working server, a daemon part's state is an empty object.
-	got, _ = Infos(ctx, r.Entries(), nil)
+	got, _ = Infos(ctx, r.Entries(), nil, nil)
 	if !strings.Contains(string(got), `"daemon":{}`) {
 		t.Errorf("%s", got)
 	}
@@ -486,7 +486,7 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 	states := func(e Entry, enabled bool) map[string]DaemonState {
 		return map[string]DaemonState{"m1": DaemonStateOf(e, enabled, true, &status)}
 	}
-	infos, err := Infos(ctx, r.Entries(), states)
+	infos, err := Infos(ctx, r.Entries(), states, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,5 +530,39 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 	}
 	if len(seen) != 3 {
 		t.Errorf("%v", seen)
+	}
+}
+
+// gasho-daemons are told the settings of scope server alone: those of scope hub (wasm.settings, 4rtofl/Gasho.Hub#335)
+// are the hub part's (hub-host.settings), and screens see both (PluginInfo.values).
+func TestGashoDaemonsAreToldNoSettingOfScopeHub(t *testing.T) {
+	ctx := hubDB(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	write(t, filepath.Join(dir, "rewind"), map[string]string{
+		"gasho-plugin.json": `{"id":"rewind","name":"Rewind","version":"1.2.0","api":"1.21",` +
+			`"settings":{"color":{"label":"色","scope":"server","type":"string","default":"blue"}},` +
+			`"wasm":{"api":"2.0","hub":"hub.wasm","daemon":"daemon.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20}}}}`,
+		"hub.wasm": "\x00asm hub", "daemon.wasm": "\x00asm daemon",
+	})
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	r.Scan()
+	if _, err := db.Exec(ctx, `INSERT INTO plugin_settings (plugin, key, value) VALUES ('rewind', 'limit', '50')`); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := DaemonEntries(ctx, r.Entries(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, entries[0].(map[string]any)["settings"]); got != `{"color":"blue"}` {
+		t.Errorf("the settings gasho-daemons are told: %s", got)
+	}
+	e, _ := r.Get("rewind")
+	if hub, err := HubValues(ctx, "rewind", e.Revision.Manifest); err != nil || text(t, hub) != `{"limit":50}` {
+		t.Errorf("the hub part's: %v, %v", hub, err)
+	}
+	if all, err := Values(ctx, "rewind", e.Revision.Manifest); err != nil || text(t, all) != `{"color":"blue","limit":50}` {
+		t.Errorf("the screens': %v, %v", all, err)
 	}
 }

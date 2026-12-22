@@ -222,8 +222,10 @@ func isText(v any, present bool, max int) bool {
 	return present && ok && jsTrim(s) != "" && jsLen(s) <= max
 }
 
-func settingError(key string, specV any) string {
-	w := "settings." + key
+// settingError is what is wrong with the setting key of the settings under where ("settings", "wasm.settings"), whose
+// scope is one of scopes ("" when nothing is).
+func settingError(where, key string, specV any, scopes ...string) string {
+	w := where + "." + key
 	spec, ok := asObject(specV)
 	if !ok {
 		return w + " が正しくありません。"
@@ -237,8 +239,8 @@ func settingError(key string, specV any) string {
 		}
 	}
 	scope, _ := spec.Get("scope")
-	if s, _ := asString(scope); s != "browser" && s != "server" {
-		return w + ".scope は browser か server です。"
+	if s, _ := asString(scope); !slices.Contains(scopes, s) {
+		return w + ".scope は " + strings.Join(scopes, " か ") + " です。"
 	}
 	d, hasDefault := spec.Get("default")
 	typ, _ := spec.Get("type")
@@ -506,16 +508,32 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 			if !isKey(key) {
 				return nil, fmt.Errorf("settings の名前（%s）が正しくありません。", key)
 			}
-			if wrong := settingError(key, settings.values[key]); wrong != "" {
+			if wrong := settingError("settings", key, settings.values[key], "browser", "server"); wrong != "" {
 				return nil, errors.New(wrong)
 			}
 		}
 		m.Set("settings", settings)
 	}
 	if wasm != nil {
+		ws, _ := wasm.Get("settings")
+		top, _ := m.Get("settings")
+		for _, key := range keysOf(ws) {
+			if _, ok := get(top, key); ok {
+				return nil, fmt.Errorf("wasm.settings の %s は settings にもあります。設定の名前は重ねないでください。", key)
+			}
+		}
 		m.Set("wasm", wasm)
 	}
 	return m, nil
+}
+
+// keysOf is the keys of a value of a manifest that is an object (none for another).
+func keysOf(v any) []string {
+	o, ok := asObject(v)
+	if !ok {
+		return nil
+	}
+	return o.Keys()
 }
 
 // SettingValue is the value a setting has: value when it fits the spec, otherwise its default (false when there is
@@ -703,7 +721,64 @@ func wasmOf(v any, fileOf func(v any, what string) (string, error)) (*Object, er
 		}
 		w.Set("contributes", contributesV)
 	}
+	// The settings of the hub part (scope hub: one value on the Gasho server), apart from settings, which a Gasho server
+	// that knows no wasm checks and would refuse the scope hub in (4rtofl/Gasho.Hub#335).
+	if settingsV, ok := spec.Get("settings"); ok {
+		settings, ok := asObject(settingsV)
+		if !ok {
+			return nil, errors.New("wasm.settings が正しくありません。")
+		}
+		if !w.Has("hub") && settings.Len() > 0 {
+			return nil, errors.New("wasm.settings は、wasm に hub があるときだけ書けます（hub の part が読む設定です）。")
+		}
+		for _, key := range settings.keys {
+			if !isKey(key) {
+				return nil, fmt.Errorf("wasm.settings の名前（%s）が正しくありません。", key)
+			}
+			if wrong := settingError("wasm.settings", key, settings.values[key], "hub"); wrong != "" {
+				return nil, errors.New(wrong)
+			}
+		}
+		w.Set("settings", settings)
+	}
 	return w, nil
+}
+
+// HasHubPart says whether a manifest (as CheckManifest made it) has a part that runs on the Gasho server: a hub.wasm.
+func HasHubPart(m *Object) bool { return WasmFile(m, "hub") != "" }
+
+// HubSettings is the settings of a manifest (as CheckManifest made it) that its hub part reads (wasm.settings, of the
+// scope hub): an empty object when it has none.
+func HubSettings(m *Object) *Object {
+	if m == nil {
+		return NewObject()
+	}
+	w, _ := m.Get("wasm")
+	s, _ := get(w, "settings")
+	if o, ok := asObject(s); ok {
+		return o
+	}
+	return NewObject()
+}
+
+// SettingSpec is the setting key of a manifest (as CheckManifest made it): of settings (scope browser or server), or
+// of wasm.settings (scope hub).
+func SettingSpec(m *Object, key string) (any, bool) {
+	if m == nil {
+		return nil, false
+	}
+	top, _ := m.Get("settings")
+	if spec, ok := get(top, key); ok {
+		return spec, true
+	}
+	return HubSettings(m).Get(key)
+}
+
+// ScopeOf is the scope of a setting's spec ("browser", "server", "hub").
+func ScopeOf(spec any) string {
+	v, _ := get(spec, "scope")
+	s, _ := asString(v)
+	return s
 }
 
 // contributesError is what is wrong with gasho-plugin.json `wasm.contributes` (nil when nothing is), of the parts w
