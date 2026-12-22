@@ -78,7 +78,7 @@ func screenOnAnotherPort(t *testing.T) (s *httptest.Server, ctx context.Context)
 // headers; gasho-hub's own does not.
 func pairFrom(t *testing.T, s *httptest.Server, ctx context.Context, origin string) string {
 	t.Helper()
-	code, err := store.CreatePairingCode(ctx, "cli", auth.NowMs())
+	code, err := store.CreatePairingCode(ctx, "", "cli", auth.NowMs())
 	if err != nil {
 		t.Fatal(err)
 	}
