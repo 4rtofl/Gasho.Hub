@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -140,6 +141,61 @@ func TestAnUpdateThatMovesToGashoWebWaitsForTheGashoDaemonsThatCannotFollow(t *t
 	equal(t, CurrentVersion(s.layout), "1.1.0")
 	equal(t, names(s.layout.Versions), []string{"1.1.0"})
 	equal(t, exists(webrelease.Dir(s.layout)), false)
+}
+
+// What a gasho-daemon follows by itself (4rtofl/Gasho.Daemon#389): another port or http:// to https:// on the host it
+// registered with. For any other URL, the screen and the log say to register it again, with the URL when web.env has it.
+func TestAnUpdateThatWaitsForAGashoDaemonSaysWhichURLsNeedItRegisteredAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		setting PortSetting
+		server  string
+	}{
+		"web.env names the Gasho server": {PortSetting{WebHubURL: "https://gasho.example.ts.net:8443"}, "https://gasho.example.ts.net:8443"},
+		"web.env does not name it":       {PortSetting{}, "<新しい URL>"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := webSetup(t)
+			releases, _ := serveWebRelease(t, "1.2.0")
+			r := newWebRun(t, s, releases, c.setting, func() []relay.NotFollowing { return []relay.NotFollowing{{Name: "mac"}} }, nil)
+			var mu sync.Mutex
+			var log []string
+			r.u.o.Log = func(line string) {
+				mu.Lock()
+				defer mu.Unlock()
+				log = append(log, line)
+			}
+			r.u.Load()
+			r.u.Start("1.2.0")
+			equal(t, r.settled(t), -1)
+			shown := r.u.Info()["failed"].(map[string]any)["error"].(string)
+			mu.Lock()
+			logged := strings.Join(log, "\n")
+			mu.Unlock()
+			for _, want := range []string{
+				"同じホストの中での変更（ポートの変更と、http:// から https:// への変更）だけです",
+				"別のホストの URL や、https:// から http:// に変わるときは",
+				"gasho-daemon register --server " + c.server + " --code <登録コード>",
+			} {
+				if !strings.Contains(shown, want) {
+					t.Errorf("the screen: %s: no %s", shown, want)
+				}
+				if !strings.Contains(logged, want) {
+					t.Errorf("the log: %s: no %s", logged, want)
+				}
+			}
+		})
+	}
+}
+
+// An update waits for no more than before: gasho-daemons that follow, whatever URL web.env has.
+func TestAnUpdateDoesNotWaitForGashoDaemonsThatFollowWhateverURLWebEnvHas(t *testing.T) {
+	s := webSetup(t)
+	releases, _ := serveWebRelease(t, "1.2.0")
+	r := newWebRun(t, s, releases, PortSetting{WebHubURL: "https://gasho.example.ts.net:8443"}, none, nil)
+	r.u.Load()
+	r.u.Start("1.2.0")
+	equal(t, r.settled(t), UpdateExitCode)
+	equal(t, CurrentVersion(s.layout), "1.2.0")
 }
 
 func TestAGashoDaemonThatConnectsDuringTheUpdateIsAskedAboutToo(t *testing.T) {
