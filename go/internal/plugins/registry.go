@@ -320,9 +320,9 @@ type Registry struct {
 	// watched is the folders to look at for changes: the plugins folder, and the folders the links point at.
 	watched []string
 	// fsw is told of changes by the system (fsnotify); nil when it could not be made. It watches single folders: dirs
-	// is every folder it watches, with whether it was added for a folder watched with what is under it.
+	// is every folder it watches.
 	fsw  *fsnotify.Watcher
-	dirs map[string]bool
+	dirs map[string]watchedDir
 	// noFsnotify: Start makes no fsw (for a test of what is seen without it).
 	noFsnotify bool
 
@@ -330,6 +330,13 @@ type Registry struct {
 	// unreadable: the plugins folder could not be read by the last Scan (held by scanning).
 	unreadable bool
 	again      chan time.Duration
+}
+
+// watchedDir is a folder fsnotify watches: the folder itself, to tell another one put in its place, and whether it was
+// added for a folder watched with what is under it.
+type watchedDir struct {
+	folder    fs.FileInfo
+	recursive bool
 }
 
 // NewRegistry is the registry of the plugins folder dir, with its cache in cacheDir. Nothing is read until Scan or
@@ -477,7 +484,7 @@ func (r *Registry) Start(ctx context.Context) {
 		}
 		r.fsw = fsw
 	}
-	r.dirs = map[string]bool{}
+	r.dirs = map[string]watchedDir{}
 	// Before the first read: a link pointed elsewhere after it is a change.
 	links := r.links()
 	r.Scan()
@@ -488,8 +495,9 @@ func (r *Registry) Start(ctx context.Context) {
 // rewatch watches the plugins folder (what is in it, not under it), and the plugins' folders and those the links point
 // at, with everything under them. A folder no longer among them is not watched any more. The folder a link's folder is
 // in is not watched: on macOS, fsnotify (kqueue) opens every file in a folder it watches, and it may hold any number
-// of them. A link's folder made anew is seen by linkPoll. What changed in a folder after it was read and before it was
-// watched is told by nothing: the folders are read once more.
+// of them. A link's folder made anew is seen by linkPoll. A folder replaced with the one it is in is told by nothing:
+// it is not the one watched, and is watched anew. What changed in a folder after it was read and before it was watched
+// is told by nothing either: the folders are read once more.
 func (r *Registry) rewatch() {
 	if r.fsw == nil {
 		return
@@ -497,29 +505,33 @@ func (r *Registry) rewatch() {
 	r.mu.Lock()
 	roots := slices.Clone(r.watched)
 	r.mu.Unlock()
-	want := map[string]bool{}
+	want := map[string]watchedDir{}
 	for i, root := range roots {
 		if i == 0 {
-			want[root] = false
+			folder, _ := os.Stat(root)
+			want[root] = watchedDir{folder, false}
 			continue
 		}
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err == nil && d.IsDir() {
-				want[path] = true
+				if folder, err := d.Info(); err == nil {
+					want[path] = watchedDir{folder, true}
+				}
 			}
 			return nil
 		})
 	}
-	for dir := range r.dirs {
-		if _, ok := want[dir]; !ok {
+	for dir, now := range r.dirs {
+		if w, ok := want[dir]; !ok || !os.SameFile(w.folder, now.folder) {
 			_ = r.fsw.Remove(dir)
 			delete(r.dirs, dir)
 		}
 	}
 	added := false
-	for dir, recursive := range want {
-		if _, ok := r.dirs[dir]; ok {
-			r.dirs[dir] = r.dirs[dir] || recursive
+	for dir, w := range want {
+		if now, ok := r.dirs[dir]; ok {
+			now.recursive = now.recursive || w.recursive
+			r.dirs[dir] = now
 			continue
 		}
 		if err := r.add(dir); err != nil {
@@ -528,7 +540,7 @@ func (r *Registry) rewatch() {
 			}
 			continue
 		}
-		r.dirs[dir] = recursive
+		r.dirs[dir] = w
 		added = true
 	}
 	if added {
@@ -550,15 +562,18 @@ func (r *Registry) add(dir string) error {
 // added watches a folder made under one watched with what is under it, and what was made in it meanwhile.
 func (r *Registry) added(path string) {
 	parent, ok := r.dirs[filepath.Dir(path)]
-	if !ok || !parent {
+	if !ok || !parent.recursive {
 		return
 	}
 	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return nil
 		}
-		if _, ok := r.dirs[p]; !ok && r.add(p) == nil {
-			r.dirs[p] = true
+		if _, ok := r.dirs[p]; ok {
+			return nil
+		}
+		if folder, err := d.Info(); err == nil && r.add(p) == nil {
+			r.dirs[p] = watchedDir{folder, true}
 		}
 		return nil
 	})
