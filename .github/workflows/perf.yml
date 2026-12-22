@@ -7,12 +7,14 @@
 # how much one and the same gasho-hub varies on a runner; two builds of it (of two commits, say) are compared by giving
 # run.ts the other as --b. A runner's numbers vary more than a machine of one's own (darwin-arm64's are for reference),
 # so the comparison is shown (the job's summary and the perf-<machine> artifact), not checked. It runs by hand, and for
-# a pull request that changes the measurement.
+# a pull request that changes the measurement (a draft: on linux-x64 alone, and on both when it is made ready, as macOS
+# runners are few).
 name: Perf
 
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - tests/perf/**
       - tests/parity/lib/hub.ts
@@ -32,11 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - machine: linux-x64
-            runner: ubuntu-latest
-          - machine: darwin-arm64
-            runner: macos-15
+        include: ${{ fromJSON(github.event.pull_request.draft && '[{"machine":"linux-x64","runner":"ubuntu-latest"}]' || '[{"machine":"linux-x64","runner":"ubuntu-latest"},{"machine":"darwin-arm64","runner":"macos-15"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:

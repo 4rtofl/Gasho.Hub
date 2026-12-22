@@ -21,7 +21,7 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 - `tarball (linux-x64)`
 - `install.sh (linux-x64)`
 - `update (linux-x64)`
-- `darwin-arm64`（macOS で確かめることを 1 つの job にまとめたもの。gasho-hub やリリースの scripts に触れない PR では飛ばし、飛ばした job は通ったものとみなされます。main への push では、Go の vet と試験、scripts の試験と Go のキャッシュの保存だけを流し、macOS 用のリリースのビルド・tarball・install.sh・更新の確かめは PR だけで流します。[docs/development.md](docs/development.md)）
+- `darwin-arm64`（macOS で確かめることを 1 つの job にまとめたもの。gasho-hub やリリースの scripts に触れない PR では飛ばし、飛ばした job は通ったものとみなされます。main への push では、Go の vet と試験、scripts の試験と Go のキャッシュの保存だけを流し、macOS 用のリリースのビルド・tarball・install.sh・更新の確かめは PR だけで流します。Draft の PR では流れず、このチェックも付きません。Draft を外すと、push し直さなくても流れます。[docs/development.md](docs/development.md)）
 - `epic-approved`（下の「Epic の PR の承認を待つ（`epic-approved`）」）
 
 必須のチェックや、下の「手元で確かめる」のコマンドを変えたときは、このファイルを同じ PR で直します。[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) の必須のチェックの表も、同じ親の Issue の中で直します（[この決まりを変えるとき](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#この決まりを変えるとき)）。
