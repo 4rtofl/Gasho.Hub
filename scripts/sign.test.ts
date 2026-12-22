@@ -142,16 +142,27 @@ test("codesign signs with the hardened runtime and the identifier, with Apple's 
   assert.deepEqual(codesignArgs("/d/gasho-hub", IDENTIFIER, "ABC", "/k/signing.keychain-db", false).slice(0, 4), ["--force", "--options", "runtime", "--timestamp=none"]);
 });
 
-// gasho-plugin-host runs the code wasmtime compiles, which the hardened runtime allows only with allow-jit (as
-// Gasho.Daemon's scripts/gasho-daemon.entitlements gives gasho-daemon and gasho-plugin-host).
-test("gasho-plugin-host is signed with the entitlement allow-jit, and gasho-hub with none", () => {
+// gasho-plugin-host runs the code wasmtime compiles, which the hardened runtime allows only with allow-jit and
+// allow-unsigned-executable-memory: wasmtime maps its code without MAP_JIT, so a Mac with System Integrity Protection on
+// kills it when a hub part runs with allow-jit alone (4rtofl/Gasho.Epic#1319, as Gasho.Daemon's
+// scripts/gasho-daemon.entitlements since 4rtofl/Gasho.Daemon#382). CI's Mac runs a component without it too, so what
+// is checked is the entitlements codesign is given, and what `codesign -d` says of the signed program.
+test("gasho-plugin-host is signed with the entitlements to run the code wasmtime compiles, and gasho-hub with none", () => {
   assert.deepEqual(Object.keys(ENTITLEMENTS), ["gasho-plugin-host"]);
   const plist = fs.readFileSync(ENTITLEMENTS["gasho-plugin-host"], "utf8");
   assert.match(plist, /<key>com\.apple\.security\.cs\.allow-jit<\/key>\s*<true\/>/);
+  assert.match(plist, /<key>com\.apple\.security\.cs\.allow-unsigned-executable-memory<\/key>\s*<true\/>/);
+  // Those two, and none more.
+  assert.deepEqual([...plist.matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1]), ["com.apple.security.cs.allow-jit", "com.apple.security.cs.allow-unsigned-executable-memory"]);
   assert.deepEqual(codesignArgs("/d/gasho-plugin-host", "org.4rtofl.gasho-plugin-host", "ABC", "/k/k", true, "/s/e.plist"), ["--force", "--options", "runtime", "--timestamp", "--identifier", "org.4rtofl.gasho-plugin-host", "--entitlements", "/s/e.plist", "--keychain", "/k/k", "--sign", "ABC", "/d/gasho-plugin-host"]);
-  // What `codesign -d --entitlements -` says of it.
+  // What `codesign -d --entitlements -` says of it: the XML, or the list of newer codesigns.
   assert.deepEqual(entitlementProblems(plist), []);
-  assert.deepEqual(entitlementProblems(""), ["it has not the entitlement com.apple.security.cs.allow-jit"]);
+  const listed = (keys: string[]) => keys.map((k) => `\t[Key] ${k}\n\t[Value]\n\t\t[Bool] true\n`).join("");
+  assert.deepEqual(entitlementProblems(listed(["com.apple.security.cs.allow-jit", "com.apple.security.cs.allow-unsigned-executable-memory"])), []);
+  const jitAlone = "<dict><key>com.apple.security.cs.allow-jit</key><true/></dict>";
+  assert.deepEqual(entitlementProblems(jitAlone), ["it has not the entitlement com.apple.security.cs.allow-unsigned-executable-memory"]);
+  assert.deepEqual(entitlementProblems(listed(["com.apple.security.cs.allow-jit"])), ["it has not the entitlement com.apple.security.cs.allow-unsigned-executable-memory"]);
+  assert.deepEqual(entitlementProblems(""), ["it has not the entitlement com.apple.security.cs.allow-jit", "it has not the entitlement com.apple.security.cs.allow-unsigned-executable-memory"]);
 });
 
 test("the programs signed are those of the build: gasho-hub, and gasho-plugin-host when it is there", () => {
