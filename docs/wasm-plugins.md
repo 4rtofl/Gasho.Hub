@@ -64,7 +64,7 @@ gasho-hub が確かめること（`plugins.CheckManifest`）：
 - 有効か無効かが変わると（On/Off、チャネル、gasho-daemon のつなぎ直し）、`plugins` を送り直します
 - `daemon.js` は、今までどおり `plugin.code.get` で配ります
 
-component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type: "plugin.shared.set", requestId, plugin, key, value }`。画面の `plugin.shared` と同じ上限（キー 100 文字、値 64KB、全部で 256KB）で確かめ、答えは `{ type: "plugin.shared.result", requestId, error? }` です。
+component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type: "plugin.shared.set", requestId, plugin, key, value }`。画面の `plugin.shared` と同じ上限（キー 100 文字、値 64KB、全部で 256KB）で確かめ、答えは `{ type: "plugin.shared.result", requestId, error? }` です。hub.db に書き込めないときは、値を変えず、`error` に「プラグインの共有の値を保存できませんでした（hub.db に書き込めません：<hub.db のエラー>）。」を入れて答えます。
 
 ## 画面に伝えること
 
@@ -77,6 +77,8 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 ## view の木と `ui-event`
 
 画面 → gasho-hub → gasho-daemon。gasho-hub は、プラグインが有効で `wasm.daemon` を持ち、working server がつながっていて、その gasho-daemon の `wasmApi` がプラグインの `wasm.api` を受けるときだけ送ります。そうでなければ、答えの `error` で理由を返します。
+
+画面が Gasho.Web か Gasho.GPUI かは見分けず、どちらにも同じ条件で運びます（4rtofl/Gasho.Hub#341）。view を知らない画面は `plugin.view.*` を送らないので、画面の名乗り（`features` など）は見ません。Gasho.GPUI が view を使うかどうかは、Gasho.GPUI の中で決めます。
 
 | type | フィールド（画面から） | gasho-daemon に送るもの | 答え |
 |---|---|---|---|
@@ -124,7 +126,7 @@ hub の part と daemon の part：
 
 - hub の part の `daemons.call` は、指した working server の gasho-daemon に `plugin.request`（`caller: "hub"`）として送り、答えを `daemons.result` で返します。無い・つながっていない・その daemon の part が動いていない working server は `error` です。`capabilities` で `canTakePluginCaller`（`plugin.request` の `caller` を受け、part の call-context に渡す。gasho-hub は `MachineInfo` にも写す）を言わない gasho-daemon には送らず、「この working server の gasho-daemon は古いため、hub の part からは呼べません。」で返します。caller を知らない gasho-daemon は、呼び出しを app からのものとして動かしてしまうためです（版の数では決めない。[compatibility.md](compatibility.md)）
 - daemon の part の `hub.call` は、gasho-daemon からの `plugin.hub.call`（`requestId`・`plugin`・`method`・`params?`）を、hub の part への `plugin.request`（`caller: "daemon"` と `machine`）にし、答えを `plugin.hub.result` で返します。gasho-hub は `hub.features` で `plugin.hub` を名乗ります（gasho-daemon は、名乗る gasho-hub にだけ送る）
-- hub の part の `plugin.shared.set` は、画面の `plugin.shared` と同じ上限で確かめて保存し、`plugin.shared.result` で答えます
+- hub の part の `plugin.shared.set` は、画面の `plugin.shared` と同じ上限で確かめて保存し、`plugin.shared.result` で答えます（hub.db に書き込めないときは、daemon の part と同じ `error`）
 
 設定：`wasm.settings` は、hub の part の設定です。形は `settings` と同じで、scope は `hub` だけ、名前はトップの `settings` と重ならないこと（`wasm.hub` の無いプラグインには書けない）。値は `PluginInfo.values` に載り、画面の `plugin.setting` で保存します。hub の part の `hub-host.settings` に渡るのは scope `hub` の値だけです。gasho-daemon に送る `plugins` の `settings` には、今までどおり scope `server` の値だけを載せ、scope `hub` の値は載せません。
 

@@ -315,7 +315,7 @@ func TestWhatTheRelayWritesAsItsConnectionsEndIsKeptWhenTheServerStops(t *testin
 
 	pair := func(kind string) (map[string]any, http.Header) {
 		t.Helper()
-		p, err := store.CreatePairingCode(appCtx, "cli", time.Now().UnixMilli())
+		p, err := store.CreatePairingCode(appCtx, "", "cli", time.Now().UnixMilli())
 		if err != nil {
 			t.Fatal(err)
 		}

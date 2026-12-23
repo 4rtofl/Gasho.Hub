@@ -57,6 +57,8 @@ interface MachineInfo {
 
 `title` は前後の空白を除き、空・80 文字を超える・改行や制御文字を含むものは断ります。無い見出しの ID、知らない `machine`、絶対パスでない `path` も断ります。古い gasho-hub は、どれも読み飛ばして答えません。
 
+hub.db に書き込めないときは、`{ ok: false, error: "見出しを保存できませんでした（hub.db に書き込めません：<hub.db のエラー>）。" }` で答えます（`worktree.place` は「worktree を入れた見出しを保存できませんでした…」）。このときは何も変わらず、画面にも配りません。
+
 ### gasho-hub → ブラウザー
 
 - 見出しが変わると、`server`（`ServerInfo` の全体）を送り直す

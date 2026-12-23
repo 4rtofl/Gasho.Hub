@@ -73,6 +73,8 @@ func newWebRun(t *testing.T, s setup, releases string, setting PortSetting, notF
 	o.releases = releases
 	w := &webRun{updating: newRun(s, o)}
 	w.u.o.PortSetting = func() PortSetting { return setting }
+	// Where 1.1.0 serves its screen.
+	w.u.o.HubPort = 7740
 	w.u.o.WebReleases = "http://127.0.0.1:9/web"
 	w.u.o.NotFollowing = func(context.Context) ([]relay.NotFollowing, error) {
 		w.asked.Add(1)
@@ -266,6 +268,26 @@ func TestAGashoServerThatKeepsItsPortNeedsNoGashoDaemonToFollow(t *testing.T) {
 	equal(t, r.prepared.Load(), int64(1))
 }
 
+// A gasho-daemon connected with GASHO_HUB_URL never follows; on 7742 already, the Gasho server leaves none behind.
+func TestAGashoServerOn7742AlreadyNeedsNoGashoDaemonToFollow(t *testing.T) {
+	s, r := screenless(t)
+	releaseIn(t, install.VersionDir(s.layout, "1.2.1"), "1.2.1", false, false)
+	r.u.o.HubPort = 7742
+	r.u.o.PortSetting = func() PortSetting { return PortSetting{} }
+	r.u.o.NotFollowing = func(context.Context) ([]relay.NotFollowing, error) {
+		return []relay.NotFollowing{{Name: "ubuntu", Said: true}}, nil
+	}
+	r.u.o.PrepareWeb = func(context.Context, install.Layout, string) (webrelease.Prepared, error) {
+		return webrelease.Prepared{}, nil
+	}
+	r.u.Load()
+	r.u.Start("1.2.1")
+	code := r.settled(t)
+	equal(t, r.u.Info()["failed"], nil)
+	equal(t, code, UpdateExitCode)
+	equal(t, CurrentVersion(s.layout), "1.2.1")
+}
+
 func TestGoingBackOrToAVersionThatServesTheScreenAsksNothingOfGashoWeb(t *testing.T) {
 	s := webSetup(t)
 	releaseIn(t, install.VersionDir(s.layout, "1.0.4"), "1.0.4", false, true)
@@ -444,6 +466,24 @@ func TestGashoWebThatDoesNotStartOnTrialIsRecordedAndStopped(t *testing.T) {
 	equal(t, last["message"], want)
 	// Its next start goes back to 1.1.0 with why.
 	equal(t, StartOnTrial(s.layout, "1.2.0", func(string) {}, 2), "1.1.0")
+	back, ok := ReadRecord(s.layout.RollbackFile)
+	equal(t, ok, true)
+	equal(t, *back.Error, want)
+}
+
+// The version before serves no screen either: gasho-web, stopped, would leave no screen at all.
+func TestGashoWebThatDoesNotStartOnTrialIsLeftForAVersionBeforeThatServesNoScreen(t *testing.T) {
+	s, r := screenless(t)
+	releaseIn(t, install.VersionDir(s.layout, "1.1.9"), "1.1.9", false, false)
+	r.web.failing["ensure"] = errors.New("gasho-web が教える Gasho サーバー（http://box:7742）につながりませんでした")
+	onTrial(t, s, r, "1.1.9")
+	err := r.u.EnsureWeb(context.Background())
+	want := "画面を受け持つ gasho-web を起動できなかったので、前の版に戻ります：gasho-web が教える Gasho サーバー（http://box:7742）につながりませんでした"
+	if err == nil || err.Error() != want {
+		t.Fatal(err)
+	}
+	equal(t, r.web.calls(), []string{"ensure"})
+	equal(t, StartOnTrial(s.layout, "1.2.0", func(string) {}, 2), "1.1.9")
 	back, ok := ReadRecord(s.layout.RollbackFile)
 	equal(t, ok, true)
 	equal(t, *back.Error, want)

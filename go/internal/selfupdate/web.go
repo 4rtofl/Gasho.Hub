@@ -154,13 +154,13 @@ func NotFollowingError(list []relay.NotFollowing, server string) error {
 }
 
 // readyToMove checks, before an update to a version that moves to gasho-web, that the port setting allows it and, when
-// the Gasho server moves, that every gasho-daemon connected follows it.
+// the Gasho server moves to another port than the one it is on, that every gasho-daemon connected follows it.
 func (u *Updater) readyToMove(ctx context.Context) (PortSetting, error) {
 	s := u.o.PortSetting()
 	if err := s.Check(); err != nil {
 		return s, err
 	}
-	if !s.Moves() {
+	if !s.Moves() || u.o.HubPort == HubPort {
 		return s, nil
 	}
 	if u.o.NotFollowing == nil {
@@ -259,19 +259,24 @@ func (u *Updater) NotReadyForWeb() error {
 // ManagesWeb says whether this Gasho server starts gasho-web: installed by install.sh and run as the service.
 func (u *Updater) ManagesWeb() bool { return u.managed() && u.o.Setup.Service }
 
-// EnsureWeb has gasho-web serve the screen (WebControl.Ensure). On trial, when it cannot, why is recorded and gasho-web
-// stopped: the version before, which serves the screen itself, takes the port back as this one ends.
+// EnsureWeb has gasho-web serve the screen (WebControl.Ensure). On trial, when it cannot, why is recorded, and gasho-web
+// is stopped for a version before that serves the screen itself, which takes the port back as this one ends. One that
+// serves no screen needs gasho-web left as it is.
 func (u *Updater) EnsureWeb(ctx context.Context) error {
 	err := u.o.Web.Ensure(ctx)
-	if !u.OnTrial() {
+	u.mu.Lock()
+	trial, onTrial := u.s.trial, u.s.hasTrial
+	u.mu.Unlock()
+	if !onTrial {
 		u.webStarted()
+		return err
 	}
 	if err == nil {
 		return nil
 	}
-	if u.OnTrial() {
-		err = fmt.Errorf("画面を受け持つ gasho-web を起動できなかったので、前の版に戻ります：%v", err)
-		u.RecordFailure(err.Error())
+	err = fmt.Errorf("画面を受け持つ gasho-web を起動できなかったので、前の版に戻ります：%v", err)
+	u.RecordFailure(err.Error())
+	if ServesScreen(install.VersionDir(u.Layout(), trial.From)) {
 		if serr := u.o.Web.Stop(ctx); serr != nil {
 			u.o.Log(fmt.Sprintf("could not stop gasho-web: %v", serr))
 		}

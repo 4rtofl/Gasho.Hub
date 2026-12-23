@@ -14,6 +14,10 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const CI = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 const PULL_REQUEST = "github.event_name == 'pull_request'";
 const PUSH = "github.event_name == 'push'";
+const PERF = fs.readFileSync(path.join(ROOT, ".github/workflows/perf.yml"), "utf8");
+// Needed by the change, and not for a draft (github.event.pull_request is null, so not a draft, on a push).
+const NEEDS_DARWIN = "    if: needs.changes.outputs.darwin == 'true' && !github.event.pull_request.draft";
+const TYPES = "  pull_request:\n    types: [opened, synchronize, reopened, ready_for_review]\n";
 
 /** The lines of one job of ci.yml (its key at two spaces, to the next job's). */
 function job(key: string): string[] {
@@ -59,8 +63,7 @@ const named = (label: string) => {
 };
 
 test("a push to main runs the darwin-arm64 job, with the Go tests and vet, the scripts' tests and the Go cache", () => {
-  assert.ok(job("darwin").includes("    name: darwin-arm64"));
-  assert.ok(job("darwin").includes("    if: needs.changes.outputs.darwin == 'true'"));
+  assert.ok(job("darwin").includes(NEEDS_DARWIN));
   // The changes job needs darwin-arm64 for every event but a pull request.
   const changes = job("changes").join("\n");
   assert.match(changes, /if \[ "\$EVENT" != pull_request \]; then\n\s+echo darwin=true >>"\$GITHUB_OUTPUT"\n\s+exit 0/);
@@ -72,6 +75,51 @@ test("a push to main runs the darwin-arm64 job, with the Go tests and vet, the s
   assert.match(named("scripts").text, /run: node --test scripts\/\*\.test\.ts scripts\/\*\/\*\.test\.ts/);
   const cache = darwin().filter((s) => s.label === "./.github/actions/go-cache");
   assert.deepEqual(cache.map((s) => [s.if, /mode: (\w+)/.exec(s.text)?.[1]]), [["", "restore"], ["", "save"]], "the Go cache is restored and saved on every event");
+});
+
+// macOS runners are few, so a draft does not take one (4rtofl/Gasho.Hub#358). GitHub counts a skipped job as passed, and
+// the auto-merge merges at once when a draft whose required checks passed is made ready: no skipped job may have the
+// required check's name. GitHub does not evaluate the name of a skipped job, and shows the expression itself.
+test("the darwin-arm64 check: none for a draft, macOS's when the change needs it, Linux's when it does not", () => {
+  assert.ok(CI.includes(TYPES));
+  const keys = [...CI.slice(CI.indexOf("\njobs:\n")).matchAll(/^  ([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]);
+  /** The jobs of a run: the name of each one's check, and its runner ("" when skipped). */
+  const run = (draft: boolean, darwin: boolean) => {
+    const evaluate = (expression: string): unknown => new Function("github", "needs", `return ${expression}`)(
+      { event_name: "pull_request", event: { pull_request: { draft } } },
+      { changes: { outputs: { darwin: String(darwin) } } },
+    );
+    return keys.map((key) => {
+      const field = (name: string) => job(key).find((l) => l.startsWith(`    ${name}: `))?.slice(`    ${name}: `.length) ?? "";
+      const skipped = field("if") !== "" && !evaluate(field("if"));
+      const expression = /^\$\{\{ (.*) \}\}$/.exec(field("name"))?.[1];
+      // One that is a string alone may be read as the string, and not as an expression.
+      if (expression) assert.match(expression, /^github\./, `${key}'s name reads a context`);
+      return { name: expression && !skipped ? evaluate(expression) : (expression ?? field("name")), runner: skipped ? "" : field("runs-on") };
+    });
+  };
+  const checks = (jobs: ReturnType<typeof run>) => jobs.filter((j) => j.name === "darwin-arm64").map((j) => j.runner);
+  const macos = (jobs: ReturnType<typeof run>) => jobs.filter((j) => j.runner.startsWith("macos")).map((j) => j.name);
+  const linux = (jobs: ReturnType<typeof run>) => jobs.filter((j) => j.runner === "ubuntu-latest" && j.name !== "darwin-arm64").map((j) => j.name);
+  for (const darwin of [true, false]) {
+    assert.deepEqual(checks(run(true, darwin)), [], "a draft has no darwin-arm64 check, not even a skipped one");
+    assert.deepEqual(macos(run(true, darwin)), []);
+    assert.deepEqual(linux(run(true, darwin)), linux(run(false, true)), "a draft runs every job of Linux");
+  }
+  assert.equal(linux(run(true, true)).length, 11);
+  assert.deepEqual(checks(run(false, true)), ["macos-15"]);
+  assert.deepEqual(macos(run(false, true)), ["gasho-plugin-host (darwin-arm64)", "darwin-arm64"]);
+  assert.deepEqual(checks(run(false, false)), ["ubuntu-latest"]);
+  assert.deepEqual(macos(run(false, false)), []);
+});
+
+test("a draft measures (perf.yml) on linux-x64 alone, and any other run on darwin-arm64 too", () => {
+  assert.ok(PERF.includes(TYPES));
+  const include = /^        include: \$\{\{ fromJSON\(github\.event\.pull_request\.draft && '(.*)' \|\| '(.*)'\) \}\}$/m.exec(PERF);
+  assert.ok(include, "perf.yml chooses its machines by whether the pull request is a draft");
+  const linux = { machine: "linux-x64", runner: "ubuntu-latest" };
+  assert.deepEqual(JSON.parse(include[1]), [linux]);
+  assert.deepEqual(JSON.parse(include[2]), [linux, { machine: "darwin-arm64", runner: "macos-15" }]);
 });
 
 test("a push to main builds gasho-hub as the native step does, for the Go cache that pull requests read", () => {
@@ -120,7 +168,7 @@ test("gasho-plugin-host is built from Gasho.Daemon for each machine, and runs th
     assert.match(text, /run: node scripts\/plugin-host\.ts probe gasho-daemon dist\/plugin-host/);
     assert.match(text, new RegExp(`name: plugin-host-${platform}\\n\\s+path: dist/plugin-host/`));
   }
-  assert.ok(job("plugin-host-darwin").includes("    if: needs.changes.outputs.darwin == 'true'"));
+  assert.ok(job("plugin-host-darwin").includes(NEEDS_DARWIN));
   // Unsigned on Linux, it runs there; darwin's runs once signed (below).
   assert.ok(steps("plugin-host-linux").some((s) => /dist\/plugin-host\/gasho-plugin-host check dist\/plugin-host\/hub-probe\.wasm/.test(s.text)));
   assert.ok(job("native").some((l) => /needs: \[plugin-host-linux\]/.test(l)));

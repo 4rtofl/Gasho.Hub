@@ -48,7 +48,7 @@ func TestTheCookieIsSecureBehindAnHTTPSProxy(t *testing.T) {
 		proto  string
 		secure bool
 	}{{"", false}, {"http", false}, {"https", true}, {"HTTPS", true}} {
-		code, err := store.CreatePairingCode(ctx, "cli", auth.NowMs())
+		code, err := store.CreatePairingCode(ctx, "", "cli", auth.NowMs())
 		if err != nil {
 			t.Fatal(err)
 		}

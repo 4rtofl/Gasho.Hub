@@ -29,6 +29,8 @@ gasho-daemon は、セッションのどれかが変わるたびに、一覧を�
 
 `MachineInfo` に `sessionsSeq`（その一覧の通し番号）を足しました。`snapshot` と `machine` に載ります。
 
+同じ `sessionId` のセッションと、1 つのセッションの中の同じ `id` の問い（`permissionRequests`）は、最初の 1 つだけを送ります。`screen` のある問いは、gasho-hub が組み立てて送ります（[senju.md](senju.md#画面の操作の問い)）。
+
 ## 通し番号
 
 - gasho-hub は、マシンの一覧を受けて何か変わるたびに、`sessionsSeq` を 1 増やします。全く同じ一覧は数えず、誰にも送りません。gasho-hub を起動し直すと 0 から数えます

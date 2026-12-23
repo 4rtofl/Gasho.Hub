@@ -112,7 +112,9 @@ func devices(r *web.Request) *web.Response {
 	return JSON(http.StatusOK, out)
 }
 
-// pairingCodes is POST /api/pairing-codes: a registered browser issues a pairing code for another device.
+// pairingCodes is POST /api/pairing-codes: a registered browser issues a pairing code for another device, of the kind
+// asked for (kind), or of any when none is (docs/compatibility.md); the answer then has no kind, as before there were
+// any.
 func pairingCodes(r *web.Request) *web.Response {
 	if r.Method != http.MethodPost {
 		return notFound(r)
@@ -124,14 +126,29 @@ func pairingCodes(r *web.Request) *web.Response {
 	if res != nil {
 		return res
 	}
-	code, err := store.CreatePairingCode(r.Context(), "device:"+d.ID, auth.NowMs())
+	body, res := readJSON(r)
+	if res != nil {
+		return res
+	}
+	// A body with no properties (null included) asks for no kind.
+	fields, _ := object(body)
+	var kind store.Kind
+	if v := fields["kind"]; len(v) > 0 && string(v) != "null" {
+		name, _ := jsonString(v)
+		var ok bool
+		if kind, ok = store.ParseKind(name); !ok {
+			return Error(http.StatusBadRequest, badKind)
+		}
+	}
+	code, err := store.CreatePairingCode(r.Context(), kind, store.ByDevice(d.ID), auth.NowMs())
 	if err != nil {
 		return internalError(err)
 	}
 	return JSON(http.StatusCreated, struct {
-		Code      string `json:"code"`
-		ExpiresAt int64  `json:"expiresAt"`
-	}{code.Code, code.ExpiresAt})
+		Code      string     `json:"code"`
+		ExpiresAt int64      `json:"expiresAt"`
+		Kind      store.Kind `json:"kind,omitempty"`
+	}{code.Code, code.ExpiresAt, kind})
 }
 
 // isDeviceID is a device id as the TypeScript gasho-hub's route takes it: 36 of 0-9, a-f and "-".

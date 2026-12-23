@@ -31,6 +31,7 @@ var All = []db.Migration{
 	{Name: "2026_12_09_000000_beta_features", Run: betaFeatures},
 	{Name: "2026_12_15_000000_sidebar_items", Run: sidebarItems},
 	{Name: "2026_12_15_120000_senju_policies", Run: senjuPolicies},
+	{Name: "2026_12_22_000000_pairing_codes_kind", Run: pairingCodesKind},
 }
 
 const schema7SQL = `
@@ -163,6 +164,23 @@ func senjuPolicies(ctx context.Context) error {
 	}
 	if version < 12 {
 		_, err = db.Unprepared(ctx, "PRAGMA user_version = 12")
+	}
+	return err
+}
+
+// pairingCodesKind adds the kind of device a pairing code registers (4rtofl/Gasho.Hub#353): browser, machine or senju.
+// A code with none registers any: those issued before, those an earlier gasho-hub issues, and those asked for with no
+// kind (docs/compatibility.md).
+func pairingCodesKind(ctx context.Context) error {
+	if _, err := db.Unprepared(ctx, "ALTER TABLE pairing_codes ADD COLUMN kind TEXT;"); err != nil {
+		return err
+	}
+	version, err := db.SelectOne[int64](ctx, "PRAGMA user_version")
+	if err != nil {
+		return err
+	}
+	if version < 13 {
+		_, err = db.Unprepared(ctx, "PRAGMA user_version = 13")
 	}
 	return err
 }

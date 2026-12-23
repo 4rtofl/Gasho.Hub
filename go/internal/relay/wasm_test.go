@@ -493,3 +493,24 @@ func TestTheSharedValuesOfAPluginGoToGashoDaemonAndItsComponentKeepsThem(t *test
 	refused("plain", map[string]any{"plugin": "plain", "key": "k", "value": 1}, "wasm")
 	refused("nobody", map[string]any{"plugin": "nobody", "key": "k", "value": 1}, "このプラグインはありません")
 }
+
+// A value a component sets that hub.db cannot keep is answered with why, not as kept (4rtofl/Gasho.Epic#1481): no one is
+// told of it.
+func TestAValueOfAComponentThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	set := map[string]any{"type": "plugin.shared.set", "requestId": "s1", "plugin": "hello", "key": "seen", "value": 1}
+	h.failWritesOf(true, "plugin_shared")
+	w.daemon.send(set)
+	if r := w.daemon.next("plugin.shared.result", "plugins"); r["requestId"] != "s1" || !isNotSaved(r["error"], "プラグインの共有の値") {
+		t.Fatalf("not kept: %v", r)
+	}
+	h.failWritesOf(false, "plugin_shared")
+	w.daemon.send(set)
+	if e := entryOf(t, w.daemon.next("plugins"), "hello"); asJSON(e["shared"]) != `{"seen":1}` {
+		t.Errorf("kept: %v", e)
+	}
+	if r := w.daemon.next("plugin.shared.result"); r["requestId"] != "s1" || r["error"] != nil {
+		t.Errorf("kept: %v", r)
+	}
+}

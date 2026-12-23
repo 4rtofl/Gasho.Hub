@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（Stable）と Gasho Canary の違いは、アプリだけに置きます（4rtofl/Gasho.Epic#1016）。そのため 4rtofl/Gasho.Hub#333 で、gasho-hub から Beta 機能の On/Off とリリースのチャネル（Beta・Stable）をやめました。gasho-hub は、つないでくる古いアプリとの互換を保ちます。この文書は、その決まりと、互換のために残した口、消してよくなる条件を書きます。
 
-この文書と gasho-hub の実装（`go/internal/relay/compat.go`・`senju.go`）と試験（`go/internal/relay/compat_test.go`・`launchtables_test.go`・`go/internal/latest/newest_test.go`）が、ここに書いた口の正です。
+この文書と gasho-hub の実装（`go/internal/relay/compat.go`・`senju.go`・`go/internal/app/devices.go`・`pair.go`）と試験（`go/internal/relay/compat_test.go`・`launchtables_test.go`・`go/internal/latest/newest_test.go`・`go/internal/app/codekind_test.go`・`go/cmd/gasho-hub/main_test.go`）が、ここに書いた口の正です。
 
 ## 決まり
 
@@ -81,8 +81,26 @@ interface BetaFeature {
 - Senju：`betaFeatures` に `senju` を言った gasho-daemon にも、`canSenju` を言ったものと同じく Senju を知らせます（[senju.md](senju.md#senju-を受けるか)）
 - 消してよくなる条件：つながる gasho-daemon がすべて 4rtofl/Gasho.Daemon#343 以降の版になったとき
 
+### 種類の無い登録コード
+
+登録コードは、種類（`browser`・`machine`・`senju`）を付けて出せます（4rtofl/Gasho.Hub#353）。種類の無いコードは、互換のために残した口です。
+
+| 口 | 形 |
+|---|---|
+| `POST /api/pairing-codes` の本文に `kind` が無い（`{}`・空・`kind` が `null`） | 種類の無いコードを出す。答えは今までどおり `{ code, expiresAt }` で、`kind` は付けない |
+| `gasho-hub pair`（`--kind` なし） | 種類の無いコードを出す。出力は今までどおり |
+| `POST /api/pair` に種類の無いコードを送る | 3 つのどの種類でも登録できる |
+
+- 種類を付けるとき：`POST /api/pairing-codes` は `{ "kind": "machine" }` のように受け、答えに同じ `kind` を付けます。3 つのどれでもない `kind` は 400 で断り、コードを出しません。`gasho-hub pair` は `--kind` で受けます
+- 種類を付けたコードは、その種類の `POST /api/pair` だけに使えます。違う種類に使うと、コードが違うときと同じ答え（400 の `the code is wrong, used or expired`）で断り、コードは使ったことにしません
+- `gasho-hub pair` の出力の `registration code: <コード>` の行は、`--kind` を付けても同じ形です。Gasho.Installer と、Gasho.Daemon の仮の Senju がこの行を読みます
+- `kind` を知らない前の gasho-hub は、本文の `kind` も `pair` のあとの引数も見ずに、種類の無いコードを出します。アプリは、答えに `kind` があるかで、種類が付いたかを見分けられます
+- 使うアプリ：`kind` を付けずに頼む Gasho.Web・Gasho.GPUI・Gasho.Mobile と、`--kind` を付けずに `gasho-hub pair` を流す Gasho.Installer
+- 消してよくなる条件：上のアプリが、どれも種類を付けて頼む版に置き換わったとき。消すかどうかは、まだ決めていません
+
 ### hub.db
 
+- `pairing_codes` の `kind`（登録コードの種類）は、migration `2026_12_22_000000_pairing_codes_kind`（schema 13）が足す、空でもよい列です。前の版が出したコードと、種類の無いコードでは空です。前の版の gasho-hub に戻したときは、その版はこの列を見ません
 - 表 `beta_features`（On/Off）と、`meta` の `release_channel`（チャネル）は残します。migration は戻せないので、表は消しません。gasho-hub は、どちらも読まず書きません。前の gasho-hub が書いた値は無視します
 - 前の版の gasho-hub に戻したときは、その版が、残った値を読みます
 

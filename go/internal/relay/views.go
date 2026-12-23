@@ -447,7 +447,7 @@ func (h *Hub) sharedSet(msg map[string]any, reply func(e string), part string) e
 		return nil
 	}
 	key := strOr(get(msg, "key"))
-	wrong, err := h.saveShared(entry.ID, get(msg, "key"), get(msg, "value"))
+	wrong, moved, err := h.saveShared(entry.ID, get(msg, "key"), get(msg, "value"))
 	if err != nil || wrong != "" {
 		reply(wrong)
 		return err
@@ -455,8 +455,10 @@ func (h *Hub) sharedSet(msg map[string]any, reply func(e string), part string) e
 	if part == "hub" {
 		h.hubAfterShared(entry.ID, key)
 	}
-	if err := h.headingsFromPlugin(entry.ID, key); err != nil {
-		return err
+	if moved {
+		if err := h.headingsChanged(); err != nil {
+			return err
+		}
 	}
 	if err := h.pluginsToClients(); err != nil {
 		return err
