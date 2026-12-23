@@ -205,9 +205,9 @@ test("darwin's build is signed with Developer ID only when the six secrets reach
     assert.ok(!/APPLE_/.test(fs.readFileSync(path.join(ROOT, ".github/workflows", f), "utf8")), `${f} has no secret of Apple`);
   }
   // CI signs with a trial's certificate, and checks it so.
-  const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
-  assert.match(ci, /GASHO_SIGNING: trial/);
-  assert.match(ci, /GASHO_SIGNING_REQUIRED: trial/);
+  const macos = fs.readFileSync(path.join(ROOT, ".github/workflows/macos.yml"), "utf8");
+  assert.match(macos, /GASHO_SIGNING: trial/);
+  assert.match(macos, /GASHO_SIGNING_REQUIRED: trial/);
 });
 
 // The signing itself, with a certificate made for the test, on a program that runs with the hardened runtime.

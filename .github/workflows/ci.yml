@@ -2,13 +2,13 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
-# Checks every pull request and every push to main.
+# Checks every pull request and every push to main, on Linux. macOS is checked apart (.github/workflows/macos.yml), for
+# main: its runners are few, and pull requests waited for them (4rtofl/Gasho.Epic#1549). No job of macOS is here, not
+# even one that a pull request skips: GitHub counts a skipped job as passed.
 name: CI
 
-# ready_for_review: a draft runs no job of macOS (the darwin job), and runs them when it is made ready.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -22,45 +22,15 @@ permissions:
 env:
   BEFORE_GASHO_WEB: hub-v1.1.0
 
-# A newer push to a pull request makes its older run useless; on main, every commit keeps its own result.
+# A newer push to a pull request makes its older run useless; on main, every commit keeps its own result (a group of its
+# own: a run that waits in a group is cancelled by the next one).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Whether this pull request needs the darwin-arm64 job below: a change to gasho-hub itself (go/), to the scripts of
-  # the release and of its checks, to what its checks install (tests/gasho-web/COMMIT), or to this workflow and the Go
-  # cache it uses (.github/actions/go-cache). A push to main always needs it. macOS runners are few and shared by every
-  # repository of the account, so a pull request that changes only docs or tests does not wait for one.
-  changes:
-    name: changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      darwin: ${{ steps.diff.outputs.darwin }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$EVENT" != pull_request ]; then
-            echo darwin=true >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed=$(git diff --name-only "$BASE" HEAD)
-          printf '%s\n' "$changed"
-          if printf '%s\n' "$changed" | grep -qE '^(go/|scripts/|tests/gasho-web/|package(-lock)?\.json$|\.github/workflows/ci\.yml$|\.github/actions/go-cache/)'; then
-            echo darwin=true >>"$GITHUB_OUTPUT"
-          else
-            echo darwin=false >>"$GITHUB_OUTPUT"
-          fi
-
-  # The scripts of the release and of its checks (scripts/**/*.test.ts), with Linux's sh (macOS's: the darwin-arm64
-  # job).
+  # The scripts of the release and of its checks (scripts/**/*.test.ts), with Linux's sh (macOS's:
+  # macos.yml).
   scripts:
     name: scripts (linux-x64)
     runs-on: ubuntu-latest
@@ -76,15 +46,13 @@ jobs:
 
   # The files of a release, as the release builds them (.github/workflows/release.yml): gasho-hub for Linux
   # (scripts/native.ts), packed into a tarball with manifest.json and install.sh (scripts/pack.ts), which Linux checks as install.sh and an update read it, and runs
-  # (scripts/check-release.ts). The darwin-arm64 job packs the release of both machines, as the release does, and checks
-  # it on macOS.
+  # (scripts/check-release.ts). macos.yml packs the release of both machines, as the release does, and checks it on macOS.
   # gasho-plugin-host (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335), which runs the hub parts of plugins beside
   # gasho-hub, is built from Gasho.Daemon (its crate plugin-host/) once for linux-x64, at the commit plugin-host.ts says
   # for this pull request (Gasho.Daemon's pull request of the same Epic, else the Epic's gitlink), with CI's profile;
   # the jobs that build gasho-hub put it beside it (GASHO_PLUGIN_HOST). With the tests' hub part (plugin-host/probe).
   plugin-host-linux:
     name: gasho-plugin-host (linux-x64)
-    needs: [changes]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -134,72 +102,11 @@ jobs:
         with:
           path: dist/plugin-host
           key: gasho-plugin-host-linux-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
-      # Unsigned on Linux, it runs the tests' hub part here; darwin-arm64's runs once native.ts signed it (darwin).
+      # Unsigned on Linux, it runs the tests' hub part here; darwin-arm64's runs once native.ts signed it (macos.yml).
       - run: dist/plugin-host/gasho-plugin-host check dist/plugin-host/hub-probe.wasm
       - uses: actions/upload-artifact@v4
         with:
           name: plugin-host-linux-x64
-          path: dist/plugin-host/
-          if-no-files-found: error
-          retention-days: 3
-
-  # gasho-plugin-host (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335), which runs the hub parts of plugins beside
-  # gasho-hub, is built from Gasho.Daemon (its crate plugin-host/) once for darwin-arm64, at the commit plugin-host.ts says
-  # for this pull request (Gasho.Daemon's pull request of the same Epic, else the Epic's gitlink), with CI's profile;
-  # the jobs that build gasho-hub put it beside it (GASHO_PLUGIN_HOST). With the tests' hub part (plugin-host/probe).
-  plugin-host-darwin:
-    name: gasho-plugin-host (darwin-arm64)
-    needs: [changes]
-    if: needs.changes.outputs.darwin == 'true' && !github.event.pull_request.draft
-    runs-on: macos-15
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - id: daemon
-        run: node scripts/plugin-host.ts ref
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TITLE: ${{ github.event.pull_request.title }}
-      # One built for this commit of Gasho.Daemon is kept: built again only when there is none (a push to main keeps
-      # main's gitlink's, which pull requests read).
-      - id: built
-        uses: actions/cache/restore@v4
-        with:
-          path: dist/plugin-host
-          key: gasho-plugin-host-darwin-arm64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
-      - if: steps.built.outputs.cache-hit != 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: 4rtofl/Gasho.Daemon
-          ref: ${{ steps.daemon.outputs.ref }}
-          path: gasho-daemon
-      # The Rust of its rust-toolchain.toml.
-      - if: steps.built.outputs.cache-hit != 'true'
-        run: rustup toolchain install
-        working-directory: gasho-daemon
-      - if: steps.built.outputs.cache-hit != 'true'
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            gasho-daemon -> target
-            gasho-daemon/plugin-host/probe -> target
-      - if: steps.built.outputs.cache-hit != 'true'
-        run: node scripts/plugin-host.ts build darwin-arm64 gasho-daemon dist/plugin-host
-        env:
-          GASHO_CARGO_PROFILE: ci
-      - if: steps.built.outputs.cache-hit != 'true'
-        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
-      - if: steps.built.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: dist/plugin-host
-          key: gasho-plugin-host-darwin-arm64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: plugin-host-darwin-arm64
           path: dist/plugin-host/
           if-no-files-found: error
           retention-days: 3
@@ -315,7 +222,7 @@ jobs:
   # ~/.local/bin/gasho-hub and the service's file, the service runs it on 7742, and gasho-web's install.sh (its release
   # from the gasho-web job) installs gasho-web, which serves the screen on 7740; without gasho-web, install.sh says how
   # to install it (1). A runner has no user systemd: a stand-in for systemctl runs the services (scripts/fake-systemd/).
-  # macOS (launchd): the darwin-arm64 job.
+  # macOS (launchd): macos.yml.
   install:
     name: install.sh (linux-x64)
     needs: [package, gasho-web]
@@ -345,8 +252,7 @@ jobs:
   # and a browser asks the service's gasho-hub to update (hub.update): a release that does not match, or no gasho-web,
   # changes nothing; a gasho-web that is wrong on the trial goes back to 1.1.0 with its screen; the update, gasho-web
   # telling of a relay before the Gasho server on another port (scripts/fake-relay.ts, as Tailscale Serve is), moves the
-  # Gasho server to 7742 and gasho-web serves the screen on 7740; going back stops gasho-web. macOS: the darwin-arm64
-  # job.
+  # Gasho server to 7742 and gasho-web serves the screen on 7740; going back stops gasho-web. macOS: macos.yml.
   update:
     name: update (linux-x64)
     permissions:
@@ -390,150 +296,8 @@ jobs:
         with:
           mode: save
 
-  # Everything of macOS (Apple silicon) in one job, one after the other on one runner, as macOS runners are few: the
-  # Go tests and vet, the scripts' tests with macOS's sh, gasho-hub built for it (scripts/native.ts) and signed with the
-  # hardened runtime as the release signs it, with a certificate made for the run (scripts/sign.ts), the release of
-  # both machines packed as the release packs it (with Linux's gasho-hub from the native job) and checked
-  # (scripts/check-release.ts), then install.sh and the update from Gasho, as the Linux jobs above check them, with
-  # launchd. Those two each want a machine without gasho-hub, so what the first installed is taken away before the next
-  # (the service, ~/.local/share/gasho, ~/.config/gasho, the service's file and log, ~/.local/bin/gasho-hub: all in the
-  # runner's home). Not needed by a pull request that does not change gasho-hub
-  # or its release (the changes job): it is skipped then, and darwin-not-needed passes the check. A push to main runs only
-  # the Go tests and vet and the scripts' tests, and saves the Go cache: what comes after them a pull request has
-  # checked, and macOS runners are shared with the pull requests of every repository.
-  # A draft does not run it, so as not to take a macOS runner (4rtofl/Gasho.Epic#1435). A skipped job counts as passed:
-  # with the required check's name, a draft made ready would merge at once, unchecked on macOS. So the name is an
-  # expression, which GitHub does not evaluate for a skipped job (its check is named as the expression is written), and
-  # which reads a context, as a string alone could be read as the name itself.
-  darwin:
-    name: ${{ github.event_name && 'darwin-arm64' }}
-    permissions:
-      contents: read
-      actions: write
-    needs: [changes, native, gasho-web, plugin-host-darwin]
-    if: needs.changes.outputs.darwin == 'true' && !github.event.pull_request.draft
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go/go.mod
-          cache: false
-      - uses: ./.github/actions/go-cache
-        with:
-          mode: restore
-      - name: go vet
-        run: go vet ./...
-        working-directory: go
-      - name: go test
-        run: go test -count=1 -race ./...
-        working-directory: go
-      - name: scripts
-        run: node --test scripts/*.test.ts scripts/*/*.test.ts
-      # A push to main checks only the above (the pull request checked the rest on macOS) and saves the Go cache, which
-      # pull requests read: this builds gasho-hub as the native step does (scripts/native.ts), without signing or packing,
-      # so that the cache keeps that build's packages and the native and next-release steps of a pull request hit it.
-      - name: the native build's Go cache
-        if: github.event_name == 'push'
-        run: go build -trimpath -ldflags "-s -w" -o /dev/null ./cmd/gasho-hub
-        working-directory: go
-        env:
-          CGO_ENABLED: "0"
-          GOOS: darwin
-          GOARCH: arm64
-      # Signed as the release signs it (scripts/sign.ts), with the hardened runtime, but with a certificate made for the
-      # run (a trial): Developer ID's is a secret of the release alone. install.sh and the update below run it so.
-      - if: github.event_name == 'pull_request'
-        uses: actions/download-artifact@v4
-        with:
-          name: plugin-host-darwin-arm64
-          path: dist/plugin-host
-      - name: native
-        if: github.event_name == 'pull_request'
-        run: node scripts/native.ts darwin-arm64
-        env:
-          GASHO_SIGNING: trial
-          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
-      # gasho-plugin-host, signed beside gasho-hub with the entitlements allow-jit and allow-unsigned-executable-memory
-      # (sign.ts), runs wasmtime's code under the hardened runtime: the tests' hub part, once (4rtofl/Gasho.Hub#335). This
-      # Mac runs it without allow-unsigned-executable-memory too, which one with System Integrity Protection on does not
-      # (4rtofl/Gasho.Epic#1319): sign.test.ts checks the entitlements, and sign.ts what codesign -d says of them.
-      - name: the signed gasho-plugin-host runs a hub part
-        if: github.event_name == 'pull_request'
-        run: |
-          codesign -d --entitlements - native/darwin-arm64/gasho-plugin-host
-          native/darwin-arm64/gasho-plugin-host --version
-          native/darwin-arm64/gasho-plugin-host check dist/plugin-host/hub-probe.wasm
-      - if: github.event_name == 'pull_request'
-        uses: actions/download-artifact@v4
-        with:
-          name: native-linux-x64
-          path: native
-      - if: github.event_name == 'pull_request'
-        uses: actions/download-artifact@v4
-        with:
-          name: web-releases
-          path: dist/web-releases
-      - name: package
-        if: github.event_name == 'pull_request'
-        run: node scripts/pack.ts
-        env:
-          GASHO_NATIVE_REQUIRED: "1"
-      - name: tarball
-        if: github.event_name == 'pull_request'
-        run: node scripts/check-release.ts
-        env:
-          GASHO_NATIVE_REQUIRED: "1"
-          GASHO_SIGNING_REQUIRED: trial
-      - name: install.sh
-        if: github.event_name == 'pull_request'
-        run: sh scripts/check-install.sh dist/release dist/web-releases
-      - name: a machine without gasho-hub again
-        if: github.event_name == 'pull_request'
-        run: sh scripts/ci-darwin-reset.sh
-      - name: 1.1.0 and this source
-        if: github.event_name == 'pull_request'
-        run: |
-          git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
-          node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform darwin-arm64
-          node scripts/next-release.ts 1.2.0 --platform darwin-arm64
-        env:
-          # This source's version, signed as the native step's (1.1.0's scripts do not sign), with gasho-plugin-host.
-          GASHO_SIGNING: trial
-          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
-      - name: update
-        if: github.event_name == 'pull_request'
-        run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
-      - uses: ./.github/actions/go-cache
-        with:
-          mode: save
-      - if: always() && github.event_name == 'pull_request'
-        name: the services and their logs
-        run: |
-          launchctl print "gui/$(id -u)/local.gasho.hub" | head -n 30 || true
-          tail -n 80 ~/Library/Logs/gasho-hub.log || true
-          launchctl print "gui/$(id -u)/local.gasho.web" | head -n 30 || true
-          tail -n 40 ~/Library/Logs/gasho-web.log || true
-
-  # The required check darwin-arm64 of a pull request that does not need macOS (the changes job), without a macOS runner:
-  # the darwin job, skipped, does not have that name. Its name is an expression for the same reason (a draft skips it).
-  darwin-not-needed:
-    name: ${{ github.event_name && 'darwin-arm64' }}
-    needs: [changes]
-    if: needs.changes.outputs.darwin != 'true' && !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - run: echo "This pull request changes nothing that the darwin-arm64 job checks."
-
   # gasho-hub's own tests (go/: with the race detector), formatting and vet. Its builds for each machine of a release
-  # are the native (linux-x64) and darwin-arm64 jobs' (scripts/native.ts, static, without cgo).
+  # are the native job's and macos.yml's (scripts/native.ts, static, without cgo).
   go:
     name: go
     permissions:

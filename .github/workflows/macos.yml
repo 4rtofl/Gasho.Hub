@@ -1,0 +1,260 @@
+# SPDX-FileCopyrightText: 2026 4rtofl
+#
+# SPDX-License-Identifier: MPL-2.0
+
+# Checks gasho-hub on macOS (Apple silicon), apart from CI (.github/workflows/ci.yml), as macOS runners are few and pull
+# requests waited for them (4rtofl/Gasho.Epic#1549). Pull requests do not run it. It runs
+#   - for a push to main;
+#   - by hand (workflow_dispatch) for a branch, as for a pull request that touches what macOS does otherwise:
+#     gh workflow run macos.yml -R 4rtofl/Gasho.Hub --ref <branch>
+#   - in a release (.github/workflows/release.yml), for the commit it publishes, when that has no result
+#     (scripts/macos-result.ts). None of the release's secrets comes here: this runs the code of dependencies.
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to check, instead of the event's
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# The version the update starts from (scripts/check-update.sh): the last that serves the screen itself, and gets gasho-web
+# ready as it updates (Gasho.Hub#29).
+env:
+  BEFORE_GASHO_WEB: hub-v1.1.0
+
+# One run of a branch at a time, which the next push does not stop, also while it waits for a runner (it would go to the
+# end of the queue again). Of those that wait behind it, only the newest commit's is kept. A release's is its own.
+concurrency:
+  group: macos-${{ inputs.ref && format('release-{0}', github.run_id) || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # What the darwin job takes from Linux, on a runner that is not scarce: gasho-hub for Linux with gasho-plugin-host
+  # beside it (the release packed on macOS has both machines'), and gasho-web's release for both machines, with a stand-in
+  # for its screen (scripts/gasho-web.ts), as ci.yml's jobs build them. Also the commit of Gasho.Daemon that
+  # gasho-plugin-host is built from on both.
+  linux:
+    name: for darwin-arm64 (linux-x64)
+    permissions:
+      contents: read
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      daemon: ${{ steps.daemon.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Gasho.Epic's gitlink, or, by hand for the branch of a pull request, what ci.yml builds for that pull request (its
+      # title says the Epic: scripts/plugin-host.ts).
+      - id: daemon
+        run: |
+          if [ "$BY_HAND" = true ]; then
+            TITLE=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq '.[0].title // ""')
+            export TITLE
+          fi
+          node scripts/plugin-host.ts ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' && !inputs.ref }}
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-linux-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: 4rtofl/Gasho.Daemon
+          ref: ${{ steps.daemon.outputs.ref }}
+          path: gasho-daemon
+      # The Rust of its rust-toolchain.toml.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+        working-directory: gasho-daemon
+      # The static build for Linux links with musl, as gasho-daemon's.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            gasho-daemon -> target
+            gasho-daemon/plugin-host/probe -> target
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts build linux-x64 gasho-daemon dist/plugin-host
+        env:
+          GASHO_CARGO_PROFILE: ci
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-linux-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
+      - run: node scripts/native.ts linux-x64
+        env:
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
+      - run: node scripts/gasho-web.ts --platform linux-x64 --platform darwin-arm64
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save
+      # Not named native-*: a release takes its own builds by that pattern, in the same run.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-linux-parts
+          path: |
+            native/
+            dist/web-releases/
+          if-no-files-found: error
+          retention-days: 3
+
+  # Everything of macOS in one job, one after the other on one runner, as macOS runners are few: the Go tests and vet,
+  # the scripts' tests with macOS's sh, gasho-plugin-host, gasho-hub built for it (scripts/native.ts) and signed with the
+  # hardened runtime as the release signs it, with a certificate made for the run (scripts/sign.ts), the release of
+  # both machines packed as the release packs it and checked (scripts/check-release.ts), then install.sh and the update
+  # from Gasho, as ci.yml's Linux jobs check them, with launchd. Those two each want a machine without gasho-hub, so what
+  # the first installed is taken away before the next (the service, ~/.local/share/gasho, ~/.config/gasho, the service's
+  # file and log, ~/.local/bin/gasho-hub: all in the runner's home).
+  # scripts/macos-result.ts reads its result by its name.
+  darwin:
+    name: darwin-arm64
+    needs: [linux]
+    permissions:
+      contents: read
+      actions: write
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
+      - name: go vet
+        run: go vet ./...
+        working-directory: go
+      - name: go test
+        run: go test -count=1 -race ./...
+        working-directory: go
+      - name: scripts
+        run: node --test scripts/*.test.ts scripts/*/*.test.ts
+      # gasho-plugin-host, which runs the hub parts of plugins beside gasho-hub, from Gasho.Daemon with CI's profile, as
+      # ci.yml builds Linux's, and the tests' hub part (plugin-host/probe). One built for this commit of Gasho.Daemon is
+      # kept: built again only when there is none.
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-darwin-arm64-ci-${{ needs.linux.outputs.daemon }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: 4rtofl/Gasho.Daemon
+          ref: ${{ needs.linux.outputs.daemon }}
+          path: gasho-daemon
+      # The Rust of its rust-toolchain.toml.
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+        working-directory: gasho-daemon
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            gasho-daemon -> target
+            gasho-daemon/plugin-host/probe -> target
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts build darwin-arm64 gasho-daemon dist/plugin-host
+        env:
+          GASHO_CARGO_PROFILE: ci
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-darwin-arm64-ci-${{ needs.linux.outputs.daemon }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      # Signed as the release signs it (scripts/sign.ts), with the hardened runtime, but with a certificate made for the
+      # run (a trial): Developer ID's is a secret of the release alone. install.sh and the update below run it so.
+      - name: native
+        run: node scripts/native.ts darwin-arm64
+        env:
+          GASHO_SIGNING: trial
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
+      # gasho-plugin-host, signed beside gasho-hub with the entitlements allow-jit and allow-unsigned-executable-memory
+      # (sign.ts), runs wasmtime's code under the hardened runtime: the tests' hub part, once (4rtofl/Gasho.Hub#335). This
+      # Mac runs it without allow-unsigned-executable-memory too, which one with System Integrity Protection on does not
+      # (4rtofl/Gasho.Epic#1319): sign.test.ts checks the entitlements, and sign.ts what codesign -d says of them.
+      - name: the signed gasho-plugin-host runs a hub part
+        run: |
+          codesign -d --entitlements - native/darwin-arm64/gasho-plugin-host
+          native/darwin-arm64/gasho-plugin-host --version
+          native/darwin-arm64/gasho-plugin-host check dist/plugin-host/hub-probe.wasm
+      # native/linux-x64 and dist/web-releases.
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-linux-parts
+          path: .
+      - name: package
+        run: node scripts/pack.ts
+        env:
+          GASHO_NATIVE_REQUIRED: "1"
+      - name: tarball
+        run: node scripts/check-release.ts
+        env:
+          GASHO_NATIVE_REQUIRED: "1"
+          GASHO_SIGNING_REQUIRED: trial
+      - name: install.sh
+        run: sh scripts/check-install.sh dist/release dist/web-releases
+      - name: a machine without gasho-hub again
+        run: sh scripts/ci-darwin-reset.sh
+      - name: 1.1.0 and this source
+        run: |
+          git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
+          node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform darwin-arm64
+          node scripts/next-release.ts 1.2.0 --platform darwin-arm64
+        env:
+          # This source's version, signed as the native step's (1.1.0's scripts do not sign), with gasho-plugin-host.
+          GASHO_SIGNING: trial
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
+      - name: update
+        run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save
+      - if: always()
+        name: the services and their logs
+        run: |
+          launchctl print "gui/$(id -u)/local.gasho.hub" | head -n 30 || true
+          tail -n 80 ~/Library/Logs/gasho-hub.log || true
+          launchctl print "gui/$(id -u)/local.gasho.web" | head -n 30 || true
+          tail -n 40 ~/Library/Logs/gasho-web.log || true
