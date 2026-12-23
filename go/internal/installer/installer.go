@@ -173,6 +173,29 @@ func OnPath(dir, path string) bool {
 	return false
 }
 
+// bashLoginFiles are the files a login bash looks for, in its order. It reads the first one there, and none of the
+// others.
+var bashLoginFiles = []string{".bash_profile", ".bash_login", ".profile"}
+
+// bashLoginFile is the one of bashLoginFiles for the line: the one that has it already, else the one bash reads.
+// ~/.bash_profile is made only when none is there: beside the others, it would keep bash from reading them.
+func bashLoginFile(home string) string {
+	reads := ""
+	for _, name := range bashLoginFiles {
+		file := filepath.Join(home, name)
+		if data, _ := os.ReadFile(file); hasLine(string(data)) {
+			return file
+		}
+		if _, err := os.Stat(file); err == nil && reads == "" {
+			reads = file
+		}
+	}
+	if reads == "" {
+		return filepath.Join(home, bashLoginFiles[0])
+	}
+	return reads
+}
+
 // RCFor is the shell's file that puts ~/.local/bin on PATH, and the line for it: by the name of the login shell
 // ($SHELL).
 func RCFor(home, shell, zdotdir string, macos bool) (string, string) {
@@ -185,9 +208,9 @@ func RCFor(home, shell, zdotdir string, macos bool) (string, string) {
 		}
 		return filepath.Join(dir, ".zshrc"), export
 	case "bash":
-		// Terminal on macOS starts a login shell, which reads .bash_profile but not .bashrc.
+		// Terminal on macOS starts a login shell, which does not read .bashrc.
 		if macos {
-			return filepath.Join(home, ".bash_profile"), export
+			return bashLoginFile(home), export
 		}
 		return filepath.Join(home, ".bashrc"), export
 	case "fish":
@@ -199,11 +222,13 @@ func RCFor(home, shell, zdotdir string, macos bool) (string, string) {
 // RCMark marks the line `gasho-hub install` adds, so that it is added once.
 const RCMark = "# added by gasho-hub install"
 
+func hasLine(text string) bool { return strings.Contains(text, RCMark) }
+
 // AddLine adds line (with RCMark) at the end of file, unless it has it, and says whether it added it.
 func AddLine(file, line string) (bool, error) {
 	data, _ := os.ReadFile(file)
 	text := string(data)
-	if strings.Contains(text, RCMark) {
+	if hasLine(text) {
 		return false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
