@@ -3,6 +3,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
 import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 import { CONTEXT, macosResult, outcomeOf, readMacosResult, type Job, type Run, type Status } from "./macos-result.ts";
 
@@ -69,4 +73,63 @@ test("it is read for the commit: the runs of macos.yml for it, the jobs of those
 test("an answer that cannot be read stops the release, and is not taken for a missing result", async () => {
   await assert.rejects(readMacosResult(REPO, SHA, async () => ({})), /could not read/);
   await assert.rejects(readMacosResult(REPO, SHA, async () => { throw new Error("502"); }), /502/);
+});
+
+/** Runs the script as release.yml does, with a stand-in for gh that answers from files and keeps what it was asked. */
+function runScript(args: string[], answers: Record<string, unknown>): { status: number | null; stdout: string; output: string; asked: string[][] } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-macos-"));
+  try {
+    fs.writeFileSync(path.join(dir, "answers.json"), JSON.stringify(answers));
+    const gh = `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(path.join(dir, "asked"))}, JSON.stringify(args) + "\\n");
+const answer = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, "answers.json"))}, "utf8"))[args[1]];
+if (answer === undefined) process.exit(1);
+process.stdout.write(JSON.stringify(answer));
+`;
+    fs.writeFileSync(path.join(dir, "gh"), gh, { mode: 0o755 });
+    const output = path.join(dir, "output");
+    fs.writeFileSync(output, "");
+    const env = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: REPO, GITHUB_RUN_ID: "9", GITHUB_OUTPUT: output };
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, "macos-result.ts"), ...args], { encoding: "utf8", env });
+    const asked = fs.existsSync(path.join(dir, "asked")) ? fs.readFileSync(path.join(dir, "asked"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]) : [];
+    return { status: r.status, stdout: r.stdout, output: fs.readFileSync(output, "utf8"), asked };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("read tells the release what to do with the commit, and stops it when macOS failed or cannot be read", () => {
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: import.meta.dirname, encoding: "utf8" }).trim();
+  const answers = (statuses: Status[]) => ({
+    [`repos/${REPO}/actions/workflows/macos.yml/runs?head_sha=${head}&per_page=100`]: { workflow_runs: [] },
+    [`repos/${REPO}/commits/${head}/status?per_page=100`]: { statuses },
+  });
+  const missing = runScript(["read", "HEAD"], answers([]));
+  assert.deepEqual([missing.status, missing.output], [0, `macos=missing\nsha=${head}\n`]);
+  const passed = runScript(["read", "HEAD"], answers([status("success")]));
+  assert.deepEqual([passed.status, passed.output], [0, `macos=passed\nsha=${head}\n`]);
+  const failed = runScript(["read", "HEAD"], answers([status("failure")]));
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /^::error::macOS for [0-9a-f]{7} failed/);
+  const unread = runScript(["read", "HEAD"], {});
+  assert.deepEqual([unread.status, unread.output], [1, ""]);
+});
+
+test("record leaves the result of the release's own check on the commit, and nothing when it has none", () => {
+  const jobs = `repos/${REPO}/actions/runs/9/jobs?filter=latest&per_page=100`;
+  const statuses = `repos/${REPO}/statuses/${SHA}`;
+  const name = "macos / darwin-arm64";
+  for (const [conclusion, state] of [["success", "success"], ["failure", "failure"]]) {
+    const r = runScript(["record", SHA], { [jobs]: { jobs: [linux, job(conclusion, undefined, { name })] }, [statuses]: {} });
+    assert.equal(r.status, 0);
+    const post = r.asked.find((a) => a[1] === statuses);
+    assert.ok(post?.includes(`state=${state}`) && post.includes(`context=${CONTEXT}`) && post.includes(`target_url=job-${conclusion}`), JSON.stringify(post));
+  }
+  for (const none of [[], [job("cancelled", undefined, { name, runner_id: 0 })], [job("skipped", undefined, { name, runner_id: null })]]) {
+    const r = runScript(["record", SHA], { [jobs]: { jobs: [linux, ...none] } });
+    assert.equal(r.status, 0);
+    assert.deepEqual(r.asked.map((a) => a[1]), [jobs]);
+  }
 });

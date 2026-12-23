@@ -29,6 +29,10 @@
 # to release, the native job builds gasho-hub on a runner of each machine (it carries the version, so after it is
 # written), and the release job packs, tags and publishes. All build from the commit the plan chose (ref): the gitlink's
 # commit, or the tag of an earlier run still to publish, with its version written into the source in both cases.
+#
+# Only a commit that passed the check of macOS (.github/workflows/macos.yml) is published: pull requests do not run it
+# (4rtofl/Gasho.Epic#1549). The plan job reads its result (scripts/macos-result.ts): one that failed stops the release,
+# one still waiting or running on main leaves it to the next run, and without one the macos job runs the check here.
 name: Release
 
 on:
@@ -47,12 +51,19 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      actions: read # the runs of macos.yml
+      statuses: read
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       ref: ${{ steps.plan.outputs.ref }}
       release: ${{ steps.plan.outputs.release }}
-      todo: ${{ steps.plan.outputs.todo }}
+      todo: ${{ steps.plan.outputs.todo == 'true' && steps.macos.outputs.macos != 'running' }}
       pending: ${{ steps.plan.outputs.pending }}
+      macos: ${{ steps.macos.outputs.macos }}
+      sha: ${{ steps.macos.outputs.sha }}
     steps:
       # main with its history and tags: the gitlink's commit is one of main's (release.ts fetches it when it is not).
       - uses: actions/checkout@v4
@@ -66,6 +77,48 @@ jobs:
         run: node scripts/release.ts plan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Whether macOS was checked for the commit to release (4rtofl/Gasho.Epic#1549): failed stops here, waiting or
+      # running on main leaves it to the next run (todo), and without a result the macos job checks it.
+      - id: macos
+        if: steps.plan.outputs.todo == 'true'
+        run: node scripts/macos-result.ts read "$REF"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ steps.plan.outputs.ref }}
+
+  # The check of macOS that main runs, for a commit without its result (cancelled for the next push, or no runner came).
+  # Beside the builds, so that they do not wait for it; the release job does. No secret is given to it.
+  macos:
+    needs: plan
+    if: needs.plan.outputs.todo == 'true' && needs.plan.outputs.macos == 'missing'
+    uses: ./.github/workflows/macos.yml
+    permissions:
+      contents: read
+      actions: write # what its jobs ask for, to replace main's Go cache after a push (not in a release)
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  # Leaves that result on the commit, as a status: the next release of it (when this one fails after the check, or the
+  # check failed) does not take a macOS runner for it again. Run again the failed jobs of this run to check it once more.
+  # Apart from the check, which runs the code of dependencies and cannot write a status.
+  macos-result:
+    needs: [plan, macos]
+    if: ${{ !cancelled() && needs.macos.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/macos-result.ts record "$SHA"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ needs.plan.outputs.sha }}
 
   # gasho-plugin-host (4rtofl/Gasho.Hub#335), which runs the hub parts of plugins beside gasho-hub: Gasho.Daemon's, built
   # with the release's profile from the commit Gasho.Epic's main points Gasho.Daemon at (scripts/plugin-host.ts), and the
@@ -193,8 +246,9 @@ jobs:
           retention-days: 7
 
   release:
-    needs: [plan, native]
-    if: ${{ !cancelled() && needs.plan.outputs.todo == 'true' && needs.native.result == 'success' }}
+    needs: [plan, native, macos]
+    # Only a commit whose macOS passed: on main, or in this run.
+    if: ${{ !cancelled() && needs.plan.outputs.todo == 'true' && needs.native.result == 'success' && (needs.plan.outputs.macos == 'passed' || needs.macos.result == 'success') }}
     runs-on: ubuntu-latest
     env:
       PLAN: ${{ needs.plan.outputs.plan }}
