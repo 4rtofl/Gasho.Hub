@@ -21,8 +21,8 @@ SPDX-License-Identifier: MPL-2.0
 - tarball は Worker を通さない。Worker は GitHub に問い合わせずに 302 を返し、GitHub がさらにファイルの置き場（`release-assets.githubusercontent.com`）へ 302 する。取る側（install.sh の curl の `-L`、gasho-hub の更新の net/http）は、2 段のリダイレクトをたどる。無い版・無いファイルは、たどった先で GitHub が 404 を返す
 - 受け付けるのは、`x.y.z`（`/^\d{1,9}\.\d{1,9}\.\d{1,9}$/`）の版と、上のファイル名（platform は `darwin-arm64`・`linux-x64`）だけ。ほかは 404。メソッドは GET と HEAD だけ（ほかは 405）
 - GitHub が 404 を返したものは 404。GitHub の `releases/latest` は pre-release を返さないので、pre-release しか無いあいだ（`HUB_PRERELEASE=true`）、`/hub/install.sh` と `/hub/latest.json` は 404 になる。無い版も 404
-- GitHub が 404 のほかの失敗を返したとき・つながらないときは 502（キャッシュしない）
-- キャッシュ：GitHub から取ったものは、Cloudflare の Cache API に、200 は 5 分、404 は 1 分置く（キーはパス。クエリは見ない）。応答の `Cache-Control` も同じ長さ（`public, max-age=300`・`max-age=60`）。302 と、受け付けないパスの 404 は `max-age=300`。そのため、新しいリリースを公開してから `/hub/latest.json` などに出るまで、最長 5 分（それまで 404 だったものは 1 分）かかる
+- GitHub が 404 のほかの失敗を返したとき・つながらないとき・5 秒のうちにファイルを送り終えないときは、GitHub の同じファイルへの 302 を返す（`Cache-Control: no-store`。キャッシュしない）。取る側は、GitHub から直接取る。取れなかった理由はログに出す
+- キャッシュ：GitHub から取ったものは、Cloudflare の Cache API に、200 は 5 分、404 は 1 分置く（キーはパス。クエリは見ない）。応答の `Cache-Control` も同じ長さ（`public, max-age=300`・`max-age=60`）。tarball の 302 と、受け付けないパスの 404 は `max-age=300`。そのため、新しいリリースを公開してから `/hub/latest.json` などに出るまで、最長 5 分（それまで 404 だったものは 1 分）かかる
 - GitHub のトークンも secret も持たない（このリポジトリは公開）
 
 ### Stable チャネル（`/hub/stable/`）
@@ -32,8 +32,9 @@ SPDX-License-Identifier: MPL-2.0
 - Stable の版は、4rtofl/Gasho.Epic の main の `stable.json`（`wrangler.jsonc` の `vars.STABLE`、`https://raw.githubusercontent.com/4rtofl/Gasho.Epic/main/stable.json`）の `hub` を読む。トークンは持たない（Gasho.Epic は公開）。形は `{"epic": "<コミット>", "daemon": "x.y.z", "hub": "x.y.z", "web": "x.y.z"}`
 - 要求のたびに `stable.json` を読み、その版の `hub-v<版>` のリリースのファイルを返す。答えは、ほかと同じくパスをキーに Cache API に置く（200 は 5 分、404 は 1 分）。そのため `stable.json` が書き換わってから `/hub/stable/latest.json` が新しい版を返すまで、raw.githubusercontent.com のキャッシュ（5 分ほど）と合わせて、最長 10 分ほどかかる
 - `stable.json` が無いあいだ（Gasho.Epic#265 が main に入るまで）は、`/hub/stable/*` は 404（1 分キャッシュ）
-- `stable.json` が読めない（404 のほかの失敗・つながらない）、JSON でない、`hub` に `x.y.z` の版が無いときは 502（キャッシュしない）。ログに理由を出す
+- `stable.json` が読めない（404 のほかの失敗・つながらない・5 秒のうちに読み終えない）、JSON でない、`hub` に `x.y.z` の版が無いときは 502（キャッシュしない）。ログに理由を出す
 - `stable.json` の版のリリースが無いときは 404
+- その版のファイルを GitHub から取れないときは、上と同じく、GitHub のその版のファイルへの 302 を返す。`/hub/stable/install.sh` だけは 502（キャッシュしない）。GitHub の `install.sh` には `GASHO_HUB_CHANNEL=stable` の行が無く、転送すると Beta で入るため
 - `/hub/stable/install.sh` は `stable.json` の版（チャネルのあった古い版）を入れるので、その版の install.sh が `GASHO_HUB_CHANNEL` を読む。チャネルの無い版（4rtofl/Gasho.Hub#333 から）の install.sh は読まない
 - `/daemon/stable/…`・`/web/stable/…` は、それぞれのリポジトリの Worker が返す（Gasho.Daemon#161・Gasho.Web#130）
 
