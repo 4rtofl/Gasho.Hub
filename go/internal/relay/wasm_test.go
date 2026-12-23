@@ -516,6 +516,55 @@ func TestTheViewsOfADaemonPartThatRunsAgainAreDrawnAgainAndNoOther(t *testing.T)
 	}
 }
 
+// A view whose render ends its component is told to be drawn again once, and not each time the component runs again:
+// gasho-daemon gives up on a component that ended 5 times in 10 minutes, for every screen. It is told again once it
+// was drawn, once it asked while the component did not run, and for another version of it.
+func TestAViewWhoseRenderEndsItsPartIsNotDrawnOverAndOver(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	page := w.browser
+	asks := 0
+	fails := func() {
+		t.Helper()
+		asks++
+		page.send(map[string]any{"type": "plugin.view.render", "requestId": fmt.Sprint("fails-", asks), "plugin": "hello",
+			"machine": w.machine, "instance": "i1", "view": map[string]any{"slot": "answer-selection", "id": "meaning"}})
+		w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": w.daemon.next("plugin.view.render")["requestId"], "error": "trap"})
+		page.next("plugin.view.tree")
+	}
+	runsAgain := func(what, sha256, want string) {
+		t.Helper()
+		got := []string{}
+		for _, state := range []string{"failed", "stopped", "running"} {
+			w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+				map[string]any{"id": "hello", "state": state, "sha256": sha256},
+			}})
+			if v := redrawn(t, page, "hello", w.daemon.send); v != "" {
+				got = append(got, v)
+			}
+		}
+		if s := strings.Join(got, ", "); s != want {
+			t.Errorf("%s: drawn again: %q, not %q", what, s, want)
+		}
+	}
+	w.partsSaid("running")
+	redrawn(t, page, "hello", w.daemon.send)
+	view := "hello/" + w.machine + "/i1"
+
+	fails()
+	runsAgain("its first render ended it", shaOf(helloWasm), view)
+	fails()
+	runsAgain("so did the one it was told to make", shaOf(helloWasm), "")
+	openView(t, w, page, "drawn", "i1")
+	runsAgain("drawn since", shaOf(helloWasm), view)
+	w.partsSaid("failed")
+	redrawn(t, page, "hello", w.daemon.send)
+	fails()
+	runsAgain("asked while it did not run", shaOf(helloWasm), view)
+	fails()
+	runsAgain("another version", shaOf("another version"), view)
+}
+
 // A gasho-daemon that connects again has its views drawn again as it says hello, before its components are said to
 // run: that is refused, so they are drawn again once they run (condition 3 of 4rtofl/Gasho.Hub#390).
 func TestTheViewsOfADaemonPartAreDrawnAgainOnceItRunsAfterGashoDaemonConnectsAgain(t *testing.T) {
