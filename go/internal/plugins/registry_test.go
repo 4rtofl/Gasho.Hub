@@ -134,7 +134,7 @@ func TestOnlyTheNewestVersionsAreKept(t *testing.T) {
 	var last string
 	for i := range 7 {
 		hash := strings.Repeat(string(rune('0'+i)), 16)
-		if _, err := keep(cache, "hello", hash, []File{{"x.js", []byte{byte(i)}}}); err != nil {
+		if _, _, err := keep(cache, "hello", hash, []File{{"x.js", []byte{byte(i)}}}); err != nil {
 			t.Fatal(err)
 		}
 		old := time.Now().Add(time.Duration(i-10) * time.Minute)
