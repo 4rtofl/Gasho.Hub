@@ -6,10 +6,12 @@
 package installer
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
+	"github.com/4rtofl/Gasho.Hub/go/internal/service"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
@@ -181,22 +184,32 @@ func TestTheLinkInLocalBinAndTheLineForPath(t *testing.T) {
 }
 
 // serviceManager stands in for launchctl and systemctl: it writes down what it is told, with the first line of the
-// service's file then, and cannot start the service while the file `broken` is there.
+// service's file then, and keeps whether the service runs, and whether it is disabled (launchd starts none that is). It
+// cannot start the service while the file `broken` is there.
 const serviceManager = `#!/bin/sh
-line=
+line= runs= disabled=
 [ ! -e "$TEST_SERVICE" ] || read -r line <"$TEST_SERVICE"
+[ ! -e "$TEST_RUNS" ] || read -r runs <"$TEST_RUNS"
+[ ! -e "$TEST_DISABLED" ] || read -r disabled <"$TEST_DISABLED"
 echo "$* ($line)" >>"$TEST_TOLD"
 case "$1 $2" in
-  print*) exit 1 ;;
-  bootstrap* | "--user restart") [ ! -e "$TEST_BROKEN" ] ;;
+  print* | "--user is-active") [ "$runs" = yes ] ;;
+  enable* | "--user enable") echo no >"$TEST_DISABLED" ;;
+  bootout*) echo no >"$TEST_RUNS" ;;
+  bootstrap* | "--user restart")
+    echo no >"$TEST_RUNS"
+    [ ! -e "$TEST_BROKEN" ] || exit 1
+    [ "$1 $disabled" != "bootstrap yes" ] || exit 5
+    echo yes >"$TEST_RUNS"
+    ;;
 esac
 `
 
 // machine is a home for Install to run in, with this version's release in its folder already (Install keeps it).
 type machine struct {
-	l                     install.Layout
-	service, told, broken string
-	port                  int
+	l                                     install.Layout
+	service, told, broken, runs, disabled string
+	port                                  int
 }
 
 // newMachine makes one. PATH has nothing but the stand-ins, so that the service of whoever runs the tests is out of
@@ -209,7 +222,10 @@ func newMachine(t *testing.T) machine {
 	must(t, err)
 	port := free.Addr().(*net.TCPAddr).Port
 	must(t, free.Close())
-	m := machine{l: install.LayoutIn(filepath.Join(tmp, "hub")), told: filepath.Join(tmp, "told"), broken: filepath.Join(tmp, "broken"), port: port}
+	m := machine{
+		l: install.LayoutIn(filepath.Join(tmp, "hub")), port: port, told: filepath.Join(tmp, "told"),
+		broken: filepath.Join(tmp, "broken"), runs: filepath.Join(tmp, "runs"), disabled: filepath.Join(tmp, "disabled"),
+	}
 	must(t, os.MkdirAll(bin, 0o755))
 	for name, script := range map[string]string{"launchctl": serviceManager, "systemctl": serviceManager, "sleep": "#!/bin/sh\n"} {
 		must(t, os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755))
@@ -225,6 +241,8 @@ func newMachine(t *testing.T) machine {
 	t.Setenv("TEST_SERVICE", m.service)
 	t.Setenv("TEST_TOLD", m.told)
 	t.Setenv("TEST_BROKEN", m.broken)
+	t.Setenv("TEST_RUNS", m.runs)
+	t.Setenv("TEST_DISABLED", m.disabled)
 	must(t, os.MkdirAll(filepath.Dir(m.service), 0o755))
 	release(t, install.VersionDir(m.l, version.Version), version.Version)
 	return m
@@ -240,6 +258,77 @@ func (m machine) starts() []string {
 		}
 	}
 	return with
+}
+
+// changes is what the service manager was told but for asking whether the service runs.
+func (m machine) changes() []string {
+	told, _ := os.ReadFile(m.told)
+	var changes []string
+	for _, line := range strings.Split(strings.TrimSpace(string(told)), "\n") {
+		if line != "" && !strings.HasPrefix(line, "print ") && !strings.HasPrefix(line, "--user is-active ") {
+			changes = append(changes, line)
+		}
+	}
+	return changes
+}
+
+// serviceRuns says whether the service manager runs the service.
+func (m machine) serviceRuns() bool {
+	runs, _ := os.ReadFile(m.runs)
+	return string(runs) == "yes\n"
+}
+
+// set writes yes or no in a file the service manager keeps (runs, disabled).
+func set(t *testing.T, file string, yes bool) {
+	t.Helper()
+	text := "no\n"
+	if yes {
+		text = "yes\n"
+	}
+	must(t, os.WriteFile(file, []byte(text), 0o644))
+}
+
+// installed makes it a machine with this version installed: `current` links to it, and the service's file is its own,
+// which it returns.
+func (m machine) installed(t *testing.T) string {
+	t.Helper()
+	must(t, selfupdate.SwitchTo(m.l, version.Version))
+	text, err := ServiceText(install.Managed(version.Version), m.l)
+	must(t, err)
+	must(t, os.WriteFile(m.service, []byte(text), 0o644))
+	return text
+}
+
+// switchedFrom puts the trial of this version on record, switched to from from and started starts times.
+func (m machine) switchedFrom(t *testing.T, from string, starts int) {
+	t.Helper()
+	release(t, install.VersionDir(m.l, from), from)
+	trial := fmt.Sprintf(`{"from":%q,"to":%q,"at":1,"starts":%d}`, from, version.Version, starts)
+	must(t, os.WriteFile(m.l.TrialFile, []byte(trial), 0o644))
+}
+
+// hold takes the port, as another program (or the service that runs) does, until what it returns is called.
+func (m machine) hold(t *testing.T) (free func()) {
+	t.Helper()
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(m.port)))
+	must(t, err)
+	t.Cleanup(func() { l.Close() })
+	return func() { l.Close() }
+}
+
+// printed is what f prints.
+func printed(t *testing.T, f func()) string {
+	t.Helper()
+	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	must(t, err)
+	defer out.Close()
+	was := os.Stdout
+	os.Stdout = out
+	defer func() { os.Stdout = was }()
+	f()
+	text, err := os.ReadFile(out.Name())
+	must(t, err)
+	return string(text)
 }
 
 // stands is what `current` links to and what the service's file says ("none" for one that is not there).
@@ -325,15 +414,20 @@ func TestAnInstallThatCouldNotStartTheServiceIsUndoneAndTheNextOneStartsIt(t *te
 
 func TestAnInstallOfTheVersionInstalledAlreadyRestartsItOnlyForAnotherServicesFile(t *testing.T) {
 	m := newMachine(t)
-	must(t, selfupdate.SwitchTo(m.l, version.Version))
-	text, err := ServiceText(install.Managed(version.Version), m.l)
-	must(t, err)
-	must(t, os.WriteFile(m.service, []byte(text), 0o644))
-	if code, err := Install(nil, m.l); err != nil || code != 0 {
-		t.Fatal(code, err)
-	}
-	if told, err := os.ReadFile(m.told); err == nil {
-		t.Errorf("the same file, and the service manager was told: %s", told)
+	text := m.installed(t)
+	set(t, m.runs, true)
+	for _, trial := range []bool{true, false} {
+		if trial {
+			m.switchedFrom(t, "0.9.0", 1)
+		} else {
+			must(t, os.Remove(m.l.TrialFile))
+		}
+		if code, err := Install(nil, m.l); err != nil || code != 0 {
+			t.Fatal(code, err)
+		}
+		if told := m.changes(); told != nil {
+			t.Errorf("the same file, the service runs (on trial: %v), and the service manager was told: %q", trial, told)
+		}
 	}
 
 	// Another file, and it cannot be restarted with the new one: the old one is back, and tried.
@@ -353,6 +447,7 @@ func TestAnInstallOfTheVersionInstalledAlreadyRestartsItOnlyForAnotherServicesFi
 	// Again, once it can be: restarted.
 	must(t, os.Remove(m.broken))
 	must(t, os.Remove(m.told))
+	m.answerOnceStarted(t)
 	if code, err := Install(nil, m.l); err != nil || code != 0 {
 		t.Fatal(code, err)
 	}
@@ -361,5 +456,147 @@ func TestAnInstallOfTheVersionInstalledAlreadyRestartsItOnlyForAnotherServicesFi
 	}
 	if got := m.stands(t); got != [2]string{"versions/" + version.Version, text} {
 		t.Errorf("installed: %q", got)
+	}
+}
+
+// confirmOnceStarted ends the trial once the service is started, as this version does when all is well, and gives the
+// trial it was started on.
+func (m machine) confirmOnceStarted(t *testing.T) <-chan selfupdate.Trial {
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	started := make(chan selfupdate.Trial, 1)
+	go func() {
+		for len(m.starts()) == 0 {
+			select {
+			case <-done:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		trial, _ := selfupdate.ReadTrial(m.l.TrialFile)
+		_ = os.Remove(m.l.TrialFile)
+		started <- trial
+	}()
+	return started
+}
+
+// An install of another version cut off after it switched `current` leaves that version on trial and not running:
+// nothing runs (launchd had let the version before go), or the version before still does (systemd had not been told to
+// restart). The next install does the switch again, and waits for the trial (4rtofl/Gasho.Epic#1629).
+func TestAnInstallCutOffAfterTheSwitchIsDoneByTheNextOne(t *testing.T) {
+	for name, c := range map[string]struct {
+		runs   bool
+		starts int
+	}{
+		"nothing runs":                  {false, 0},
+		"the version before still runs": {true, 0},
+		"it was started, and ended":     {false, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			m.installed(t)
+			m.switchedFrom(t, "0.9.0", c.starts)
+			set(t, m.runs, c.runs)
+			if c.runs {
+				m.hold(t)
+			}
+			// The database, and its copy from before this version was first started.
+			db := os.Getenv("GASHO_DB")
+			copy := selfupdate.DBCopyBefore(db, version.Version)
+			must(t, os.WriteFile(db, nil, 0o644))
+			must(t, os.WriteFile(copy, []byte("before"), 0o644))
+			was := m.stands(t)
+			started := m.confirmOnceStarted(t)
+			var code int
+			var err error
+			said := printed(t, func() { code, err = Install(nil, m.l) })
+			if err != nil || code != 0 {
+				t.Fatal(code, err)
+			}
+			if len(m.starts()) != 1 || !m.serviceRuns() {
+				t.Fatalf("started %d times; it said:\n%s", len(m.starts()), said)
+			}
+			if trial := <-started; trial.From != "0.9.0" || trial.To != version.Version || trial.Starts != 0 {
+				t.Errorf("started on the trial %+v", trial)
+			}
+			if !strings.Contains(said, version.Version+" runs and is confirmed") {
+				t.Errorf("it said:\n%s", said)
+			}
+			if got := m.stands(t); got != was {
+				t.Errorf("installed: %q, not %q", got, was)
+			}
+			if kept, _ := os.ReadFile(copy); string(kept) != "before" {
+				t.Errorf("the copy of the database from before the switch is now %q", kept)
+			}
+		})
+	}
+}
+
+func TestAnInstallThatFoundThePortInUseIsStartedByOneOnceThePortIsFree(t *testing.T) {
+	m := newMachine(t)
+	free := m.hold(t)
+	for _, name := range []string{"the first", "again", "again, with another service's file"} {
+		if strings.HasSuffix(name, "file") {
+			must(t, os.WriteFile(m.service, []byte("old\n"), 0o644))
+		}
+		said := printed(t, func() {
+			if code, err := Install(nil, m.l); err != nil || code != 0 {
+				t.Fatal(name, code, err)
+			}
+		})
+		if len(m.starts()) != 0 {
+			t.Fatalf("%s: started on a port in use", name)
+		}
+		if !strings.Contains(said, fmt.Sprintf("port %d is in use", m.port)) || !strings.Contains(said, service.StartLater(m.service, service.UID())) {
+			t.Errorf("%s: it said:\n%s", name, said)
+		}
+	}
+	free()
+	m.answerOnceStarted(t)
+	if code, err := Install(nil, m.l); err != nil || code != 0 {
+		t.Fatal(code, err)
+	}
+	if len(m.starts()) != 1 || !m.serviceRuns() {
+		t.Errorf("started %d times once the port was free", len(m.starts()))
+	}
+}
+
+// `launchctl disable`, `systemctl --user disable`.
+func TestAnInstallStartsAServiceStoppedAndDisabled(t *testing.T) {
+	m := newMachine(t)
+	m.installed(t)
+	set(t, m.runs, false)
+	set(t, m.disabled, true)
+	m.answerOnceStarted(t)
+	if code, err := Install(nil, m.l); err != nil || code != 0 {
+		t.Fatal(code, err)
+	}
+	if !m.serviceRuns() {
+		t.Errorf("not started: %q", m.changes())
+	}
+}
+
+func TestServiceInstallRestartsTheServiceThatRunsAndStartsNoneOnAPortInUse(t *testing.T) {
+	m := newMachine(t)
+	text := m.installed(t)
+	first, _, _ := strings.Cut(text, "\n")
+	m.hold(t)
+	for _, runs := range []bool{false, true} {
+		var want []string
+		if runs {
+			want = []string{first}
+		}
+		set(t, m.runs, runs)
+		must(t, os.WriteFile(m.service, []byte("old\n"), 0o644))
+		said := printed(t, func() { must(t, ServiceInstall(install.Managed(version.Version), m.l)) })
+		if with := m.starts(); !slices.Equal(with, want) {
+			t.Errorf("it runs: %v; started with %q", runs, with)
+		}
+		if strings.Contains(said, "is in use") == runs {
+			t.Errorf("it runs: %v; it said:\n%s", runs, said)
+		}
+		if got := m.stands(t)[1]; got != text {
+			t.Errorf("it runs: %v; the service's file is %q", runs, got)
+		}
 	}
 }
