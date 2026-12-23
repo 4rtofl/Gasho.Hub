@@ -183,6 +183,69 @@ func TestTheLinkInLocalBinAndTheLineForPath(t *testing.T) {
 	}
 }
 
+func TestOnMacOSTheLineGoesToTheFileALoginBashReads(t *testing.T) {
+	homeWith := func(files ...string) string {
+		home := t.TempDir()
+		for _, name := range files {
+			must(t, os.WriteFile(filepath.Join(home, name), []byte("export FOO=1\n"), 0o644))
+		}
+		return home
+	}
+	// ~/.profile alone: a new ~/.bash_profile would keep bash from reading it.
+	home := homeWith(".profile")
+	profile := filepath.Join(home, ".profile")
+	rc, line := RCFor(home, "/bin/bash", "", true)
+	if rc != profile {
+		t.Error(rc)
+	}
+	if added, err := AddLine(rc, line); err != nil || !added {
+		t.Error(added, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".bash_profile")); !os.IsNotExist(err) {
+		t.Error(".bash_profile was made", err)
+	}
+	text, err := os.ReadFile(profile)
+	must(t, err)
+	if string(text) != "export FOO=1\n\n"+RCMark+"\n"+line+"\n" {
+		t.Errorf("%q", text)
+	}
+	// The line stays the only one when a file that bash reads first is made after it.
+	must(t, os.WriteFile(filepath.Join(home, ".bash_profile"), []byte(". ~/.profile\n"), 0o644))
+	rc, line = RCFor(home, "/bin/bash", "", true)
+	if rc != profile {
+		t.Error(rc)
+	}
+	if added, err := AddLine(rc, line); err != nil || added {
+		t.Error(added, err)
+	}
+
+	for _, c := range []struct {
+		there []string
+		read  string
+	}{
+		{[]string{".bash_login", ".profile"}, ".bash_login"},
+		{[]string{".bash_profile", ".profile"}, ".bash_profile"},
+		{[]string{".bash_profile", ".bash_login", ".profile"}, ".bash_profile"},
+		{nil, ".bash_profile"},
+	} {
+		home := homeWith(c.there...)
+		if rc, _ := RCFor(home, "/bin/bash", "", true); rc != filepath.Join(home, c.read) {
+			t.Error(c.there, rc)
+		}
+	}
+	// Elsewhere what is in the home does not matter.
+	home = homeWith(".profile")
+	for _, c := range []struct {
+		shell string
+		macos bool
+		file  string
+	}{{"/bin/bash", false, ".bashrc"}, {"/bin/zsh", true, ".zshrc"}} {
+		if rc, _ := RCFor(home, c.shell, "", c.macos); rc != filepath.Join(home, c.file) {
+			t.Error(c.shell, rc)
+		}
+	}
+}
+
 // serviceManager stands in for launchctl and systemctl: it writes down what it is told, with the first line of the
 // service's file then, and keeps whether the service runs, and whether it is disabled (launchd starts none that is). It
 // cannot start the service while the file `broken` is there.
