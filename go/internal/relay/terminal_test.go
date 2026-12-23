@@ -7,6 +7,8 @@ package relay_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -312,5 +314,144 @@ func TestATerminalsOutputHoldsUpNothingElse(t *testing.T) {
 	daemon.send(map[string]any{"type": "terminal.output", "terminal": id, "data": "screen", "reset": true})
 	if m := <-got; m == nil || m["data"] != "screen" {
 		t.Fatalf("drawn again: %v", m)
+	}
+}
+
+// slowLine is a connection that hands on what it reads at rate bytes a second.
+type slowLine struct {
+	net.Conn
+	rate int
+	due  time.Time
+}
+
+func (l *slowLine) Read(p []byte) (int, error) {
+	n, err := l.Conn.Read(p)
+	if now := time.Now(); l.due.Before(now) {
+		l.due = now
+	}
+	l.due = l.due.Add(time.Duration(n) * time.Second / time.Duration(l.rate))
+	time.Sleep(time.Until(l.due))
+	return n, err
+}
+
+// slowBrowserOf is browserOf over a line of rate bytes a second, with little more than what it read taken by the
+// system.
+func (h *hubT) slowBrowserOf(cookie string, rate int) *peer {
+	h.t.Helper()
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		if err := c.(*net.TCPConn).SetReadBuffer(64 << 10); err != nil {
+			return nil, err
+		}
+		return &slowLine{Conn: c, rate: rate}, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.url, "http")+"/ws/client", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Cookie": {cookie}},
+		HTTPClient: &http.Client{Transport: &http.Transport{DialContext: dial}},
+	})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	c.SetReadLimit(64 << 20)
+	h.t.Cleanup(func() { c.CloseNow() })
+	b := &peer{h.t, c}
+	b.next("snapshot")
+	return b
+}
+
+// A screen far over 1 MiB (1,000 lines, each word of its own color) reaches a browser of 2 MB a second whole, drawn
+// once, and so does what is typed while it is on its way (4rtofl/Gasho.Epic#1607).
+func TestALargeScreenReachesASlowBrowserDrawnOnce(t *testing.T) {
+	h := withPlugins(t)
+	machine, daemon, browser, cookie := h.registered("1.0.0")
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canTerminal": true})
+	browser.next("machine")
+	slow := h.slowBrowserOf(cookie, 2_000_000)
+	id := open(t, machine, slow, daemon, "s")
+
+	var words strings.Builder
+	for i := 0; words.Len() < 2_100_000; i++ {
+		fmt.Fprintf(&words, "\x1b[38;2;%d;%d;%dmword ", i%256, i/256%256, i%7)
+	}
+	// Sent as gasho-daemon sends it: in pieces of 64 KB, the last one shorter.
+	want, sent := words.String(), 0
+	for rest := want; rest != ""; {
+		n := min(len(rest), 64<<10)
+		msg := map[string]any{"type": "terminal.output", "terminal": id, "data": rest[:n]}
+		if sent == 0 {
+			msg["reset"] = true
+		}
+		b, _ := json.Marshal(msg)
+		sent += len(b)
+		if err := daemon.c.Write(context.Background(), websocket.MessageText, b); err != nil {
+			t.Fatal(err)
+		}
+		rest = rest[n:]
+	}
+	for _, key := range []string{"$ ", "l", "s"} {
+		daemon.send(map[string]any{"type": "terminal.output", "terminal": id, "data": key})
+		want += key
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	var got strings.Builder
+	for got.Len() < len(want) {
+		_, data, err := slow.c.Read(ctx)
+		if err != nil {
+			t.Fatalf("%d of %d bytes of the screen came: %v", got.Len(), len(want), err)
+		}
+		var m struct {
+			Type, Data string
+			Reset      bool
+		}
+		_ = json.Unmarshal(data, &m)
+		if m.Type != "terminal.output" {
+			continue
+		}
+		if m.Reset != (got.Len() == 0) {
+			t.Fatalf("reset %v after %d bytes", m.Reset, got.Len())
+		}
+		got.WriteString(m.Data)
+	}
+	t.Logf("%d bytes of messages in %v", sent, time.Since(start))
+	if got.String() != want {
+		t.Fatal("not the screen that was sent")
+	}
+}
+
+// Output that goes on after the screen was drawn is dropped over 1 MiB not written, as before: the room a large screen
+// has is not for it. The browser reads none of 7 MiB, less than that room, and is drawn the screen again.
+func TestOutputAfterTheScreenHasNotTheRoomOfAScreen(t *testing.T) {
+	h := withPlugins(t)
+	machine, daemon, browser, cookie := h.registered("1.0.0")
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canTerminal": true})
+	browser.next("machine")
+	slow := h.slowBrowserOf(cookie, 50_000_000)
+	id := open(t, machine, slow, daemon, "s")
+
+	daemon.send(map[string]any{"type": "terminal.output", "terminal": id, "data": "$ yes\r\n", "reset": true})
+	flow := strings.Repeat("y", 64<<10)
+	for range 7 << 20 / len(flow) {
+		daemon.send(map[string]any{"type": "terminal.output", "terminal": id, "data": flow})
+	}
+	// All of it was taken before the browser reads.
+	daemon.send(map[string]any{"type": "transcript.append", "sessionId": "s1", "entries": []any{}})
+	browser.next("transcript.append")
+	go func() {
+		for {
+			if _, _, err := slow.c.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
+	if r := daemon.next("terminal.redraw"); r["terminal"] != id {
+		t.Fatalf("redraw: %v", r)
 	}
 }
