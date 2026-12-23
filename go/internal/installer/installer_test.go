@@ -6,13 +6,18 @@
 package installer
 
 import (
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
+	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
 func must(t *testing.T, err error) {
@@ -172,5 +177,189 @@ func TestTheLinkInLocalBinAndTheLineForPath(t *testing.T) {
 	must(t, os.WriteFile(link, []byte("mine"), 0o755))
 	if _, taken, err := LinkBin(l, home); err != nil || !taken {
 		t.Error(taken, err)
+	}
+}
+
+// serviceManager stands in for launchctl and systemctl: it writes down what it is told, with the first line of the
+// service's file then, and cannot start the service while the file `broken` is there.
+const serviceManager = `#!/bin/sh
+line=
+[ ! -e "$TEST_SERVICE" ] || read -r line <"$TEST_SERVICE"
+echo "$* ($line)" >>"$TEST_TOLD"
+case "$1 $2" in
+  print*) exit 1 ;;
+  bootstrap* | "--user restart") [ ! -e "$TEST_BROKEN" ] ;;
+esac
+`
+
+// machine is a home for Install to run in, with this version's release in its folder already (Install keeps it).
+type machine struct {
+	l                     install.Layout
+	service, told, broken string
+	port                  int
+}
+
+// newMachine makes one. PATH has nothing but the stand-ins, so that the service of whoever runs the tests is out of
+// reach.
+func newMachine(t *testing.T) machine {
+	t.Helper()
+	tmp := t.TempDir()
+	home, bin := filepath.Join(tmp, "home"), filepath.Join(tmp, "bin")
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	port := free.Addr().(*net.TCPAddr).Port
+	must(t, free.Close())
+	m := machine{l: install.LayoutIn(filepath.Join(tmp, "hub")), told: filepath.Join(tmp, "told"), broken: filepath.Join(tmp, "broken"), port: port}
+	must(t, os.MkdirAll(bin, 0o755))
+	for name, script := range map[string]string{"launchctl": serviceManager, "systemctl": serviceManager, "sleep": "#!/bin/sh\n"} {
+		must(t, os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755))
+	}
+	for k, v := range map[string]string{
+		"HOME": home, "PATH": bin, "SHELL": "/bin/sh", "XDG_CONFIG_HOME": "", "GASHO_DB": filepath.Join(tmp, "hub.db"),
+		"GASHO_HUB_HOST": "127.0.0.1", "GASHO_HUB_PORT": strconv.Itoa(port),
+	} {
+		t.Setenv(k, v)
+	}
+	m.service, err = serviceFile()
+	must(t, err)
+	t.Setenv("TEST_SERVICE", m.service)
+	t.Setenv("TEST_TOLD", m.told)
+	t.Setenv("TEST_BROKEN", m.broken)
+	must(t, os.MkdirAll(filepath.Dir(m.service), 0o755))
+	release(t, install.VersionDir(m.l, version.Version), version.Version)
+	return m
+}
+
+// starts is what the service manager was told to start the service with, by the first line of the service's file.
+func (m machine) starts() []string {
+	told, _ := os.ReadFile(m.told)
+	var with []string
+	for _, line := range strings.Split(string(told), "\n") {
+		if strings.HasPrefix(line, "bootstrap ") || strings.HasPrefix(line, "--user restart ") {
+			with = append(with, line[strings.Index(line, "(")+1:len(line)-1])
+		}
+	}
+	return with
+}
+
+// stands is what `current` links to and what the service's file says ("none" for one that is not there).
+func (m machine) stands(t *testing.T) [2]string {
+	t.Helper()
+	current, err := os.Readlink(m.l.Current)
+	if os.IsNotExist(err) {
+		current, err = "none", nil
+	}
+	must(t, err)
+	text, err := os.ReadFile(m.service)
+	if os.IsNotExist(err) {
+		text, err = []byte("none"), nil
+	}
+	must(t, err)
+	return [2]string{current, string(text)}
+}
+
+// answerOnceStarted takes the port once the service is started, as the Gasho server would: Install waits for it.
+func (m machine) answerOnceStarted(t *testing.T) {
+	done := make(chan struct{})
+	t.Cleanup(func() { close(done) })
+	go func() {
+		for len(m.starts()) == 0 {
+			select {
+			case <-done:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+		if l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(m.port))); err == nil {
+			<-done
+			l.Close()
+		}
+	}()
+}
+
+// An install that could not start the service leaves `current` and the service's file as they were, and the next one,
+// with the release in its folder already, starts it (4rtofl/Gasho.Epic#1604).
+func TestAnInstallThatCouldNotStartTheServiceIsUndoneAndTheNextOneStartsIt(t *testing.T) {
+	for name, before := range map[string]func(t *testing.T, m machine){
+		"nothing there before": func(*testing.T, machine) {},
+		"a service's file, and a current whose version is gone": func(t *testing.T, m machine) {
+			must(t, os.WriteFile(m.service, []byte("old\n"), 0o644))
+			must(t, os.Symlink("versions/0.9.0", m.l.Current))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			before(t, m)
+			was := m.stands(t)
+			must(t, os.WriteFile(m.broken, nil, 0o644))
+			if code, err := Install(nil, m.l); err == nil {
+				t.Fatalf("ended with %d and no error", code)
+			}
+			if len(m.starts()) == 0 {
+				t.Fatal("the service manager was not told to start the service")
+			}
+			if got := m.stands(t); got != was {
+				t.Errorf("left %q, not %q as before", got, was)
+			}
+			if !selfupdate.WholeRelease(install.VersionDir(m.l, version.Version)) {
+				t.Error("the release is gone from its folder")
+			}
+
+			must(t, os.Remove(m.broken))
+			must(t, os.Remove(m.told))
+			m.answerOnceStarted(t)
+			if code, err := Install(nil, m.l); err != nil || code != 0 {
+				t.Fatal(code, err)
+			}
+			if len(m.starts()) != 1 {
+				t.Errorf("started %d times", len(m.starts()))
+			}
+			text, err := ServiceText(install.Managed(version.Version), m.l)
+			must(t, err)
+			if got := m.stands(t); got != [2]string{"versions/" + version.Version, text} {
+				t.Errorf("installed: %q", got)
+			}
+		})
+	}
+}
+
+func TestAnInstallOfTheVersionInstalledAlreadyRestartsItOnlyForAnotherServicesFile(t *testing.T) {
+	m := newMachine(t)
+	must(t, selfupdate.SwitchTo(m.l, version.Version))
+	text, err := ServiceText(install.Managed(version.Version), m.l)
+	must(t, err)
+	must(t, os.WriteFile(m.service, []byte(text), 0o644))
+	if code, err := Install(nil, m.l); err != nil || code != 0 {
+		t.Fatal(code, err)
+	}
+	if told, err := os.ReadFile(m.told); err == nil {
+		t.Errorf("the same file, and the service manager was told: %s", told)
+	}
+
+	// Another file, and it cannot be restarted with the new one: the old one is back, and tried.
+	must(t, os.WriteFile(m.service, []byte("old\n"), 0o644))
+	was := m.stands(t)
+	must(t, os.WriteFile(m.broken, nil, 0o644))
+	if code, err := Install(nil, m.l); err == nil {
+		t.Fatalf("ended with %d and no error", code)
+	}
+	if got := m.stands(t); got != was {
+		t.Errorf("left %q, not %q as before", got, was)
+	}
+	if with := m.starts(); len(with) == 0 || with[len(with)-1] != "old" {
+		t.Errorf("not started again with the old file: %q", with)
+	}
+
+	// Again, once it can be: restarted.
+	must(t, os.Remove(m.broken))
+	must(t, os.Remove(m.told))
+	if code, err := Install(nil, m.l); err != nil || code != 0 {
+		t.Fatal(code, err)
+	}
+	if len(m.starts()) != 1 {
+		t.Errorf("started %d times", len(m.starts()))
+	}
+	if got := m.stands(t); got != [2]string{"versions/" + version.Version, text} {
+		t.Errorf("installed: %q", got)
 	}
 }

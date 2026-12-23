@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -123,5 +125,194 @@ func TestPairRefusesAKindThatIsNone(t *testing.T) {
 		if status, out := gashoHub(t, append([]string{"pair"}, args...)...); status != 2 || strings.Contains(out, "registration code:") {
 			t.Errorf("pair %q: %d %q", args, status, out)
 		}
+	}
+}
+
+// writeFiles writes files (by their path in folder) that a plugin hello is made of, and gives folder.
+func writeFiles(t *testing.T, folder string, files ...string) string {
+	t.Helper()
+	for _, f := range files {
+		file, data := filepath.Join(folder, f), "// "+f
+		if filepath.Base(f) == "gasho-plugin.json" {
+			data = `{"id":"hello","name":"Hello","version":"0.1.0","api":"1.2","web":{"js":"web.js"}}`
+		}
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return folder
+}
+
+// filesIn is all that is in folder: what each file says, and where each link points.
+func filesIn(t *testing.T, folder string) map[string]string {
+	t.Helper()
+	found := map[string]string{}
+	err := filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		switch {
+		case d.IsDir():
+			found[path] = "a folder"
+		case d.Type()&fs.ModeSymlink != 0:
+			found[path], err = os.Readlink(path)
+		default:
+			var data []byte
+			data, err = os.ReadFile(path)
+			found[path] = string(data)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+// onAPluginsFolder has the commands of the test work on a plugins folder of its own, and gives it.
+func onAPluginsFolder(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "plugins")
+	t.Setenv("GASHO_PLUGINS_DIR", dir)
+	t.Setenv("GASHO_HUB_ENV", "off")
+	return dir
+}
+
+// source is a plugin with what it is built from: the root and dist can both be added.
+var source = []string{"gasho-plugin.json", "web.js", "src/main.ts", "dist/gasho-plugin.json", "dist/web.js"}
+
+// A folder that `plugin add` would delete, as it is in the one replaced, is refused with nothing changed.
+func TestPluginAddRefusesAFolderItWouldDelete(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// folder is the one to add, in the plugins folder; through a link elsewhere that points at it.
+		folder  string
+		through bool
+		link    bool
+	}{
+		{"the plugin's folder, linked", "hello", false, true},
+		{"a folder in it, linked", "hello/dist", false, true},
+		{"a folder in it, copied", "hello/dist", false, false},
+		{"the plugin's folder through a link, linked", "hello", true, true},
+		{"a folder in it through a link, linked", "hello/dist", true, true},
+		{"a folder in it through a link, copied", "hello/dist", true, false},
+		{"the plugin's folder in upper case, linked", "HELLO", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := onAPluginsFolder(t)
+			writeFiles(t, filepath.Join(dir, "hello"), source...)
+			from := filepath.Join(dir, c.folder)
+			if _, err := os.Stat(from); err != nil {
+				t.Skip("the disk tells upper and lower case apart")
+			}
+			if c.through {
+				link := filepath.Join(t.TempDir(), "link")
+				if err := os.Symlink(from, link); err != nil {
+					t.Fatal(err)
+				}
+				from = link
+			}
+			args := []string{"plugin", "add", from}
+			if c.link {
+				args = append(args, "--link")
+			}
+			before := filesIn(t, dir)
+			said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer said.Close()
+			stderr := os.Stderr
+			os.Stderr = said
+			status, out := gashoHub(t, args...)
+			os.Stderr = stderr
+			if status != 1 || out != "" {
+				t.Errorf("%d %q", status, out)
+			}
+			if why, err := os.ReadFile(said.Name()); err != nil || !strings.Contains(string(why), "Move it out of the plugins folder ("+dir+")") {
+				t.Errorf("the reason: %q %v", why, err)
+			}
+			if after := filesIn(t, dir); !maps.Equal(before, after) {
+				t.Errorf("changed: %v\nto: %v", before, after)
+			}
+		})
+	}
+}
+
+// A plugin added as a link is added again from the same folder, by its own path or by the link's: only the link is
+// replaced.
+func TestPluginAddLinksTheSameFolderAgain(t *testing.T) {
+	dir := onAPluginsFolder(t)
+	from := writeFiles(t, filepath.Join(t.TempDir(), "hello"), source...)
+	before := filesIn(t, from)
+	real, err := filepath.EvalSymlinks(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{from, from, filepath.Join(dir, "hello")} {
+		if status, out := gashoHub(t, "plugin", "add", "--link", folder); status != 0 {
+			t.Fatalf("%s: %d %q", folder, status, out)
+		}
+		if to, err := os.Readlink(filepath.Join(dir, "hello")); err != nil || to != real {
+			t.Errorf("%s: a link to %q %v", folder, to, err)
+		}
+	}
+	if after := filesIn(t, from); !maps.Equal(before, after) {
+		t.Errorf("changed: %v\nto: %v", before, after)
+	}
+}
+
+// A folder elsewhere replaces the plugin's folder, linked or copied, and stays as it was; so does one beside it whose
+// name begins with the plugin's id.
+func TestPluginAddReplacesFromAFolderElsewhere(t *testing.T) {
+	for _, link := range []bool{true, false} {
+		for _, beside := range []bool{true, false} {
+			t.Run(fmt.Sprintf("link %v, beside %v", link, beside), func(t *testing.T) {
+				dir := onAPluginsFolder(t)
+				target := writeFiles(t, filepath.Join(dir, "hello"), "gasho-plugin.json", "web.js", "old.js")
+				from := filepath.Join(t.TempDir(), "hello")
+				if beside {
+					from = filepath.Join(dir, "hello-src")
+				}
+				writeFiles(t, from, source...)
+				before := filesIn(t, from)
+				args := []string{"plugin", "add", from}
+				if link {
+					args = append(args, "--link")
+				}
+				if status, out := gashoHub(t, args...); status != 0 {
+					t.Fatalf("%d %q", status, out)
+				}
+				st, err := os.Lstat(target)
+				if err != nil || (st.Mode()&fs.ModeSymlink != 0) != link {
+					t.Errorf("%v %v", st, err)
+				}
+				if _, err := os.Stat(filepath.Join(target, "src", "main.ts")); err != nil {
+					t.Error(err)
+				}
+				if _, err := os.Stat(filepath.Join(target, "old.js")); err == nil {
+					t.Error("the old folder stays")
+				}
+				if after := filesIn(t, from); !maps.Equal(before, after) {
+					t.Errorf("changed: %v\nto: %v", before, after)
+				}
+			})
+		}
+	}
+}
+
+// The plugin's folder added as a copy of itself is what it was: the copy is made before the folder is removed.
+func TestPluginAddCopiesThePluginsOwnFolder(t *testing.T) {
+	dir := onAPluginsFolder(t)
+	from := writeFiles(t, filepath.Join(dir, "hello"), source...)
+	before := filesIn(t, dir)
+	if status, out := gashoHub(t, "plugin", "add", from); status != 0 {
+		t.Fatalf("%d %q", status, out)
+	}
+	if after := filesIn(t, dir); !maps.Equal(before, after) {
+		t.Errorf("changed: %v\nto: %v", before, after)
 	}
 }

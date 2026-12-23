@@ -362,7 +362,7 @@ test("a release builds gasho-plugin-host from Gasho.Epic's gitlink of Gasho.Daem
   assert.ok(!/TITLE:/.test(host));
   assert.ok(!/GASHO_CARGO_PROFILE/.test(host), "with the release's profile");
   assert.match(host, /repository: 4rtofl\/Gasho\.Daemon\n\s+ref: \$\{\{ steps\.daemon\.outputs\.ref \}\}\n\s+path: gasho-daemon/);
-  assert.match(host, /needs: plan\n\s+if: needs\.plan\.outputs\.todo == 'true'/);
+  assert.match(host, /needs: \[plan, macos\]\n\s+(#.*\n\s+)*if: .*needs\.plan\.outputs\.todo == 'true'/);
   assert.match(host, /name: plugin-host-\$\{\{ matrix\.platform \}\}\n\s+path: dist\/plugin-host\//);
   assert.ok(!/APPLE_|secrets\.(?!GITHUB_TOKEN)/.test(host), "none of Apple's secrets where Gasho.Daemon is built");
 

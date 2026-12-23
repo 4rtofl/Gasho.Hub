@@ -21,7 +21,7 @@ curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
   ```
 - 取り先は `GASHO_HUB_RELEASES` で変えられます（既定は `https://gasho.4rtofl.org/hub`）。tarball は `<取り先>/<版>/<ファイル>` です
-- Gasho サーバーには、リリースのチャネル（Beta・Stable）がありません。いつも `/hub/install.sh`（最新）で入れます。`/hub/stable/install.sh` は 4rtofl/Gasho.Epic#1017 まで残りますが、`stable.json` の古い版が入ります（[compatibility.md](compatibility.md#配信の-hubstable)）
+- Gasho サーバーには、リリースのチャネル（Beta・Stable）がありません。いつも `/hub/install.sh`（最新）で入れます。前にあった `/hub/stable/install.sh` でも、同じ最新の版が入ります（[compatibility.md](compatibility.md#配信の-hubstable)）
 - gasho-web の取り先は `GASHO_WEB_RELEASES` で変えられます（既定は `https://gasho.4rtofl.org/web`。gasho-web の install.sh と同じ）
 - 1.0.x・TS 版（npm の `@4rtofl/gasho-hub`、0.x）のマシンでは、先に 1.1.0 を入れます（[1.0.x・TS 版から](#10xts-版から)）
 
@@ -43,6 +43,8 @@ tarball には `gasho-hub` だけが入っています。ブラウザーが gash
 | 動かす版へのリンク | `~/.local/share/gasho/hub/current` → `versions/<版>` |
 | コマンド | `~/.local/bin/gasho-hub` → `…/current/gasho-hub`。`~/.local/bin` が PATH に無ければ、ログインシェルの設定ファイルに 1 行足す |
 | 常駐の設定 | Linux は systemd のユーザーのサービス（`~/.config/systemd/user/gasho-hub.service`）、Mac は launchd のエージェント（`~/Library/LaunchAgents/local.gasho.hub.plist`）。名前は TS 版と同じ。前のファイルは `.bak` に残す |
+
+初めて入れるときに常駐を始められなければ（Linux で `systemctl --user` が systemd につながらないときなど）、`current` と常駐の設定を流す前の形に戻し、理由を出して 1 で終わります。原因を直してもう一度流すと、常駐が始まります。それまで、`~/.local/bin/gasho-hub` のリンクの先はありません。
 
 常駐の設定は `/bin/sh` を起動し、`current/gasho-hub` があればそれを、無ければ TS 版の `launcher.mjs`（`~/.local/share/gasho/hub/launcher.mjs`）を Node.js で起動します。そのため、`current` を TS 版に戻しても同じファイルで起動します。
 
@@ -177,6 +179,7 @@ gasho-hub が自分で `<取り先>/` から新しい版を取って入れ替え
 6. 実行中のコマンドが終わるのを待つ（最長 2 分）。待つあいだ、新しいコマンドとプラグインの変更は断る。終わらなければ、更新をやめて受け付けを戻す
 7. `trial.json` を書いて `current` を切り替え、75 で終わる。常駐の設定が起動し直す
 8. 新しい版は、試しの期間（60 秒）のあいだ `/api/health` に答え、gasho-web が答えていれば確定する（1.2.0 より前の版は、画面があれば。`update.json` を書き、`trial.json` を消す）。使わなくなった版を片付ける（前の版は残す）。`hub.db.before-*` は、確定したときにだけ片付ける（確定した版と、最後に戻した版の写しは残す）
+   - `update.json` を書けないとき（ディスクがいっぱいなど）は、確定しない。その版のまま動き、`trial.json`・前の版・`hub.db.before-*` を残す。前の版に戻す理由にはせず、次に起動したときの試しの期間で確定する
 
 ### 画面を gasho-web に分ける版への更新
 

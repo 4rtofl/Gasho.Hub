@@ -6,11 +6,8 @@
 // 4rtofl/Gasho.Hub (tag hub-v<version>; release.yml, Gasho.Hub#4). install.sh and gasho-hub (its update and its check
 // for the latest version) are only told the URLs here, so the files can move by changing this Worker alone:
 //
-//   /hub/install.sh                                 install.sh of the latest release (the Beta channel)
-//   /hub/latest.json                                manifest.json of the latest release (the Beta channel)
-//   /hub/stable/install.sh                          install.sh of the release stable.json names (the Stable channel),
-//                                                   with GASHO_HUB_CHANNEL=stable put in after its first line
-//   /hub/stable/latest.json                         manifest.json of the release stable.json names
+//   /hub/install.sh, /hub/stable/install.sh         install.sh of the latest release
+//   /hub/latest.json, /hub/stable/latest.json       manifest.json of the latest release
 //   /hub/<version>/install.sh, …/manifest.json      the files of the release hub-v<version> (pre-releases too)
 //   /hub/<version>/gasho-hub-<platform>.tar.gz   302 to the file on GitHub (the tarballs do not pass through here)
 //
@@ -21,11 +18,8 @@
 // When GitHub fails, cannot be reached, or has not sent the file within 5 seconds, they are a 302 to the same file on
 // GitHub (not cached): the one asking may well reach GitHub when this Worker does not (Gasho.Epic#1526).
 //
-// stable.json is the main branch's of 4rtofl/Gasho.Epic (Gasho.Epic#261, #265), read without a token (the repository is
-// public): {"epic": "<commit>", "daemon": "x.y.z", "hub": "x.y.z", "web": "x.y.z"}. People raise a set of versions to
-// Stable by changing it; nothing is built again. While it is not there (404) /hub/stable/* are 404, and when it cannot
-// be read, or says no version of gasho-hub, they are 502 (not cached). So is /hub/stable/install.sh when GitHub does not
-// give the release's: the one there has no GASHO_HUB_CHANNEL=stable, and would install the Beta channel.
+// /hub/stable/ was the Stable channel, which gasho-hub has no more (Gasho.Hub#333). What was installed on it still reads
+// these paths, so they stay, with the same answers as the ones without stable/ (Gasho.Hub#362).
 
 /** The versions: x.y.z, the way scripts/release.ts makes them (Gasho.Hub#4). */
 export const VERSION_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
@@ -41,29 +35,21 @@ const TIMEOUT_MS = 5_000;
 export const TEXT = "text/plain; charset=utf-8";
 export const JSON_TYPE = "application/json";
 
-/** What /hub/stable/install.sh puts in after the first line (#!/bin/sh) of the release's install.sh. */
-export const STABLE_LINE = "GASHO_HUB_CHANNEL=stable; export GASHO_HUB_CHANNEL";
-
 export interface Env {
 	/** The Releases of the repository, e.g. https://github.com/4rtofl/Gasho.Hub/releases (vars in wrangler.jsonc). */
 	RELEASES: string;
-	/** Gasho.Epic's stable.json, e.g. https://raw.githubusercontent.com/4rtofl/Gasho.Epic/main/stable.json. */
-	STABLE: string;
 }
 
-/** What a path is answered with: a file fetched from GitHub, a redirect to one, or a file of the Stable release. */
+/** What a path is answered with: a file fetched from GitHub, or a redirect to one. */
 export type Route =
 	| { kind: "fetch"; url: string; type: string }
-	| { kind: "redirect"; url: string }
-	| { kind: "stable"; file: "install.sh" | "manifest.json"; type: string };
+	| { kind: "redirect"; url: string };
 
 /** The route of the path, or null for one this Worker does not answer (404). */
 export function route(pathname: string, releases: string): Route | null {
 	const latest = `${releases}/latest/download`;
-	if (pathname === "/hub/install.sh") return { kind: "fetch", url: `${latest}/install.sh`, type: TEXT };
-	if (pathname === "/hub/latest.json") return { kind: "fetch", url: `${latest}/manifest.json`, type: JSON_TYPE };
-	if (pathname === "/hub/stable/install.sh") return { kind: "stable", file: "install.sh", type: TEXT };
-	if (pathname === "/hub/stable/latest.json") return { kind: "stable", file: "manifest.json", type: JSON_TYPE };
+	if (pathname === "/hub/install.sh" || pathname === "/hub/stable/install.sh") return { kind: "fetch", url: `${latest}/install.sh`, type: TEXT };
+	if (pathname === "/hub/latest.json" || pathname === "/hub/stable/latest.json") return { kind: "fetch", url: `${latest}/manifest.json`, type: JSON_TYPE };
 	const m = /^\/hub\/([^/]+)\/([^/]+)$/.exec(pathname);
 	if (!m || !VERSION_RE.test(m[1]!)) return null;
 	const [, version, file] = m as unknown as [string, string, string];
@@ -93,57 +79,6 @@ function cacheControl(seconds: number): string {
 
 function notFound(seconds = MISSING_TTL): Response {
 	return new Response("Not Found\n", { status: 404, headers: { "Content-Type": TEXT, "Cache-Control": cacheControl(seconds) } });
-}
-
-function badGateway(): Response {
-	return new Response("Bad Gateway\n", { status: 502, headers: { "Content-Type": TEXT, "Cache-Control": "no-store" } });
-}
-
-/** The version of gasho-hub a stable.json says, or null when it says none. */
-export function stableVersion(text: string): string | null {
-	let v: unknown;
-	try {
-		v = JSON.parse(text);
-	} catch {
-		return null;
-	}
-	const hub = v !== null && typeof v === "object" ? (v as Record<string, unknown>).hub : undefined;
-	return typeof hub === "string" && VERSION_RE.test(hub) ? hub : null;
-}
-
-/** install.sh with STABLE_LINE after its first line, so that what it installs starts on the Stable channel. */
-export function stableInstallSh(script: string): string {
-	const nl = script.indexOf("\n");
-	if (nl < 0) return `${script}\n${STABLE_LINE}\n`;
-	return `${script.slice(0, nl + 1)}${STABLE_LINE}\n${script.slice(nl + 1)}`;
-}
-
-/** Answers /hub/stable/*: reads stable.json, then the file of the release it names. */
-async function fromStable(r: Extract<Route, { kind: "stable" }>, env: Env, releases: string, fetcher: typeof fetch, log: (s: string) => void): Promise<Response> {
-	let text: string;
-	try {
-		const res = await fetcher(env.STABLE, { headers: { "User-Agent": "gasho-hub-install" }, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
-		if (res.status !== 200) {
-			await res.body?.cancel();
-			if (res.status === 404) return notFound();
-			log(`GET ${env.STABLE}: HTTP ${res.status}`);
-			return badGateway();
-		}
-		text = await res.text();
-	} catch (e) {
-		log(`GET ${env.STABLE} failed: ${e instanceof Error ? e.message : String(e)}`);
-		return badGateway();
-	}
-	const version = stableVersion(text);
-	if (version === null) {
-		log(`${env.STABLE} says no version of gasho-hub`);
-		return badGateway();
-	}
-	const file = await fromGitHub({ kind: "fetch", url: `${releases}/download/hub-v${version}/${r.file}`, type: r.type }, fetcher, log);
-	if (r.file !== "install.sh" || file.status === 404) return file;
-	// No redirect here: GitHub's install.sh has no STABLE_LINE, and would install the Beta channel.
-	if (file.status !== 200) return badGateway();
-	return new Response(stableInstallSh(await file.text()), { status: 200, headers: file.headers });
 }
 
 /** Fetches the file from GitHub (which redirects to its storage): 200 with it, 404 when GitHub has none, a 302 to it otherwise. */
@@ -187,7 +122,7 @@ export async function handle(request: Request, env: Env, deps: Deps = {}, log: (
 		if (hit) {
 			res = hit;
 		} else {
-			res = r.kind === "stable" ? await fromStable(r, env, releases, fetcher, log) : await fromGitHub(r, fetcher, log);
+			res = await fromGitHub(r, fetcher, log);
 			if (cache && (res.status === 200 || res.status === 404)) waitUntil(cache.put(key, res.clone()));
 		}
 	}
