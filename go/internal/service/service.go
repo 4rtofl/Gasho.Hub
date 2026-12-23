@@ -271,7 +271,8 @@ type Step struct {
 
 // LaunchdReplaceCommands are launchd's commands that replace a loaded agent with the one in file: bootout (it may
 // fail: the agent was not loaded yet), then wait until launchd has let the agent go, then bootstrap, tried again a
-// second later when it fails anyway, quietly but for the last try (#87 of 4rtofl/Gasho.Legacy).
+// second later when it fails anyway, quietly but for the last try (#87 of 4rtofl/Gasho.Legacy). Before that it is
+// enabled, as systemd's is: launchd refuses to bootstrap an agent disabled.
 func LaunchdReplaceCommands(label, file string, uid int) []Step {
 	domain := fmt.Sprintf("gui/%d", uid)
 	target := domain + "/" + label
@@ -280,6 +281,7 @@ func LaunchdReplaceCommands(label, file string, uid int) []Step {
 	return []Step{
 		{Argv: []string{"launchctl", "bootout", target}, MayFail: true},
 		{Argv: []string{"/bin/sh", "-c", wait, "sh", target}, MayFail: true},
+		{Argv: []string{"launchctl", "enable", target}, MayFail: true},
 		{Argv: []string{"/bin/sh", "-c", bootstrap, "sh", domain, file}},
 	}
 }
@@ -322,10 +324,10 @@ func RestartCommand(uid int) []string {
 	return []string{"systemctl", "--user", "restart", unitName()}
 }
 
-// Active says whether the service runs now (systemd only; false on macOS).
+// Active says whether the service runs now. On macOS, whether launchd has the agent: KeepAlive has it run then.
 func Active() bool {
-	if goos != "linux" {
-		return false
+	if goos == "darwin" {
+		return exec.Command("launchctl", "print", fmt.Sprintf("gui/%d/%s", UID(), LaunchdLabel)).Run() == nil
 	}
 	return exec.Command("systemctl", "--user", "is-active", "--quiet", unitName()).Run() == nil
 }
