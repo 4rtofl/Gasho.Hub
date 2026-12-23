@@ -32,7 +32,8 @@
 #
 # Only a commit that passed the check of macOS (.github/workflows/macos.yml) is published: pull requests do not run it
 # (4rtofl/Gasho.Epic#1549). The plan job reads its result (scripts/macos-result.ts): one that failed stops the release,
-# one still waiting or running on main leaves it to the next run, and without one the macos job runs the check here.
+# one still waiting or running on main leaves it to the next run, and without one the macos job runs the check here,
+# before anything is built.
 name: Release
 
 on:
@@ -87,7 +88,8 @@ jobs:
           REF: ${{ steps.plan.outputs.ref }}
 
   # The check of macOS that main runs, for a commit without its result (cancelled for the next push, or no runner came).
-  # Beside the builds, so that they do not wait for it; the release job does. No secret is given to it.
+  # Before the builds: beside them, those of macOS took runners for nothing whenever none came for the check
+  # (4rtofl/Gasho.Hub#380). No secret is given to it.
   macos:
     needs: plan
     if: needs.plan.outputs.todo == 'true' && needs.plan.outputs.macos == 'missing'
@@ -98,8 +100,8 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.sha }}
 
-  # Leaves that result on the commit, as a status: the next release of it (when this one fails after the check, or the
-  # check failed) does not take a macOS runner for it again. Run again the failed jobs of this run to check it once more.
+  # Leaves that result on the commit, as a status: the next release of it (when a build after the check fails or gets
+  # no runner, or the check failed) does not take a macOS runner for it again. Run again the failed jobs of this run to check it once more.
   # Apart from the check, which runs the code of dependencies and cannot write a status.
   macos-result:
     needs: [plan, macos]
@@ -125,8 +127,10 @@ jobs:
   # tests' hub part, which darwin-arm64's runs once signed. In a job of its own, with none of Apple's secrets: building
   # Gasho.Daemon runs the code of its crates (build scripts, macros). The native job signs it beside gasho-hub.
   plugin-host:
-    needs: plan
-    if: needs.plan.outputs.todo == 'true'
+    needs: [plan, macos]
+    # Once macOS passed, on main or in this run. cancelled(), here and in native: without a function of the kind, a job
+    # is skipped when any job before it was, as macos is for a commit that passed on main.
+    if: ${{ !cancelled() && needs.plan.outputs.todo == 'true' && (needs.plan.outputs.macos == 'passed' || needs.macos.result == 'success') }}
     strategy:
       matrix:
         include:
@@ -168,7 +172,7 @@ jobs:
 
   native:
     needs: [plan, plugin-host]
-    if: needs.plan.outputs.todo == 'true'
+    if: ${{ !cancelled() && needs.plan.outputs.todo == 'true' && needs['plugin-host'].result == 'success' }}
     strategy:
       matrix:
         include:
