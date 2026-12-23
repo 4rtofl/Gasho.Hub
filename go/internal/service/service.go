@@ -322,6 +322,14 @@ func RestartCommand(uid int) []string {
 	return []string{"systemctl", "--user", "restart", unitName()}
 }
 
+// Active says whether the service runs now (systemd only; false on macOS).
+func Active() bool {
+	if goos != "linux" {
+		return false
+	}
+	return exec.Command("systemctl", "--user", "is-active", "--quiet", unitName()).Run() == nil
+}
+
 // UID is this user's id.
 func UID() int { return os.Getuid() }
 

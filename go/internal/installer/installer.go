@@ -24,7 +24,6 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -570,13 +569,6 @@ func Install(args []string, l install.Layout) (int, error) {
 	return code, nil
 }
 
-func systemdActive() bool {
-	if runtime.GOOS != "linux" {
-		return false
-	}
-	return exec.Command("systemctl", "--user", "is-active", "--quiet", "gasho-hub").Run() == nil
-}
-
 // ServiceInstall is `service install`: it writes the service's file again for the version installed (`current`, as
 // `gasho-hub install` set it up) or, built from a clone, for this program, and has the service manager enable it and
 // (re)start the Gasho server with it, unless another Gasho server holds the port. It installs nothing: install.sh
@@ -604,7 +596,7 @@ func ServiceInstall(i install.Install, l install.Layout) error {
 		return err
 	}
 	uid := service.UID()
-	start := systemdActive() || !service.PortInUse(cfg.Host, cfg.Port)
+	start := service.Active() || !service.PortInUse(cfg.Host, cfg.Port)
 	if err := service.RunSteps(service.ActivateCommands(file, uid, start)); err != nil {
 		return err
 	}
