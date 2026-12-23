@@ -12,7 +12,7 @@
 //     (from that version, to this one), switches `current`, has the service manager start this version, and waits
 //     until its trial ends: confirmed (0), gone back to the version before by itself (1), or still not settled (2)
 //   - this version: sets the service's file and the links right
-//   - nothing: switches `current` to it and starts the service
+//   - nothing: switches `current` to it and starts the service; both are as they were when it cannot be started
 //
 // Also here: `service install`, `service use` and `service print`.
 package installer
@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -408,8 +409,19 @@ func keepDB(ctx context.Context, dbFile, v string, copyDB selfupdate.CopyDB) err
 	return nil
 }
 
+// putBack makes the service's file what it was, as read before it was written: gone when it was not there.
+func putBack(file string, old []byte, oldErr error) {
+	switch {
+	case oldErr == nil:
+		_ = os.WriteFile(file, old, 0o644)
+	case errors.Is(oldErr, fs.ErrNotExist):
+		_ = os.Remove(file)
+	}
+}
+
 // Install is `install` (see the package's doc): run from what install.sh unpacked. It returns how it ends; an error
-// when the release cannot be put in place or checked, or the service cannot be set up (nothing is switched then).
+// when the release cannot be put in place or checked, or the service cannot be set up (`current` and the service's file
+// are as they were then, so that the next install starts the service).
 func Install(args []string, l install.Layout) (int, error) {
 	if len(args) > 0 {
 		return 0, fmt.Errorf("unknown argument: %s\nusage: gasho-hub install", args[0])
@@ -453,6 +465,7 @@ func Install(args []string, l install.Layout) (int, error) {
 	code := 0
 	switch {
 	case found.This:
+		old, oldErr := os.ReadFile(file)
 		changed, err := service.WriteFile(file, text)
 		if err != nil {
 			return 0, err
@@ -460,7 +473,12 @@ func Install(args []string, l install.Layout) (int, error) {
 		switch {
 		case changed:
 			if err := service.RunSteps(service.ActivateCommands(file, uid, true)); err != nil {
-				return 0, err
+				putBack(file, old, oldErr)
+				if oldErr == nil {
+					// It may have been stopped to be started again.
+					_ = service.RunSteps(service.ActivateCommands(file, uid, true))
+				}
+				return 0, fmt.Errorf("could not restart the service, so its file is as it was; run the install again once it can start: %v", err)
 			}
 			fmt.Printf("gasho-hub %s was installed already; restarted it with the service's file written again\n", v)
 		default:
@@ -520,15 +538,23 @@ func Install(args []string, l install.Layout) (int, error) {
 		if err := keepDB(ctx, cfg.DBFile, v, copyDB); err != nil {
 			return 0, err
 		}
+		old, oldErr := os.ReadFile(file)
+		target, targetErr := os.Readlink(l.Current)
 		if _, err := service.WriteFile(file, text); err != nil {
 			return 0, err
 		}
 		if err := selfupdate.SwitchTo(l, v); err != nil {
+			putBack(file, old, oldErr)
 			return 0, fmt.Errorf("%s: %v", l.Current, errText(err))
 		}
 		start := !service.PortInUse(cfg.Host, cfg.Port)
 		if err := service.RunSteps(service.ActivateCommands(file, uid, start)); err != nil {
-			return 0, err
+			putBack(file, old, oldErr)
+			_ = os.Remove(l.Current)
+			if targetErr == nil {
+				_ = os.Symlink(target, l.Current)
+			}
+			return 0, fmt.Errorf("could not start the service, so gasho-hub %s is not installed; run the install again once it can start: %v", v, err)
 		}
 		if start {
 			fmt.Printf("gasho-hub %s runs as a service\n", v)
