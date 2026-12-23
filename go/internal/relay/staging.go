@@ -19,8 +19,8 @@ import (
 // the connection (ping, presence), saying what it takes (features, transcript.watch, push.subscribe), reading what it
 // shows (machine.get, transcript.get, dir.get, file.get, git.graph.get, usage.get, token.days.get, plugin.catalog.get,
 // latest.check and the listings session.history, session.skills, automation.runs, repo.cloneable, github.refs), marking the
-// notifications it showed as read (notification.read), sizing a terminal (terminal.resize) and a plugin's own calls
-// (plugin.request, plugin.shared). Nor is anything a gasho-daemon tells. A message counts whether or not it is then
+// notifications it showed as read (notification.read), sizing a terminal (terminal.resize), what follows from showing a browser (browser.show, browser.resize,
+// browser.frame.ack and what it asks of the page) and a plugin's own calls (plugin.request, plugin.shared). Nor is anything a gasho-daemon tells. A message counts whether or not it is then
 // refused (invalid, or its working server offline): a person sent it all the same.
 var humanInputs = map[string]bool{
 	// Commands relayed to a working server, but the listings.
@@ -38,6 +38,10 @@ var humanInputs = map[string]bool{
 	"homeNotificationKinds.set": true, "defaultEffort.set": true, "defaultModel.set": true, "agentDefault.set": true,
 	"worktree.name": true, "heading.add": true, "heading.rename": true, "heading.move": true, "heading.remove": true,
 	"worktree.place": true, "sidebarItems.set": true,
+	// The browser of a session.
+	"browser.open": true, "browser.close": true, "browser.tab.add": true, "browser.tab.close": true,
+	"browser.tab.select": true, "browser.navigate": true, "browser.history": true, "browser.input": true,
+	"browser.control": true, "browser.install": true, "browser.data.clear": true,
 	// Terminals and plugins.
 	"terminal.open": true, "terminal.input": true, "terminal.close": true, "terminal.end": true,
 	"plugin.enable": true, "plugin.setting": true, "plugin.install": true, "plugin.update": true, "plugin.remove": true,

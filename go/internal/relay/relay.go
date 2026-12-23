@@ -263,6 +263,8 @@ type Hub struct {
 	mediaParts map[string]*pendingMedia
 	// terminals are the terminals browsers opened, by their id (terminal.go).
 	terminals map[string]*terminal
+	// views are the views of sessions' browsers apps opened, by their id (browser.go).
+	views map[string]*browserView
 	// toolHooks are the latest hooks of tools, in the order they came: kept here, not in hub.db (daemon.go).
 	toolHooks []any
 
@@ -299,6 +301,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		plugins:    newPluginHub(src.PluginHost),
 		mediaParts: map[string]*pendingMedia{},
 		terminals:  map[string]*terminal{},
+		views:      map[string]*browserView{},
 		senjus:     map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
 		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
 	}
@@ -557,6 +560,12 @@ func (h *Hub) flush() {
 	}
 	waits := make([]wait, 0, len(all))
 	for _, x := range all {
+		if x.o.frame != "" {
+			// A frame of a browser is not waited for, nor counted in what the connection has to write: it holds the
+			// last one of each view (browser.go).
+			x.c.pushFrame(x.o.frame, x.o.text)
+			continue
+		}
 		written := make(chan struct{})
 		x.o.written = written
 		if !x.c.push(x.o) {
@@ -564,8 +573,9 @@ func (h *Hub) flush() {
 		}
 		h.cutIfTooFarBehind(x.c)
 		// Terminal output, and what goes to a connection with terminal output still to write, is not waited for
-		// either: a slow browser's terminal would hold up every other relay (terminal.go).
-		if !x.o.terminal && x.c.terminalQueued.Load() == 0 && !x.c.behind.Load() && !x.c.cut.Load() {
+		// either: a slow browser's terminal would hold up every other relay (terminal.go). Nor is what goes to
+		// one that shows a browser: a frame may be before it (browser.go).
+		if !x.o.terminal && x.c.terminalQueued.Load() == 0 && x.c.views == 0 && !x.c.behind.Load() && !x.c.cut.Load() {
 			waits = append(waits, wait{x.c, written})
 		}
 	}

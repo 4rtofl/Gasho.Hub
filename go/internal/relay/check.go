@@ -1022,6 +1022,10 @@ func validateCommand(cmd any) string {
 		if has("tables") && !isBool(v("tables")) {
 			return "返答の表の指定が正しくありません。"
 		}
+		// Whether the agent is given the tools of the browser (docs/browser.md).
+		if has("browser") && !isBool(v("browser")) {
+			return "ブラウザーの道具の指定が正しくありません。"
+		}
 		if has("agent") && !oneOf(v("agent"), agentKinds) {
 			return "エージェントの指定が正しくありません。"
 		}

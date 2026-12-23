@@ -285,8 +285,8 @@ func TestASlowAppGetsTheLastFrameAndItHoldsUpNothingElse(t *testing.T) {
 	second.send(map[string]any{"type": "hello", "machineId": other["deviceId"], "token": other["token"], "daemonVersion": "1.0.0"})
 	second.next("welcome")
 
-	// The slow app reads nothing while gasho-daemon sends 60 frames of 1 MB.
-	const frames = 60
+	// The slow app reads nothing while gasho-daemon sends 30 frames of 1 MB.
+	const frames = 30
 	flooded := make(chan error, 1)
 	go func() {
 		for i := range frames {
@@ -322,8 +322,8 @@ func TestASlowAppGetsTheLastFrameAndItHoldsUpNothingElse(t *testing.T) {
 		t.Fatalf("the relay was held up %v", slowest)
 	}
 	// The last frame is taken by the relay before the conversation goes on.
-	daemon.send(map[string]any{"type": "transcript.append", "sessionId": "s1", "entries": []any{}, "last": true})
-	for fast.next("transcript.append")["last"] != true {
+	daemon.send(map[string]any{"type": "transcript.append", "sessionId": "s1", "entries": []any{}})
+	for fast.next("transcript.append")["sessionId"] != "s1" {
 	}
 
 	// Once it reads: the conversation before the frame that waited, some frames never, the last one whole.
@@ -331,7 +331,7 @@ func TestASlowAppGetsTheLastFrameAndItHoldsUpNothingElse(t *testing.T) {
 	for last != frames {
 		m := slow.nextWithin(20*time.Second, "browser.frame", "transcript.append")
 		if m["type"] == "transcript.append" {
-			talked = talked || m["last"] == true
+			talked = talked || m["sessionId"] == "s1"
 			continue
 		}
 		seq := m["seq"].(float64)
@@ -352,18 +352,21 @@ func TestASlowAppGetsTheLastFrameAndItHoldsUpNothingElse(t *testing.T) {
 
 // The frames waiting are kept for each view apart, and one of a view closed is not sent.
 func TestTheLastFrameOfEachViewIsKept(t *testing.T) {
-	_, machine, daemon, app, _ := browserHub(t)
+	h, machine, daemon, app, cookie := browserHub(t)
+	other := h.browserOf(cookie)
 	a, b, c := openBrowser(t, machine, app, daemon, "a"), openBrowser(t, machine, app, daemon, "b"), openBrowser(t, machine, app, daemon, "c")
 	// Nothing is read: the first frames fill what the connection takes, and the rest wait.
-	for i := range 20 {
+	for i := range 10 {
 		for _, v := range []string{a, b, c} {
 			daemon.send(frameOf(v, i+1, "z", 1<<20))
 		}
 	}
 	daemon.send(map[string]any{"type": "browser.closed", "view": c, "error": "終わりました。"})
+	// All of it is taken by the relay before the app reads.
 	daemon.send(map[string]any{"type": "transcript.append", "sessionId": "s1", "entries": []any{}})
+	other.next("transcript.append")
 	last, closed := map[any]float64{}, false
-	for last[a] != 20 || last[b] != 20 {
+	for last[a] != 10 || last[b] != 10 {
 		m := app.nextWithin(20*time.Second, "browser.frame", "browser.closed")
 		if m["type"] == "browser.closed" {
 			closed = true
@@ -371,7 +374,7 @@ func TestTheLastFrameOfEachViewIsKept(t *testing.T) {
 		}
 		last[m["view"]] = m["seq"].(float64)
 	}
-	if !closed || last[c] == 20 {
+	if !closed || last[c] == 10 {
 		t.Fatalf("closed: %v, frames: %v", closed, last)
 	}
 }
@@ -411,6 +414,45 @@ func TestABrowserEndsWithEitherConnection(t *testing.T) {
 	}
 	a.send(textInput(va, "late"))
 	wantRefused(t, a, "browser.input", notYours)
+}
+
+// The views end as their gasho-daemon connects again in place of the connection they were opened on (which it starts
+// without any), and as its working server is revoked.
+func TestABrowserEndsAsItsGashoDaemonConnectsAgainOrIsRevoked(t *testing.T) {
+	h := start(t)
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
+	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
+	app, machine := h.browserOf(strings.Split(headers.Get("Set-Cookie"), ";")[0]), m["deviceId"].(string)
+	connect := func() *peer {
+		t.Helper()
+		d, err := h.dial("/ws/daemon", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": "1.120.0"})
+		d.next("welcome")
+		d.send(map[string]any{"type": "capabilities", "canBrowser": true})
+		for app.next("machine")["machine"].(map[string]any)["canBrowser"] != true {
+		}
+		return d
+	}
+	ended := func(view, e string) {
+		t.Helper()
+		if x := app.next("browser.closed"); x["view"] != view || x["error"] != e {
+			t.Fatalf("closed: %v", x)
+		}
+	}
+	first := connect()
+	view := openBrowser(t, machine, app, first, "a1")
+	d, err := h.dial("/ws/daemon", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": "1.120.0"})
+	ended(view, "working server との接続が切れました。")
+	view = openBrowser(t, machine, app, d, "a2")
+	h.hub.DeviceRevoked(machine)
+	ended(view, "working server の登録が外されました。")
 }
 
 // #378 の 7：browser の無い session.launch は今と同じ形で届く。あるときは、受けられる gasho-daemon にだけそのまま届く。
