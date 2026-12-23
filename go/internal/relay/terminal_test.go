@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -335,9 +336,18 @@ func (l *slowLine) Read(p []byte) (int, error) {
 }
 
 // slowBrowserOf is browserOf over a line of rate bytes a second, with little more than what it read taken by the
-// system.
+// system: on Linux, it would take some MB of what the relay writes, and leave the relay little still to write.
 func (h *hubT) slowBrowserOf(cookie string, rate int) *peer {
 	h.t.Helper()
+	s := httptest.NewUnstartedServer(h.handler)
+	s.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		if err := c.(*net.TCPConn).SetWriteBuffer(64 << 10); err != nil {
+			h.t.Error(err)
+		}
+		return ctx
+	}
+	s.Start()
+	h.t.Cleanup(s.Close)
 	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
 		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 		if err != nil {
@@ -350,7 +360,7 @@ func (h *hubT) slowBrowserOf(cookie string, rate int) *peer {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(h.url, "http")+"/ws/client", &websocket.DialOptions{
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(s.URL, "http")+"/ws/client", &websocket.DialOptions{
 		HTTPHeader: http.Header{"Cookie": {cookie}},
 		HTTPClient: &http.Client{Transport: &http.Transport{DialContext: dial}},
 	})
