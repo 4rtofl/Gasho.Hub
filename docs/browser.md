@@ -26,7 +26,7 @@ SPDX-License-Identifier: MPL-2.0
 
 | 種類 | 単位と原点 | 使う欄 |
 |---|---|---|
-| **ページの座標** | CSS の px。ページの**見えている範囲**（viewport）の左上が `0, 0`。スクロールした量は入らない。小数でよい | `browser.open`・`browser.resize` の `width`・`height`、`browser.frame` の `cssWidth`・`cssHeight`、入力の `x`・`y`・`dx`・`dy`、要素・印・入力欄の枠（`BrowserRect`）、エージェントのカーソルの `x`・`y` |
+| **ページの座標** | CSS の px。ページの**見えている範囲**（viewport）の左上が `0, 0`。スクロールした量は入らない。小数でよい | `browser.open`・`browser.resize` の `width`・`height`、`browser.frame` の `cssWidth`・`cssHeight`、入力の `x`・`y`・`dx`・`dy`、要素・印・入力欄・`<select>` の枠（`BrowserRect`）、エージェントのカーソルの `x`・`y` |
 | **画像の大きさ** | 画像の画素 | `browser.frame` の `width`・`height` **だけ** |
 
 - 送る座標は、すべてページの座標です。画像の画素で座標を送るメッセージはありません
@@ -66,6 +66,7 @@ SPDX-License-Identifier: MPL-2.0
 | `browser.marks.set` | `view`・`tab`・`marks`（`BrowserMark` の配列、100 まで） | 画面と一緒に枠を送ってほしい要素。前の一覧を置き換える。下の「要素と印」 |
 | `browser.console.get` | `view`・`requestId`・`tab` | Console の中身を尋ねる。答えは `browser.console` |
 | `browser.selection.get` | `view`・`requestId`・`tab` | ページで選ばれている文字を尋ねる（コピーのため）。答えは `browser.selection` |
+| `browser.select.choose` | `view`・`tab`・`id`・`selected?` | `<select>` の一覧（`id`）で選んだものの番号の配列。`selected` が無ければ、選ばずにやめた。答えは無い。下の「`<select>` の一覧」 |
 | `browser.ports.get` | `view`・`requestId` | working server で待ち受けているポートを尋ねる。答えは `browser.ports` |
 | `browser.data.clear` | `view`・`requestId` | このセッションのブラウザーの cookie と保存したデータを消す。答えは `browser.data.cleared` |
 | `browser.control` | `view`・`to`（`user`・`agent`） | エージェントの操作を代わる・返す。下の「エージェントの操作」 |
@@ -87,6 +88,7 @@ SPDX-License-Identifier: MPL-2.0
 | `browser.data.cleared` | `view`・`requestId`・`error?` | 消し終わった。`error` があれば、消せなかったわけ |
 | `browser.cursor` | `view`・`tab`・`action`・`inMs`・`x?`・`y?`・`name?` | エージェントがこれからする動作。下の「エージェントの操作」 |
 | `browser.focus` | `view`・`tab`・`editable`・`rect?` | ページの文字の欄に入った・出た・カーソルが動いた。`rect` は文字のカーソルの枠（分からなければ欄の枠）で、変換の候補の窓を出す位置に使う |
+| `browser.select` | `view`・`tab`・`id`・`list?` | `<select>` の一覧（`id`）が開いた。`list` が無ければ、その一覧が閉じた。下の「`<select>` の一覧」 |
 | `browser.closed` | `view`・`error` | 見る口が終わった（セッションが消えた、gasho-daemon が切れたなど）。開き直すには `browser.open` から |
 | `browser.refused` | `view?`・`message`・`requestId?`・`seq?`・`error` | メッセージを断った。`message` は断ったメッセージの `type`。見る口は、そのまま使える |
 
@@ -132,6 +134,32 @@ gasho-hub は、すべての中継を 1 つのイベントループで順に処�
 - 入力は、送った順にページに届きます。`mouse` の `move` と `wheel` は、アプリが 1 コマに 1 つまでにまとめます。`dx`・`dy` は足し、`x`・`y` は最後のものを使います
 - 入力は、`tab` のタブに届きます。見ているタブと違っても、別のタブには届きません。そのタブが無ければ捨てます
 - 入力に答えはありません。結果は画面で分かります
+
+## `<select>` の一覧
+
+`<select>` を押すと開く一覧は、Chromium がページの外の窓に描くので、画面に写りません。gasho-daemon が中身を `browser.select` で送り、アプリがメニューとして描きます。
+
+`list`（`BrowserSelectList`）：
+
+- `rect` は、`<select>` の枠（ページの座標）です。アプリは、この枠に付けてメニューを出します
+- `options` は、選べるものをページの順に並べたものです。隠してあるものは入れません。`label` は表示の文（空のこともある）、`group` はまとまり（`<optgroup>`）の名前、`disabled` は選べない印（まとまりごと選べないときも付ける）です。`value` は送りません
+- **番号は、`options` の中の位置（0 から）です**。ページの `option` の番号とは、違うことがあります。gasho-daemon が、一覧の `id` ごとに対応を覚えます
+- `selected` は、今選ばれているものの番号の配列です。無ければ空です
+- `multiple` があれば、いくつでも選べます。無ければ 1 つだけです
+- 5,000 件までで、メッセージの全体が 1MB を超えないところで切ります。切ったら `truncated: true` を付けます。アプリは、続きがあることを利用者に見せます
+
+流れ：
+
+1. 利用者の `browser.input` で一覧が開くと、gasho-daemon は、**その入力を送った見る口にだけ** `browser.select` を送ります。同じタブを見ているほかの見る口には送りません。エージェントの操作で開いた一覧は、どの見る口にも送りません
+2. アプリは、メニューを出しているあいだ、メニューのためのキーとマウスを `browser.input` で送りません
+3. 選んだら `browser.select.choose` に `selected` を付けて送ります。`multiple` のときは、選んだ状態の**全部**を送ります（空なら、全部外す）。`multiple` でないときは、ちょうど 1 つです。やめたら `selected` を付けずに送ります。どちらでも、アプリはすぐにメニューを閉じ、gasho-daemon は閉じた知らせを返しません
+4. gasho-daemon は、選ばれたものをページに入れます。ページには、利用者が選んだときと同じに `input` と `change` が届きます。やめたとき、今と同じものを選んだときは、何も届きません
+
+- 1 つの見る口で開いている一覧は 1 つまでです。別の `id` の `browser.select` が届いたら、アプリは前のメニューを閉じます
+- ページの側で一覧が終わったら、gasho-daemon は `list` の無い `browser.select` を送ります：`<select>` が消えた・使えなくなった、選べるものが変わった、ページが移った・スクロールした、見る口が別のタブに移った、大きさが変わった、`shown` が `false` になった、その見る口から `<select>` の外を押す入力が届いた、エージェントがそのタブの操作を始めた。選べるものが変わったときは、続けて新しい `id` で送り直してかまいません
+- 終わった `id` への `browser.select.choose` は、gasho-daemon が黙って捨てます（行き違うため）。アプリも、出していない `id` の閉じた知らせを読み飛ばします
+- 無い番号、`disabled` の番号、数の合わない `selected` は、gasho-daemon が何も選ばずに `browser.refused` で断り、一覧を閉じます
+- 選べるものと選んだものは、gasho-hub にも gasho-daemon にも残しません。操作のログにも、選んだことを残しません
 
 ## タブと状態
 
@@ -276,6 +304,7 @@ gasho-hub は、断るときも接続を切りません。
 - `browser.close` と `browser.frame.ack` は、見る口が無くても断らず、読み飛ばします（閉じるのと行き違うため）
 - gasho-daemon は、画面を断られたら、その `seq` に `ack` があったものとして扱い、質か細かさを下げて送り直します
 - gasho-hub が知らない見る口に gasho-daemon が送ったメッセージは、読み飛ばします
+- gasho-daemon は、`browser.select` を断られたら、その一覧をやめたものとして扱います
 - 1 つのメッセージが 16MB を超えると、これまでどおり接続が切れます（1009）
 
 ### 上限
@@ -289,12 +318,15 @@ gasho-hub は、断るときも接続を切りません。
 | `key`・`code` | 1〜50 文字。`key` の `text` は 20 文字 |
 | `selector` | 1〜8 個、1 つ 1〜1,000 文字 |
 | 印 | 100 |
+| `browser.select.choose` の `selected` | 5,000 個、番号は 0〜4,999 |
 | 画面の `data` | 4MB（4,194,304。base64 の文字の数） |
 | 画面の `width`・`height` | 1〜16,384 |
 | 画面の `cssWidth`・`cssHeight` | 1〜100,000 |
 | 画面の `marks` | 64KB（JSON） |
 | 画面のほかの、gasho-daemon からの 1 つのメッセージ | 1MB |
 | 選んだ文字の `text` | 100,000 文字 |
+| `<select>` の `options` | 5,000 |
+| `<select>` の `label`・`group` | 300 文字・100 文字 |
 | 待ち受けているポート | 100 |
 | 1 つのセッションのタブ | 20 |
 | タブの `title`、要素の `name` | 300 文字 |
@@ -314,7 +346,7 @@ gasho-hub は、断るときも接続を切りません。
 - `Gasho:browser.open`・`Gasho:browser.close`・`Gasho:browser.control`・`Gasho:browser.install`・`Gasho:browser.data.clear` を残します。`summary` は、セッションのフォルダー、`browser.open` のアドレス、代わったか返したか、どの端末かです。切れたために閉じたときは残しません
 - アドレスは、`?` と `#` から後ろと、`user:pass@` を落とします
 - 許しの答えは、`Gasho:permission.answer` に、上の `summary` の形（サイトだけ）で残ります
-- 打った文字（`browser.input`）、移った先（`browser.navigate`）、画面、要素、Console、選んだ文字は、どこにも残しません。gasho-hub のログにも書きません
+- 打った文字（`browser.input`）、移った先（`browser.navigate`）、画面、要素、Console、選んだ文字、`<select>` の一覧と選んだものは、どこにも残しません。gasho-hub のログにも書きません
 
 ## 型
 
@@ -425,6 +457,28 @@ export interface BrowserConsoleEntry {
   at: Int;
 }
 
+/** An option of a <select>'s list. Its number is its place in BrowserSelectList.options, from 0. */
+export interface BrowserSelectOption {
+  /** What the page shows for it; never its value. */
+  label: string;
+  /** The name of its <optgroup>. */
+  group?: string;
+  disabled?: true;
+}
+
+/** The list of a <select>, which the app draws: it is not in the frames. */
+export interface BrowserSelectList {
+  /** The <select>. */
+  rect: BrowserRect;
+  options: BrowserSelectOption[];
+  /** The numbers of the options selected now. */
+  selected: Int[];
+  /** Any number of them may be selected. */
+  multiple?: true;
+  /** There are more options than these. */
+  truncated?: true;
+}
+
 /** A TCP port a process of the person's listens on, on the working server. */
 export interface BrowserPort {
   port: Int;
@@ -488,6 +542,8 @@ export type BrowserViewCommand =
   | { type: "browser.marks.set"; view: string; tab: string; marks: BrowserMark[] }
   | { type: "browser.console.get"; view: string; requestId: string; tab: string }
   | { type: "browser.selection.get"; view: string; requestId: string; tab: string }
+  /** The options chosen, all of them; without `selected`, the list was given up. */
+  | { type: "browser.select.choose"; view: string; tab: string; id: string; selected?: Int[] }
   | { type: "browser.ports.get"; view: string; requestId: string }
   /** The cookies and data of the session's browser, no other's. */
   | { type: "browser.data.clear"; view: string; requestId: string }
@@ -574,6 +630,8 @@ export type BrowserViewEvent =
       name?: string;
     }
   | { type: "browser.focus"; view: string; tab: string; editable: boolean; rect?: BrowserRect }
+  /** The list of a <select> opened, by this view's input; without `list`, it closed. */
+  | { type: "browser.select"; view: string; tab: string; id: string; list?: BrowserSelectList }
   | { type: "browser.closed"; view: string; error: string }
   | BrowserRefused;
 
@@ -605,5 +663,6 @@ export type BrowserViewEvent =
 どれも、あとから口を足せます。
 
 - ファイルの選択、ダウンロード
+- 日付・時刻・色を選ぶ窓（`<input type="date">` など）と、`<datalist>` の候補
 - 最近開いたページ（アプリが自分で覚える。アドレスの `?` と `#` から後ろは残さない）
 - 操作の録画
