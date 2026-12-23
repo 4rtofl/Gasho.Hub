@@ -159,7 +159,7 @@ gasho-hub は、すべての中継を 1 つのイベントループで順に処�
 - ページの側で一覧が終わったら、gasho-daemon は `list` の無い `browser.select` を送ります：`<select>` が消えた・使えなくなった、選べるものが変わった、ページが移った・スクロールした、見る口が別のタブに移った、大きさが変わった、`shown` が `false` になった、その見る口から `<select>` の外を押す入力が届いた、エージェントがそのタブの操作を始めた。選べるものが変わったときは、閉じた知らせに続けて、新しい `id` で送り直します
 - 終わった `id` への `browser.select.choose` は、gasho-daemon が黙って捨てます（行き違うため）。アプリも、出していない `id` の閉じた知らせを読み飛ばします
 - 無い番号、`disabled` の番号、数の合わない `selected` と、選ぶ前に `<select>` がページから消えていたときは、gasho-daemon が何も選ばずに `browser.refused`（`message` は `browser.select.choose`）で断ります。一覧はそこで終わり、`list` の無い `browser.select` は送りません
-- 別のサイトの `<iframe>` の中の `<select>` の一覧は送れません
+- 別のサイトの `<iframe>` の中の `<select>` の一覧は送れません。画面にも写りませんが、押したあと、キー（矢印・選択肢の頭の文字・Enter）で選べます。変わった値は画面に写ります（Linux で確かめた。macOS ではまだ）
 - 選べるものと選んだものは、gasho-hub にも gasho-daemon にも残しません。操作のログにも、選んだことを残しません
 
 ## タブと状態
