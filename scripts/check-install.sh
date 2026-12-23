@@ -17,7 +17,8 @@
 #   - the release: versions/<version>/ (gasho-hub, and gasho-plugin-host when the release has it), `current`, ~/.local/bin/gasho-hub, the service's file
 #     (/bin/sh, which starts current's gasho-hub)
 #   - install.sh again: gasho-hub is installed already, and gasho-web is installed (0); gasho-web serves the screen on
-#     7740 and says where the Gasho server is (7742), and the Gasho server shows the way to it
+#     7740 and says where the Gasho server is (7742), and the Gasho server shows the way to it; the service that runs is
+#     not restarted; one stopped and disabled is started; `gasho-hub service install` restarts it
 #
 #   sh scripts/check-install.sh [dist/release] [dist/web-releases]
 #
@@ -115,6 +116,21 @@ answers() {
   done
 }
 
+# How many times the service's gasho-hub took its port, by its log.
+starts() {
+  grep -c "gasho-hub $version listening on" "$log" || true
+}
+# Until it did once more than $1 times, and answers.
+started_after() {
+  i=0
+  until [ "$(starts)" -gt "$1" ]; do
+    i=$((i + 1))
+    [ "$i" -lt 60 ] || fail "the service was not started again"
+    sleep 1
+  done
+  answers "$url"
+}
+
 echo "--- a tarball that does not match"
 if GASHO_HUB_RELEASES="file://$work/bad" sh <"$dist/install.sh"; then
   fail "install.sh went on with a tarball that does not match"
@@ -183,8 +199,10 @@ grep -q "$root" "$service" || fail "$service does not run $root"
 echo "✓ installed gasho-hub $version; $service runs $root/current"
 
 echo "--- install.sh again: gasho-web"
+before=$(starts)
 GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" | tee "$work/again.log" || fail "install.sh again failed"
 grep -q "installed already" "$work/again.log" || fail "install.sh again did not say gasho-hub is installed already"
+[ "$(starts)" -eq "$before" ] || fail "install.sh again restarted the service that runs"
 [ -x "$data_dir/web/current/gasho-web" ] || fail "gasho-web is not installed"
 i=0
 until curl -fs -o /dev/null "$web_url/web/config.json"; do
@@ -205,3 +223,34 @@ echo "$info" | grep -q '"canUpdate":true' || fail "the service's Gasho server ca
 curl -fs "$url/" | grep -q "<a href=\"http://127.0.0.1:$web_port/\">" || fail "the Gasho server does not show the way to gasho-web: $(curl -s "$url/" | head -c 400)"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/build.json")" = 404 ] || fail "the Gasho server serves a file of the screen"
 echo "✓ the service runs gasho-hub $version on $port and shows the way to gasho-web"
+
+echo "--- install.sh again, with the service stopped and disabled"
+case $(uname -s) in
+  Darwin)
+    target="gui/$(id -u)/local.gasho.hub"
+    # It may end with an error while the service is still ending.
+    launchctl bootout "$target" || true
+    launchctl disable "$target" || fail "launchctl disable failed"
+    i=0
+    while launchctl print "$target" >/dev/null 2>&1; do
+      i=$((i + 1))
+      [ "$i" -lt 100 ] || fail "launchd did not let the service go"
+      sleep 0.2
+    done
+    ;;
+  *)
+    systemctl --user stop gasho-hub || fail "systemctl --user stop gasho-hub failed"
+    systemctl --user disable gasho-hub || fail "systemctl --user disable gasho-hub failed"
+    ;;
+esac
+before=$(starts)
+GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" | tee "$work/stopped.log" || fail "install.sh with the service stopped failed"
+grep -q "gasho-hub $version was installed already, but did not run; started it" "$work/stopped.log" || fail "install.sh did not say it started the service"
+started_after "$before"
+echo "✓ install.sh again started the service that was stopped"
+
+echo "--- gasho-hub service install, with the service running"
+before=$(starts)
+"$bin" service install || fail "gasho-hub service install failed"
+started_after "$before"
+echo "✓ gasho-hub service install restarted the service"

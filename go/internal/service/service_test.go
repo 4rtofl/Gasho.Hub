@@ -8,6 +8,8 @@ package service
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -119,10 +121,15 @@ func TestTheCommandsThatLoadTheService(t *testing.T) {
 	if got := strings.Join(mac[0].Argv, " "); got != "launchctl bootout gui/501/local.gasho.hub" {
 		t.Error(got)
 	}
-	if !mac[0].MayFail || !mac[1].MayFail || mac[2].MayFail {
+	// launchd starts no agent that is disabled; systemd's enable is above.
+	if got := strings.Join(mac[2].Argv, " "); got != "launchctl enable gui/501/local.gasho.hub" {
+		t.Error(got)
+	}
+	last := mac[len(mac)-1]
+	if len(mac) != 4 || !mac[0].MayFail || !mac[1].MayFail || !mac[2].MayFail || last.MayFail {
 		t.Errorf("%+v", mac)
 	}
-	if got := mac[2].Argv[3:]; !reflect.DeepEqual(got, []string{"sh", "gui/501", "/f"}) {
+	if got := last.Argv[3:]; !reflect.DeepEqual(got, []string{"sh", "gui/501", "/f"}) {
 		t.Error(got)
 	}
 	on(t, "darwin")
@@ -182,5 +189,30 @@ func TestHomebrewsNodeIsNamedByALinkThatOutlivesItsVersion(t *testing.T) {
 	}
 	if got := StableNode("/usr/bin/node", real); got != "/usr/bin/node" {
 		t.Error(got)
+	}
+}
+
+func TestWhetherTheServiceRunsIsAskedOfTheServiceManager(t *testing.T) {
+	defer func(g string) { goos = g }(goos)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	t.Setenv("TEST_ASKED", filepath.Join(bin, "asked"))
+	for _, c := range [][3]string{
+		{"linux", "systemctl", "--user is-active --quiet gasho-hub"},
+		{"darwin", "launchctl", fmt.Sprintf("print gui/%d/local.gasho.hub", os.Getuid())},
+	} {
+		goos = c[0]
+		for ends, want := range map[string]bool{"0": true, "3": false} {
+			script := "#!/bin/sh\necho \"$*\" >\"$TEST_ASKED\"\nexit " + ends + "\n"
+			if err := os.WriteFile(filepath.Join(bin, c[1]), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if got := Active(); got != want {
+				t.Errorf("%s ends with %s: %v", c[1], ends, got)
+			}
+			if asked, _ := os.ReadFile(filepath.Join(bin, "asked")); string(asked) != c[2]+"\n" {
+				t.Errorf("%s was asked %q", c[1], asked)
+			}
+		}
 	}
 }
