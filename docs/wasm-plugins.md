@@ -89,6 +89,7 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 
 - `instance` は画面が決める view の ID です。gasho-hub は、画面（WebSocket の接続）・working server・プラグイン・`instance` の組ごとに、自分の ID（UUID）を作って gasho-daemon に送ります。2 つの画面が同じ `instance` を使っても、gasho-daemon には別の view です。1 つの画面で開ける view は 200 まで
 - `plugin.view.render` は「無ければ作って描く」です。gasho-daemon がつなぎ直すと、その working server の view を開いている画面に `plugin.view.invalidate` を送り、描き直させます
+- 動き直した部分は、前に描いた view を持っていません。`plugin.status` で、部分が `running` でない状態から `running` になったとき（落ちて動き直した、gasho-daemon がつなぎ直したあとに動き出した）と、`running` のまま `sha256` が変わったときは、その部分の view を開いている画面にだけ `plugin.view.invalidate` を送ります。daemon の part は working server ごとに、hub の part は Gasho サーバーの 1 つを見ます（4rtofl/Gasho.Hub#390）
 - 画面が閉じると、その画面の view をすべて `plugin.view.close` で gasho-daemon に送ります
 - 待つ時間：render と contributions は 15 秒、event は 63 秒（どちらも gasho-daemon が自分で打ち切る時間より長い）。過ぎたら `error` で答えます。gasho-daemon が切れたら、待っている要求は `error` で答えます
 

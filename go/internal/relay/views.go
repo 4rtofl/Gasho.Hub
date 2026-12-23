@@ -398,6 +398,20 @@ func (h *Hub) onViewDaemonReady(machine string) {
 	}
 }
 
+// onViewPartsStatus: the parts on machine ("": the hub parts) stood as was, and stand as now (plugin.status). One that
+// runs anew, or another version of it in its place, has none of the views the one before drew: the pages that show
+// them are told to draw them again.
+func (h *Hub) onViewPartsStatus(machine string, was, now map[string]plugins.PluginStatus) {
+	for _, v := range h.plugins.views {
+		if v.machine != machine || now[v.plugin].State != "running" {
+			continue
+		}
+		if was[v.plugin].State != "running" || was[v.plugin].SHA256 != now[v.plugin].SHA256 {
+			h.send(v.client, invalidateOf(v))
+		}
+	}
+}
+
 // invalidateOf is what tells the page of v to draw it again: without machine for a view of a hub part.
 func invalidateOf(v *view) map[string]any {
 	return obj("type", "plugin.view.invalidate", "plugin", v.plugin, "machine", orUndefined(v.machine), "instance", v.instance)
