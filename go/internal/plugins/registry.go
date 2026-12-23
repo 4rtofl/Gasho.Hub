@@ -42,6 +42,9 @@ const (
 	// link taken away and made again with the same name says nothing. inotify (Linux) and the FSEvents of the Rust
 	// gasho-hub's notify say it. And the folder a link's folder is in is not watched (rewatch).
 	linkPoll = 2 * time.Second
+	// askAgain: how long after a file missing from the cache had the folders read again another one may: while the copy
+	// cannot be made again, every request finds it missing.
+	askAgain = 2 * time.Second
 )
 
 // Revision is a version of a plugin that passed the checks.
@@ -53,6 +56,8 @@ type Revision struct {
 	Dir string
 	// Components are its components of plugin API 2 (gasho-plugin.json `wasm`), in the order of WasmParts.
 	Components []Component
+	// files is its files, by their path relative to Dir ("/" between folders).
+	files map[string]bool
 }
 
 // Component is a component of a plugin (plugin API 2): its part, its file, and the SHA-256 (64 lowercase hex digits)
@@ -330,6 +335,8 @@ type Registry struct {
 	// unreadable: the plugins folder could not be read by the last Scan (held by scanning).
 	unreadable bool
 	again      chan time.Duration
+	// asked is when a file missing from the cache last had the folders read again (lost).
+	asked time.Time
 }
 
 // watchedDir is a folder fsnotify watches: the folder itself, to tell another one put in its place, and whether it was
@@ -400,7 +407,7 @@ func (r *Registry) Scan() {
 	r.mu.Lock()
 	before := r.plugins
 	r.mu.Unlock()
-	next, folders, again, err := scanOnce(r.Dir, r.CacheDir, before)
+	next, folders, again, made, err := scanOnce(r.Dir, r.CacheDir, before)
 	if err != nil {
 		if !r.unreadable && !r.Quiet {
 			hublog.Logf("cannot read %s: %v", r.Dir, err)
@@ -433,7 +440,9 @@ func (r *Registry) Scan() {
 			r.components[id][c.SHA256] = filepath.Join(e.Revision.Dir, filepath.FromSlash(c.File))
 		}
 	}
-	changed := len(next) != len(r.plugins)
+	// A copy made again is a change too: a gasho-daemon that could not get its part from the one before asks for it again
+	// only when it is told of the plugins.
+	changed := made || len(next) != len(r.plugins)
 	for id, e := range next {
 		if b, ok := r.plugins[id]; !ok || !b.same(e) {
 			changed = true
@@ -687,7 +696,25 @@ func (r *Registry) watch(ctx context.Context, links map[string]link) {
 	}
 }
 
-// FilePath is a file of a version of a plugin, to serve: false when there is no such file.
+// lost has the folders read again, for the copy to be made again (keep), when file, which is not in the cache, is one of
+// the version of the plugin id in use: the cache may be emptied while the Gasho server runs.
+func (r *Registry) lost(id, file string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v := r.plugins[id].Revision
+	if v == nil {
+		return
+	}
+	rel, ok := strings.CutPrefix(file, v.Dir+string(filepath.Separator))
+	if !ok || !v.files[filepath.ToSlash(rel)] || time.Since(r.asked) < askAgain {
+		return
+	}
+	r.asked = time.Now()
+	r.later(settle)
+}
+
+// FilePath is a file of a version of a plugin, to serve: false when there is no such file (one of the version in use is
+// there again soon: lost).
 func (r *Registry) FilePath(id, hash, rel string) (string, bool) {
 	if !IsID(id) || !isHash(hash) {
 		return "", false
@@ -699,13 +726,15 @@ func (r *Registry) FilePath(id, hash, rel string) (string, bool) {
 	file := filepath.Join(r.CacheDir, id, hash, filepath.FromSlash(safe))
 	st, err := os.Stat(file)
 	if err != nil || !st.Mode().IsRegular() {
+		r.lost(id, file)
 		return "", false
 	}
 	return file, true
 }
 
 // ComponentPath is the file of a component of a plugin (plugin API 2), by its SHA-256, to serve: false when the plugin
-// has no such component (one of another plugin's, or of a version whose copy is gone).
+// has no such component (one of another plugin's, or of a version whose copy is gone; that of the version in use is there
+// again soon: lost).
 func (r *Registry) ComponentPath(id, sha256 string) (string, bool) {
 	if !IsID(id) || !isSHA256(sha256) {
 		return "", false
@@ -718,6 +747,7 @@ func (r *Registry) ComponentPath(id, sha256 string) (string, bool) {
 	}
 	st, err := os.Stat(file)
 	if err != nil || !st.Mode().IsRegular() {
+		r.lost(id, file)
 		return "", false
 	}
 	return file, true
@@ -758,13 +788,13 @@ func (r *Registry) DaemonCode(id, hash string) (string, bool) {
 	return string(data), true
 }
 
-// scanOnce reads the folders: the plugins, the folders to watch, and whether a build is to be waited for; an error when
-// the plugins folder is there but cannot be read.
-func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, []string, bool, error) {
+// scanOnce reads the folders: the plugins, the folders to watch, whether a build is to be waited for, and whether a copy
+// was made in the cache; an error when the plugins folder is there but cannot be read.
+func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, []string, bool, bool, error) {
 	var names []string
 	list, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, false, err
+		return nil, nil, false, false, err
 	}
 	for _, d := range list {
 		if !strings.HasPrefix(d.Name(), ".") {
@@ -774,7 +804,7 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 	slices.Sort(names)
 	next := map[string]Entry{}
 	var folders []string
-	again := false
+	again, made := false, false
 	for _, name := range names {
 		folder := filepath.Join(dir, name)
 		lst, err := os.Lstat(folder)
@@ -817,7 +847,7 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 		if !IsID(name) {
 			continue
 		}
-		kept, err := keep(cacheDir, name, read.Hash, read.Files)
+		kept, wrote, err := keep(cacheDir, name, read.Hash, read.Files)
 		if err != nil {
 			var revision *Revision
 			if hadPrior {
@@ -826,16 +856,37 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 			next[name] = Entry{ID: name, Dev: dev, Revision: revision, Error: "プラグインを用意できません：" + err.Error()}
 			continue
 		}
-		next[name] = Entry{ID: name, Dev: dev, Revision: &Revision{Hash: read.Hash, Manifest: read.Manifest, Dir: kept, Components: read.Components}}
+		made = made || wrote
+		names := make(map[string]bool, len(read.Files))
+		for _, f := range read.Files {
+			names[f.Rel] = true
+		}
+		next[name] = Entry{ID: name, Dev: dev, Revision: &Revision{Hash: read.Hash, Manifest: read.Manifest, Dir: kept, Components: read.Components, files: names}}
 	}
-	return next, folders, again, nil
+	return next, folders, again, made, nil
 }
 
-// keep copies a version into the cache (once), and drops the oldest ones beyond keepVersions.
-func keep(cacheDir, id, hash string, files []File) (string, error) {
+// whole says whether dir holds files, each of its size.
+func whole(dir string, files []File) bool {
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		return false
+	}
+	for _, f := range files {
+		st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f.Rel)))
+		if err != nil || !st.Mode().IsRegular() || st.Size() != int64(len(f.Data)) {
+			return false
+		}
+	}
+	return true
+}
+
+// keep copies a version into the cache, unless its copy is there and whole, and drops the oldest ones beyond
+// keepVersions. The copy, and whether it was made now.
+func keep(cacheDir, id, hash string, files []File) (string, bool, error) {
 	base := filepath.Join(cacheDir, id)
 	dir := filepath.Join(base, hash)
-	if _, err := os.Stat(dir); err != nil {
+	made := !whole(dir, files)
+	if made {
 		tmp := filepath.Join(base, fmt.Sprintf(".%s-%d-%d", hash, os.Getpid(), auth.NowMs()))
 		written := func() error {
 			for _, f := range files {
@@ -852,12 +903,18 @@ func keep(cacheDir, id, hash string, files []File) (string, error) {
 					return err
 				}
 			}
+			// A copy that is not whole is moved away first: a folder is not renamed onto one that holds files.
+			old := tmp + "-old"
+			if os.Rename(dir, old) == nil {
+				defer os.RemoveAll(old)
+			}
 			return os.Rename(tmp, dir)
 		}()
 		if written != nil {
 			_ = os.RemoveAll(tmp)
-			if _, err := os.Stat(dir); err != nil {
-				return "", written
+			// Another gasho-hub may have made it meanwhile.
+			if !whole(dir, files) {
+				return "", false, written
 			}
 		}
 	}
@@ -865,7 +922,7 @@ func keep(cacheDir, id, hash string, files []File) (string, error) {
 	_ = os.Chtimes(dir, now, now)
 	list, err := os.ReadDir(base)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	type version struct {
 		name string
@@ -888,5 +945,5 @@ func keep(cacheDir, id, hash string, files []File) (string, error) {
 			_ = os.RemoveAll(filepath.Join(base, v.name))
 		}
 	}
-	return dir, nil
+	return dir, made, nil
 }
