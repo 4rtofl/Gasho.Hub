@@ -594,6 +594,13 @@ func TestWrongMessagesOfABrowserAreRefusedAndTheConnectionsGoOn(t *testing.T) {
 		{"type": "browser.marks.set", "tab": "t1", "marks": []any{map[string]any{"id": "m"}}},
 		{"type": "browser.console.get", "tab": "t1"},
 		{"type": "browser.selection.get", "requestId": "s"},
+		{"type": "browser.select.choose", "tab": "t1", "selected": []any{0}},
+		{"type": "browser.select.choose", "tab": "t1", "id": "l", "selected": 0},
+		{"type": "browser.select.choose", "tab": "t1", "id": "l", "selected": nil},
+		{"type": "browser.select.choose", "tab": "t1", "id": "l", "selected": []any{-1}},
+		{"type": "browser.select.choose", "tab": "t1", "id": "l", "selected": []any{5000}},
+		{"type": "browser.select.choose", "tab": "t1", "id": "l", "selected": []any{0.5}},
+		{"type": "browser.select.choose", "tab": "t1", "id": "l", "selected": make([]int, 5001)},
 		{"type": "browser.ports.get"},
 		{"type": "browser.data.clear", "requestId": ""},
 	} {
@@ -623,6 +630,11 @@ func TestWrongMessagesOfABrowserAreRefusedAndTheConnectionsGoOn(t *testing.T) {
 		{"type": "browser.element", "view": view, "tab": "t1"},
 		{"type": "browser.selection", "view": view, "requestId": "s", "tab": "t1"},
 		{"type": "browser.ports", "view": view, "requestId": "p"},
+		{"type": "browser.select", "view": view, "tab": "t1"},
+		{"type": "browser.select", "view": view, "tab": "t1", "id": "l", "list": nil},
+		{"type": "browser.select", "view": view, "tab": "t1", "id": "l", "list": map[string]any{"options": []any{}, "selected": []any{}}},
+		{"type": "browser.select", "view": view, "tab": "t1", "id": "l", "list": map[string]any{"rect": map[string]any{}, "selected": []any{}}},
+		{"type": "browser.select", "view": view, "tab": "t1", "id": "l", "list": map[string]any{"rect": map[string]any{}, "options": []any{}, "selected": 1}},
 		{"type": "browser.state", "view": view, "status": "ready", "tabs": []any{map[string]any{"id": "t", "title": strings.Repeat("x", 1<<20)}}},
 	} {
 		daemon.send(m)
@@ -693,6 +705,66 @@ func TestTheDataOfABrowserIsClearedAndTheAppIsTold(t *testing.T) {
 		if got := app.next("browser.data.cleared"); !reflect.DeepEqual(got, answer) {
 			t.Fatalf("cleared: %v", got)
 		}
+	}
+}
+
+// #378 の 12：<select> の一覧が開くと、選べるものと枠が、その見る口の接続にだけ届き、選んだ番号が gasho-daemon に届く。
+// 一覧も選んだものも、操作のログにも gasho-hub のログにも出ない。
+func TestTheListOfASelectGoesToItsViewAndWhatIsChosenToTheGashoDaemon(t *testing.T) {
+	log := &lockedLog{}
+	t.Cleanup(hublog.WriteTo(log))
+	h, machine, daemon, a, cookie := browserHub(t)
+	b := h.browserOf(cookie)
+	view := openBrowser(t, machine, a, daemon, "a1")
+	openBrowser(t, machine, b, daemon, "b1")
+	rect := map[string]any{"x": 12.5, "y": 40.0, "width": 180.0, "height": 28.0}
+	most := make([]any, 5000)
+	for i := range most {
+		most[i] = map[string]any{"label": "選べる秘密"}
+	}
+	for _, list := range []map[string]any{
+		{"rect": rect, "selected": []any{1.0}, "options": []any{map[string]any{"label": ""},
+			map[string]any{"label": "選べる秘密", "group": "まとまり"}, map[string]any{"label": "z", "disabled": true}}},
+		{"rect": rect, "selected": []any{}, "options": []any{}, "multiple": true},
+		{"rect": rect, "selected": []any{}, "options": most, "truncated": true},
+		// It closed.
+		nil,
+	} {
+		told := map[string]any{"type": "browser.select", "view": view, "tab": "t1", "id": "l1"}
+		if list != nil {
+			told["list"] = list
+		}
+		daemon.send(told)
+		if got := a.next("browser.select"); !reflect.DeepEqual(got, told) {
+			t.Fatalf("told: %.300v", got)
+		}
+		b.notSent("browser.select")
+	}
+	for _, selected := range []any{[]any{1.0}, []any{0.0, 4999.0}, []any{}, nil} {
+		choice := map[string]any{"type": "browser.select.choose", "view": view, "tab": "t1", "id": "l1"}
+		if selected != nil {
+			choice["selected"] = selected
+		}
+		// Of another's view: refused, and not sent.
+		b.send(choice)
+		wantRefused(t, b, "browser.select.choose", notYours)
+		choice["label"] = "選べる秘密"
+		a.send(choice)
+		delete(choice, "label")
+		if got := daemon.next("browser.select.choose"); !reflect.DeepEqual(got, choice) {
+			t.Fatalf("chosen: %v", got)
+		}
+	}
+	// Nothing of b's came behind the last one.
+	a.send(map[string]any{"type": "browser.close", "view": view})
+	if got := daemon.next(""); got["type"] != "browser.close" {
+		t.Fatalf("sent: %v", got)
+	}
+	if n, err := db.SelectOne[int64](h.ctx, "SELECT COUNT(*) FROM events WHERE data LIKE '%選べる秘密%' OR data LIKE '%browser.select%'"); err != nil || n != 0 {
+		t.Fatalf("recorded: %d %v", n, err)
+	}
+	if strings.Contains(log.String(), "選べる秘密") {
+		t.Fatalf("log: %s", log.String())
 	}
 }
 
