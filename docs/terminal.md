@@ -53,7 +53,7 @@ SPDX-License-Identifier: MPL-2.0
 | type | フィールド | 意味 |
 |---|---|---|
 | `terminal.opened` | `terminal`・`error?` | 開けた、または断った（セッションが無い、上限、起動の失敗など）。開けたら、続けて `reset: true` の出力で今の画面を送る |
-| `terminal.output` | `terminal`・`data`・`reset?: true` | 出力。`data` は UTF-8 の文字列（文字の途中で切れたバイトは、次の出力まで持つ）。まとめて送る（目安は 16〜30ms ごと、1 つ 64KB まで） |
+| `terminal.output` | `terminal`・`data`・`reset?: true` | 出力。`data` は UTF-8 の文字列（文字の途中で切れたバイトは、次の出力まで持つ）。まとめて送る（目安は 16〜30ms ごと、1 つ 64KB まで）。64KB を超える画面（`reset: true` から）は、64KB ずつに分けて続けて送り、最後の 1 つだけを短くする（下の「遅いブラウザーと、ほかの中継」） |
 | `terminal.exit` | `terminal`・`code?`・`error?` | つなぎが終わった。`terminal.opened` の前に送ると、開けなかったことになる |
 
 gasho-hub は、`terminal.open` に 15 秒のあいだ `terminal.opened` が無ければ、ブラウザーに「working server から応答がありません。」を返し、gasho-daemon に `terminal.close` を送ります。
@@ -72,6 +72,8 @@ gasho-hub は、全ての中継を 1 つのイベントループで順に処理�
 
 - `terminal.output` は JSON を解かずに中継し、書き終わりを待ちません。端末の出力が書き残っている接続へのほかのメッセージも、書き終わりを待ちません（順番は接続ごとに保たれる）
 - 1 つの接続の、書き残った端末の出力が 1MB を超えるときは、その出力を捨て、そのつなぎを「遅れ」にします。遅れのあいだの出力は、`reset: true` のものが来るまで捨てます
+- 画面（`reset: true` から始まる、今の画面とその上の 1,000 行）は、この 1MB に数えず、書き残った端末の出力の全部が 8MB を超えるときだけ捨てます。色の多い画面は 1MB を超えることがあり、同じ上限で捨てると、出し直しを頼み続けて最後まで届かないためです（4rtofl/Gasho.Epic#1607）
+- 画面の終わりは、`data` の長さ（JSON を解かずに測る）で見分けます。`reset: true` のものから、64KB（文字の途中で切らないので、65,533 バイト以上）のものが続くあいだと、そのあとの短い 1 つまでが画面です。gasho-daemon が分ける大きさ（Gasho.Daemon の `daemon/src/shells.rs` の `OUTPUT_CHUNK`）と、gasho-hub の `terminalPiece` は、同じ値にします。`OUTPUT_CHUNK` だけを小さくすると、1MB を超える画面が遅いブラウザーに届かなくなります
 - 書き残りが 256KB を下回ったら、gasho-hub が gasho-daemon に `terminal.redraw` を送り、gasho-daemon が今の画面から出し直します
 - ブラウザーの接続が切れたら、gasho-hub がそのつなぎを gasho-daemon に `terminal.close` で外します（操作のログには残さない）。ブラウザーはつなぎ直したあとで開き直し、attach の画面から描きます
 - gasho-daemon が切れたら、そのつなぎのブラウザーに `terminal.exit`（`error`）を送ります
