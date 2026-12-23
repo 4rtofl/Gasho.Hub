@@ -9,10 +9,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -263,11 +265,17 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 // gasho-daemon is told.
 func openView(t *testing.T, w wasmPeers, page *peer, rid, instance string) string {
 	t.Helper()
-	page.send(map[string]any{"type": "plugin.view.render", "requestId": rid, "plugin": "hello", "machine": w.machine, "instance": instance,
+	return openViewOf(t, w, page, "hello", rid, instance)
+}
+
+// openViewOf is openView, of plugin.
+func openViewOf(t *testing.T, w wasmPeers, page *peer, plugin, rid, instance string) string {
+	t.Helper()
+	page.send(map[string]any{"type": "plugin.view.render", "requestId": rid, "plugin": plugin, "machine": w.machine, "instance": instance,
 		"view": map[string]any{"slot": "answer-selection", "id": "meaning", "selectedText": "語"}})
 	r := w.daemon.next("plugin.view.render")
 	id, _ := r["instance"].(string)
-	if id == "" || r["plugin"] != "hello" || asJSON(r["view"]) != `{"id":"meaning","selectedText":"語","slot":"answer-selection"}` {
+	if id == "" || r["plugin"] != plugin || asJSON(r["view"]) != `{"id":"meaning","selectedText":"語","slot":"answer-selection"}` {
 		t.Fatalf("plugin.view.render: %v", r)
 	}
 	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": r["requestId"], "tree": map[string]any{"nodes": []any{}}})
@@ -449,6 +457,154 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 	b.c.CloseNow()
 	if c := w.daemon.next("plugin.view.close"); c["plugin"] != "hello" || c["instance"] != ib {
 		t.Errorf("plugin.view.close of a page gone: %v", c)
+	}
+}
+
+// partsSaid has the gasho-daemon say how the component of hello stands, that of other running.
+func (w wasmPeers) partsSaid(helloState string) {
+	w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+		map[string]any{"id": "hello", "state": helloState, "sha256": shaOf(helloWasm)},
+		map[string]any{"id": "other", "state": "running", "sha256": shaOf(otherWasm)},
+	}})
+}
+
+// redrawn is the views page is told to draw again (plugin.view.invalidate), up to the plugin.view.refresh that say
+// sends after all the relay is to take first.
+func redrawn(t *testing.T, page *peer, plugin string, say func(any)) string {
+	t.Helper()
+	say(map[string]any{"type": "plugin.view.refresh", "plugin": plugin})
+	views := []string{}
+	for {
+		m := page.next("plugin.view.invalidate", "plugin.view.refresh")
+		if m["type"] == "plugin.view.refresh" {
+			slices.Sort(views)
+			return strings.Join(views, ", ")
+		}
+		views = append(views, fmt.Sprintf("%v/%v/%v", m["plugin"], m["machine"], m["instance"]))
+	}
+}
+
+// A component that stopped and runs again on a working server has none of the views it drew: the pages that show them
+// are told to draw them again, and those of another plugin or of another working server are not (conditions 2 and 4 of
+// 4rtofl/Gasho.Hub#390).
+func TestTheViewsOfADaemonPartThatRunsAgainAreDrawnAgainAndNoOther(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w, elsewhere := h.wasmRegistered(wasmVersion), h.wasmRegistered(wasmVersion)
+	page := w.browser
+	for _, on := range []wasmPeers{w, elsewhere} {
+		on.partsSaid("running")
+		redrawn(t, page, "hello", on.daemon.send)
+	}
+	openView(t, w, page, "r1", "here")
+	openViewOf(t, w, page, "other", "r2", "other-plugin")
+	openView(t, elsewhere, page, "r3", "elsewhere")
+
+	for _, state := range []string{"failed", "stopped"} {
+		w.partsSaid(state)
+		if got := redrawn(t, page, "hello", w.daemon.send); got != "" {
+			t.Errorf("%s: drawn again: %s", state, got)
+		}
+	}
+	w.partsSaid("running")
+	if got, want := redrawn(t, page, "hello", w.daemon.send), "hello/"+w.machine+"/here"; got != want {
+		t.Errorf("running again: drawn again: %q, not %q", got, want)
+	}
+	// Said again as it stands: nothing to draw.
+	w.partsSaid("running")
+	if got := redrawn(t, page, "hello", w.daemon.send); got != "" {
+		t.Errorf("the same plugin.status: drawn again: %s", got)
+	}
+}
+
+// A view whose render ends its component is told to be drawn again once, and not each time the component runs again:
+// gasho-daemon gives up on a component that ended 5 times in 10 minutes, for every screen. It is told again once it
+// was drawn, once it asked while the component did not run, and for another version of it.
+func TestAViewWhoseRenderEndsItsPartIsNotDrawnOverAndOver(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	page := w.browser
+	asks := 0
+	fails := func() {
+		t.Helper()
+		asks++
+		page.send(map[string]any{"type": "plugin.view.render", "requestId": fmt.Sprint("fails-", asks), "plugin": "hello",
+			"machine": w.machine, "instance": "i1", "view": map[string]any{"slot": "answer-selection", "id": "meaning"}})
+		w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": w.daemon.next("plugin.view.render")["requestId"], "error": "trap"})
+		page.next("plugin.view.tree")
+	}
+	runsAgain := func(what, sha256, want string) {
+		t.Helper()
+		got := []string{}
+		for _, state := range []string{"failed", "stopped", "running"} {
+			w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+				map[string]any{"id": "hello", "state": state, "sha256": sha256},
+			}})
+			if v := redrawn(t, page, "hello", w.daemon.send); v != "" {
+				got = append(got, v)
+			}
+		}
+		if s := strings.Join(got, ", "); s != want {
+			t.Errorf("%s: drawn again: %q, not %q", what, s, want)
+		}
+	}
+	w.partsSaid("running")
+	redrawn(t, page, "hello", w.daemon.send)
+	view := "hello/" + w.machine + "/i1"
+
+	fails()
+	runsAgain("its first render ended it", shaOf(helloWasm), view)
+	fails()
+	runsAgain("so did the one it was told to make", shaOf(helloWasm), "")
+	openView(t, w, page, "drawn", "i1")
+	runsAgain("drawn since", shaOf(helloWasm), view)
+	w.partsSaid("failed")
+	redrawn(t, page, "hello", w.daemon.send)
+	fails()
+	runsAgain("asked while it did not run", shaOf(helloWasm), view)
+	fails()
+	runsAgain("another version", shaOf("another version"), view)
+}
+
+// A gasho-daemon that connects again has its views drawn again as it says hello, before its components are said to
+// run: that is refused, so they are drawn again once they run (condition 3 of 4rtofl/Gasho.Hub#390).
+func TestTheViewsOfADaemonPartAreDrawnAgainOnceItRunsAfterGashoDaemonConnectsAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		// replaced: the connection before is still there.
+		replaced bool
+		states   []string
+	}{
+		"the same gasho-daemon":                       {states: []string{"running"}},
+		"a gasho-daemon started again":                {states: []string{"stopped", "running"}},
+		"one started again, before the other is gone": {replaced: true, states: []string{"stopped", "running"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := withWasmPlugins(t)
+			w := h.wasmRegistered(wasmVersion)
+			w.partsSaid("running")
+			redrawn(t, w.browser, "hello", w.daemon.send)
+			openView(t, w, w.browser, "r1", "i1")
+			view := "hello/" + w.machine + "/i1"
+			if !c.replaced {
+				w.daemon.c.CloseNow()
+				for w.browser.next("machine")["machine"].(map[string]any)["connected"] == true {
+				}
+			}
+			w.daemon, _ = h.dial("/ws/daemon", nil)
+			w.daemon.send(map[string]any{"type": "hello", "machineId": w.machine, "token": w.token, "daemonVersion": wasmVersion})
+			if got := redrawn(t, w.browser, "hello", w.daemon.send); got != view {
+				t.Errorf("hello: drawn again: %q, not %q", got, view)
+			}
+			for _, state := range c.states {
+				want := ""
+				if state == "running" {
+					want = view
+				}
+				w.partsSaid(state)
+				if got := redrawn(t, w.browser, "hello", w.daemon.send); got != want {
+					t.Errorf("%s: drawn again: %q, not %q", state, got, want)
+				}
+			}
+		})
 	}
 }
 

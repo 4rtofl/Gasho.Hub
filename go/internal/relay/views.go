@@ -54,6 +54,9 @@ type view struct {
 	client          *conn
 	machine, plugin string
 	instance        string
+	// retold is the version (SHA-256) of its part that ran anew and it was told to be drawn again for, while it has
+	// not been drawn since ("": none).
+	retold string
 }
 
 // viewKey is what names a view on a page: the page, the working server, the plugin and the page's instance.
@@ -72,6 +75,8 @@ type viewCall struct {
 	clientRequestID string
 	machine, plugin string
 	answer          string
+	// view is the view to draw (plugin.view.render).
+	view *view
 }
 
 // wasmFor says whether the gasho-daemon d is told the plugins' components: it is of the version that runs them.
@@ -107,6 +112,10 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 		h.send(c, map[string]any{"type": answer, "requestId": rid, "error": e})
 		return nil
 	}
+	if v := h.plugins.viewKeys[viewKey{c, machine, plugin, strOr(get(msg, "instance"))}]; v != nil && !h.partRuns(machine, plugin) {
+		// Whatever it asks fails, and ends no part: it is drawn once the part runs.
+		v.retold = ""
+	}
 	refused := h.viewRefused
 	if hub {
 		refused = h.hubViewRefused
@@ -120,6 +129,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 	daemon := h.daemons[machine]
 	out := map[string]any{"type": t, "plugin": plugin}
 	timeout := renderTimeout
+	var drawn *view
 	switch t {
 	case "plugin.view.render":
 		instance, ok := str(get(msg, "instance"))
@@ -149,6 +159,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 			h.plugins.viewKeys[v.key()] = v
 		}
 		out["instance"], out["view"] = v.id, context
+		drawn = v
 	case "plugin.view.contributions":
 		place, ok := str(get(msg, "place"))
 		if !ok || place == "" || jsLen(place) > 100 {
@@ -195,7 +206,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 	}
 	id := newID()
 	out["requestId"] = id
-	h.plugins.viewCalls[id] = &viewCall{seq: h.nextSeq(), client: c, clientRequestID: rid, machine: machine, plugin: plugin, answer: answer}
+	h.plugins.viewCalls[id] = &viewCall{seq: h.nextSeq(), client: c, clientRequestID: rid, machine: machine, plugin: plugin, answer: answer, view: drawn}
 	h.after(timeout, func() {
 		if call := h.plugins.viewCalls[id]; call != nil {
 			delete(h.plugins.viewCalls, id)
@@ -352,6 +363,9 @@ func (h *Hub) onViewDaemonMessage(machine, t string, msg map[string]any, raw map
 			}
 			if tree != nil {
 				reply["tree"] = tree
+				if call.view != nil {
+					call.view.retold = ""
+				}
 			}
 			if r, ok := safeInteger(get(msg, "revision")); ok {
 				reply["revision"] = r
@@ -396,6 +410,32 @@ func (h *Hub) onViewDaemonReady(machine string) {
 			h.send(v.client, invalidateOf(v))
 		}
 	}
+}
+
+// onViewPartsStatus: the parts on machine ("": the hub parts) stood as was, and stand as now (plugin.status). One that
+// runs anew, or another version of it in its place, has none of the views the one before drew: the pages that show
+// them are told to draw them again. A view told so that was not drawn since is not told again for the same version: its
+// render may be what ends the part, which is started no more after 5 ends in 10 minutes.
+func (h *Hub) onViewPartsStatus(machine string, was, now map[string]plugins.PluginStatus) {
+	for _, v := range h.plugins.views {
+		before, part := was[v.plugin], now[v.plugin]
+		if v.machine != machine || part.State != "running" || before.State == "running" && before.SHA256 == part.SHA256 {
+			continue
+		}
+		if v.retold != "" && v.retold == part.SHA256 {
+			continue
+		}
+		v.retold = part.SHA256
+		h.send(v.client, invalidateOf(v))
+	}
+}
+
+// partRuns says whether the part of plugin on machine ("": its hub part) was last said to run.
+func (h *Hub) partRuns(machine, plugin string) bool {
+	if machine == "" {
+		return h.hubRunning(plugin)
+	}
+	return h.plugins.status[machine].Plugins[plugin].State == "running"
 }
 
 // invalidateOf is what tells the page of v to draw it again: without machine for a view of a hub part.

@@ -620,6 +620,41 @@ func TestAScreenCallsAHubPartsMethodAndHasItsPagesTree(t *testing.T) {
 	}
 }
 
+// A hub part that ended and runs again in the same gasho-plugin-host, or another version of it that takes its place,
+// has none of the views the one before drew: the pages that show them are told to draw them again, once (conditions 1
+// and 4 of 4rtofl/Gasho.Hub#390).
+func TestTheViewsOfAHubPartThatRunsAgainAreDrawnAgain(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, start := hubRunning(t, h, host, w.browser)
+	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "v1", "plugin": "rewind", "instance": "page-1",
+		"view": map[string]any{"slot": "page", "id": "main"}})
+	c.next("plugin.view.render")
+	// A view of its daemon part, which goes on running.
+	w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+		map[string]any{"id": "rewind", "state": "running", "sha256": shaOf(rewindDaemon)},
+	}})
+	redrawn(t, w.browser, "rewind", w.daemon.send)
+	openViewOf(t, w, w.browser, "rewind", "v2", "page-2")
+
+	const view = "rewind/<nil>/page-1"
+	for _, s := range []struct{ what, state, sha256, redrawn string }{
+		{"the same plugin.status", "running", start["sha256"].(string), ""},
+		{"it ended", "failed", start["sha256"].(string), ""},
+		{"it starts", "stopped", start["sha256"].(string), ""},
+		{"it runs again", "running", start["sha256"].(string), view},
+		{"the same plugin.status after", "running", start["sha256"].(string), ""},
+		{"another version in its place", "running", shaOf("another version"), view},
+	} {
+		c.send(map[string]any{"type": "plugin.status", "plugins": []any{
+			map[string]any{"id": "rewind", "state": s.state, "sha256": s.sha256},
+		}})
+		if got := redrawn(t, w.browser, "rewind", c.send); got != s.redrawn {
+			t.Errorf("%s: drawn again: %q, not %q", s.what, got, s.redrawn)
+		}
+	}
+}
+
 // 4. The hub part's daemons.call reaches the daemon part on the working server it names, and its answer comes back; a
 // working server not connected fails, and one whose gasho-daemon does not take the caller (canTakePluginCaller).
 func TestAHubPartCallsADaemonPartThroughDaemonsCall(t *testing.T) {

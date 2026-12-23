@@ -473,7 +473,8 @@ func (h *Hub) onHubLine(gen uint64, line []byte) error {
 		h.onViewDaemonReady("")
 	case "plugin.status":
 		list, _ := array(get(msg, "plugins"))
-		clear(host.status)
+		was := host.status
+		host.status = map[string]plugins.PluginStatus{}
 		for _, p := range list {
 			id, ok := str(get(p, "id"))
 			if _, told := host.told[id]; !ok || !told {
@@ -481,7 +482,9 @@ func (h *Hub) onHubLine(gen uint64, line []byte) error {
 			}
 			host.status[id] = plugins.PluginStatus{State: strOr(get(p, "state")), Error: jsSlice(strOr(get(p, "error")), 2000), SHA256: strOr(get(p, "sha256"))}
 		}
-		return h.pluginsToClients()
+		err := h.pluginsToClients()
+		h.onViewPartsStatus("", was, host.status)
+		return err
 	case "plugin.response":
 		rid, _ := str(get(msg, "requestId"))
 		c := host.calls[rid]

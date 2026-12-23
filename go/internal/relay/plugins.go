@@ -295,10 +295,15 @@ func (h *Hub) onPluginDaemonMessage(machine string, c *conn, msg map[string]any)
 	case "plugin.event":
 		return h.onPluginEvent(machine, msg)
 	case "plugin.status":
-		if status, ok := plugins.ParseStatus(encode(msg)); ok {
-			h.plugins.status[machine] = status
+		status, ok := plugins.ParseStatus(encode(msg))
+		if !ok {
+			return h.pluginsToClients()
 		}
-		return h.pluginsToClients()
+		was := h.plugins.status[machine]
+		h.plugins.status[machine] = status
+		err := h.pluginsToClients()
+		h.onViewPartsStatus(machine, was.Plugins, status.Plugins)
+		return err
 	case "plugin.code.get":
 		plugin, ok := str(get(msg, "plugin"))
 		hash, ok2 := str(get(msg, "hash"))
