@@ -65,6 +65,9 @@ SPDX-License-Identifier: MPL-2.0
 | `browser.element.reveal` | `view`・`tab`・`selector` | 要素が見える所までスクロールする。無ければ何もしない |
 | `browser.marks.set` | `view`・`tab`・`marks`（`BrowserMark` の配列、100 まで） | 画面と一緒に枠を送ってほしい要素。前の一覧を置き換える。下の「要素と印」 |
 | `browser.console.get` | `view`・`requestId`・`tab` | Console の中身を尋ねる。答えは `browser.console` |
+| `browser.selection.get` | `view`・`requestId`・`tab` | ページで選ばれている文字を尋ねる（コピーのため）。答えは `browser.selection` |
+| `browser.ports.get` | `view`・`requestId` | working server で待ち受けているポートを尋ねる。答えは `browser.ports` |
+| `browser.data.clear` | `view`・`requestId` | このセッションのブラウザーの cookie と保存したデータを消す。答えは `browser.data.cleared` |
 | `browser.control` | `view`・`to`（`user`・`agent`） | エージェントの操作を代わる・返す。下の「エージェントの操作」 |
 | `browser.install` | `view` | Chromium を取ってくる。`status` が `missing` のときだけ効く。利用者が押したときだけ送る |
 
@@ -79,6 +82,9 @@ SPDX-License-Identifier: MPL-2.0
 | `browser.frame` | `view`・`tab`・`seq`・`mime`・`width`・`height`・`cssWidth`・`cssHeight`・`marks?`・`data` | 画面 1 枚。下の「画面」 |
 | `browser.element` | `view`・`requestId`・`tab`・`element?`・`error?` | 要素。その位置に無ければ、`element` も `error` も無い |
 | `browser.console` | `view`・`requestId`・`tab`・`entries`・`error?` | Console の中身。古い順に、新しいほうから 200 件まで |
+| `browser.selection` | `view`・`requestId`・`tab`・`text`・`truncated?`・`error?` | 選ばれている文字。下の「コピー・ポート・データ」 |
+| `browser.ports` | `view`・`requestId`・`ports`（`BrowserPort` の配列）・`error?` | 待ち受けているポート。番号の小さい順 |
+| `browser.data.cleared` | `view`・`requestId`・`error?` | 消し終わった。`error` があれば、消せなかったわけ |
 | `browser.cursor` | `view`・`tab`・`action`・`inMs`・`x?`・`y?`・`name?` | エージェントがこれからする動作。下の「エージェントの操作」 |
 | `browser.focus` | `view`・`tab`・`editable`・`rect?` | ページの文字の欄に入った・出た・カーソルが動いた。`rect` は文字のカーソルの枠（分からなければ欄の枠）で、変換の候補の窓を出す位置に使う |
 | `browser.closed` | `view`・`error` | 見る口が終わった（セッションが消えた、gasho-daemon が切れたなど）。開き直すには `browser.open` から |
@@ -162,6 +168,30 @@ gasho-hub は、すべての中継を 1 つのイベントループで順に処�
 - `marks` には、頼まれた印が全部、`id` で入ります。要素が無い、または、タブのアドレス（`#` から後ろを除く）が印の `url` と違うときは、`rect` がありません
 - 印は、見る口とタブごとに持ちます。空の配列を送ると外れます
 
+## コピー・ポート・データ
+
+どれも、答えは尋ねた見る口にだけ届きます。gasho-hub は時間切れの答えを作りません。アプリは、`browser.selection` と `browser.ports` は 5 秒、`browser.data.cleared` は 30 秒で諦めます。
+
+**選んだ文字**（`browser.selection`）
+
+- `text` は、`tab` のページか、文字の欄の中で選ばれている文字です。何も選ばれていない、またはパスワードの欄のときは、空の文字列です（`error` は付けない）
+- 100,000 文字までです。超えたら、はじめの 100,000 文字にして `truncated: true` を付けます。アプリは、切れたことを利用者に知らせます
+- エージェントが操作しているあいだ（`acting`）も尋ねられます。ページは変わりません
+- 中身は、gasho-hub にも gasho-daemon にも残しません。操作のログにも、尋ねたことを残しません
+
+**待ち受けているポート**（`browser.ports`）
+
+- working server で、gasho-daemon と同じ利用者のプロセスが、TCP で待ち受けているポートだけです。100 まで、番号の小さい順で、同じ番号は 1 つにします。gasho-daemon 自身と、IntegratedBrowser の Chromium のものは入れません
+- `process` は、プロセスの名前（`vite`、`node`）です。分からなければ付けません。引数は、秘密が入ることがあるので入れません
+- gasho-daemon は、何のポートかを確かめるために、つなぎに行きません。Web のページでないポートも入ります
+- Chromium が無い（`missing`）ときも答えます
+
+**cookie と保存したデータ**（`browser.data.clear`）
+
+- 消すのは、このセッションのブラウザーの分だけです：cookie、localStorage、IndexedDB、Service Worker、キャッシュ。タブと許しは残します。消したら、開いているページを読み直します
+- エージェントが操作しているあいだ（`acting`）は、消さずに `error` で断ります。先に代わってもらいます
+- 確かめの窓は、アプリが出します
+
 ## エージェントの操作
 
 - エージェントがブラウザーの道具を使い始めると、`browser.state` に `agent` が付きます。`agent.tab` は操作しているタブです。ターンが終わる・中断される・最後の道具の結果を返してから 30 秒次が無いと、外れます。外れたら、アプリはカーソルと印を消します
@@ -191,6 +221,7 @@ gasho-hub は、すべての中継を 1 つのイベントループで順に処�
 - `always`：このセッションのあいだ、そのサイト
 - `deny`：開かない。`message` があれば、エージェントに伝える
 - `localhost`・`127.0.0.1`・`[::1]` は、ポートによらず聞きません。それ以外の名前（`localhost.example.com` など）は聞きます
+- ページの中の、許していない別のサイトの `iframe` は、中身をエージェントに返さず、サイトの名前だけを返します。中を押す・打つこともできず、撮った画像ではその枠の中を塗りつぶします。`iframe` を読み込むだけでは聞きません（ページを開くたびに問いが並ぶため）。利用者の画面には、そのまま出ます
 - 利用者が自分で開くときは聞きません。利用者が開いたサイトも、エージェントが読む・操作するときは聞きます
 
 gasho-hub は、`browser` のある問いを、`id`・`at`・`browser.site` だけを読んで組み立て直してから配ります（Senju の問いと同じ。[senju.md](senju.md#画面の操作の問い)）。gasho-daemon が付けたほかの文は配らないので、ページの中身は問いに入りません。
@@ -262,12 +293,14 @@ gasho-hub は、断るときも接続を切りません。
 | 画面の `width`・`height` | 1〜16,384 |
 | 画面の `marks` | 64KB（JSON） |
 | 画面のほかの、gasho-daemon からの 1 つのメッセージ | 1MB |
-| 1 つのセッションのタブ（gasho-daemon が守る） | 20 |
+| 選んだ文字の `text` | 100,000 文字 |
+| 待ち受けているポート | 100 |
+| 1 つのセッションのタブ | 20 |
 | タブの `title`、要素の `name` | 300 文字 |
-| 要素の `label`・`role` | 100 文字 |
+| 要素の `label`・`role`、ポートの `process` | 100 文字 |
 | Console の 1 件の `text`・`source` | 2,000 文字・500 文字 |
 
-表の下から 4 行は、gasho-daemon が守ります（長いものは切り詰める）。gasho-hub は確かめません。
+「選んだ文字の `text`」から下は、gasho-daemon が守ります（長いものは切り詰める）。gasho-hub は確かめません。
 
 ## 切れたとき
 
@@ -277,10 +310,10 @@ gasho-hub は、断るときも接続を切りません。
 
 ## 操作のログ
 
-- `Gasho:browser.open`・`Gasho:browser.close`・`Gasho:browser.control`・`Gasho:browser.install` を残します。`summary` は、セッションのフォルダー、`browser.open` のアドレス、代わったか返したか、どの端末かです。切れたために閉じたときは残しません
+- `Gasho:browser.open`・`Gasho:browser.close`・`Gasho:browser.control`・`Gasho:browser.install`・`Gasho:browser.data.clear` を残します。`summary` は、セッションのフォルダー、`browser.open` のアドレス、代わったか返したか、どの端末かです。切れたために閉じたときは残しません
 - アドレスは、`?` と `#` から後ろと、`user:pass@` を落とします
 - 許しの答えは、`Gasho:permission.answer` に、上の `summary` の形（サイトだけ）で残ります
-- 打った文字（`browser.input`）、移った先（`browser.navigate`）、画面、要素、Console は、どこにも残しません。gasho-hub のログにも書きません
+- 打った文字（`browser.input`）、移った先（`browser.navigate`）、画面、要素、Console、選んだ文字は、どこにも残しません。gasho-hub のログにも書きません
 
 ## 型
 
@@ -391,6 +424,13 @@ export interface BrowserConsoleEntry {
   at: Int;
 }
 
+/** A TCP port a process of the person's listens on, on the working server. */
+export interface BrowserPort {
+  port: Int;
+  /** The process's name ("vite"), without its arguments. */
+  process?: string;
+}
+
 export type BrowserCursorAction =
   | "move"
   | "click"
@@ -446,6 +486,10 @@ export type BrowserViewCommand =
   | { type: "browser.element.reveal"; view: string; tab: string; selector: string[] }
   | { type: "browser.marks.set"; view: string; tab: string; marks: BrowserMark[] }
   | { type: "browser.console.get"; view: string; requestId: string; tab: string }
+  | { type: "browser.selection.get"; view: string; requestId: string; tab: string }
+  | { type: "browser.ports.get"; view: string; requestId: string }
+  /** The cookies and data of the session's browser, no other's. */
+  | { type: "browser.data.clear"; view: string; requestId: string }
   | { type: "browser.control"; view: string; to: "user" | "agent" }
   | { type: "browser.install"; view: string };
 
@@ -505,6 +549,19 @@ export type BrowserViewEvent =
       error?: string;
     }
   | {
+      type: "browser.selection";
+      view: string;
+      requestId: string;
+      tab: string;
+      /** "": nothing is selected, or in a password field. */
+      text: string;
+      /** More was selected: `text` is its start. */
+      truncated?: true;
+      error?: string;
+    }
+  | { type: "browser.ports"; view: string; requestId: string; ports: BrowserPort[]; error?: string }
+  | { type: "browser.data.cleared"; view: string; requestId: string; error?: string }
+  | {
       type: "browser.cursor";
       view: string;
       tab: string;
@@ -546,6 +603,6 @@ export type BrowserViewEvent =
 
 どれも、あとから口を足せます。
 
-- 待ち受けているポートの一覧、最近開いたページ、cookie とデータを消す操作（試作にはあるが、どの sub-issue にも無い）
-- ページで選んだ文字のコピー、ファイルの選択、ダウンロード
+- ファイルの選択、ダウンロード
+- 最近開いたページ（アプリが自分で覚える。アドレスの `?` と `#` から後ろは残さない）
 - 操作の録画
