@@ -7,6 +7,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -29,6 +31,7 @@ import (
 const (
 	maxName = 60
 	maxBody = 64 * 1024
+	badKind = "kind must be browser, machine or senju"
 )
 
 // newPairLimiter slows down guessing pairing codes: 10 wrong ones in 10 minutes from one address. Each application has
@@ -37,7 +40,7 @@ func newPairLimiter() *auth.RateLimiter { return auth.NewRateLimiter(10, 10*60_0
 
 // pair is POST /api/pair (server.ts of the TypeScript gasho-hub, web.rs of the Rust one): a browser or a working server
 // registers with a pairing code. A working server and a Senju get their token in the answer; a browser gets it as its
-// cookie.
+// cookie. A code issued for another kind is answered as a wrong one, and may still be used for its own.
 //
 // The cookie is Secure when the request came over HTTPS, as Laravel Go's kernel reads it of a proxy
 // (X-Forwarded-Proto; every proxy is trusted: Options). The limit on wrong codes is by the socket's address, whatever
@@ -64,7 +67,7 @@ func pair(r *web.Request, limiter *auth.RateLimiter) *web.Response {
 	kindName, _ := jsonString(fields["kind"])
 	kind, ok := store.ParseKind(kindName)
 	if !ok {
-		return Error(http.StatusBadRequest, "kind must be browser, machine or senju")
+		return Error(http.StatusBadRequest, badKind)
 	}
 	name, res := cleanName(fields["name"])
 	if res != nil {
@@ -73,7 +76,7 @@ func pair(r *web.Request, limiter *auth.RateLimiter) *web.Response {
 	consumed := false
 	if code, ok := jsonString(fields["code"]); ok {
 		var err error
-		if consumed, err = store.ConsumePairingCode(r.Context(), code, auth.NowMs()); err != nil {
+		if consumed, err = store.ConsumePairingCode(r.Context(), code, kind, auth.NowMs()); err != nil {
 			return internalError(err)
 		}
 	}
@@ -182,27 +185,53 @@ func cleanName(v json.RawMessage) (string, *web.Response) {
 	return name, nil
 }
 
-// Pair is `pair`: it issues a registration code (valid for 10 minutes, single use).
-type Pair struct{}
+// Pair is `pair`: it issues a registration code (valid for 10 minutes, single use), with --kind for a device of that
+// kind only.
+type Pair struct{ kind store.Kind }
 
 func (*Pair) Name() string { return "pair" }
 func (*Pair) Description() string {
 	return "Issue a registration code (valid for 10 minutes, single use)"
 }
 
-func (*Pair) Run(ctx context.Context, c *console.Console) error {
+func (p *Pair) Flags(flags *flag.FlagSet) {
+	flags.Func("kind", "Issue a code that registers this `kind` only: browser, machine or senju", func(s string) error {
+		kind, ok := store.ParseKind(s)
+		if !ok {
+			return errors.New(badKind)
+		}
+		p.kind = kind
+		return nil
+	})
+}
+
+// where is, by kind, the line of `pair` that says where its code goes. `pair` with no --kind prints the first two, as
+// it did before there were kinds.
+var where = []struct {
+	kind store.Kind
+	line string
+}{
+	{store.Browser, "- browser: open the screen (gasho-web, http://<this server>:7740) and enter the code"},
+	{store.Machine, "- working server: curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh -s -- --server http://<this server>:7742 --code <code>"},
+	{store.Senju, "- Senju: gasho-senju register --server http://<this server>:7742 --code <code>"},
+}
+
+// Run prints the code in a line `registration code: <code>`, which Gasho.Installer reads: its form stays.
+func (p *Pair) Run(ctx context.Context, c *console.Console) error {
 	if _, err := hubdb.Migrate(ctx, migrations.All); err != nil {
 		return err
 	}
-	p, err := store.CreatePairingCode(ctx, "cli", auth.NowMs())
+	code, err := store.CreatePairingCode(ctx, p.kind, "cli", auth.NowMs())
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(c.Stdout(), `registration code: %s
-valid until %s (single use)
-- browser: open the screen (gasho-web, http://<this server>:7740) and enter the code
-- working server: curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh -s -- --server http://<this server>:7742 --code <code>
-`, p.Code, LocalTime(p.ExpiresAt))
+	out := fmt.Sprintf("registration code: %s\nvalid until %s (single use)\n", code.Code, LocalTime(code.ExpiresAt))
+	for _, w := range where {
+		if w.kind == p.kind || p.kind == "" && w.kind != store.Senju {
+			out += w.line + "\n"
+		}
+	}
+	_, err = fmt.Fprint(c.Stdout(), out)
 	return err
 }
 

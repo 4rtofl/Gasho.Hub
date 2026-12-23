@@ -115,6 +115,16 @@ install.sh を流すと、置いてから常駐を始め、gasho-web も入れ�
 gasho-hub pair
 ```
 
+`gasho-hub pair` は、登録コード（10 分のあいだ、1 回だけ使える）を出します。`--kind` を付けると、その種類の登録だけに使えるコードになります。付けなければ、どの種類の登録にも使えます。
+
+```sh
+gasho-hub pair --kind browser   # ブラウザー（gasho-web・Gasho.GPUI など）
+gasho-hub pair --kind machine   # working server（gasho-daemon）
+gasho-hub pair --kind senju     # Senju（gasho-senju）
+```
+
+違う種類の登録に使うと断られますが、コードは使ったことにならず、正しい種類の登録に使えます。端末を取り消すと、その端末の画面で出した未使用のコードも使えなくなります。
+
 ポート（既定 7742）を、ほかのプログラムが使っているときは、常駐の設定だけを書いて始めません。そのプログラムを止めてから、出てきたコマンド（`systemctl --user start gasho-hub` など）で始めます。
 
 gasho-web は自分の常駐（ログインやマシンの起動で始まる）で動きます。gasho-hub は、起動したときに gasho-web が 7740 で答えなければ、ログにそう出すだけで、起こしません（利用者が止めた gasho-web はそのまま）。gasho-hub が gasho-web の常駐を始めるのは、画面を gasho-web に分ける版への試しの期間と、画面を配る版がうまく起動せずに戻ってきたときだけです（[画面を gasho-web に分ける版への更新](#画面を-gasho-web-に分ける版への更新)）。

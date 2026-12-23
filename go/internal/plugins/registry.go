@@ -37,9 +37,10 @@ const (
 	keepVersions = 5
 	// settle: a build writes several files in a row: the folders are read again this long after the last change.
 	settle = 300 * time.Millisecond
-	// linkPoll: how often the links in the plugins folder are read, for a link pointed elsewhere. On macOS, fsnotify
-	// (kqueue) watches what a link in a watched folder points at, not the link: a link taken away and made again with
-	// the same name says nothing. inotify (Linux) and the FSEvents of the Rust gasho-hub's notify say it.
+	// linkPoll: how often the links in the plugins folder are read, for a link pointed elsewhere, or whose folder was
+	// made or replaced. On macOS, fsnotify (kqueue) watches what a link in a watched folder points at, not the link: a
+	// link taken away and made again with the same name says nothing. inotify (Linux) and the FSEvents of the Rust
+	// gasho-hub's notify say it. And the folder a link's folder is in is not watched (rewatch).
 	linkPoll = 2 * time.Second
 )
 
@@ -319,14 +320,23 @@ type Registry struct {
 	// watched is the folders to look at for changes: the plugins folder, and the folders the links point at.
 	watched []string
 	// fsw is told of changes by the system (fsnotify); nil when it could not be made. It watches single folders: dirs
-	// is every folder it watches, with whether it was added for a folder watched with what is under it.
+	// is every folder it watches.
 	fsw  *fsnotify.Watcher
-	dirs map[string]bool
+	dirs map[string]watchedDir
 	// noFsnotify: Start makes no fsw (for a test of what is seen without it).
 	noFsnotify bool
 
 	scanning sync.Mutex
-	again    chan time.Duration
+	// unreadable: the plugins folder could not be read by the last Scan (held by scanning).
+	unreadable bool
+	again      chan time.Duration
+}
+
+// watchedDir is a folder fsnotify watches: the folder itself, to tell another one put in its place, and whether it was
+// added for a folder watched with what is under it.
+type watchedDir struct {
+	folder    fs.FileInfo
+	recursive bool
 }
 
 // NewRegistry is the registry of the plugins folder dir, with its cache in cacheDir. Nothing is read until Scan or
@@ -382,14 +392,24 @@ func (r *Registry) Subscribe() (<-chan struct{}, func()) {
 	}
 }
 
-// Scan reads every plugin folder again (once at a time; a call meanwhile waits for it and reads again).
+// Scan reads every plugin folder again (once at a time; a call meanwhile waits for it and reads again). When the
+// plugins folder cannot be read, the plugins read before stay, with their copies, and it is read again later.
 func (r *Registry) Scan() {
 	r.scanning.Lock()
 	defer r.scanning.Unlock()
 	r.mu.Lock()
 	before := r.plugins
 	r.mu.Unlock()
-	next, folders, again := scanOnce(r.Dir, r.CacheDir, before)
+	next, folders, again, err := scanOnce(r.Dir, r.CacheDir, before)
+	if err != nil {
+		if !r.unreadable && !r.Quiet {
+			hublog.Logf("cannot read %s: %v", r.Dir, err)
+		}
+		r.unreadable = true
+		r.later(2 * time.Second)
+		return
+	}
+	r.unreadable = false
 	if again {
 		r.later(2 * time.Second)
 	}
@@ -464,7 +484,7 @@ func (r *Registry) Start(ctx context.Context) {
 		}
 		r.fsw = fsw
 	}
-	r.dirs = map[string]bool{}
+	r.dirs = map[string]watchedDir{}
 	// Before the first read: a link pointed elsewhere after it is a change.
 	links := r.links()
 	r.Scan()
@@ -472,9 +492,12 @@ func (r *Registry) Start(ctx context.Context) {
 	go r.watch(ctx, links)
 }
 
-// rewatch watches the plugins folder (what is in it, not under it) and the folders the links point at, with their
-// parents (a build may make the folder anew), with everything under them, as the Rust gasho-hub's notify does
-// (RecursiveMode). A folder no longer among them is not watched any more.
+// rewatch watches the plugins folder (what is in it, not under it), and the plugins' folders and those the links point
+// at, with everything under them. A folder no longer among them is not watched any more. The folder a link's folder is
+// in is not watched: on macOS, fsnotify (kqueue) opens every file in a folder it watches, and it may hold any number
+// of them. A link's folder made anew is seen by linkPoll. A folder replaced with the one it is in is told by nothing:
+// it is not the one watched, and is watched anew. What changed in a folder after it was read and before it was watched
+// is told by nothing either: the folders are read once more.
 func (r *Registry) rewatch() {
 	if r.fsw == nil {
 		return
@@ -482,68 +505,117 @@ func (r *Registry) rewatch() {
 	r.mu.Lock()
 	roots := slices.Clone(r.watched)
 	r.mu.Unlock()
-	want := map[string]bool{}
+	want := map[string]watchedDir{}
 	for i, root := range roots {
 		if i == 0 {
-			want[root] = false
+			folder, _ := os.Stat(root)
+			want[root] = watchedDir{folder, false}
 			continue
 		}
 		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err == nil && d.IsDir() {
-				want[path] = true
+				if folder, err := d.Info(); err == nil {
+					want[path] = watchedDir{folder, true}
+				}
 			}
 			return nil
 		})
 	}
-	for dir := range r.dirs {
-		if _, ok := want[dir]; !ok {
+	for dir, now := range r.dirs {
+		if w, ok := want[dir]; !ok || !os.SameFile(w.folder, now.folder) {
 			_ = r.fsw.Remove(dir)
 			delete(r.dirs, dir)
 		}
 	}
-	for dir, recursive := range want {
-		if _, ok := r.dirs[dir]; ok {
-			r.dirs[dir] = r.dirs[dir] || recursive
+	added := false
+	for dir, w := range want {
+		if now, ok := r.dirs[dir]; ok {
+			now.recursive = now.recursive || w.recursive
+			r.dirs[dir] = now
 			continue
 		}
-		if err := r.fsw.Add(dir); err != nil {
+		if err := r.add(dir); err != nil {
 			if !r.Quiet {
 				hublog.Logf("cannot watch %s: %v", dir, err)
 			}
 			continue
 		}
-		r.dirs[dir] = recursive
+		r.dirs[dir] = w
+		added = true
 	}
+	if added {
+		r.later(settle)
+	}
+}
+
+// add has fsnotify watch a folder it does not watch. It is added twice: after a folder is renamed, fsnotify on macOS
+// (kqueue) still watches its files under their old names, and takes them for those of the folder now in its place.
+// Remove makes it forget them.
+func (r *Registry) add(dir string) error {
+	if err := r.fsw.Add(dir); err != nil {
+		return err
+	}
+	_ = r.fsw.Remove(dir)
+	return r.fsw.Add(dir)
 }
 
 // added watches a folder made under one watched with what is under it, and what was made in it meanwhile.
 func (r *Registry) added(path string) {
 	parent, ok := r.dirs[filepath.Dir(path)]
-	if !ok || !parent {
+	if !ok || !parent.recursive {
 		return
 	}
 	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return nil
 		}
-		if _, ok := r.dirs[p]; !ok && r.fsw.Add(p) == nil {
-			r.dirs[p] = true
+		if _, ok := r.dirs[p]; ok {
+			return nil
+		}
+		if folder, err := d.Info(); err == nil && r.add(p) == nil {
+			r.dirs[p] = watchedDir{folder, true}
 		}
 		return nil
 	})
 }
 
-// links is where each link in the plugins folder points.
-func (r *Registry) links() map[string]string {
+// gone forgets a folder taken away or renamed, with those under it, so that rewatch watches the ones made in their
+// place: fsnotify stops watching the folder itself, but not those under one that is renamed.
+func (r *Registry) gone(path string) {
+	for dir := range r.dirs {
+		if dir == path || strings.HasPrefix(dir, path+string(filepath.Separator)) {
+			_ = r.fsw.Remove(dir)
+			delete(r.dirs, dir)
+		}
+	}
+}
+
+// link is where a link in the plugins folder points, and the folder there: nil when there is none.
+type link struct {
+	to     string
+	folder fs.FileInfo
+}
+
+func (l link) same(o link) bool {
+	if l.to != o.to || l.folder == nil || o.folder == nil {
+		return l.to == o.to && l.folder == nil && o.folder == nil
+	}
+	return os.SameFile(l.folder, o.folder)
+}
+
+// links is the links in the plugins folder, by name.
+func (r *Registry) links() map[string]link {
 	entries, err := os.ReadDir(r.Dir)
 	if err != nil {
 		return nil
 	}
-	out := map[string]string{}
+	out := map[string]link{}
 	for _, e := range entries {
 		if e.Type()&fs.ModeSymlink != 0 {
-			if to, err := os.Readlink(filepath.Join(r.Dir, e.Name())); err == nil {
-				out[e.Name()] = to
+			path := filepath.Join(r.Dir, e.Name())
+			if to, err := os.Readlink(path); err == nil {
+				folder, _ := os.Stat(path)
+				out[e.Name()] = link{to, folder}
 			}
 		}
 	}
@@ -551,8 +623,8 @@ func (r *Registry) links() map[string]string {
 }
 
 // watch reads the folders again once their changes stop for a while (settle), when a scan asked for it, or when a
-// link in the plugins folder points elsewhere than in links (linkPoll).
-func (r *Registry) watch(ctx context.Context, links map[string]string) {
+// link in the plugins folder, or the folder it points at, is not the one in links, those of the last read (linkPoll).
+func (r *Registry) watch(ctx context.Context, links map[string]link) {
 	var events <-chan fsnotify.Event
 	var errs <-chan error
 	if r.fsw != nil {
@@ -580,6 +652,9 @@ func (r *Registry) watch(ctx context.Context, links map[string]string) {
 				events = nil
 				continue
 			}
+			if e.Has(fsnotify.Remove) || e.Has(fsnotify.Rename) {
+				r.gone(e.Name)
+			}
 			if e.Has(fsnotify.Create) {
 				if st, err := os.Stat(e.Name); err == nil && st.IsDir() {
 					r.added(e.Name)
@@ -598,12 +673,14 @@ func (r *Registry) watch(ctx context.Context, links map[string]string) {
 		case d := <-r.again:
 			wait(d)
 		case <-poll.C:
-			if now := r.links(); !maps.Equal(now, links) {
+			if now := r.links(); !maps.EqualFunc(now, links, link.same) {
 				links = now
 				wait(settle)
 			}
 		case <-fire:
 			fire = nil
+			// Before the read, as in Start.
+			links = r.links()
 			r.Scan()
 			r.rewatch()
 		}
@@ -681,10 +758,14 @@ func (r *Registry) DaemonCode(id, hash string) (string, bool) {
 	return string(data), true
 }
 
-// scanOnce reads the folders: the plugins, the folders to watch, and whether a build is to be waited for.
-func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, []string, bool) {
+// scanOnce reads the folders: the plugins, the folders to watch, and whether a build is to be waited for; an error when
+// the plugins folder is there but cannot be read.
+func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, []string, bool, error) {
 	var names []string
-	list, _ := os.ReadDir(dir)
+	list, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, false, err
+	}
 	for _, d := range list {
 		if !strings.HasPrefix(d.Name(), ".") {
 			names = append(names, d.Name())
@@ -703,7 +784,7 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 			real, err = filepath.Abs(real)
 		}
 		if err != nil {
-			// A broken link: shown, so that it can be removed.
+			// A broken link: shown, so that it can be removed. Its folder, once made, is seen by linkPoll.
 			next[name] = Entry{ID: name, Dev: true, Error: "リンク先のフォルダーがありません。"}
 			continue
 		}
@@ -711,7 +792,7 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 			continue
 		}
 		if dev {
-			folders = append(folders, real, filepath.Dir(real))
+			folders = append(folders, real)
 		} else {
 			folders = append(folders, folder)
 		}
@@ -747,7 +828,7 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 		}
 		next[name] = Entry{ID: name, Dev: dev, Revision: &Revision{Hash: read.Hash, Manifest: read.Manifest, Dir: kept, Components: read.Components}}
 	}
-	return next, folders, again
+	return next, folders, again, nil
 }
 
 // keep copies a version into the cache (once), and drops the oldest ones beyond keepVersions.

@@ -19,7 +19,7 @@ Gasho の gasho-hub（Gasho サーバー）と、その protocol を置くリポ
 | `scripts/` | リリースのファイル（tarball・`manifest.json`・`install.sh`）を作る処理（`native.ts`・`pack.ts`、macOS の署名と公証の `sign.ts` と gasho-plugin-host の entitlement `gasho-plugin-host.entitlements`、Gasho.Daemon から gasho-plugin-host をビルドする `plugin-host.ts`、install.sh のひな形 `install.sh`）と確かめる処理（`check-release.ts`・`check-install.sh`）、更新を確かめる道具（`next-release.ts`・`serve-releases.ts`・`check-update.sh`・`hub-client.ts`・`fake-relay.ts`・`fake-systemd/`）、試験で入れる gasho-web を作る処理（`gasho-web.ts`）、突き合わせの試験で動かす Go 版を作る処理（`parity-go.ts`）、GitHub Releases への公開の処理（`release.ts`・`version.ts`）と、それらの試験（`*.test.ts`） |
 | `tests/` | 試験に使うもの。`gasho-web/COMMIT` は install.sh と更新の確かめで入れる gasho-web のコミット（[tests/gasho-web/README.md](tests/gasho-web/README.md)）、`schema/0.28.1.json` は hub.db の版を守る試験で使う TypeScript 版 0.28.1 の表、`parity/` は Go 版の動作を録音と比べる試験で、`parity/recordings/COMMIT` はその録音を作った Go 版のコミット（[docs/development.md](docs/development.md)） |
 | `docs/` | 入れ方（`install.md`）、開発とリリース（`development.md`）、2026-12-15 に Go 版と C# 版を測った結果（`perf.md`。C# 版へは移さないと決めた材料）、protocol に足したメッセージの説明（`chat.md`・`questions.md`・`sessions.md`・`terminal.md`・`transcripts.md`・`worktree-headings.md`・`sidebar-items.md`・`session-tab-pin.md`・`scheduled-messages.md`・`session-paging.md`・`automations.md`・`clone-palette.md`・`accounts.md`・`senju.md`・`wasm-plugins.md`・`github-ref-cards.md`・`g2rusl.md`）、古いアプリとの互換と残す口（`compatibility.md`。Beta 機能の On/Off とリリースのチャネルはやめた）、検証ステージで人が触っているかを返す口（`staging.md`） |
-| `.github/workflows/` | CI（`ci.yml`）、リリース（`release.yml`）、sub PR の自動マージ（`sub-pr-auto-merge.yml`）、Gasho.Epic への Issue の知らせ（`epic-notify.yml`）、PR の競合を解く Chusai（`chusai.yml`） |
+| `.github/workflows/` | CI（`ci.yml`）、macOS の確かめ（`macos.yml`）、リリース（`release.yml`）、sub PR の自動マージ（`sub-pr-auto-merge.yml`）、Gasho.Epic への Issue の知らせ（`epic-notify.yml`）、PR の競合を解く Chusai（`chusai.yml`） |
 
 ## 確かめ方
 
@@ -33,7 +33,7 @@ node --test scripts/*.test.ts scripts/*/*.test.ts
 (cd infra/install && npm test)       # install-worker の job と同じ
 ```
 
-CI（`.github/workflows/ci.yml`）は、ほかに、リリースと同じ形で tarball を作って、runner の home に install.sh で入れることと、Gasho からの更新を確かめます。macOS で確かめることは `darwin-arm64` の job にまとめてあり、gasho-hub やリリースの scripts に触れない PR では飛ばし、main への push では Go と scripts の試験だけを流します。tarball に入れる gasho-plugin-host は、`gasho-plugin-host (linux-x64)`・`gasho-plugin-host (darwin-arm64)` の job が Gasho.Daemon からマシンごとに 1 回ビルドし（下の「リリース」）、`native (linux-x64)`・`update (linux-x64)`・`darwin-arm64` の job が受け取ります。必須のチェックの一覧は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+CI（`.github/workflows/ci.yml`）は、ほかに、リリースと同じ形で tarball を作って、runner の home に install.sh で入れることと、Gasho からの更新を確かめます。macOS で確かめることは `.github/workflows/macos.yml` の `darwin-arm64` の job にまとめてあり、PR では流さず、main への push と、手で流したときと、結果の無いコミットをリリースするときに流します。tarball に入れる gasho-plugin-host は、Gasho.Daemon からビルドします（下の「リリース」）。CI では `gasho-plugin-host (linux-x64)` の job が 1 回ビルドし、`native (linux-x64)`・`update (linux-x64)` の job が受け取ります。macOS のものは `darwin-arm64` の job の中でビルドします。必須のチェックの一覧は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
 
 ## リリース
 
@@ -60,7 +60,7 @@ gasho-hub は、このリポジトリの GitHub Releases に、マシンごと�
 - secret（下の「公開に要る設定」）が 1 つでも無いと、gasho-hub は Go のリンカーが付けた ad-hoc 署名のまま出て、native の job に `gasho-hub is not signed with Developer ID` の warning が出る（足りない secret の名前だけを出す）。6 つがそろっているのに署名か公証に失敗すると、リリースは止まる
 - gasho-plugin-host も同じ証明書で、`--identifier org.4rtofl.gasho-plugin-host --entitlements scripts/gasho-plugin-host.entitlements` を付けて署名し、gasho-hub と一緒に公証に出す。entitlement は `com.apple.security.cs.allow-jit` と `com.apple.security.cs.allow-unsigned-executable-memory` で、wasmtime が component から作った機械語を hardened runtime の下で動かすのに要る（Gasho.Daemon の gasho-daemon と同じ）。wasmtime は機械語を置くメモリを MAP_JIT なしで取るので、allow-jit だけでは、SIP が有効な Mac で hub の part を動かした瞬間に macOS が gasho-plugin-host を止める（4rtofl/Gasho.Epic#1319）。CI の Mac ではこの権限が無くても動くので、`sign.test.ts` が entitlements の中身を、`sign.ts` と `check-release.ts` が署名したものの entitlements を確かめる。`check-release.ts` は、その署名と entitlement も確かめ、darwin-arm64 の job は、署名した gasho-plugin-host で Gasho.Daemon の試験の hub の part（`plugin-host/probe`）を `gasho-plugin-host check` で動かす
 - gasho-hub には entitlement を付けない。gasho-hub は cgo を使わない Go のプログラムで、JIT や実行時に作るコード、ほかの開発者のライブラリ、`DYLD_*` の環境変数を使わない。起動する子のプロセス（gasho-web・`launchctl` など）は、それぞれ自分の署名で動き、hardened runtime を受け継がない
-- PR の CI（`darwin-arm64` の job）には Apple の secret を渡さない。`GASHO_SIGNING=trial` で、その場で作って捨てる証明書を使い、同じく hardened runtime を付けて（タイムスタンプなし、公証なし）署名し、その版で install.sh と Gasho からの更新を確かめる（`GASHO_SIGNING_REQUIRED=trial`）。`GASHO_SIGNING=ad-hoc` なら署名せず、warning も出さない
+- macOS の確かめ（`macos.yml` の `darwin-arm64` の job）には、リリースの中で流すときも Apple の secret を渡さない。`GASHO_SIGNING=trial` で、その場で作って捨てる証明書を使い、同じく hardened runtime を付けて（タイムスタンプなし、公証なし）署名し、その版で install.sh と Gasho からの更新を確かめる（`GASHO_SIGNING_REQUIRED=trial`）。`GASHO_SIGNING=ad-hoc` なら署名せず、warning も出さない
 
 出たものは、Mac で次のように確かめます。
 

@@ -37,7 +37,9 @@ const usage = `usage:
                              service on Linux, a launchd agent on macOS), taking over from the version installed;
                              install.sh runs it
   gasho-hub start            start the Gasho server
-  gasho-hub pair             issue a registration code (valid for 10 minutes, single use)
+  gasho-hub pair [--kind browser|machine|senju]
+                             issue a registration code (valid for 10 minutes, single use), with --kind for a device
+                             of that kind only
   gasho-hub devices          list registered browsers and working servers
   gasho-hub revoke <id>      revoke a registration (the server disconnects it within 30 s)
   gasho-hub plugin add <folder>          install a plugin (a built dist/ folder), replacing one with its id
@@ -80,7 +82,9 @@ func run(args []string) int {
 	case "version":
 		fmt.Println(version.Version)
 		return 0
-	case "pair", "devices":
+	case "pair":
+		return call(config.DBFile(), append([]string{command}, args[1:]...)...)
+	case "devices":
 		return call(config.DBFile(), command)
 	case "revoke":
 		if len(args) < 2 {

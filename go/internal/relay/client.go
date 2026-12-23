@@ -889,7 +889,11 @@ func (h *Hub) session(machine string, sessionID any) any {
 	if !defined(sessionID) {
 		return undefined
 	}
-	list, _ := array(get(h.machines[machine], "sessions"))
+	return sessionIn(h.sessions(machine), sessionID)
+}
+
+// sessionIn is a session of a list: undefined when it is not there.
+func sessionIn(list []any, sessionID any) any {
 	for _, s := range list {
 		if jsEq(get(s, "sessionId"), sessionID) {
 			return s
@@ -1044,6 +1048,13 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		}
 		return join(name, tagged("via", "[via: %s]"))
 	case "permission.answer":
+		// The leave for a screen the answer gives, as recordScreenOperation records it, is told as such.
+		if d := h.daemons[machine]; d != nil {
+			if ask, ok := h.screenLeave(d, machine, cmd); ok {
+				return answerSummary(cmd, map[string]any{
+					"toolName": screenLeaveTool, "summary": h.senjus[ask.device].name + "の画面を" + screenLevelWords[ask.level]})
+			}
+		}
 		return answerSummary(cmd, h.permissionRequest(machine, v("sessionId"), v("permissionId")))
 	case "screen.grant", "screen.revoke":
 		device := s("device")

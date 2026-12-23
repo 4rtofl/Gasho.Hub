@@ -13,12 +13,15 @@ package relay
 // it (retain) is kept for browsers that connect later.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/catalog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
@@ -418,11 +421,11 @@ func (h *Hub) onPluginClientMessage(c *conn, msg map[string]any) error {
 		return nil
 	}
 	answer, err := h.pluginCommand(c.device, msg)
-	if err != nil {
+	if err != nil && answer == "" {
 		return err
 	}
 	h.send(c, pluginResult(rid, answer))
-	return nil
+	return err
 }
 
 // manifestString is a string of a manifest ("" when it is not one).
@@ -551,7 +554,8 @@ func (h *Hub) onPluginCallTimeout(id string) {
 	}
 }
 
-// pluginCommand is plugin.enable, plugin.setting and plugin.shared: the answer ("" when it was done).
+// pluginCommand is plugin.enable, plugin.setting and plugin.shared: the answer ("" when it was done), and the error to
+// log, with an answer when hub.db could not keep the change.
 func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 	entry, ok := h.pluginEntry(get(cmd, "plugin"))
 	if !ok {
@@ -568,22 +572,24 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		if !ok {
 			return "有効か無効かの指定が正しくありません。", nil
 		}
-		if err := plugins.SetEnabled(h.ctx, entry.ID, enabled); err != nil {
-			return "", err
+		// The theme it takes the place of is disabled with it, or neither is kept.
+		var others []map[string]any
+		if err := db.Transaction(h.ctx, func(ctx context.Context) error {
+			err := plugins.SetEnabled(ctx, entry.ID, enabled)
+			if err == nil && enabled && manifest.Has("theme") {
+				others, err = plugins.DisableOtherThemes(ctx, h.pluginEntries(), entry.ID, name, device)
+			}
+			return err
+		}); err != nil {
+			return whyNotSaved("プラグインの有効・無効", err), err
 		}
 		state := "off"
 		if enabled {
 			state = "on"
 		}
 		h.audit(plugins.ManageEvent("Gasho:plugin.enable", name+" ["+state+"]", device))
-		if enabled && manifest.Has("theme") {
-			events, err := plugins.DisableOtherThemes(h.ctx, h.pluginEntries(), entry.ID, name, device)
-			if err != nil {
-				return "", err
-			}
-			for _, e := range events {
-				h.audit(e)
-			}
+		for _, e := range others {
+			h.audit(e)
 		}
 	case "plugin.setting":
 		key, isKey := str(get(cmd, "key"))
@@ -612,18 +618,20 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 			return wrong, nil
 		}
 		if err := plugins.SetSetting(h.ctx, entry.ID, key, text); err != nil {
-			return "", err
+			return whyNotSaved("プラグインの設定", err), err
 		}
 		label, _ := child(spec, "label")
 		summary := fmt.Sprintf("%s：%s = %s", name, strOr(label), jsSlice(text, 100))
 		h.audit(plugins.ManageEvent("Gasho:plugin.setting", summary, device))
 	case "plugin.shared":
-		wrong, err := h.saveShared(entry.ID, get(cmd, "key"), get(cmd, "value"))
+		wrong, moved, err := h.saveShared(entry.ID, get(cmd, "key"), get(cmd, "value"))
 		if err != nil || wrong != "" {
 			return wrong, err
 		}
-		if err := h.headingsFromPlugin(entry.ID, strOr(get(cmd, "key"))); err != nil {
-			return "", err
+		if moved {
+			if err := h.headingsChanged(); err != nil {
+				return "", err
+			}
 		}
 		// They go to every browser before this answer does: a web part that waits for the answer already has the value.
 		// Not in the operations log: a web part writes them as the person drags. gasho-daemons hear of them while they
@@ -642,22 +650,24 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 	return "", h.pluginsChanged()
 }
 
-// saveShared saves a JSON value of a plugin's web part (useSharedState), or says why it cannot.
-func (h *Hub) saveShared(id string, key, value any) (string, error) {
+// saveShared saves a JSON value of a plugin's web part (useSharedState), or says why it cannot (with the error to log
+// when hub.db could not keep it); and whether the headings were moved with it (headingsFromPlugin).
+func (h *Hub) saveShared(id string, key, value any) (string, bool, error) {
+	const what = "プラグインの共有の値"
 	k, ok := str(key)
 	if !ok || k == "" || jsLen(k) > maxSharedKey {
-		return fmt.Sprintf("キーは%d文字までの文字列にしてください。", maxSharedKey), nil
+		return fmt.Sprintf("キーは%d文字までの文字列にしてください。", maxSharedKey), false, nil
 	}
 	if !defined(value) {
-		return "値を JSON にできません。", nil
+		return "値を JSON にできません。", false, nil
 	}
 	text := string(encode(value))
 	if len(text) > maxSharedBytes {
-		return fmt.Sprintf("値が大きすぎます（%dKB まで）。", maxSharedBytes/1024), nil
+		return fmt.Sprintf("値が大きすぎます（%dKB まで）。", maxSharedBytes/1024), false, nil
 	}
 	others, err := plugins.Shared(h.ctx, id)
 	if err != nil {
-		return "", err
+		return whyNotSaved(what, err), false, err
 	}
 	total := len(k) + len(text)
 	for _, other := range others.Keys() {
@@ -668,9 +678,18 @@ func (h *Hub) saveShared(id string, key, value any) (string, error) {
 		total += len(other) + len(encode(v))
 	}
 	if total > maxSharedTotal {
-		return fmt.Sprintf("このプラグインが保存する値が、合わせて%dKB を超えます。", maxSharedTotal/1024), nil
+		return fmt.Sprintf("このプラグインが保存する値が、合わせて%dKB を超えます。", maxSharedTotal/1024), false, nil
 	}
-	return "", plugins.SetShared(h.ctx, id, k, text)
+	moved, err := db.TransactionValue(h.ctx, func(ctx context.Context) (bool, error) {
+		if err := plugins.SetShared(ctx, id, k, text); err != nil {
+			return false, err
+		}
+		return headingsFromPlugin(ctx, id, k)
+	})
+	if err != nil {
+		return whyNotSaved(what, err), false, err
+	}
+	return "", moved, nil
 }
 
 // pluginManage adds a plugin from the catalog, updates one to the catalog's version, or removes one: in a goroutine

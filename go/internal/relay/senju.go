@@ -6,6 +6,7 @@ package relay
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,8 +21,10 @@ import (
 // screen tool goes gasho-daemon -> here (screen.request) -> gasho-senju, and its answer back (screen.result). The
 // Gasho server passes a command on only when the Senju's policy lets it go, or the person allowed it: what it takes as
 // the person's leave is what it recorded itself of the operations it relayed (answers to questions with `screen`,
-// screen.grant, screen.revoke), never what gasho-daemon says of its grants (SessionInfo.screenGrants). What it
-// recorded lasts while the gasho-daemon's connection does, until the session ends, or until the Senju stops.
+// screen.grant, screen.revoke), never what gasho-daemon says of its grants (SessionInfo.screenGrants). The questions
+// with `screen` are told to the browsers as it makes them of what it knows (shownSessions), and an answer is recorded
+// only of what they were told (screenLeave). What it recorded lasts while the gasho-daemon's connection does, until the
+// session ends, or until the Senju stops.
 
 const (
 	senjuFeature = "senju"
@@ -30,6 +33,11 @@ const (
 	maxScreens    = 16
 	maxNeedsHuman = 500
 	maxReason     = 2000
+	// maxShownAsks is how many questions a gasho-daemon's connection remembers (rememberAsks).
+	maxShownAsks = 1000
+	// screenTool is the tool's name in the questions with `screen`; screenLeaveTool in the record of a leave given.
+	screenTool      = "Gasho の画面の道具"
+	screenLeaveTool = "画面の許可"
 )
 
 var (
@@ -39,6 +47,8 @@ var (
 	screenLevels   = []string{"view", "operate"}
 	mouseButtons   = []string{"left", "right", "middle"}
 	refusalKinds   = []string{"stopped", "offline", "policy", "denied", "held", "needsHuman", "unsupported", "notAllowed", "failed"}
+	// screenLevelWords are the levels in the words of the questions.
+	screenLevelWords = map[string]string{"view": "見る", "operate": "操作する"}
 )
 
 // senju is a registered Senju as the relay knows it.
@@ -71,6 +81,16 @@ type screenGrantKey struct{ device, machine, sessionID string }
 // screenAllow is an answer "allow" to a question with `screen`: one command of that session, on that Senju, at that
 // level, which names the question (screen.request's permissionId).
 type screenAllow struct{ machine, sessionID, device, level string }
+
+// screenAsk is what a question asks for: a Senju and a level; none for a question without `screen`.
+type screenAsk struct{ device, level string }
+
+// shownAsk is what a question asked for as the browsers were first told it, on its gasho-daemon's connection. changed:
+// it was told asking for something else since.
+type shownAsk struct {
+	screenAsk
+	changed bool
+}
 
 // screenRequest is a screen command passed on to a Senju, waiting for its answer.
 type screenRequest struct {
@@ -177,8 +197,13 @@ func (h *Hub) senjuInfo(s *senju) map[string]any {
 
 // screenSessionInfo is a session as ScreenSession names it, with the fields of version (of a gasho-senju; "": all).
 func (h *Hub) screenSessionInfo(x screenSession, version string) map[string]any {
+	return screenSessionOf(x, h.session(x.machine, x.sessionID), version)
+}
+
+// screenSessionOf is screenSessionInfo of a session as its working server tells it.
+func screenSessionOf(x screenSession, session any, version string) map[string]any {
 	out := map[string]any{"machine": x.machine, "sessionId": x.sessionID}
-	if name, ok := str(get(h.session(x.machine, x.sessionID), "name")); ok && name != "" && senjuKnows(version, screenSessionFields["name"]) {
+	if name, ok := str(get(session, "name")); ok && name != "" && senjuKnows(version, screenSessionFields["name"]) {
 		out["name"] = name
 	}
 	return out
@@ -708,6 +733,144 @@ func (h *Hub) failScreenRequests(match func(*screenRequest) bool, kind, reason s
 	}
 }
 
+// ---- the questions with `screen` ----
+
+// shownSessions is a working server's list of sessions as the browsers are told it: of the sessions of one id, and of
+// the questions of one id in a session, the first one only, so that what a browser shows is what an answer is taken to
+// be to; and the questions with `screen` as the Gasho server makes them (screenQuestion), those it cannot make left
+// out. The rest is as the working server told it. It makes the same of the same list, and of one it made already: a
+// list told again changes nothing for the browsers.
+func (h *Hub) shownSessions(machine string, list []any) []any {
+	shown := make([]any, 0, len(list))
+	told := make(map[string]bool, len(list))
+	for _, s := range list {
+		if sid := strOr(get(s, "sessionId")); !told[sid] {
+			told[sid] = true
+			shown = append(shown, s)
+		}
+	}
+	for i, s := range shown {
+		requests, ok := array(get(s, "permissionRequests"))
+		if !ok || len(requests) == 0 {
+			continue
+		}
+		me := screenSession{machine, strOr(get(s, "sessionId"))}
+		kept := make([]any, 0, len(requests))
+		asked := make(map[string]bool, len(requests))
+		for _, r := range requests {
+			if ask := get(r, "screen"); defined(ask) && ask != nil {
+				q := h.screenQuestion(me, r, shown)
+				if q == nil {
+					continue
+				}
+				r = q
+			}
+			if pid, ok := str(get(r, "id")); ok {
+				if asked[pid] {
+					continue
+				}
+				asked[pid] = true
+			}
+			kept = append(kept, r)
+		}
+		// Not changed in place: it may be the one of the list before, which the new list is compared with.
+		session := clone(s.(map[string]any))
+		session["permissionRequests"] = kept
+		shown[i] = session
+	}
+	return shown
+}
+
+// screenQuestion is a question with `screen` of a session as the browsers are told it. Of what gasho-daemon told, only
+// its id, its time, and the Senju and the level it asks for are read. The rest is what the Gasho server knows: the
+// Senju's registered name, the session that may operate it now when that is another one (holder), and its words, which
+// are those of gasho-daemon (QUESTION_TOOL and always_words in its senju.rs). nil when the Senju is not registered,
+// there is no such level, or it has no id. list is the sessions of the working server told with it.
+func (h *Hub) screenQuestion(me screenSession, r any, list []any) map[string]any {
+	pid, ok := str(get(r, "id"))
+	ask := screenAskOf(r)
+	s, words := h.senjus[ask.device], screenLevelWords[ask.level]
+	if !ok || s == nil || words == "" {
+		return nil
+	}
+	at := get(r, "at")
+	if _, ok := finite(at); !ok {
+		at = 0
+	}
+	screen := map[string]any{"device": s.id, "deviceName": s.name, "level": ask.level}
+	summary := s.name + "の画面を" + words
+	always := "このセッションのあいだ、画面を" + words
+	if holder := h.screenHolder(me, s, list); holder != nil && ask.level == "operate" {
+		screen["holder"] = holder
+		name := strOr(holder["name"])
+		if name == "" {
+			name = strOr(holder["sessionId"])
+		}
+		summary += "（いまは「" + name + "」が操作できます）"
+		always += "（ほかのセッションから移す）"
+	}
+	return map[string]any{
+		"id": pid, "toolName": screenTool, "input": "", "summary": summary, "at": at, "always": always, "screen": screen,
+	}
+}
+
+// screenHolder is the session that may operate a Senju now, when it is another one than me: nil when there is none.
+// One of me's working server is looked for in the list told now (list), which it may have left.
+func (h *Hub) screenHolder(me screenSession, s *senju, list []any) map[string]any {
+	if s.operator == nil || *s.operator == me {
+		return nil
+	}
+	if s.operator.machine != me.machine {
+		return h.screenSessionInfo(*s.operator, "")
+	}
+	session := sessionIn(list, s.operator.sessionID)
+	if !defined(session) {
+		return nil
+	}
+	return screenSessionOf(*s.operator, session, "")
+}
+
+// screenAskOf is what a question asks for.
+func screenAskOf(r any) screenAsk {
+	ask := get(r, "screen")
+	return screenAsk{device: strOr(get(ask, "device")), level: strOr(get(ask, "level"))}
+}
+
+// rememberAsks remembers what each question of a list told to the browsers asks for, as they were first told it on this
+// gasho-daemon's connection, the questions that ask for no screen too (screenLeave). Past maxShownAsks, those no
+// longer in the list are forgotten; one there is no room for is not remembered, and an answer to it gives no leave.
+func (c *conn) rememberAsks(list []any) {
+	each := func(f func(pid string, ask screenAsk)) {
+		for _, s := range list {
+			requests, _ := array(get(s, "permissionRequests"))
+			for _, r := range requests {
+				if pid, ok := str(get(r, "id")); ok && jsLen(pid) <= maxPermissionID {
+					f(pid, screenAskOf(r))
+				}
+			}
+		}
+	}
+	listed := map[string]bool{}
+	each(func(pid string, _ screenAsk) { listed[pid] = true })
+	if len(c.asks)+len(listed) > maxShownAsks {
+		maps.DeleteFunc(c.asks, func(pid string, _ shownAsk) bool { return !listed[pid] })
+	}
+	if c.asks == nil {
+		c.asks = map[string]shownAsk{}
+	}
+	each(func(pid string, ask screenAsk) {
+		first, known := c.asks[pid]
+		if !known {
+			if len(c.asks) >= maxShownAsks {
+				return
+			}
+			first.screenAsk = ask
+		}
+		first.changed = first.changed || ask != first.screenAsk
+		c.asks[pid] = first
+	})
+}
+
 // ---- what the person allowed ----
 
 // recordScreenOperation records what a person's command relayed to a gasho-daemon told of the Senjus: an answer to a
@@ -720,21 +883,16 @@ func (h *Hub) recordScreenOperation(d *conn, machine string, cmd map[string]any)
 	switch strOr(cmd["type"]) {
 	case "permission.answer":
 		pid := strOr(cmd["permissionId"])
-		ask := get(h.permissionRequest(machine, sid, pid), "screen")
-		device, level := strOr(get(ask, "device")), strOr(get(ask, "level"))
-		if !isObject(ask) || h.senjus[device] == nil || !slices.Contains(screenLevels, level) {
-			return
-		}
-		switch strOr(cmd["decision"]) {
-		case "allow":
-			// With a holder, "allow" is not offered: only "always" moves the grant.
-			if !defined(get(ask, "holder")) {
-				h.screenAllows[pid] = &screenAllow{machine: machine, sessionID: sid, device: device, level: level}
-			}
-		case "always":
-			h.grantScreen(machine, sid, device, level)
-		case "deny":
+		if a := h.screenAllows[pid]; a != nil && a.machine == machine && a.sessionID == sid && cmd["decision"] == "deny" {
 			delete(h.screenAllows, pid)
+		}
+		ask, ok := h.screenLeave(d, machine, cmd)
+		switch {
+		case !ok:
+		case cmd["decision"] == "allow":
+			h.screenAllows[pid] = &screenAllow{machine: machine, sessionID: sid, device: ask.device, level: ask.level}
+		default:
+			h.grantScreen(machine, sid, ask.device, ask.level)
 		}
 	case "screen.grant":
 		h.grantScreen(machine, sid, strOr(cmd["device"]), strOr(cmd["level"]))
@@ -743,13 +901,39 @@ func (h *Hub) recordScreenOperation(d *conn, machine string, cmd map[string]any)
 	}
 }
 
+// screenLeave is what the person's answer to a question ("allow" or "always") gives its session leave for; false when
+// it gives none: a question without `screen`, or one that does not ask for what the browsers were first told it asks
+// for (rememberAsks). gasho-daemon asks anew, in a question of another id, once it is refused.
+func (h *Hub) screenLeave(d *conn, machine string, cmd map[string]any) (screenAsk, bool) {
+	pid := strOr(cmd["permissionId"])
+	r := h.permissionRequest(machine, strOr(cmd["sessionId"]), pid)
+	ask := screenAskOf(r)
+	if first, ok := d.asks[pid]; !d.senjuTold || !ok || first.changed || first.screenAsk != ask {
+		return ask, false
+	}
+	switch cmd["decision"] {
+	case "allow":
+		// With a holder, "allow" is not offered: only "always" moves the grant.
+		return ask, h.senjus[ask.device] != nil && !defined(get(get(r, "screen"), "holder"))
+	case "always":
+		return ask, h.canGrantScreen(ask.device, ask.level)
+	}
+	return ask, false
+}
+
+// canGrantScreen: a session can be granted a Senju at level now.
+func (h *Hub) canGrantScreen(device, level string) bool {
+	s := h.senjus[device]
+	return s != nil && !s.stopped && s.policy != "off" && slices.Contains(screenLevels, level)
+}
+
 // grantScreen lets a session use a Senju at level for the rest of its life. Operating moves the grant from the session
 // that had it (the operator), which keeps viewing.
 func (h *Hub) grantScreen(machine, sid, device, level string) {
-	s := h.senjus[device]
-	if s == nil || s.stopped || s.policy == "off" || !slices.Contains(screenLevels, level) {
+	if !h.canGrantScreen(device, level) {
 		return
 	}
+	s := h.senjus[device]
 	me := screenSession{machine, sid}
 	if level == "operate" && (s.operator == nil || *s.operator != me) {
 		if s.operator != nil {

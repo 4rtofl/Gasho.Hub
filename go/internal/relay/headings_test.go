@@ -206,32 +206,97 @@ func TestNoWorktreeIsForgottenPast300(t *testing.T) {
 	}
 }
 
-// withWorktreeStatus starts the relay with the plugin Worktree Status installed, as its 1.0.0 is (web part only).
-func withWorktreeStatus(t *testing.T) *hubT {
+// A change of the headings that hub.db cannot keep is answered with why, not left unanswered (the screen told of a
+// time-out; 4rtofl/Gasho.Epic#1481): nothing of it is kept, whichever of its writes fails, and no one is told of a
+// change.
+func TestAHeadingThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
+	for _, tables := range [][]string{{"headings", "worktree_headings"}, {"meta"}} {
+		t.Run(tables[0], func(t *testing.T) {
+			h := start(t)
+			machine, _, browser, cookie := h.registered("1.24.0")
+			changes := []struct {
+				what string
+				msg  map[string]any
+			}{
+				{"見出し", map[string]any{"type": "heading.add", "title": "完了"}},
+				{"見出し", map[string]any{"type": "heading.rename", "id": "in-review", "title": "レビュー中"}},
+				{"見出し", map[string]any{"type": "heading.move", "id": "in-review", "delta": -1}},
+				{"worktree を入れた見出し", map[string]any{"type": "worktree.place", "machine": machine, "path": "/w/a", "heading": "in-review"}},
+				{"見出し", map[string]any{"type": "heading.remove", "id": "in-progress"}},
+			}
+			h.failWritesOf(true, tables...)
+			for _, c := range changes {
+				rid := c.msg["type"].(string)
+				c.msg["requestId"] = rid
+				browser.send(c.msg)
+				r := browser.next("server.result", "server", "machine")
+				if r["type"] != "server.result" || r["requestId"] != rid {
+					t.Fatalf("%s: %v", rid, r)
+				}
+				if got := r["result"].(map[string]any); got["ok"] != false || !isNotSaved(got["error"], c.what) {
+					t.Fatalf("%s: %v", rid, got)
+				}
+			}
+			snapshot := h.browserOfSnapshot(cookie)
+			if got := headingsOf(t, snapshot); !reflect.DeepEqual(got, []any{heading("in-progress", "進行中"), heading("in-review", "レビュー待ち")}) {
+				t.Fatalf("headings: %v", got)
+			}
+			if got := placedOf(machineIn(t, snapshot, machine)); got != nil {
+				t.Fatalf("placed: %v", got)
+			}
+
+			// Once hub.db is written again, the same changes are kept, each once.
+			h.failWritesOf(false, tables...)
+			for _, c := range changes {
+				browser.send(c.msg)
+				if r := resultOf(t, browser, c.msg["requestId"].(string)); r["ok"] != true || r["error"] != nil {
+					t.Fatalf("%v again: %v", c.msg, r)
+				}
+			}
+			snapshot = h.browserOfSnapshot(cookie)
+			got := headingsOf(t, snapshot)
+			if len(got) != 2 || !reflect.DeepEqual(got[0], heading("in-review", "レビュー中")) || got[1].(map[string]any)["title"] != "完了" {
+				t.Fatalf("headings, again: %v", got)
+			}
+			if got := placedOf(machineIn(t, snapshot, machine)); !reflect.DeepEqual(got, map[string]any{"/w/a": "in-review"}) {
+				t.Fatalf("placed, again: %v", got)
+			}
+		})
+	}
+}
+
+// withManifests starts the relay with plugins of these manifests installed, by their ids: each with a web.js.
+func withManifests(t *testing.T, manifests map[string]string) *hubT {
 	t.Helper()
 	dir := t.TempDir()
-	folder := filepath.Join(dir, "plugins", "worktree-status")
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	manifest := `{"id":"worktree-status","name":"Worktree Status","version":"1.0.0","api":"1.9","web":{"js":"web.js"}}`
-	for name, data := range map[string]string{"gasho-plugin.json": manifest, "web.js": "export default {}"} {
-		if err := os.WriteFile(filepath.Join(folder, name), []byte(data), 0o644); err != nil {
+	for id, manifest := range manifests {
+		folder := filepath.Join(dir, "plugins", id)
+		if err := os.MkdirAll(folder, 0o755); err != nil {
 			t.Fatal(err)
+		}
+		for name, data := range map[string]string{"gasho-plugin.json": manifest, "web.js": "export default {}"} {
+			if err := os.WriteFile(filepath.Join(folder, name), []byte(data), 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	registry := plugins.NewRegistry(filepath.Join(dir, "plugins"), filepath.Join(dir, "cache"))
 	registry.Scan()
-	if e, ok := registry.Get("worktree-status"); !ok || e.Revision == nil {
-		t.Fatalf("plugin: %+v", e)
+	for id := range manifests {
+		if e, ok := registry.Get(id); !ok || e.Revision == nil {
+			t.Fatalf("plugin %s: %+v", id, e)
+		}
 	}
 	return startWith(t, relay.Sources{Plugins: registry})
 }
 
+// worktreeStatus is the manifest of the plugin Worktree Status, as its 1.0.0 is (web part only).
+const worktreeStatus = `{"id":"worktree-status","name":"Worktree Status","version":"1.0.0","api":"1.9","web":{"js":"web.js"}}`
+
 // A screen that still runs the plugin Worktree Status (not updated yet) keeps its shared values as before, and what it
 // writes is moved to the headings, until a browser changes them there: from then on, the plugin's values are its own.
 func TestWhatThePluginWritesIsMovedUntilTheHeadingsAreChanged(t *testing.T) {
-	h := withWorktreeStatus(t)
+	h := withManifests(t, map[string]string{"worktree-status": worktreeStatus})
 	machine, _, pc, cookie := h.registered("1.24.0")
 	phone := h.browserOf(cookie)
 	shared := func(rid, key string, value any) {

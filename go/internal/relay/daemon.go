@@ -42,7 +42,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		}
 		c.sessionsTold, c.sessionsAsked = true, false
 		c.sessionIDs, c.leftOutIDs = sessionIDsOf(msg["sessions"])
-		return h.sessionsTaken(id, m, sessions, leftOut)
+		return h.sessionsTaken(c, id, m, sessions, leftOut)
 	case "sessions.changed":
 		// Only the sessions that changed, from a gasho-daemon told it may (hub.features): applied to the list before,
 		// they make the whole list, taken as the whole list told is. When they cannot make it, or nothing was told on
@@ -54,7 +54,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			return nil
 		}
 		c.sessionIDs, c.leftOutIDs = ids, leftOut
-		return h.sessionsTaken(id, m, sessions, len(leftOut))
+		return h.sessionsTaken(c, id, m, sessions, len(leftOut))
 	case "memory":
 		if memory := get(msg, "memory"); isMemory(memory) {
 			h.memory[id] = memory
@@ -269,8 +269,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 }
 
 // sessionsTaken takes a working server's whole list of sessions, as it told it (sessions) or as made of the sessions
-// that changed (sessions.changed).
-func (h *Hub) sessionsTaken(id string, m map[string]any, sessions []any, leftOut int) error {
+// that changed (sessions.changed), on its connection c.
+func (h *Hub) sessionsTaken(c *conn, id string, m map[string]any, sessions []any, leftOut int) error {
 	// A working server tells its sessions again on every change: the same left out are logged once.
 	if leftOut != h.leftOutSessions[id] {
 		if leftOut > 0 {
@@ -278,6 +278,8 @@ func (h *Hub) sessionsTaken(id string, m map[string]any, sessions []any, leftOut
 		}
 		h.leftOutSessions[id] = leftOut
 	}
+	sessions = h.shownSessions(id, sessions)
+	c.rememberAsks(sessions)
 	if err := h.takeSessions(id, m, sessions); err != nil {
 		return err
 	}
