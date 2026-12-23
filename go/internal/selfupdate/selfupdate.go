@@ -218,23 +218,60 @@ func ReadTrial(file string) (Trial, bool) {
 	return Trial{From: from, To: to, At: at, Starts: starts}, true
 }
 
-// WriteJSON writes a file aside and renames it over the file, so that it is never read half written
-// (JSON.stringify(v, null, 2)).
-func WriteJSON(file string, value any) error {
+// jsonText is JSON.stringify(v, null, 2) and a newline.
+func jsonText(value any) ([]byte, error) {
 	compact, err := marshal(value)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var text bytes.Buffer
 	if err := json.Indent(&text, compact, "", "  "); err != nil {
-		return err
+		return nil, err
 	}
 	text.WriteByte('\n')
-	tmp := fmt.Sprintf("%s.%d.tmp", file, os.Getpid())
-	if err := os.WriteFile(tmp, text.Bytes(), 0o644); err != nil {
+	return text.Bytes(), nil
+}
+
+// WriteJSON writes a file aside and renames it over the file, so that it is never read half written. What was written
+// aside is not left when it fails.
+func WriteJSON(file string, value any) error {
+	text, err := jsonText(value)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, file)
+	tmp := fmt.Sprintf("%s.%d.tmp", file, os.Getpid())
+	err = os.WriteFile(tmp, text, 0o644)
+	if err == nil {
+		err = os.Rename(tmp, file)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
+}
+
+// overwriteJSON writes value over the bytes of a file already there, the rest filled with spaces: it needs no new file,
+// which a full disk or a folder that may not be written refuses (WriteJSON). A value longer than the file is refused.
+func overwriteJSON(file string, value any) error {
+	text, err := jsonText(value)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	rest := int(st.Size()) - len(text)
+	if rest < 0 {
+		return fmt.Errorf("%s: %d bytes too short to write over", file, -rest)
+	}
+	_, err = f.WriteAt(append(text, bytes.Repeat([]byte(" "), rest)...), 0)
+	return err
 }
 
 // Startable says whether versions/<version> holds a version that can be started: gasho-hub that may be run, or the
@@ -423,8 +460,11 @@ func StoppedOnTrial(l install.Layout, version string) {
 		return
 	}
 	trial.Starts = 0
-	// When it cannot be written, the next start goes back: better than not starting at all.
-	_ = WriteJSON(l.TrialFile, trialJSON(trial))
+	if WriteJSON(l.TrialFile, trialJSON(trial)) == nil {
+		return
+	}
+	// When it cannot be written over either, the next start goes back: better than not starting at all.
+	_ = overwriteJSON(l.TrialFile, trialJSON(trial))
 }
 
 // RecordFailure writes, on trial, why version is ending: its next start goes back to the version before, with it.
@@ -454,6 +494,9 @@ func StagingDir(l install.Layout, version string) string {
 func WholeRelease(dir string) bool {
 	return install.Executable(install.BinaryIn(dir))
 }
+
+// gashoWebSince is the first version that serves no screen (its manifest is the first to say gashoWeb).
+const gashoWebSince = "1.2.0"
 
 // ServesScreen says whether the version in dir serves the screen itself, on 7740 (the versions before 1.2.0, the
 // TypeScript ones too): going back to it, gasho-web is stopped to free its port.

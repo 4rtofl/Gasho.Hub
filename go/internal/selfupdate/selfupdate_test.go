@@ -754,6 +754,12 @@ func TestAConfirmThatCannotBeWrittenKeepsTheVersionBefore(t *testing.T) {
 			// It can still be gone back to by the trial on record.
 			trial, _ := ReadTrial(s.layout.TrialFile)
 			equal(t, []string{trial.From, trial.To}, []string{"1.0.1", "1.0.2"})
+			// Nothing of the write that failed is left.
+			for _, n := range names(s.layout.Root) {
+				if strings.HasSuffix(n, ".tmp") {
+					t.Error(n)
+				}
+			}
 		})
 	}
 }
