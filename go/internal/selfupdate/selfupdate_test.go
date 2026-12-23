@@ -699,6 +699,94 @@ func TestAConfirmKeepsTheCopyOfTheVersionThatWentBackLast(t *testing.T) {
 	equal(t, exists(DBCopyBefore(s.db, "1.0.0")), false)
 }
 
+// unwritable is the ways update.json cannot be written: by itself (trial.json can), and with every new file of its
+// folder, as on a full disk (a file there already can still be written over). Each returns what makes it writable.
+var unwritable = map[string]func(t *testing.T, l install.Layout) func(){
+	"update.json": func(t *testing.T, l install.Layout) func() {
+		must(t, os.MkdirAll(filepath.Join(l.UpdateFile, "x"), 0o755))
+		return func() { must(t, os.RemoveAll(l.UpdateFile)) }
+	},
+	"any new file": func(t *testing.T, l install.Layout) func() {
+		if os.Geteuid() == 0 {
+			t.Skip("root writes in any folder")
+		}
+		must(t, os.Chmod(l.Root, 0o555))
+		writable := func() { must(t, os.Chmod(l.Root, 0o755)) }
+		// The temporary folder is removed whatever happens.
+		t.Cleanup(writable)
+		return writable
+	},
+}
+
+// started is 1.0.2 as its service starts it, on trial after 1.0.1.
+func started(t *testing.T, s setup) *updating {
+	t.Helper()
+	equal(t, StartOnTrial(s.layout, "1.0.2", func(string) {}, 2), "")
+	o := defaults()
+	o.version = "1.0.2"
+	r := newRun(s, o)
+	r.u.Load()
+	equal(t, r.u.OnTrial(), true)
+	return r
+}
+
+// trialOf102 is the update from 1.0.1 to 1.0.2, just switched.
+func trialOf102(t *testing.T) setup {
+	s := newSetup(t)
+	for _, v := range []string{"1.0.1", "1.0.2"} {
+		releaseIn(t, install.VersionDir(s.layout, v), v, false, true)
+		must(t, os.WriteFile(DBCopyBefore(s.db, v), []byte(v), 0o644))
+	}
+	must(t, BeginTrial(s.layout, "1.0.1", "1.0.2", 1))
+	return s
+}
+
+func TestAConfirmThatCannotBeWrittenKeepsTheVersionBefore(t *testing.T) {
+	for name, breaks := range unwritable {
+		t.Run(name, func(t *testing.T) {
+			s := trialOf102(t)
+			r := started(t, s)
+			breaks(t, s.layout)
+			r.u.Confirm()
+			equal(t, names(s.layout.Versions), []string{"1.0.1", "1.0.2"})
+			equal(t, r.u.Info()["previous"], "1.0.1")
+			equal(t, exists(DBCopyBefore(s.db, "1.0.1")), true)
+			// It can still be gone back to by the trial on record.
+			trial, _ := ReadTrial(s.layout.TrialFile)
+			equal(t, []string{trial.From, trial.To}, []string{"1.0.1", "1.0.2"})
+			// Nothing of the write that failed is left.
+			for _, n := range names(s.layout.Root) {
+				if strings.HasSuffix(n, ".tmp") {
+					t.Error(n)
+				}
+			}
+		})
+	}
+}
+
+func TestAConfirmThatCouldNotBeWrittenIsDoneByALaterStart(t *testing.T) {
+	for name, breaks := range unwritable {
+		t.Run(name, func(t *testing.T) {
+			s := trialOf102(t)
+			r := started(t, s)
+			writable := breaks(t, s.layout)
+			r.u.Confirm()
+			// Killed (no StoppedOnTrial), and started again while it still cannot be written: neither goes back.
+			started(t, s).u.Confirm()
+			writable()
+			r = started(t, s)
+			r.u.Confirm()
+			equal(t, r.u.OnTrial(), false)
+			equal(t, CurrentVersion(s.layout), "1.0.2")
+			equal(t, exists(s.layout.TrialFile) || exists(s.layout.RollbackFile), false)
+			record, _ := ReadRecord(s.layout.UpdateFile)
+			equal(t, []string{record.From, record.To}, []string{"1.0.1", "1.0.2"})
+			equal(t, r.u.Info()["previous"], "1.0.1")
+			equal(t, names(s.layout.Versions), []string{"1.0.1", "1.0.2"})
+		})
+	}
+}
+
 func TestCurrentIsNeverSwitchedToAVersionThatIsNotWhole(t *testing.T) {
 	s := newSetup(t)
 	releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)

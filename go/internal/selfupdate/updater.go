@@ -354,7 +354,12 @@ func (u *Updater) tryUpdate(ctx context.Context, version string, held *bool, unc
 		}
 	}
 	u.step(version, "check")
-	if err := CheckVersionOf(ctx, dir, version, node, u.o.DBFile, l.Root, u.o.CopyDB, !gashoWeb); err != nil {
+	screen := !gashoWeb
+	if manifest == nil {
+		// Gone back to: by its version too, so that one that has lost its screen is refused, not taken for one without.
+		screen = CompareVersions(version, gashoWebSince) < 0 || ServesScreen(dir)
+	}
+	if err := CheckVersionOf(ctx, dir, version, node, u.o.DBFile, l.Root, u.o.CopyDB, screen); err != nil {
 		return err
 	}
 	if gashoWeb {
@@ -470,7 +475,8 @@ func (u *Updater) drain() error {
 }
 
 // Confirm ends this version's trial once it has been up for a while and its checks passed: the record for going
-// back, and the versions and copies of the database no longer needed.
+// back, and the versions and copies of the database no longer needed. When the record cannot be written, the trial, which
+// names the version before, stays with that version, and the next start confirms this one.
 func (u *Updater) Confirm() {
 	u.mu.Lock()
 	trial, has := u.s.trial, u.s.hasTrial
@@ -486,7 +492,10 @@ func (u *Updater) Confirm() {
 	}
 	record := object{{"from", trial.From}, {"to", u.o.Version}, {"at", u.o.Now()}}
 	if err := WriteJSON(l.UpdateFile, record); err != nil {
-		u.o.Log(fmt.Sprintf("could not write %s: %v", l.UpdateFile, err))
+		u.o.Log(fmt.Sprintf("could not write %s, so %s stays on trial until a later start: %v", l.UpdateFile, u.o.Version, err))
+		// Not a failure of this version: its next start does not go back, however this one ends.
+		StoppedOnTrial(l, u.o.Version)
+		return
 	}
 	// Not the trial of a version an update under way has just switched to.
 	if t, ok := ReadTrial(l.TrialFile); ok && t.To == u.o.Version {
