@@ -172,7 +172,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		return h.onPluginDaemonMessage(id, c, msg)
 	case "terminal.opened", "terminal.output", "terminal.exit":
 		h.onTerminalDaemonMessage(id, t, msg, raw)
-	case "browser.opened", "browser.state", "browser.frame", "browser.element", "browser.console", "browser.selection",
+	case "browser.opened", "browser.state", "browser.frame", "browser.element", "browser.console", "browser.selection", "browser.select",
 		"browser.ports", "browser.data.cleared", "browser.cursor", "browser.focus", "browser.closed", "browser.refused":
 		h.onBrowserDaemonMessage(c, id, t, msg, raw)
 	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set", "plugin.hub.call":

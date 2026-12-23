@@ -623,7 +623,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "browser.open", "browser.close", "browser.show", "browser.resize", "browser.tab.add", "browser.tab.close",
 		"browser.tab.select", "browser.navigate", "browser.history", "browser.input", "browser.frame.ack",
 		"browser.element.get", "browser.element.reveal", "browser.marks.set", "browser.console.get",
-		"browser.selection.get", "browser.ports.get", "browser.data.clear", "browser.control", "browser.install":
+		"browser.selection.get", "browser.select.choose", "browser.ports.get", "browser.data.clear", "browser.control", "browser.install":
 		return h.onBrowserClientMessage(c, t, msg)
 	case "plugin.request", "plugin.enable", "plugin.setting", "plugin.shared", "plugin.install", "plugin.update", "plugin.remove":
 		return h.onPluginClientMessage(c, msg)

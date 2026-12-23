@@ -41,7 +41,8 @@ var humanInputs = map[string]bool{
 	// The browser of a session.
 	"browser.open": true, "browser.close": true, "browser.tab.add": true, "browser.tab.close": true,
 	"browser.tab.select": true, "browser.navigate": true, "browser.history": true, "browser.input": true,
-	"browser.control": true, "browser.install": true, "browser.data.clear": true,
+	"browser.select.choose": true,
+	"browser.control":       true, "browser.install": true, "browser.data.clear": true,
 	// Terminals and plugins.
 	"terminal.open": true, "terminal.input": true, "terminal.close": true, "terminal.end": true,
 	"plugin.enable": true, "plugin.setting": true, "plugin.install": true, "plugin.update": true, "plugin.remove": true,

@@ -34,6 +34,8 @@ const (
 	maxBrowserURL     = 8192
 	maxBrowserText    = 64 << 10
 	maxMarks          = 100
+	// maxSelectOptions is the options of a <select>'s list; one is told by its place among them.
+	maxSelectOptions = 5000
 	// The size of a view, in CSS px, and its scale.
 	minViewSide, maxViewSide   = 100, 4096
 	minViewScale, maxViewScale = 1, 4
@@ -173,6 +175,13 @@ var (
 	}
 )
 
+// browserSelectList is the list of a <select>, which the app draws; its options are not looked into.
+func browserSelectList(v any) (any, bool) {
+	out, wrong := browserFieldsOf(v, []browserField{need("rect", anyObject), need("options", anyArray), need("selected", anyArray),
+		may("multiple", browserFlag), may("truncated", browserFlag)})
+	return out, wrong == ""
+}
+
 // browserCommands are the messages of an app about a view it opened, with their fields besides the view.
 var browserCommands = map[string][]browserField{
 	"browser.close":          {},
@@ -190,6 +199,7 @@ var browserCommands = map[string][]browserField{
 	"browser.marks.set":      {need("tab", browserID), need("marks", listOf(0, maxMarks, browserMark))},
 	"browser.console.get":    {need("requestId", browserID), need("tab", browserID)},
 	"browser.selection.get":  {need("requestId", browserID), need("tab", browserID)},
+	"browser.select.choose":  {need("tab", browserID), need("id", browserID), may("selected", listOf(0, maxSelectOptions, whole(0, maxSelectOptions-1)))},
 	"browser.ports.get":      {need("requestId", browserID)},
 	"browser.data.clear":     {need("requestId", browserID)},
 	"browser.control":        {need("to", among("user", "agent"))},
@@ -249,6 +259,7 @@ var browserEvents = map[string][]browserField{
 	"browser.data.cleared": {need("requestId", browserID), may("error", anyText)},
 	"browser.cursor": {need("tab", browserID), need("action", text(1, 50)), need("inMs", anyNumber), may("x", anyNumber),
 		may("y", anyNumber), may("name", anyText)},
+	"browser.select":  {need("tab", browserID), need("id", browserID), may("list", browserSelectList)},
 	"browser.focus":   {need("tab", browserID), need("editable", browserFlag), may("rect", anyObject)},
 	"browser.refused": {need("message", text(1, 100)), may("requestId", browserID), may("seq", anyNumber), need("error", anyText)},
 }
