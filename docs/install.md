@@ -44,6 +44,8 @@ tarball には `gasho-hub` だけが入っています。ブラウザーが gash
 | コマンド | `~/.local/bin/gasho-hub` → `…/current/gasho-hub`。`~/.local/bin` が PATH に無ければ、ログインシェルの設定ファイルに 1 行足す |
 | 常駐の設定 | Linux は systemd のユーザーのサービス（`~/.config/systemd/user/gasho-hub.service`）、Mac は launchd のエージェント（`~/Library/LaunchAgents/local.gasho.hub.plist`）。名前は TS 版と同じ。前のファイルは `.bak` に残す |
 
+初めて入れるときに常駐を始められなければ（Linux で `systemctl --user` が systemd につながらないときなど）、`current` と常駐の設定を流す前の形に戻し、理由を出して 1 で終わります。原因を直してもう一度流すと、常駐が始まります。それまで、`~/.local/bin/gasho-hub` のリンクの先はありません。
+
 常駐の設定は `/bin/sh` を起動し、`current/gasho-hub` があればそれを、無ければ TS 版の `launcher.mjs`（`~/.local/share/gasho/hub/launcher.mjs`）を Node.js で起動します。そのため、`current` を TS 版に戻しても同じファイルで起動します。
 
 `GASHO_HUB_PORT`（既定 7742）などの設定は、常駐の設定ではなく `~/.config/gasho/hub.env`（`GASHO_HUB_ENV` で変えられる。1 行に `名前=値`）に書きます。TS 版と同じファイルです。データベース（`~/.local/share/gasho/hub.db`）もそのまま使います。gasho-web の設定は `~/.config/gasho/web.env` です（gasho-hub は読むだけで、書きません）。gasho-hub を 7742 以外で動かすときは、web.env に `GASHO_HUB_URL=http://<ホスト名>:<ポート>` を書きます。
