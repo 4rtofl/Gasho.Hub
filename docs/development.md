@@ -89,9 +89,19 @@ gitlink は `https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub` 
 - gitlink のコミットがこの決まりより前（その `scripts/release.ts` が `GASHO_GITLINK_URL` を読まない）：plan のあとの job はそのコミットの scripts を動かし、古い scripts は版を main に push するので、何も出さずに成功で終わる
 - tag を push したのにリリースを出せなかった版があれば、gitlink より先に、その tag から出す
 
-1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める
+1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める。続けて、出すコミットの macOS の確かめ（`macos.yml` の `darwin-arm64`）の結果を見る（下の「macOS の確かめとリリース」）
 2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64）の runner で gasho-hub を静的に（cgo を使わずに）ビルドする（`scripts/native.ts`）。macOS のものは Developer ID で署名して公証に通し（`scripts/sign.ts`）、tarball にして確かめる（README の「署名」）
 3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、gitlink のコミットに tag を付けて tag だけを push し、artifact attestations を付けて GitHub Releases に出す
+
+macOS の確かめとリリース（4rtofl/Gasho.Epic#1549）：PR では macOS を確かめないので、macOS の確かめが通ったコミットだけを公開します。plan の job の `scripts/macos-result.ts read` が、出すコミットの `macos.yml` の run と、コミットのステータス `macos (release)` を読みます。
+
+- 通っている：そのまま進む
+- 落ちている：plan が止まり、何も出さない。main の run の落ちた job を流し直して通るか、gitlink が直したコミットに進むと、次の起動で出る
+- 空きを待っている・動いている：この回は何も出さずに成功で終わり、次の起動でまた見る
+- 結果が無い（次の push に譲って取り消された、runner が付かなかった）：リリースの macos の job が、`macos.yml` をそのコミットに流す。ビルドと並べて流し、通るまで release の job は始まらない。結果は、macos-result の job がコミットのステータス `macos (release)` に残し、15 分ごとの起動が同じコミットを確かめ直さないようにする。落ちたものを確かめ直すときは、その run の落ちた job を流し直す
+- 結果が読めない：plan が止まり、何も出さない
+
+依存のコードが動く macos の job には、Apple の secret も、ステータスを書く権限も渡しません。
 
 Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release にします。`https://gasho.4rtofl.org/hub/`（`infra/install` の Worker）は、最新のリリースの `install.sh` と `latest.json` を出し、版ごとのファイルを GitHub Releases に渡します。pre-release は `latest` に出ません。
 
@@ -112,12 +122,18 @@ node scripts/gasho-web.ts      # GASHO_WEB_REPO=<clone のパス> で、手元�
 
 ## 入れ方と更新の確かめ
 
-CI（`.github/workflows/ci.yml`）は、リリースと同じ形で tarball を作り、runner の home に入れて確かめます。
+CI（`.github/workflows/ci.yml`）と macOS の確かめ（`.github/workflows/macos.yml`）は、リリースと同じ形で tarball を作り、runner の home に入れて確かめます。
 
 - `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。ほかのプログラムが IPv4 だけ（`0.0.0.0`）でポートを持っているときは、常駐の設定だけを書いて「使われている」と言い、空いてから始めると動く。gasho-web のリリースが無いときは、gasho-hub を入れたまま gasho-web の入れ方を出して 1 で終わり、もう一度流すと gasho-web を入れる。入れたあと、gasho-web が 7740 で画面を配って gasho-hub のポートを言い、gasho-hub は 7742 で gasho-web へのリンクを出す
 - `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がブラウザーの代わりをする）。1.1.0（`hub-v1.1.0` の tag から `scripts/next-release.ts --from-ref` で作る。画面は代わりのもの）と、このソースの版（1.2.0 として作る）と、gasho-web のリリースを、`scripts/serve-releases.ts` で `gasho.4rtofl.org/hub/`・`/web/` と同じ形に出す。合わないリリースと、gasho-web が無いときは何も変えない。gasho-web がほかのポートを言うときは、試しの期間に gasho-web を止めて 1.1.0 に戻り、1.1.0 がまた画面を配る。1.2.0 に上がると 7742 に移り、gasho-web が 7740 で画面を配る。起動で失敗する 1.1.0 へは、gasho-web を止めてから移り、1.2.0 に戻って gasho-web を始め直す。「前の版に戻す」では gasho-web を止め、1.1.0 が取り直さずに画面を配る
 
-macOS の runner は少なく、アカウントのリポジトリ全体で取り合うので、macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流します。Go の vet と試験、scripts の試験、macOS 用のビルド（その場で作る証明書で、hardened runtime を付けて署名する。README の「署名」）、両方のマシンのリリース（Linux 用は `native (linux-x64)` の job から受け取る）の作成と確かめ、`check-install.sh`、`check-update.sh` の順です。2 つの確かめは、どれも gasho-hub と gasho-web の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消します（CI の macOS の runner でしか動かない）。gasho-hub 自身・リリースの scripts・`tests/gasho-web/`・`package*.json`・`ci.yml` のどれにも触れないプルリクエストでは、この job を飛ばします（`changes` の job が決める）。代わりに、Linux の runner ですぐ終わる job（`darwin-not-needed`）が、必須のチェックの `darwin-arm64` を通します。Draft のプルリクエストでは、macOS の job（`gasho-plugin-host (darwin-arm64)` と `perf.yml` の macOS も）を流さず、Draft を外したとき（`ready_for_review`）に流します。GitHub は飛ばした job を通ったものとみなすので、飛ばした job が `darwin-arm64` の名前で残ると、Draft を外したとたんに macOS を通らずにマージされます。そこで、`darwin` と `darwin-not-needed` の job の `name` は式で書いています。GitHub は飛ばした job の `name` の式を評価せず、式の文字のままの名前で出すので、`darwin-arm64` のチェックは付きません。main への push では、いつも流しますが、流すのは Go の vet と試験、scripts の試験と、Go のキャッシュの保存だけです。macOS 用のビルドからあとの確かめは、マージの前に PR で流したものなので省き、PR と取り合う macOS の runner を短く使います。PR は main が保存した Go のキャッシュを読むので、main への push では、`native.ts` と同じ形の macOS 用のビルド（署名も tarball も作らない）を 1 つ流し、PR の macOS 用のビルドがキャッシュに当たるようにします。どの step を PR だけで流すかは `scripts/ci.test.ts` が確かめます。
+macOS の runner は少なく、アカウントのリポジトリ全体で取り合います。PR が空きを待って止まっていたので、macOS の確かめは CI と別の `.github/workflows/macos.yml` に分け、PR では流しません（4rtofl/Gasho.Epic#1549）。流すのは、main への push、手で流したとき（`gh workflow run macos.yml -R 4rtofl/Gasho.Hub --ref <ブランチ>`）、結果の無いコミットをリリースするとき（上の「リリース」）で、どれも同じことを全部確かめます。
+
+- macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流す。Go の vet と試験、scripts の試験、gasho-plugin-host のビルド（同じ Gasho.Daemon のコミットのものがキャッシュにあれば省く）、macOS 用のビルド（その場で作る証明書で、hardened runtime を付けて署名する。README の「署名」）、両方のマシンのリリースの作成と確かめ、`check-install.sh`、`check-update.sh` の順。2 つの確かめは、どれも gasho-hub と gasho-web の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消す（GitHub Actions の macOS の runner でしか動かない）
+- Linux 用の gasho-hub と gasho-web のリリースは、同じ run の Linux の job（`for darwin-arm64 (linux-x64)`）が先に作って渡す
+- 同じブランチの run は、1 つずつ流す（`concurrency`、`cancel-in-progress: false`）。runner の空きを待つ run も止めない（取り消すと列の最後に並び直し、push が続くあいだ始まらなくなる）。その次に控えるものは、最新のコミットの 1 つだけが残り、間のコミットは結果が無いままになる
+- 手で流すと、gasho-plugin-host は、そのブランチの PR の題の Epic に合わせて、PR の CI と同じ Gasho.Daemon のコミットからビルドする
+- GitHub は、飛ばした job を通ったものとみなす。macOS の job を `ci.yml` に置いて `if` で飛ばすのでなく、PR では始まらない workflow に置くのは、このため。PR で macOS の job が作られないこと、macOS の確かめがどの step も省かないことは、`scripts/ci.test.ts` が確かめる
 
 Linux の runner にはユーザーの systemd が無いので、`scripts/fake-systemd/systemctl`（ユニットを systemd と同じに読み、`INVOCATION_ID` を付けて動かし、失敗したら起動し直す）が代わりをします。macOS は launchd で動かします。
 
