@@ -43,8 +43,9 @@ type hubT struct {
 	src relay.Sources
 	// dbFile is the file of hub.db.
 	dbFile string
-	// stop stops the relay running (serve).
-	stop func()
+	// handler answers the requests of the relay running (serve), and stop stops it.
+	handler http.Handler
+	stop    func()
 }
 
 func start(t *testing.T) *hubT {
@@ -81,7 +82,8 @@ func (h *hubT) serve(src relay.Sources) {
 	}
 	relayCtx, endConnections := context.WithCancel(context.Background())
 	r := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
-	s := httptest.NewServer(serve.Handler(h.app, r, serve.PluginFiles(h.ctx, 7740, src.Plugins)))
+	h.handler = serve.Handler(h.app, r, serve.PluginFiles(h.ctx, 7740, src.Plugins))
+	s := httptest.NewServer(h.handler)
 	var once sync.Once
 	stop := func() {
 		once.Do(func() {
