@@ -5,8 +5,10 @@
 # Checks every pull request and every push to main.
 name: CI
 
+# ready_for_review: a draft runs no job of macOS (the darwin job), and runs them when it is made ready.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -148,7 +150,7 @@ jobs:
   plugin-host-darwin:
     name: gasho-plugin-host (darwin-arm64)
     needs: [changes]
-    if: needs.changes.outputs.darwin == 'true'
+    if: needs.changes.outputs.darwin == 'true' && !github.event.pull_request.draft
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -396,16 +398,20 @@ jobs:
   # launchd. Those two each want a machine without gasho-hub, so what the first installed is taken away before the next
   # (the service, ~/.local/share/gasho, ~/.config/gasho, the service's file and log, ~/.local/bin/gasho-hub: all in the
   # runner's home). Not needed by a pull request that does not change gasho-hub
-  # or its release (the changes job): it is skipped then, and a skipped job counts as passed. A push to main runs only
+  # or its release (the changes job): it is skipped then, and darwin-not-needed passes the check. A push to main runs only
   # the Go tests and vet and the scripts' tests, and saves the Go cache: what comes after them a pull request has
   # checked, and macOS runners are shared with the pull requests of every repository.
+  # A draft does not run it, so as not to take a macOS runner (4rtofl/Gasho.Epic#1435). A skipped job counts as passed:
+  # with the required check's name, a draft made ready would merge at once, unchecked on macOS. So the name is an
+  # expression, which GitHub does not evaluate for a skipped job (its check is named as the expression is written), and
+  # which reads a context, as a string alone could be read as the name itself.
   darwin:
-    name: darwin-arm64
+    name: ${{ github.event_name && 'darwin-arm64' }}
     permissions:
       contents: read
       actions: write
     needs: [changes, native, gasho-web, plugin-host-darwin]
-    if: needs.changes.outputs.darwin == 'true'
+    if: needs.changes.outputs.darwin == 'true' && !github.event.pull_request.draft
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -514,6 +520,17 @@ jobs:
           tail -n 80 ~/Library/Logs/gasho-hub.log || true
           launchctl print "gui/$(id -u)/local.gasho.web" | head -n 30 || true
           tail -n 40 ~/Library/Logs/gasho-web.log || true
+
+  # The required check darwin-arm64 of a pull request that does not need macOS (the changes job), without a macOS runner:
+  # the darwin job, skipped, does not have that name. Its name is an expression for the same reason (a draft skips it).
+  darwin-not-needed:
+    name: ${{ github.event_name && 'darwin-arm64' }}
+    needs: [changes]
+    if: needs.changes.outputs.darwin != 'true' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "This pull request changes nothing that the darwin-arm64 job checks."
 
   # gasho-hub's own tests (go/: with the race detector), formatting and vet. Its builds for each machine of a release
   # are the native (linux-x64) and darwin-arm64 jobs' (scripts/native.ts, static, without cgo).
