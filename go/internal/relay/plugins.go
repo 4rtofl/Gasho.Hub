@@ -6,9 +6,9 @@ package relay
 
 // What the relay does for plugins: plugin-hub.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57), and
 // src/relay/plugins.rs and src/relay/hub_plugins.rs of the Rust one. It tells browsers which plugins are installed and
-// how they stand, tells each gasho-daemon which daemon parts to run, relays the calls of screens to daemon parts, and keeps
-// which plugins are enabled, their settings and the values they share between screens (in hub.db, package plugins). It
-// also adds, updates and removes plugins for browsers, from the catalog (plugins.Manager).
+// how they stand, tells each gasho-daemon which daemon parts to run, relays the calls of screens to daemon parts, and
+// keeps which plugins are enabled, their settings and the values they share between screens (in hub.db, package
+// plugins). It also adds, updates and removes plugins for browsers, from the catalog (plugins.Manager).
 
 import (
 	"context"

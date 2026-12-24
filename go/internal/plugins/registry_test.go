@@ -665,7 +665,8 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 		t.Errorf("on:\ngot  %s\nwant %s", got, want)
 	}
 
-	// Browsers are told its permissions and commands, in its manifest, for the confirmation of an install. And where its components run (DaemonPluginStatus.sha256), and its components, for an app that runs a part itself.
+	// Browsers are told its permissions and commands, in its manifest, for the confirmation of an install. And where
+	// its components run (DaemonPluginStatus.sha256), and its components, for an app that runs a part itself.
 	status := DaemonStatus{API: "1.31", WasmAPI: "2.0", Plugins: map[string]PluginStatus{
 		"hello": {ID: "hello", State: "running", Hash: hash("hello"), SHA256: sha256Hex("\x00asm d")},
 		"plain": {ID: "plain", State: "running", Hash: hash("plain")},
