@@ -34,6 +34,7 @@ const (
 	helloWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of hello"
 	helloAppWasm = "\x00asm\x01\x00\x00\x00 the app part of hello"
 	otherWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of other"
+	newerWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of newer, of the plugin API 2.1"
 )
 
 func shaOf(s string) string {
@@ -42,7 +43,7 @@ func shaOf(s string) string {
 }
 
 // withWasmPlugins starts the relay with hello (its 1.x part, and its 2.x part: daemon.wasm and app.wasm), other (a
-// daemon.wasm of its own) and plain (1.x alone).
+// daemon.wasm of its own), newer (one of the plugin API 2.1) and plain (1.x alone).
 func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 	t.Helper()
 	dir := t.TempDir()
@@ -57,6 +58,11 @@ func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 		"other": {
 			"gasho-plugin.json": `{"id":"other","name":"Other","version":"1.0.0","api":"1.21","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`,
 			"daemon.wasm":       otherWasm,
+		},
+		"newer": {
+			"gasho-plugin.json": `{"id":"newer","name":"Newer","version":"1.0.0","api":"1.21",` +
+				`"wasm":{"api":"2.1","daemon":"daemon.wasm","permissions":["process","files.read","session.ask"]}}`,
+			"daemon.wasm": newerWasm,
 		},
 		"plain": {
 			"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.21","web":{"js":"web.js"},"daemon":{"js":"daemon.js"}}`,
@@ -76,7 +82,7 @@ func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 	registry := plugins.NewRegistry(filepath.Join(dir, "plugins"), filepath.Join(dir, "cache"))
 	registry.Quiet = true
 	registry.Scan()
-	for _, id := range []string{"hello", "other", "plain"} {
+	for _, id := range []string{"hello", "other", "newer", "plain"} {
 		if e, ok := registry.Get(id); !ok || e.Revision == nil {
 			t.Fatalf("plugin %s: %+v", id, e)
 		}
@@ -669,4 +675,48 @@ func TestAValueOfAComponentThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 	if r := w.daemon.next("plugin.shared.result"); r["requestId"] != "s1" || r["error"] != nil {
 		t.Errorf("kept: %v", r)
 	}
+}
+
+// A gasho-daemon that runs components of the plugin API 2.0 alone is told a plugin of 2.1 with the others, its
+// permissions too (it reads past the names it does not know), and the others work as before. What asks for a view of
+// that plugin is told to update gasho-daemon, and its card says that the gasho-daemon is old (condition 4 of
+// 4rtofl/Gasho.Hub#400).
+func TestAPluginOfPluginAPI21AsksForANewerGashoDaemonAndTheOthersWorkAsBefore(t *testing.T) {
+	h, registry := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	if got := asJSON(entryOf(t, w.told, "newer")["wasm"]); got != `{"api":"2.1","components":[{"part":"daemon","sha256":"`+shaOf(newerWasm)+
+		`","size":`+itoa(len(newerWasm))+`}],"permissions":["process","files.read","session.ask"]}` {
+		t.Errorf("newer: %s", got)
+	}
+	for _, id := range []string{"hello", "other", "plain"} {
+		if entryOf(t, w.told, id) == nil {
+			t.Errorf("%s is not told: %v", id, w.told)
+		}
+	}
+
+	hello, _ := registry.Get("hello")
+	w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+		map[string]any{"id": "hello", "state": "running", "hash": hello.Revision.Hash, "sha256": shaOf(helloWasm)},
+		map[string]any{"id": "newer", "state": "failed", "error": "no daemon.js"},
+	}})
+	// The first said after its plugin.status: before it, the gasho-daemon is old for every plugin.
+	states := map[string]string{"hello": `{"state":"old"}`}
+	for states["hello"] == `{"state":"old"}` {
+		for _, p := range w.browser.next("plugins")["plugins"].([]any) {
+			info := p.(map[string]any)
+			if d, ok := info["daemon"].(map[string]any); ok {
+				states[info["id"].(string)] = asJSON(d[w.machine])
+			}
+		}
+	}
+	if states["newer"] != `{"state":"old"}` || states["hello"] != `{"state":"running","wasm":true}` {
+		t.Errorf("the cards: %v", states)
+	}
+
+	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "r1", "plugin": "newer", "machine": w.machine, "instance": "i1",
+		"view": map[string]any{"slot": "session-panel", "id": "panel"}})
+	if r := w.browser.next("plugin.view.tree"); r["requestId"] != "r1" || !strings.Contains(asJSON(r["error"]), "gasho-daemon を更新してください。") {
+		t.Errorf("newer's view: %v", r)
+	}
+	openView(t, w, w.browser, "r2", "i2")
 }

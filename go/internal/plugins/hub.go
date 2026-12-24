@@ -121,6 +121,18 @@ func apiPrefix(api string) (int64, int64, bool) {
 // daemon.js (1.x), or a daemon.wasm (2.x).
 func HasDaemonPart(m *Object) bool { return m.Has("daemon") || WasmFile(m, "daemon") != "" }
 
+// wasmOnly says whether the daemon part of a manifest (as CheckManifest made it) is a component alone (2.x), with no
+// daemon.js.
+func wasmOnly(m *Object) bool { return !m.Has("daemon") && WasmFile(m, "daemon") != "" }
+
+// wasmAPIOf is the plugin API 2 the components of a manifest (as CheckManifest made it) are built for: "" for none.
+func wasmAPIOf(m *Object) string {
+	w, _ := m.Get("wasm")
+	api, _ := get(w, "api")
+	s, _ := asString(api)
+	return s
+}
+
 // WasmSupports says whether a gasho-daemon that runs components of the plugin API 2 api ("" for none) runs those built
 // for wants: the same major, a minor up to its.
 func WasmSupports(api, wants string) bool {
@@ -166,7 +178,7 @@ type PluginStatus struct {
 // DaemonStatus is what a connected gasho-daemon said about the plugins it runs (plugin.status).
 type DaemonStatus struct {
 	API string
-	// WasmAPI is the plugin API 2 whose components it runs ("2.0"): "" while the Beta feature wasm-plugins is off for
+	// WasmAPI is the plugin API 2 whose components it runs ("2.1"): "" while the Beta feature wasm-plugins is off for
 	// it, and from an older one.
 	WasmAPI string
 	Plugins map[string]PluginStatus
@@ -238,7 +250,8 @@ type DaemonState struct {
 
 // DaemonStateOf is how the daemon part of e stands on a working server: connected says whether the working server
 // is connected (with a gasho-daemon the relay knows), status is what its gasho-daemon said (nil when it said
-// nothing).
+// nothing). A gasho-daemon that runs components, but none of the plugin API 2 e is built for, is old for a plugin with
+// no daemon.js to run in its place.
 func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) DaemonState {
 	if !connected {
 		return DaemonState{State: "offline"}
@@ -252,6 +265,9 @@ func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) Daemo
 		}
 	}
 	if status == nil || !Supports(status.API, wants) {
+		return DaemonState{State: "old"}
+	}
+	if e.Revision != nil && status.WasmAPI != "" && wasmOnly(e.Revision.Manifest) && !WasmSupports(status.WasmAPI, wasmAPIOf(e.Revision.Manifest)) {
 		return DaemonState{State: "old"}
 	}
 	if !enabled {

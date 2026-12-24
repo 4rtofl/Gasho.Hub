@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # wasm のプラグイン（プラグインの API 2）
 
-プラグインの 2.x の部分（WebAssembly の component、WIT の package `gasho:plugin@2.0.0`）を、gasho-hub が受け付け、配り、画面と gasho-daemon のあいだで view の木と `ui-event` を運ぶ仕組みです（4rtofl/Gasho.Epic#1174・#1175、4rtofl/Gasho.Hub#334）。Beta 機能 `wasm-plugins` として足しました（今は gasho-hub に On/Off が無い。[compatibility.md](compatibility.md)）。
+プラグインの 2.x の部分（WebAssembly の component、WIT の package `gasho:plugin@2`。この gasho-hub が受けるのは API 2.1 まで）を、gasho-hub が受け付け、配り、画面と gasho-daemon のあいだで view の木と `ui-event` を運ぶ仕組みです（4rtofl/Gasho.Epic#1174・#1175、4rtofl/Gasho.Hub#334）。Beta 機能 `wasm-plugins` として足しました（今は gasho-hub に On/Off が無い。[compatibility.md](compatibility.md)）。
 
 メッセージの形の正は Gasho.Daemon の `protocol/schema/protocol.ts` で（4rtofl/Gasho.Daemon#344）、gasho-hub の実装（`go/internal/plugins`・`go/internal/files`・`go/internal/relay/views.go`）と試験（`manifest_test.go`・`install_test.go`・`registry_test.go`・`files/plugins_test.go`・`relay/wasm_test.go`）は、それに合わせます。
 
@@ -37,9 +37,9 @@ SPDX-License-Identifier: MPL-2.0
 
 gasho-hub が確かめること（`plugins.CheckManifest`）：
 
-- `wasm.api` は `2.0` の形で、この gasho-hub が受ける 2.0 まで（`plugins.WasmAPI`）。2.1 以上と 3.x は断ります
+- `wasm.api` は `2.0` の形で、この gasho-hub が受ける 2.1 まで（`plugins.WasmAPI`）。2.2 以上と 3.x は断ります
 - `daemon`・`hub`・`app` のどれか 1 つ以上があり、どれもプラグインのフォルダーの中のファイルを指し、そのファイルがあること
-- `wasm.permissions` は `process` だけ。1.x の権限（`session.input` など）は今までどおり `permissions` に書きます。`process` は `permissions` に書けません（`wasm` を知らない gasho-hub が知らない権限で断らないように）
+- `wasm.permissions` は、`process` と、API 2.1 からの `github.read`（GitHub を読む）・`github.write`（GitHub に書き込む）・`files.read`（リポジトリのファイルを読む）・`session.read`（セッションの会話を読む）・`session.ask`（セッションの写しに質問する）だけ（4rtofl/Gasho.Epic#1673）。2.1 からの 5 つは `wasm.api` が `2.1` 以上のときだけで、`2.0` のプラグインに書いてあれば、2.1 以上にするよう言って断ります。1.x の権限（`session.input` など）は今までどおり `permissions` に書きます。`process` と 2.1 からの 5 つは、`permissions` には書けません（`wasm` を知らない gasho-hub が知らない権限で断らないように）
 - `wasm.commands` は、`wasm.permissions` に `process` があるときだけ。コマンドの名前（英数字と `.`・`_`・`+`・`-`、64 文字まで、32 個まで）で、パスや引数は書けません
 - `wasm.contributes` は、場所ごとの項目の並びのオブジェクト（JSON で 64KB まで）。各項目に `id`（英小文字・数字・`-` の 1〜64 文字）があり、同じ場所の中で重なりません。`parts` があれば、`app`・`daemon`・`hub` から 1 つ以上で、そのプラグインがその part の component を持つこと。ほかの中身は、書いたまま残します
 - `web`・`daemon`・`theme` が無くても、`wasm` があればプラグインです。`methods` は、`daemon` か `wasm.daemon`・`wasm.hub` があるときに書けます
@@ -61,6 +61,7 @@ gasho-hub が確かめること（`plugins.CheckManifest`）：
 - `wasm`（`DaemonPluginWasm`）：`api`、`components`（`part`・`sha256`・`size`）、`permissions`（`permissions` と `wasm.permissions` を合わせた全部）、`commands`
 - `shared`：プラグインが Gasho サーバーに置く JSON の値（`PluginInfo.shared` と同じ）。画面の `plugin.shared` か component の `plugin.shared.set` で変わると、`plugins` を送り直します
 - `daemon.js` の無い、2.x の部分だけのプラグインも入れます
+- `wasm.api` がその gasho-daemon の `wasmApi` より新しいプラグインも、ほかと同じに入れます。`permissions` に知らない名前があっても、gasho-daemon は読み飛ばします（`wasm` を読む 1.114.0 からのどの版も、知らない文字列の値を `Unrecognized` として読む）。gasho-daemon は、動かせない component の代わりに `daemon.js` を動かします
 - 有効か無効かが変わると（On/Off、チャネル、gasho-daemon のつなぎ直し）、`plugins` を送り直します
 - `daemon.js` は、今までどおり `plugin.code.get` で配ります
 
@@ -68,8 +69,9 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 
 ## 画面に伝えること
 
-- `PluginInfo.manifest.wasm`：`gasho-plugin.json` の `wasm` の欄（入れたあとの確かめに出す `process` と `commands` もここ）
+- `PluginInfo.manifest.wasm`：`gasho-plugin.json` の `wasm` の欄（入れたあとの確かめに出す権限と `commands` もここ）
 - `PluginInfo.components`：component（`part`・`sha256`・`size`）。app の part を動かすアプリ（Gasho.GPUI）が取ります
+- `PluginInfo.daemon[machine].state`：`daemon.js` の無いプラグインの `wasm.api` を、その gasho-daemon の `wasmApi` が受けないときは `old`（画面は gasho-daemon が古いと言う）。view を頼まれたときも、gasho-daemon を更新するよう言って断ります
 - `PluginInfo.daemon[machine].wasm`：その working server で動いているのが component のとき `true`（`plugin.status` の `sha256`）
 - `MachineInfo.wasmApi`：その gasho-daemon が動かす component の API（`plugin.status` の `wasmApi`）
 - カタログの項目（`CatalogPlugin.wasm`）：`api`・`permissions`・`commands`。入れる前の確かめに出します

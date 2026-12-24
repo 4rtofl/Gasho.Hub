@@ -28,8 +28,8 @@ const (
 // 2.WasmAPIMinor (4rtofl/Gasho.Epic#1174).
 const (
 	WasmAPIMajor = 2
-	WasmAPIMinor = 0
-	WasmAPI      = "2.0"
+	WasmAPIMinor = 1
+	WasmAPI      = "2.1"
 )
 
 // WasmParts are the parts of plugin API 2, in the order they are told: daemon.wasm (gasho-daemon), hub.wasm
@@ -37,8 +37,12 @@ const (
 var WasmParts = []string{"daemon", "hub", "app"}
 
 // wasmPermissions are the permissions of plugin API 2 only (gasho-plugin.json `wasm.permissions`): a Gasho server that
-// knows no plugin API 2 does not read them.
-var wasmPermissions = []string{"process"}
+// knows no plugin API 2 does not read them. Those of wasmPermissions21 are of plugins built for 2.1 or newer
+// (4rtofl/Gasho.Epic#1673).
+var (
+	wasmPermissions   = []string{"process"}
+	wasmPermissions21 = []string{"github.read", "github.write", "files.read", "session.read", "session.ask"}
+)
 
 const (
 	// maxContributesBytes is gasho-plugin.json `wasm.contributes`, at most (as JSON).
@@ -646,8 +650,8 @@ func isContributionID(s string) bool {
 }
 
 // wasmOf checks gasho-plugin.json `wasm` (PluginWasmSpec of the protocol): the plugin API 2 its components are built
-// for, the files of its components (fileOf), its permissions of plugin API 2 (process), the commands process may run,
-// and what it contributes. What it contributes is kept as it was written, once each list is of items with ids of their
+// for, the files of its components (fileOf), its permissions of plugin API 2 (process, and those of 2.1), the commands
+// process may run, and what it contributes. What it contributes is kept as it was written, once each list is of items with ids of their
 // own, drawn by parts it has.
 func wasmOf(v any, fileOf func(v any, what string) (string, error)) (*Object, error) {
 	spec, ok := asObject(v)
@@ -677,11 +681,19 @@ func wasmOf(v any, fileOf func(v any, what string) (string, error)) (*Object, er
 	}
 	process := false
 	if permsV, ok := spec.Get("permissions"); ok {
+		allowed := wasmPermissions
+		_, minor, _ := apiOf(api)
+		if minor >= 1 {
+			allowed = slices.Concat(wasmPermissions, wasmPermissions21)
+		}
 		list, isList := permsV.([]any)
 		kept := []any{}
 		for _, p := range list {
 			s, ok := asString(p)
-			if !ok || !slices.Contains(wasmPermissions, s) {
+			if ok && minor < 1 && slices.Contains(wasmPermissions21, s) {
+				return nil, fmt.Errorf("wasm.permissions の %s は、プラグインの API 2.1 からの権限です。wasm.api を 2.1 以上にしてください。", s)
+			}
+			if !ok || !slices.Contains(allowed, s) {
 				isList = false
 				break
 			}
@@ -690,7 +702,7 @@ func wasmOf(v any, fileOf func(v any, what string) (string, error)) (*Object, er
 			}
 		}
 		if !isList {
-			return nil, errors.New("wasm.permissions に使えるのは process だけです（ほかの権限は permissions に書きます）。")
+			return nil, fmt.Errorf("wasm.permissions に使えるのは %s だけです（ほかの権限は permissions に書きます）。", strings.Join(allowed, "・"))
 		}
 		process = slices.Contains(kept, any("process"))
 		w.Set("permissions", kept)

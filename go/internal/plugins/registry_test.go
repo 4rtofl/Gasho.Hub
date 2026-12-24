@@ -973,3 +973,73 @@ func TestTheListSaysWhyACopyCannotBeMadeAgain(t *testing.T) {
 		t.Error("it can be again: not there")
 	}
 }
+
+// A plugin of the plugin API 2.1 (4rtofl/Gasho.Hub#400) is installed with its permissions, which browsers see in its
+// manifest and gasho-daemons are told. A gasho-daemon that runs components of 2.0 alone does not run it: it is said to
+// be old for the plugin, whatever it says of it itself (it finds no daemon.js), unless the plugin has a daemon.js, which
+// it runs as before.
+func TestAPluginOfPluginAPI21IsToldWithItsPermissionsAndAGashoDaemonOf20IsOldForIt(t *testing.T) {
+	ctx := hubDB(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	wasm := `"wasm":{"api":"2.1","daemon":"daemon.wasm","permissions":["process","github.read","github.write","files.read","session.read","session.ask"]}`
+	data, entry := release(t, "newer", "1.0.0", map[string]string{
+		"gasho-plugin.json": `{"id":"newer","name":"Newer","version":"1.0.0","api":"1.21",` + wasm + `}`,
+		"daemon.wasm":       "\x00asm newer",
+	})
+	if _, err := InstallRelease(dir, entry, data); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "both"), map[string]string{
+		"gasho-plugin.json": `{"id":"both","name":"Both","version":"1.0.0","api":"1.21","daemon":{"js":"daemon.js"},` + wasm + `}`,
+		"daemon.js":         "module.exports = {}",
+		"daemon.wasm":       "\x00asm both",
+	})
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	r.Scan()
+
+	asks := `["process","github.read","github.write","files.read","session.read","session.ask"]`
+	told, err := DaemonEntries(ctx, r.Entries(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, told); strings.Count(got, `"permissions":`+asks) != 2 {
+		t.Errorf("gasho-daemons are told: %s", got)
+	}
+
+	infos, err := Infos(ctx, r.Entries(), func(e Entry, enabled bool) map[string]DaemonState {
+		status := func(wasmAPI, state, err string) *DaemonStatus {
+			return &DaemonStatus{API: "1.31", WasmAPI: wasmAPI, Plugins: map[string]PluginStatus{e.ID: {ID: e.ID, State: state, Error: err}}}
+		}
+		return map[string]DaemonState{
+			"of 2.0":       DaemonStateOf(e, enabled, true, status("2.0", "failed", "no daemon.js")),
+			"of 2.0, off":  DaemonStateOf(e, false, true, status("2.0", "off", "")),
+			"of 2.1":       DaemonStateOf(e, enabled, true, status("2.1", "running", "")),
+			"runs no wasm": DaemonStateOf(e, enabled, true, status("", "stopped", "")),
+		}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(infos, &list); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"newer": `{"of 2.0":{"state":"old"},"of 2.0, off":{"state":"old"},"of 2.1":{"state":"running"},"runs no wasm":{"state":"stopped"}}`,
+		"both":  `{"of 2.0":{"error":"no daemon.js","state":"failed"},"of 2.0, off":{"state":"off"},"of 2.1":{"state":"running"},"runs no wasm":{"state":"stopped"}}`,
+	}
+	if len(list) != len(want) {
+		t.Fatalf("%s", infos)
+	}
+	for _, info := range list {
+		id := info["id"].(string)
+		if got := text(t, info["manifest"].(map[string]any)["wasm"].(map[string]any)["permissions"]); got != asks {
+			t.Errorf("%s: browsers see %s", id, got)
+		}
+		if got := text(t, info["daemon"]); got != want[id] {
+			t.Errorf("%s: got  %s\nwant %s", id, got, want[id])
+		}
+	}
+}

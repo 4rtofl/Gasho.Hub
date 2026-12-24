@@ -369,8 +369,8 @@ func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T
 	says(bad(`{"wasm":{"api":"2.0","hub":"../hub.wasm"}}`, all), "hub.wasm のファイルの指定")
 	says(bad(`{"wasm":{"api":"2.0"}}`, all), "wasm に daemon・hub・app のどれか")
 	says(bad(`{"wasm":"daemon.wasm"}`, all), "wasm が正しくありません")
-	// Up to the plugin API 2.0.
-	says(bad(`{"wasm":{"api":"2.1","daemon":"daemon.wasm"}}`, all), "プラグインの API 2.1 が要りますが、この Gasho は 2.0 までです")
+	// Up to the plugin API 2.1.
+	says(bad(`{"wasm":{"api":"2.2","daemon":"daemon.wasm"}}`, all), "プラグインの API 2.2 が要りますが、この Gasho は 2.1 までです")
 	says(bad(`{"wasm":{"api":"3.0","daemon":"daemon.wasm"}}`, all), "API 3.0")
 	says(bad(`{"wasm":{"api":"1.21","daemon":"daemon.wasm"}}`, all), "wasm.api は 2.0 の形")
 	says(bad(`{"wasm":{"daemon":"daemon.wasm"}}`, all), "wasm.api は 2.0 の形")
@@ -404,6 +404,53 @@ func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T
 	}
 	// process stays out of the 1.x permissions, which a Gasho server that knows no wasm checks.
 	says(bad(`{"permissions":["process"]}`, all), "permissions に使えるのは")
+}
+
+// The plugin API 2.1 (4rtofl/Gasho.Hub#400): its five permissions are taken in wasm.permissions with process, of a
+// plugin built for 2.1 or newer; one of 2.0 that asks for them is told to be of 2.1.
+func TestThePermissionsOfPluginAPI21AreTakenOfAPluginBuiltForItAlone(t *testing.T) {
+	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "app.wasm")
+	check := func(wasm string) (*Object, error) {
+		return CheckManifest(with(t, wasmManifest, `{"wasm":`+wasm+`}`), "hello", all)
+	}
+	refused := func(wasm string, says ...string) {
+		t.Helper()
+		_, err := check(wasm)
+		if err == nil {
+			t.Errorf("%s: taken", wasm)
+			return
+		}
+		for _, part := range says {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("%s: %q should say %q", wasm, err, part)
+			}
+		}
+	}
+
+	every := `{"api":"2.1","daemon":"daemon.wasm","permissions":["process","github.read","github.write","files.read","session.read","session.ask"],"commands":["git"]}`
+	m, err := check(every)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := m.Get("wasm"); text(t, w) != every {
+		t.Errorf("kept: %s", text(t, w))
+	}
+	// 2.1 asks for none of them by itself.
+	if _, err := check(`{"api":"2.1","daemon":"daemon.wasm"}`); err != nil {
+		t.Errorf("2.1 with no permissions: %v", err)
+	}
+	for _, p := range []string{"github.read", "github.write", "files.read", "session.read", "session.ask"} {
+		if m, err := check(`{"api":"2.1","daemon":"daemon.wasm","permissions":["` + p + `"]}`); err != nil || !WasmHasPermission(m, p) {
+			t.Errorf("%s of 2.1: %v", p, err)
+		}
+		refused(`{"api":"2.0","daemon":"daemon.wasm","permissions":["process","`+p+`"]}`, p, "wasm.api を 2.1 以上にしてください")
+		// Of the 2.x part alone, as process is.
+		if _, err := CheckManifest(with(t, wasmManifest, `{"permissions":["`+p+`"]}`), "hello", all); err == nil {
+			t.Errorf("%s in permissions: taken", p)
+		}
+	}
+	refused(`{"api":"2.1","daemon":"daemon.wasm","permissions":["github.admin"]}`, "wasm.permissions に使えるのは", "process", "session.ask")
+	refused(`{"api":"2.1","daemon":"daemon.wasm","permissions":["terminal"]}`, "wasm.permissions に使えるのは")
 }
 
 // The settings of a hub part (4rtofl/Gasho.Hub#335): in wasm.settings, of the scope hub alone, with keys of their own,
