@@ -101,7 +101,8 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 - 画面とのつながりが切れても、その画面の view は 5 分のあいだ残します（4rtofl/Gasho.Hub#402）。スマホの画面を消して戻ったときに、開いていたダイアログや選びかけのものが消えないようにするためです
   - 同じ機器の画面が、同じ `instance` で `plugin.view.render` を送ると、同じ view のまま続きます。続けられるのは、`view` の `slot`・`id`・`sessionId`・`worktree` も前と同じときだけです。違えば、前の view を閉じて新しく作ります。比べるのは、最後の描き直しの値です。`/clear` でセッションの id が変わっても、同じ接続から同じ `instance` で描き直せば同じ view のまま続き、そのあとは新しい id の view として扱います（操作の記録の `sessionId` も）
   - 前の接続が切れたことに、gasho-hub がまだ気づいていなくても（気づくのは ping で、1 分ほどかかることがある）、後から描き直しを頼んだ接続に引き継ぎます。引き継いだあとに前の接続から届いた `plugin.view.event` は誤りにし、`plugin.view.close` は効かせません
-  - gasho-daemon と gasho-plugin-host には、切れたことも戻ったことも伝えません。画面がいないあいだに来た `plugin.view.invalidate` と `plugin.view.screen` は捨てます（戻った画面は、必ず描き直しを頼む）
+  - gasho-daemon と gasho-plugin-host には、切れたことも戻ったことも伝えません（次の `app.visible` のほかは）。画面がいないあいだに来た `plugin.view.invalidate` と `plugin.view.screen` は捨てます（戻った画面は、必ず描き直しを頼む）
+  - 切れて 10 秒たっても画面が戻らない view は、最後に送った `view` に `app.visible: false` を付けた `plugin.view.render` を 1 度送り、答えは捨てます。間隔で読み直す view が、閉じた画面のために読み続けないようにするためです。戻った画面が描き直しを頼むと、もとの見え方に戻ります。送るのは、`wasm.api` が 2.2 以上のプラグインの view で、相手の gasho-daemon か gasho-plugin-host も 2.2 以上のときだけです。画面がもう `visible: false` と伝えているときと、部分が動き直してその view を持っていないときは送りません
   - 5 分たつか、戻った画面が `plugin.view.close` を送ると閉じ、`plugin.view.close` を送ります。残すのは 1 つの機器で 200 までで、超えたら先に残したものから閉じます。機器の登録を外したときは、すぐに閉じます
 - 待つ時間：render と contributions は 15 秒、event は 63 秒（どちらも gasho-daemon が自分で打ち切る時間より長い）。過ぎたら `error` で答えます。gasho-daemon が切れたら、待っている要求は `error` で答えます
 

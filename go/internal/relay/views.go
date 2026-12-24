@@ -48,7 +48,9 @@ const (
 	// maxViewsPerPage is the views one page (connection) may show at once.
 	maxViewsPerPage = 200
 	// viewKeep is how long a view is kept once its page's connection is gone; maxViewsLeft, how many of one browser.
+	// viewUnseen, how long until its part is told that it is not seen (hideViewsLeft).
 	viewKeep     = 5 * time.Minute
+	viewUnseen   = 10 * time.Second
 	maxViewsLeft = 200
 	// renderTimeout is how long a render or the contributions may take; eventTimeout, an event. Both are longer than
 	// gasho-daemon's own cut, so that its answer with the error comes first.
@@ -72,6 +74,9 @@ type view struct {
 	// where is the place it shows in (placeOf): a page goes on with a view left only in the same one; session, the
 	// session of it. Both as the page last said: the id of a session changes (/clear).
 	where, session string
+	// context is what the page last said of it, while its part has it so and is to be told once it is not seen
+	// (hideViewsLeft): nil for others.
+	context map[string]any
 	// retold is the version (SHA-256) of its part that ran anew and it was told to be drawn again for, while it has
 	// not been drawn since ("": none).
 	retold string
@@ -195,6 +200,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 		v.client, v.left = c, time.Time{}
 		v.where, v.session = where, strOr(get(context, "sessionId"))
 		out["instance"], out["view"] = v.id, h.viewFor(machine, context)
+		v.context = h.contextToHide(machine, plugin, context)
 		drawn = v
 	case "plugin.view.contributions":
 		place, ok := str(get(msg, "place"))
@@ -306,6 +312,23 @@ func without(o any, keys ...string) map[string]any {
 	return out
 }
 
+// contextToHide is context, of a view that is to be told once it is not seen: of a part of plugin API 2.2 or newer (it
+// says so in the app, app.visible), not told so already. nil for others.
+func (h *Hub) contextToHide(machine, plugin string, context any) map[string]any {
+	entry, ok := h.pluginEntry(plugin)
+	if !ok || entry.Revision == nil || !h.takesViews(machine) {
+		return nil
+	}
+	w, _ := entry.Revision.Manifest.Get("wasm")
+	api, _ := child(w, "api")
+	app := get(context, "app")
+	if !plugins.WasmSupports(strOr(api), wasmViewsAPI) || !isObject(app) || get(app, "visible") == false {
+		return nil
+	}
+	c, _ := context.(map[string]any)
+	return c
+}
+
 // hubViewRefused is why a page cannot have the views of plugin's hub part ("" when it can).
 func (h *Hub) hubViewRefused(c *conn, plugin, _ string) (string, error) {
 	if h.holding != "" {
@@ -415,11 +438,37 @@ func (h *Hub) onViewClientClose(c *conn) {
 			h.closeView(left[0], true)
 			left = left[1:]
 		}
+		h.after(viewUnseen, func() { h.hideViewsLeft(time.Now()) })
 		h.after(viewKeep, func() { h.closeViewsLeft(time.Now()) })
 	}
 	for id, call := range h.plugins.viewCalls {
 		if call.client == c {
 			delete(h.plugins.viewCalls, id)
+		}
+	}
+}
+
+// hideViewsLeft has the views whose page did not come back in viewUnseen, as of at, drawn once more as ones the person
+// does not see (app.visible false), so that a view that reads something again and again stops: a page that is there says
+// so itself. The tree goes to no one. The page that comes back draws them again, seen.
+func (h *Hub) hideViewsLeft(at time.Time) {
+	for _, v := range h.plugins.views {
+		if v.client != nil || v.context == nil || at.Sub(v.left) < viewUnseen {
+			continue
+		}
+		context := clone(v.context)
+		v.context = nil
+		if !h.partRuns(v.machine, v.plugin) || !h.takesViews(v.machine) {
+			continue
+		}
+		app := without(context["app"])
+		app["visible"] = false
+		context["app"] = app
+		out := map[string]any{"type": "plugin.view.render", "requestId": newID(), "plugin": v.plugin, "instance": v.id, "view": context}
+		if v.machine == "" {
+			h.hubSend(out)
+		} else if d := h.daemons[v.machine]; d != nil {
+			h.send(d, out)
 		}
 	}
 }
@@ -527,6 +576,7 @@ func (h *Hub) onViewDaemonMessage(machine, t string, msg map[string]any, raw map
 func (h *Hub) onViewDaemonReady(machine string) {
 	for _, v := range h.plugins.views {
 		if v.machine == machine {
+			v.context = nil
 			h.send(v.client, invalidateOf(v))
 		}
 	}
@@ -542,6 +592,7 @@ func (h *Hub) onViewPartsStatus(machine string, was, now map[string]plugins.Plug
 		if v.machine != machine || part.State != "running" || before.State == "running" && before.SHA256 == part.SHA256 {
 			continue
 		}
+		v.context = nil
 		// A page that is away draws it again as it comes back.
 		if v.client == nil || v.retold != "" && v.retold == part.SHA256 {
 			continue
