@@ -4,9 +4,9 @@ SPDX-FileCopyrightText: 2026 4rtofl
 SPDX-License-Identifier: MPL-2.0
 -->
 
-# GitHub の出来事で起動する自動処理（protocol）
+# GitHub の出来事やセッションが止まったことで起動する自動処理（protocol）
 
-PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して文を送る「自動処理」を足しました（4rtofl/Gasho.Epic#251、4rtofl/Gasho.Hub#114）。PR にレビューを頼まれたときの出来事 `reviewRequest`（CLI では `--on review-request`）と、セッションを Claude in Chrome つきで起動する `chrome` は、あとから足しました（4rtofl/Gasho.Epic#730）。自動処理は gasho-daemon が持ち、会話から gasho-daemon の CLI（`gasho-daemon automation`）で作ります。画面は、その一覧と起動の記録を見て、止める・再開するだけです。
+PR にレビューが付いた・CI が終わった・コメントが付いた・決まった時刻になったときに、gasho-daemon がフォルダーで新しいセッションを起動して文を送る「自動処理」を足しました（4rtofl/Gasho.Epic#251、4rtofl/Gasho.Hub#114）。PR にレビューを頼まれたときの出来事 `reviewRequest`（CLI では `--on review-request`）と、セッションを Claude in Chrome つきで起動する `chrome` は、あとから足しました（4rtofl/Gasho.Epic#730）。Gasho が起動した Claude Code のセッションが、質問や確認で止まったときの出来事 `session`（4rtofl/Gasho.Epic#1251、4rtofl/Gasho.Hub#346）も足しました。自動処理は gasho-daemon が持ち、会話から gasho-daemon の CLI（`gasho-daemon automation`）で作ります。画面は、その一覧と起動の記録を見て、止める・再開するだけです。
 
 画面では、自動処理を「Reactions」（1 件ずつを「Reaction」）と呼びます（4rtofl/Gasho.Epic#823、4rtofl/Gasho.Hub#248）。Reaction は名前と任意の絵文字を持ち、Reaction ごとの会話（gasho-daemon が起動する Claude のセッション）で定義します。画面から作る・名前と絵文字を変える・消す・今すぐ動かす・会話を起動し直すメッセージと、起動の記録が足されたことを知らせるメッセージを足しました（下の「Reactions」）。改めたのは画面の言葉だけで、CLI（`gasho-daemon automation`）・スキル・protocol の型とメッセージの名前（`Automation`・`automation.*`）は変えていません。Beta 機能 `reactions` として足しました（今は On/Off が無い。[compatibility.md](compatibility.md)）。gasho-hub は、下のメッセージをいつも中継します（使わない画面は送りません）。
 
@@ -26,9 +26,14 @@ type AutomationTrigger =
   /** PR にレビューを頼まれた（頼み直されたときも、別の出来事として）。reviewer は頼まれた人の login のものだけ（チームへの依頼は含まない）。"@me" は解決せずに持ち、gasho-daemon が見回りのたびに gh でログインしている人に解決する。author は PR を立てた人。 */
   | { type: "reviewRequest"; repo: string; reviewer?: string; author?: string }
   /** 毎日 at（"HH:MM"、working server の時刻）に。days があれば、その曜日だけ。 */
-  | { type: "schedule"; at: string; days?: ("sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat")[] };
+  | { type: "schedule"; at: string; days?: ("sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat")[] }
+  /** gasho-daemon が起動した Claude Code のセッションのうち、フォルダー in（絶対パス）かその下のものが止まった。state はその止まり方のものだけ。body は、質問の文か最後の返答にその文字を含むものだけ。権限の確認で止まったもの、自動処理が起動したセッション、自動処理の会話のセッションは含まない。 */
+  | { type: "session"; in: string; state?: AutomationSessionState; body?: string };
 
-/** どこで起動するか：PR のブランチを checkout している worktree（working server に登録したリポジトリのもの。MachineInfo.repos）か、決めたフォルダー。 */
+/** セッションの止まり方。question は、Gasho から答えられる質問を出して答えを待っている。ended は、ターンを終えた（あとで自分から続けると知らせたもの（SessionInfo.awaiting）は除く）。 */
+type AutomationSessionState = "question" | "ended";
+
+/** どこで起動するか：PR のブランチを checkout している worktree（working server に登録したリポジトリのもの。MachineInfo.repos）、session の出来事では止まったセッションのフォルダー。または、決めたフォルダー。 */
 type AutomationFolder = { type: "worktree" } | { type: "path"; path: string };
 
 interface Automation {
@@ -43,7 +48,7 @@ interface Automation {
   trigger?: AutomationTrigger;
   /** 作りかけのあいだは無い。 */
   folder?: AutomationFolder;
-  /** 送る文。{number}・{repo}・{branch}・{url}・{author}・{title} を出来事の値で埋める（▷ で動かしたときは空で埋める）。作りかけのあいだは無い。 */
+  /** 送る文。{number}・{repo}・{branch}・{url}・{author}・{title} を出来事の値で埋める。session の出来事では {session}（止まったセッションの ID）・{cwd}（そのフォルダー）・{title}（その名前）。▷ で動かしたときは空で埋める。作りかけのあいだは無い。 */
   prompt?: string;
   /** その Reaction の会話のセッション（SessionInfo.automationId がこの id のもの）。automation.create で一緒に作る。無いもの（automation add で作ったもの）と、セッションが無くなったものは、画面が会話を開くときに automation.chat で起動する（そのとき変わる）。セッションが無くなっていても、残っていることがある。 */
   chatSessionId?: string;
@@ -62,12 +67,13 @@ interface Automation {
 
 interface AutomationEvent {
   /** manual は、画面の ▷（automation.run）で今すぐ動かしたもの。 */
-  kind: "review" | "checks" | "comment" | "schedule" | "reviewRequest" | "manual";
-  /** レビュー・コメントを付けた時刻、最後のチェックが終わった時刻、決まった時刻、レビューを頼んだ時刻、▷ を押した時刻。 */
+  kind: "review" | "checks" | "comment" | "schedule" | "reviewRequest" | "session" | "manual";
+  /** レビュー・コメントを付けた時刻、最後のチェックが終わった時刻、決まった時刻、レビューを頼んだ時刻、セッションが止まった時刻、▷ を押した時刻。 */
   at: Int;
   repo?: string;
   /** PR の番号（コメントでは Issue の番号のこともある）。 */
   number?: Int;
+  /** PR か Issue の題。止まったセッションでは、その名前。 */
   title?: string;
   /** レビュー・コメント・PR の GitHub のページ。 */
   url?: string;
@@ -75,10 +81,13 @@ interface AutomationEvent {
   author?: string;
   /** レビューの依頼で、頼まれた人。 */
   reviewer?: string;
-  /** レビューの判定か、チェックの結果。 */
+  /** レビューの判定、チェックの結果、セッションの止まり方（"question"・"ended"）。 */
   state?: string;
   /** PR のブランチ。 */
   branch?: string;
+  /** 止まったセッションの ID と、そのフォルダー。 */
+  sessionId?: string;
+  cwd?: string;
 }
 
 /** 起動の記録 1 件。 */
@@ -93,7 +102,7 @@ interface AutomationRun {
   cwd?: string;
   /** 起動したセッション。 */
   sessionId?: string;
-  /** 見送った理由：PR のブランチの worktree が無い、1 日の上限に当たった、起動に失敗した。 */
+  /** 見送った理由：PR のブランチの worktree か、止まったセッションのフォルダーが無い、1 日の上限に当たった、起動に失敗した。 */
   skipped?: "noWorktree" | "dailyLimit" | "launchFailed";
   /** 失敗の中身、worktree が無い理由。 */
   error?: string;
@@ -156,7 +165,7 @@ gasho-daemon は、知らない `id` を断ります。
 | `automation.create` | `name`（1〜80 文字。空白だけ・制御文字は断る）・`emoji?`（絵文字 1 つ） | 作りかけの Reaction（`draft: true`）と、その会話のセッションを作る。セッションを起動できなければ、何も作らない。答えは `automationId` と `sessionId`。操作の記録は `[create] <名前> [emoji: <絵文字>]` |
 | `automation.edit` | `id`・`name?`・`emoji?`（絵文字 1 つ。`null` で外す） | 名前と絵文字を変える。無いものは変えない。出来事などの定義は変わらない。操作の記録は `[edit] <今の名前> (<id>) [name: <新しい名前>] [emoji: <絵文字>\|none]` |
 | `automation.remove` | `id` | Reaction を消し、会話のセッションを終了して Gasho から外す。起動の記録は残る。操作の記録は `[remove] <名前> (<id>)` |
-| `automation.run` | `id` | 今すぐ動かす（止めているものも）。出来事は `manual`（`at` だけ）で、送る文の `{number}` などは空で埋め、1 日の上限に数える。作りかけのものと、フォルダーが PR のブランチの worktree のものは断る。答えは起動したセッションの `sessionId`。起動しなかったときは記録に見送り（`skipped`）を残し、`ok: false` と理由で答える。操作の記録は `[run] <名前> (<id>)` |
+| `automation.run` | `id` | 今すぐ動かす（止めているものも）。出来事は `manual`（`at` だけ）で、送る文の `{number}` などは空で埋め、1 日の上限に数える。作りかけのものと、フォルダーが PR のブランチの worktree か、止まったセッションのフォルダーのものは断る。答えは起動したセッションの `sessionId`。起動しなかったときは記録に見送り（`skipped`）を残し、`ok: false` と理由で答える。操作の記録は `[run] <名前> (<id>)` |
 | `automation.chat` | `id` | その Reaction の会話のセッションを答える（`sessionId`）。無ければ（`gasho-daemon automation add` で作ったもの）起動し、無くなっていれば（gasho-daemon・working server の起動し直し）続きから起動し直して `chatSessionId` を変える。gasho-daemon は、これを受けずに会話のセッションを起動しない。操作の記録は `[chat] <名前> (<id>)` |
 
 - `id` は `automation.set` と同じく 1〜100 文字。正しくなければ「自動処理の指定が正しくありません。」
@@ -181,6 +190,12 @@ gasho-daemon は、知らない `id` を断ります。
 - 1 日（working server の時刻の 0 時から）に起動するセッションは、すべての自動処理で 20 まで。超えた出来事は見送り（`dailyLimit`）、記録に残す
 - 起動したセッションの名前は `<自動処理の名前> #<番号>`（番号の無い出来事では自動処理の名前）。文は `gasho-daemon session launch` と同じく、セッションが入力を受けられるようになってから送る
 - レビューの依頼（`reviewRequest`）は、ほかの PR の出来事と同じ 1 分おきの見回りで、PR にレビューを頼んだ出来事を読む。同じ人に頼み直したものは、別の出来事として数え、もう一度起動する。チームへの依頼では起動しない。`{author}` は PR を立てた人で埋める
+- セッションが止まった出来事（`session`）は、GitHub の見回りとは別に、1 分おきに見る。`question` は、画面が答えを待つものとして出している質問から、`ended` は、ターンを終えたときの hook（Stop）から知る
+  - 起動するのは、質問ごと・ターンごとに 1 度だけ。次の質問か次のターンで止まると、もう一度起動する。Stop の hook で Claude が続けたターンは、続きを終えるまで起動せず、1 つのターンとして数える
+  - 起動の直前にもう一度確かめ、利用者が答えていたか、次のターンが始まっていたら起動しない（記録も残さない）
+  - 起動しないもの：権限の確認と計画の承認、`gasho-daemon session wait` で後で続けると知らせて終えたターン、自動処理が起動したセッション、自動処理の会話のセッション、Gasho が起動していないセッション、Claude Code でないセッション
+  - フォルダーが `{ type: "worktree" }` なら、止まったセッションのフォルダーで起動する。無くなっていれば見送り（`noWorktree`）、記録に残す
+  - `automation-events.json` には、止まったセッションの ID・時刻・合う自動処理の ID と、質問の文を持つ。最後の返答の文は残さない
 - `chrome` の付いた自動処理は、セッションを Claude in Chrome つきで起動する（`gasho-daemon session launch`・`session fork` の `--chrome` と同じ）。付いていないものは、今までどおり Chrome を付けない
 
 ## CLI
@@ -197,3 +212,26 @@ gasho-daemon は、知らない `id` を断ります。
 gasho-daemon automation add --name epic-review --on review-request --repo 4rtofl/Gasho.Epic \
   --reviewer @me --cwd ~/repos/Gasho.Epic --chrome --prompt '/epic-review {number}'
 ```
+
+セッションが止まった出来事は `--on session` で、条件は次のとおりです。`--repo` は付けられません。`--worktree` は、止まったセッションのフォルダーで起動します。
+
+| オプション | 意味 |
+|---|---|
+| `--in DIR` | 必須。このフォルダーか、その下で動いているセッションだけ |
+| `--state question\|ended` | その止まり方のものだけ。無ければ、どちらでも |
+| `--body TEXT` | 質問の文か最後の返答に、この文字を含むものだけ |
+
+```sh
+gasho-daemon automation add --name answer --on session --state question --in ~/repos/Gasho.Epic --worktree \
+  --prompt 'セッション {session} の質問を読み、答えを決めて送って'
+```
+
+起動したセッションは、`gasho-daemon session answer <名前|ID>` で質問の `id`・問い・選択肢を JSON で読み、`--answer` を問いの順に 1 つずつ付けて答えます（選択肢の `label` と同じ文なら、その選択肢。違えば、その文）。`--id <質問の id>` を付けると、別の質問へ変わっていたときは答えずにエラーになります。権限の確認と計画の承認には答えず、エラーになります。どちらも working server の中（control socket）で済み、gasho-hub は通りません。
+
+## 古い gasho-daemon・アプリと組んだとき
+
+出来事 `session` を足した前と後の版が混ざっても、gasho-hub は中身を見ずに中継するので、gasho-hub の版は問いません。
+
+- gasho-daemon が古いと、`gasho-daemon automation add --on session` と `gasho-daemon session answer` はエラーになります。画面には何も変わりません
+- `session` の自動処理を作ったあとで gasho-daemon を前の版に戻すと、その自動処理は読めずに一覧から外れ、次に保存したときに `automations.json` からも消えます。`session` の出来事の記録があると、`automation-runs.json` も読めず、記録は空から始まります。ほかの自動処理は残ります
+- 出来事 `session` を知らないアプリでも、一覧と記録は読め、止める・再開する・消すも使えます。Gasho.GPUI（古い版と、Gasho Canary でない Gasho）は、きっかけを「この版の Gasho では読めないきっかけ」と出し、起動の記録には `session` とセッションの名前・止まり方をそのまま出します。Gasho.Web はきっかけの文を出さず、起動の記録にはセッションの名前だけを出します
