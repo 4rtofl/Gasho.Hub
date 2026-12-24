@@ -64,5 +64,8 @@ func (h *Hub) Pages() (n int) {
 
 // TimePassesForViews has the views kept of pages that are away looked at as they are to be once d passed from now.
 func (h *Hub) TimePassesForViews(d time.Duration) {
-	h.within(func() { h.closeViewsLeft(time.Now().Add(d)) })
+	h.within(func() {
+		h.hideViewsLeft(time.Now().Add(d))
+		h.closeViewsLeft(time.Now().Add(d))
+	})
 }

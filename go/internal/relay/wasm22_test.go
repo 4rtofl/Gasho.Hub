@@ -757,3 +757,108 @@ func TestAGashoDaemonIsToldTheNameOfItsWorkingServer(t *testing.T) {
 		}
 	}
 }
+
+// 11 (4rtofl/Gasho.Hub#403). A view of a part of the plugin API 2.2 whose page has been away for 10 s is drawn once as
+// one the person does not see (app.visible false), so that what it reads again and again it stops reading, and its tree
+// goes to no one. The page that comes back draws it as it is seen.
+func TestTheViewsOfAPageAwayAreToldTheyAreNotSeen(t *testing.T) {
+	type step struct {
+		what, plugin, daemon, host string // the plugin API 2 of the plugin, of gasho-daemon and of gasho-plugin-host
+		app                        map[string]any
+		// before is what comes to pass before the 10 s are over; told, whether the parts are told.
+		before func(h *hubT, w *wasmPeers)
+		told   bool
+	}
+	app := map[string]any{"kind": "web", "revision": 2, "narrow": true, "settings": map[string]any{}, "utcOffset": 540}
+	hidden := map[string]any{"kind": "web", "revision": 2, "narrow": true, "settings": map[string]any{}, "utcOffset": 540, "visible": false}
+	for _, s := range []step{
+		{what: "2.2", plugin: "2.2", daemon: "2.2", host: "2.2", app: app, told: true},
+		{what: "a plugin of 2.1", plugin: "2.1", daemon: "2.2", host: "2.2", app: app},
+		{what: "hidden already", plugin: "2.2", daemon: "2.2", host: "2.2", app: hidden},
+		{what: "a part that ran anew has no such view", plugin: "2.2", daemon: "2.2", host: "2.2", app: app, before: func(h *hubT, w *wasmPeers) {
+			other := h.otherDevice()
+			for _, state := range []string{"stopped", "running"} {
+				w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.2", "plugins": []any{
+					map[string]any{"id": "rewind", "state": state, "sha256": shaOf(rewindDaemon)}}})
+				for infoOf(h.t, other.next("plugins"), "rewind")["daemon"].(map[string]any)[w.machine].(map[string]any)["state"] != state {
+				}
+			}
+		}},
+	} {
+		t.Run(s.what, func(t *testing.T) {
+			h, host, _ := withHubPartsOf(t, s.plugin)
+			w := h.wasmRegistered(wasmVersion)
+			c, _ := hubRunningOf(t, h, host, w.browser, s.host)
+			w.runs(t, w.browser, s.daemon)
+			context := func(app map[string]any) string {
+				return asJSON(map[string]any{"slot": "page", "id": "main", "params": map[string]any{"n": "1"}, "app": app})
+			}
+			// render draws both views, of the daemon part and of the hub part: their instances.
+			render := func(page *peer) (string, string) {
+				t.Helper()
+				msg := map[string]any{"type": "plugin.view.render", "requestId": "h", "plugin": "rewind", "instance": "i1",
+					"view": map[string]any{"slot": "page", "id": "main", "params": map[string]any{"n": "1"}, "app": s.app}}
+				page.send(msg)
+				ofHub := c.next("plugin.view.render")
+				msg["machine"] = w.machine
+				page.send(msg)
+				ofDaemon := w.daemon.next("plugin.view.render")
+				for _, r := range []map[string]any{ofHub, ofDaemon} {
+					if asJSON(r["view"]) != context(s.app) {
+						t.Errorf("drawn: %v", r["view"])
+					}
+				}
+				return ofDaemon["instance"].(string), ofHub["instance"].(string)
+			}
+			ofDaemon, ofHub := render(w.browser)
+			h.away(w.browser, 2)
+			if s.before != nil {
+				s.before(h, &w)
+			}
+			// Not before 10 s; then once.
+			h.hub.TimePassesForViews(9 * time.Second)
+			if s.told {
+				page := h.wasmPage(w.cookie, wasmVersion)
+				if d, hub := render(page); d != ofDaemon || hub != ofHub {
+					t.Errorf("back within 10 s: %s %s, not %s %s", d, hub, ofDaemon, ofHub)
+				}
+				h.away(page, 2)
+			}
+			h.hub.TimePassesForViews(10 * time.Second)
+			h.hub.TimePassesForViews(20 * time.Second)
+			if s.told {
+				page := h.wasmPage(w.cookie, wasmVersion)
+				told := w.daemon.next("plugin.view.render", "plugin.view.close")
+				if told["type"] != "plugin.view.render" || told["instance"] != ofDaemon || asJSON(told["view"]) != context(hidden) {
+					t.Errorf("the daemon part is told: %v", told)
+				}
+				w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": told["requestId"], "tree": map[string]any{"nodes": []any{}, "fill": false}})
+				told = c.next("plugin.view.render", "plugin.view.close")
+				if told["type"] != "plugin.view.render" || told["instance"] != ofHub || asJSON(told["view"]) != context(hidden) {
+					t.Errorf("the hub part is told: %v", told)
+				}
+				c.send(map[string]any{"type": "plugin.view.tree", "requestId": told["requestId"], "tree": map[string]any{"nodes": []any{}, "fill": false}})
+				page.notSent("plugin.view.tree")
+				if d, hub := render(page); d != ofDaemon || hub != ofHub {
+					t.Errorf("back: %s %s, not %s %s", d, hub, ofDaemon, ofHub)
+				}
+				h.away(page, 2)
+				// Away again, told again.
+				h.hub.TimePassesForViews(10 * time.Second)
+				w.daemon.next("plugin.view.render")
+				c.next("plugin.view.render")
+			}
+			// Nothing else but their close.
+			h.hub.TimePassesForViews(5 * time.Minute)
+			if m := w.daemon.next("plugin.view.render", "plugin.view.close"); m["type"] != "plugin.view.close" || m["instance"] != ofDaemon {
+				t.Errorf("the daemon part: %v", m)
+			}
+			if s.before != nil {
+				return
+			}
+			if m := c.next("plugin.view.render", "plugin.view.close"); m["type"] != "plugin.view.close" || m["instance"] != ofHub {
+				t.Errorf("the hub part: %v", m)
+			}
+		})
+	}
+}
