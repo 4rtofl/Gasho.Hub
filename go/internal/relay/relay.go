@@ -688,13 +688,14 @@ func (h *Hub) serverSource() map[string]any {
 }
 
 // ServerInfo is the Gasho server itself for browsers (ServerSource.info of the Rust gasho-hub): its version, its
-// plugin API, the build of the screen it serves (web: left out when "", as gasho-hub serves none since gasho-web took
+// plugin API, the plugin API 2 it relays the views of (wasmApi), the build of the screen it serves (web: left out when "", as gasho-hub serves none since gasho-web took
 // the screen over) and its update: as one run from a clone
 // here; the Gasho server puts its updater's (package selfupdate) in its place (Sources.Server).
 func ServerInfo(web string) map[string]any {
 	info := map[string]any{
 		"version":   version.Version,
 		"pluginApi": PluginAPI,
+		"wasmApi":   plugins.WasmAPI,
 		"update":    map[string]any{"canUpdate": false, "reason": RepoUpdateReason},
 	}
 	if web != "" {

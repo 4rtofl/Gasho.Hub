@@ -174,7 +174,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		h.onTerminalDaemonMessage(id, t, msg, raw)
 	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set", "plugin.hub.call":
 		return h.onPluginDaemonMessage(id, c, msg)
-	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.refresh":
+	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.screen", "plugin.view.refresh":
 		return h.onViewDaemonMessage(id, t, msg, raw)
 	case "worktree.name":
 		rid, ok := str(get(msg, "requestId"))

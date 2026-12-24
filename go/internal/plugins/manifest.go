@@ -28,8 +28,8 @@ const (
 // 2.WasmAPIMinor (4rtofl/Gasho.Epic#1174).
 const (
 	WasmAPIMajor = 2
-	WasmAPIMinor = 1
-	WasmAPI      = "2.1"
+	WasmAPIMinor = 2
+	WasmAPI      = "2.2"
 )
 
 // WasmParts are the parts of plugin API 2, in the order they are told: daemon.wasm (gasho-daemon), hub.wasm
@@ -42,6 +42,18 @@ var WasmParts = []string{"daemon", "hub", "app"}
 var (
 	wasmPermissions   = []string{"process"}
 	wasmPermissions21 = []string{"github.read", "github.write", "files.read", "session.read", "session.ask"}
+)
+
+// What plugin API 2.2 adds to gasho-plugin.json `wasm.contributes` (4rtofl/Gasho.Epic#1677): the places of the daemon part,
+// each with one item for the whole plugin, and the fields of the items of other places. A plugin built for an older one
+// that writes them is refused; what no plugin API names is taken as before, for the screens to read past.
+var (
+	contributesPlaces22 = []string{"sessionHeader", "worktreeTabs"}
+	contributesFields22 = map[string][]string{
+		"sessionPanel": {"order", "title", "when", "opens"},
+		"page":         {"layout"},
+		"homeTile":     {"after", "size", "tall"},
+	}
 )
 
 const (
@@ -608,6 +620,22 @@ func HasPermission(m *Object, p string) bool {
 	return slices.Contains(l, any(p))
 }
 
+// Permissions is all that a manifest (as CheckManifest made it) asks for: its permissions, then those of wasm.permissions.
+func Permissions(m *Object) []any {
+	list, _ := m.Get("permissions")
+	l, _ := list.([]any)
+	all := slices.Clone(l)
+	w, _ := m.Get("wasm")
+	more, _ := get(w, "permissions")
+	l, _ = more.([]any)
+	for _, p := range l {
+		if !slices.Contains(all, p) {
+			all = append(all, p)
+		}
+	}
+	return all
+}
+
 // WasmAPIProblem is why this Gasho server cannot take the parts of a plugin built for the plugin API 2 api ("" when it
 // can).
 func WasmAPIProblem(api any) string {
@@ -803,6 +831,12 @@ func contributesError(v any, w *Object) error {
 	if b, err := json.Marshal(contributes); err != nil || len(b) > maxContributesBytes {
 		return fmt.Errorf("wasm.contributes が大きすぎます（%dKB まで）。", maxContributesBytes/1024)
 	}
+	apiV, _ := w.Get("api")
+	api, _ := asString(apiV)
+	_, minor, _ := apiOf(api)
+	newer := func(what string) error {
+		return fmt.Errorf("%s は、プラグインの API 2.2 からです。wasm.api を 2.2 以上にしてください。", what)
+	}
 	for _, place := range contributes.keys {
 		what := "wasm.contributes." + place
 		if !isKey(place) {
@@ -811,6 +845,16 @@ func contributesError(v any, w *Object) error {
 		list, ok := contributes.values[place].([]any)
 		if !ok {
 			return fmt.Errorf("%s は、項目の並びにしてください。", what)
+		}
+		if slices.Contains(contributesPlaces22, place) {
+			switch {
+			case minor < 2:
+				return newer(what)
+			case len(list) > 1:
+				return fmt.Errorf("%s に書けるのは 1 つだけです。", what)
+			case !w.Has("daemon"):
+				return fmt.Errorf("%s を描く daemon の part がありません。", what)
+			}
 		}
 		ids := []string{}
 		for _, item := range list {
@@ -826,6 +870,11 @@ func contributesError(v any, w *Object) error {
 				return fmt.Errorf("%s の id（%s）が重なっています。", what, id)
 			}
 			ids = append(ids, id)
+			for _, field := range contributesFields22[place] {
+				if _, has := get(item, field); has && minor < 2 {
+					return newer(fmt.Sprintf("%s の %s の %s", what, id, field))
+				}
+			}
 			partsV, hasParts := get(item, "parts")
 			if !hasParts {
 				continue

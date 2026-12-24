@@ -597,37 +597,11 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 			h.audit(e)
 		}
 	case "plugin.setting":
-		key, isKey := str(get(cmd, "key"))
-		var spec any
-		hasSpec := false
-		if isKey {
-			spec, hasSpec = plugins.SettingSpec(manifest, key)
-		}
-		if !hasSpec {
-			return "この設定はありません。", nil
-		}
 		// The Gasho server keeps those of the working servers (server) and of the hub part (hub, wasm.settings).
-		if scope := plugins.ScopeOf(spec); scope != "server" && scope != "hub" {
-			return "この設定は、ブラウザーごとの設定です。", nil
+		wrong, err := h.saveSetting(entry, get(cmd, "key"), get(cmd, "value"), device, "この設定は、ブラウザーごとの設定です。", "server", "hub")
+		if err != nil || wrong != "" {
+			return wrong, err
 		}
-		value := get(cmd, "value")
-		present := defined(value)
-		text := "null"
-		var checked any
-		if present {
-			text = string(encode(value))
-			// As package plugins reads JSON (json.Number, *plugins.Object), to check it against the manifest.
-			checked, _ = plugins.Decode([]byte(text))
-		}
-		if wrong := plugins.SettingProblem(spec, checked, present); wrong != "" {
-			return wrong, nil
-		}
-		if err := plugins.SetSetting(h.ctx, entry.ID, key, text); err != nil {
-			return whyNotSaved("プラグインの設定", err), err
-		}
-		label, _ := child(spec, "label")
-		summary := fmt.Sprintf("%s：%s = %s", name, strOr(label), jsSlice(text, 100))
-		h.audit(plugins.ManageEvent("Gasho:plugin.setting", summary, device))
 	case "plugin.shared":
 		wrong, moved, err := h.saveShared(entry.ID, get(cmd, "key"), get(cmd, "value"))
 		if err != nil || wrong != "" {
@@ -653,6 +627,41 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		return "不明な命令です。", nil
 	}
 	return "", h.pluginsChanged()
+}
+
+// saveSetting saves the value of a setting of a plugin whose scope is one of scopes, and records that by did it; or says
+// why it cannot (notIts: of another scope), with the error to log when hub.db could not keep it. pluginsChanged tells of
+// it.
+func (h *Hub) saveSetting(entry plugins.Entry, key, value any, by, notIts string, scopes ...string) (string, error) {
+	var spec any
+	hasSpec := false
+	k, isKey := str(key)
+	if isKey && entry.Revision != nil {
+		spec, hasSpec = plugins.SettingSpec(entry.Revision.Manifest, k)
+	}
+	if !hasSpec {
+		return "この設定はありません。", nil
+	}
+	if !slices.Contains(scopes, plugins.ScopeOf(spec)) {
+		return notIts, nil
+	}
+	present := defined(value)
+	text := "null"
+	var checked any
+	if present {
+		text = string(encode(value))
+		// As package plugins reads JSON (json.Number, *plugins.Object), to check it against the manifest.
+		checked, _ = plugins.Decode([]byte(text))
+	}
+	if wrong := plugins.SettingProblem(spec, checked, present); wrong != "" {
+		return wrong, nil
+	}
+	if err := plugins.SetSetting(h.ctx, entry.ID, k, text); err != nil {
+		return whyNotSaved("プラグインの設定", err), err
+	}
+	label, _ := child(spec, "label")
+	h.audit(plugins.ManageEvent("Gasho:plugin.setting", fmt.Sprintf("%s：%s = %s", entry.Name(), strOr(label), jsSlice(text, 100)), by))
+	return "", nil
 }
 
 // saveShared saves a JSON value of a plugin's web part (useSharedState), or says why it cannot (with the error to log

@@ -9,11 +9,14 @@ package relay
 // the screen that asked for it without reading it (only its size is looked at). A screen asks for the tree of a view
 // (plugin.view.render) or for the contributions to a place (plugin.view.contributions); what the person does goes back
 // to the component (plugin.view.event). The component asks for a view to be drawn again (plugin.view.invalidate):
-// that goes to the screen that showed it, and to no other; and for its contributions to be read again
-// (plugin.view.refresh), to every screen.
+// that goes to the screen that showed it, and to no other; so does what it asks of the screen after it answered
+// (plugin.view.screen, plugin API 2.2); and for its contributions to be read again (plugin.view.refresh), to every
+// screen.
 //
 // Each view a screen shows has an instance of the relay's (newID), which gasho-daemon is told in place of the
-// screen's: two screens that show the same view have two. All this for a plugin with a daemon.wasm on a gasho-daemon
+// screen's: two browsers that show the same view have two. A view is kept for viewKeep once its page's connection is gone
+// (a phone put to sleep): the page goes on with it when it asks for its tree again by its instance, from the same browser,
+// and gasho-daemon is not told of it (4rtofl/Gasho.Hub#402). All this for a plugin with a daemon.wasm on a gasho-daemon
 // that runs components of its API (plugin.status wasmApi). It was the Beta feature wasm-plugins, which has no On/Off
 // any more (4rtofl/Gasho.Hub#333, docs/compatibility.md): a screen that knows no views asks for none.
 
@@ -30,14 +33,23 @@ const (
 	// wasmVersion is the least version of gasho-daemon that runs components (wasm-plugins' requires): an older one is
 	// told the plugins as of 1.x alone.
 	wasmVersion = "1.110.0"
+	// wasmViewsAPI is the plugin API 2 that added to what a screen says of a view (viewFor).
+	wasmViewsAPI = "2.2"
 	// maxTreeBytes is a tree of a view, at most (as JSON); gasho-daemon sends none larger.
-	maxTreeBytes = 1 << 20
-	// maxViewBytes is what a screen sends with a request of a view (its context, an event), at most (as JSON).
-	maxViewBytes = 64 * 1024
-	// maxScreenBytes is what gasho-daemon says to do on the screen after an event, at most (as JSON).
-	maxScreenBytes = 256 * 1024
+	maxTreeBytes = 4 << 20
+	// maxViewBytes is what a screen says of a view (its context, the app), at most (as JSON); maxUIEventBytes, what the
+	// person did in it (the text of an issue in one field, say).
+	maxViewBytes    = 64 * 1024
+	maxUIEventBytes = 256 * 1024
+	// maxScreenBytes is what gasho-daemon says to do on the screen, after an event or later, at most (as JSON);
+	// maxScreenActions, how many things.
+	maxScreenBytes   = 256 * 1024
+	maxScreenActions = 100
 	// maxViewsPerPage is the views one page (connection) may show at once.
 	maxViewsPerPage = 200
+	// viewKeep is how long a view is kept once its page's connection is gone; maxViewsLeft, how many of one browser.
+	viewKeep     = 5 * time.Minute
+	maxViewsLeft = 200
 	// renderTimeout is how long a render or the contributions may take; eventTimeout, an event. Both are longer than
 	// gasho-daemon's own cut, so that its answer with the error comes first.
 	renderTimeout = requestTimeout
@@ -50,22 +62,32 @@ const (
 // view is a view a page shows, of a plugin's component on a working server.
 type view struct {
 	// id is the relay's instance, which gasho-daemon is told.
-	id              string
+	id string
+	// client is the page that shows it, of the browser device: nil once its connection is gone, at left.
 	client          *conn
+	device          string
+	left            time.Time
 	machine, plugin string
 	instance        string
+	// where is the place it shows in (placeOf): a page goes on with a view left only in the same one.
+	where string
 	// retold is the version (SHA-256) of its part that ran anew and it was told to be drawn again for, while it has
 	// not been drawn since ("": none).
 	retold string
 }
 
-// viewKey is what names a view on a page: the page, the working server, the plugin and the page's instance.
+// viewKey is what names a view: the browser, the working server, the plugin and the page's instance (which no two pages
+// of a browser share: the apps make it so).
 type viewKey struct {
-	client                    *conn
-	machine, plugin, instance string
+	device, machine, plugin, instance string
 }
 
-func (v *view) key() viewKey { return viewKey{v.client, v.machine, v.plugin, v.instance} }
+func (v *view) key() viewKey { return viewKey{v.device, v.machine, v.plugin, v.instance} }
+
+// placeOf is where a view shows, of its context: the place, the contribution, and the session or the worktree.
+func placeOf(context any) string {
+	return string(encode([]any{orNull(get(context, "slot")), orNull(get(context, "id")), orNull(get(context, "sessionId")), orNull(get(context, "worktree"))}))
+}
 
 // viewCall is a request of a page about a view (plugin.view.render, plugin.view.contributions, plugin.view.event),
 // waiting for gasho-daemon's answer: answer is the type it is answered with (plugin.view.tree, plugin.view.result).
@@ -95,7 +117,8 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 	hub := !defined(get(msg, "machine"))
 	if t == "plugin.view.close" {
 		instance, _ := str(get(msg, "instance"))
-		if v := h.plugins.viewKeys[viewKey{c, machine, plugin, instance}]; v != nil {
+		// Of a page that is back and shows it no more, too. Not of the connection a page had before the one it has now.
+		if v := h.plugins.viewKeys[viewKey{c.device, machine, plugin, instance}]; v != nil && (v.client == c || v.client == nil) {
 			h.closeView(v, true)
 		}
 		return nil
@@ -112,7 +135,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 		h.send(c, map[string]any{"type": answer, "requestId": rid, "error": e})
 		return nil
 	}
-	if v := h.plugins.viewKeys[viewKey{c, machine, plugin, strOr(get(msg, "instance"))}]; v != nil && !h.partRuns(machine, plugin) {
+	if v := h.plugins.viewKeys[viewKey{c.device, machine, plugin, strOr(get(msg, "instance"))}]; v != nil && !h.partRuns(machine, plugin) {
 		// Whatever it asks fails, and ends no part: it is drawn once the part runs.
 		v.retold = ""
 	}
@@ -143,8 +166,14 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 		if len(encode(context)) > maxViewBytes {
 			return reply(fmt.Sprintf(tooLarge, "view の指定", maxViewBytes/1024))
 		}
-		v := h.plugins.viewKeys[viewKey{c, machine, plugin, instance}]
-		if v == nil {
+		where := placeOf(context)
+		v := h.plugins.viewKeys[viewKey{c.device, machine, plugin, instance}]
+		if v != nil && v.client != c && v.where != where {
+			// An app started again may come to an instance it had before, by chance.
+			h.closeView(v, true)
+			v = nil
+		}
+		if v == nil || v.client != c {
 			open := 0
 			for _, other := range h.plugins.views {
 				if other.client == c {
@@ -154,11 +183,15 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 			if open >= maxViewsPerPage {
 				return reply(fmt.Sprintf("1 つの画面で開ける view は %d までです。", maxViewsPerPage))
 			}
-			v = &view{id: newID(), client: c, machine: machine, plugin: plugin, instance: instance}
+		}
+		if v == nil {
+			v = &view{id: newID(), device: c.device, machine: machine, plugin: plugin, instance: instance, where: where}
 			h.plugins.views[v.id] = v
 			h.plugins.viewKeys[v.key()] = v
 		}
-		out["instance"], out["view"] = v.id, context
+		// The page is back, on another connection: the one before may not be found gone yet (a ping finds it).
+		v.client, v.left = c, time.Time{}
+		out["instance"], out["view"] = v.id, h.viewFor(machine, context)
 		drawn = v
 	case "plugin.view.contributions":
 		place, ok := str(get(msg, "place"))
@@ -170,15 +203,15 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 			return reply("セッションか worktree の指定が正しくありません。")
 		}
 		if app := get(msg, "app"); defined(app) {
-			out["app"] = app
+			out["app"] = h.appFor(machine, app)
 		}
 		if len(encode(out)) > maxViewBytes {
 			return reply(fmt.Sprintf(tooLarge, "指定", maxViewBytes/1024))
 		}
 	case "plugin.view.event":
 		if instance, ok := str(get(msg, "instance")); ok {
-			v := h.plugins.viewKeys[viewKey{c, machine, plugin, instance}]
-			if v == nil {
+			v := h.plugins.viewKeys[viewKey{c.device, machine, plugin, instance}]
+			if v == nil || v.client != c {
 				return reply("この view は開かれていません。開き直してください。")
 			}
 			out["instance"] = v.id
@@ -196,8 +229,8 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 		if !defined(event) {
 			return reply("event の指定が正しくありません。")
 		}
-		if len(encode(event)) > maxViewBytes {
-			return reply(fmt.Sprintf(tooLarge, "event", maxViewBytes/1024))
+		if len(encode(event)) > maxUIEventBytes {
+			return reply(fmt.Sprintf(tooLarge, "event", maxUIEventBytes/1024))
 		}
 		out["event"] = event
 		timeout = eventTimeout
@@ -225,6 +258,45 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 	}
 	h.send(daemon, out)
 	return nil
+}
+
+// takesViews says whether the part on machine ("": gasho-plugin-host) takes what plugin API 2.2 added to a view's context
+// and to the app's.
+func (h *Hub) takesViews(machine string) bool {
+	if machine == "" {
+		return plugins.WasmSupports(h.plugins.host.api, wasmViewsAPI)
+	}
+	return plugins.WasmSupports(h.plugins.status[machine].WasmAPI, wasmViewsAPI)
+}
+
+// viewFor is a view's context as the part on machine takes it, and appFor what a screen says of the app (its app):
+// without what plugin API 2.2 added for an older part, which drops a message with a field it does not know.
+func (h *Hub) viewFor(machine string, context any) any {
+	if h.takesViews(machine) {
+		return context
+	}
+	out := without(context, "drafts")
+	if app := get(out, "app"); isObject(app) {
+		out["app"] = h.appFor(machine, app)
+	}
+	return out
+}
+
+func (h *Hub) appFor(machine string, app any) any {
+	if !isObject(app) || h.takesViews(machine) {
+		return app
+	}
+	return without(app, "utcOffset", "visible", "kept")
+}
+
+// without is an object without keys.
+func without(o any, keys ...string) map[string]any {
+	m, _ := o.(map[string]any)
+	out := clone(m)
+	for _, k := range keys {
+		delete(out, k)
+	}
+	return out
 }
 
 // hubViewRefused is why a page cannot have the views of plugin's hub part ("" when it can).
@@ -317,16 +389,26 @@ func (h *Hub) closeView(v *view, tell bool) {
 	}
 }
 
-// onViewClientClose: a page is gone. Its views are closed on gasho-daemon, and its requests forgotten.
+// onViewClientClose: a page's connection is gone. Its views are left for the page to come back to, for viewKeep, and its
+// requests forgotten. Of those left of the browser, the ones left first are closed beyond maxViewsLeft.
 func (h *Hub) onViewClientClose(c *conn) {
-	var gone []*view
+	at, had := time.Now(), false
+	var left []*view
 	for _, v := range h.plugins.views {
 		if v.client == c {
-			gone = append(gone, v)
+			v.client, v.left, had = nil, at, true
+		}
+		if v.client == nil && v.device == c.device {
+			left = append(left, v)
 		}
 	}
-	for _, v := range gone {
-		h.closeView(v, true)
+	if had {
+		slices.SortFunc(left, func(a, b *view) int { return a.left.Compare(b.left) })
+		for len(left) > maxViewsLeft {
+			h.closeView(left[0], true)
+			left = left[1:]
+		}
+		h.after(viewKeep, func() { h.closeViewsLeft(time.Now()) })
 	}
 	for id, call := range h.plugins.viewCalls {
 		if call.client == c {
@@ -335,10 +417,29 @@ func (h *Hub) onViewClientClose(c *conn) {
 	}
 }
 
+// closeViewsLeft closes the views whose page did not come back in viewKeep, as of at.
+func (h *Hub) closeViewsLeft(at time.Time) {
+	for _, v := range h.plugins.views {
+		if v.client == nil && at.Sub(v.left) >= viewKeep {
+			h.closeView(v, true)
+		}
+	}
+}
+
+// onViewDeviceRevoked: a browser's registration is taken back, and none of its pages comes back.
+func (h *Hub) onViewDeviceRevoked(device string) {
+	for _, v := range h.plugins.views {
+		if v.device == device {
+			h.closeView(v, true)
+		}
+	}
+}
+
 // ---- gasho-daemons ----
 
-// onViewDaemonMessage is plugin.view.tree, plugin.view.result, plugin.view.invalidate and plugin.view.refresh of a
-// gasho-daemon. raw is plugin.view.tree as it came: its tree is passed on as it is.
+// onViewDaemonMessage is plugin.view.tree, plugin.view.result, plugin.view.invalidate, plugin.view.screen and
+// plugin.view.refresh of a gasho-daemon (machine "": of gasho-plugin-host). What is of a view whose page is away goes to
+// none: the page asks for the tree again once it is back. raw is plugin.view.tree as it came: its tree is passed on as it is.
 func (h *Hub) onViewDaemonMessage(machine, t string, msg map[string]any, raw map[string]json.RawMessage) error {
 	switch t {
 	case "plugin.view.tree", "plugin.view.result":
@@ -387,6 +488,18 @@ func (h *Hub) onViewDaemonMessage(machine, t string, msg map[string]any, raw map
 			return nil
 		}
 		h.send(v.client, invalidateOf(v))
+	case "plugin.view.screen":
+		plugin, _ := str(get(msg, "plugin"))
+		instance, _ := str(get(msg, "instance"))
+		v := h.plugins.views[instance]
+		if v == nil || v.machine != machine || v.plugin != plugin {
+			return nil
+		}
+		actions, ok := array(get(msg, "actions"))
+		if !ok || len(actions) > maxScreenActions || len(encode(actions)) > maxScreenBytes {
+			return nil
+		}
+		h.send(v.client, obj("type", t, "plugin", v.plugin, "machine", orUndefined(v.machine), "instance", v.instance, "actions", actions))
 	case "plugin.view.refresh":
 		// machine "": of a hub part (gasho-plugin-host's).
 		part := "daemon"
@@ -422,7 +535,8 @@ func (h *Hub) onViewPartsStatus(machine string, was, now map[string]plugins.Plug
 		if v.machine != machine || part.State != "running" || before.State == "running" && before.SHA256 == part.SHA256 {
 			continue
 		}
-		if v.retold != "" && v.retold == part.SHA256 {
+		// A page that is away draws it again as it comes back.
+		if v.client == nil || v.retold != "" && v.retold == part.SHA256 {
 			continue
 		}
 		v.retold = part.SHA256
