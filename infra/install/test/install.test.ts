@@ -11,6 +11,11 @@ const RELEASES = "https://github.com/4rtofl/Gasho.Hub/releases";
 const env: Env = { RELEASES };
 const BASE = "https://gasho.4rtofl.org";
 
+/** Reads a file of infra/install. */
+function read(name: string): string {
+	return fs.readFileSync(new URL(`../${name}`, import.meta.url), "utf8");
+}
+
 /** Answers GitHub's URLs from the files given (404 for the rest), and records the URLs fetched. */
 function github(files: Record<string, string | number> = {}) {
 	const urls: string[] = [];
@@ -305,13 +310,50 @@ test("/hub/stable/* fail the way the latest release's do: 404 when GitHub has no
 	}
 });
 
-test("/hub/stable/* ask GitHub for the latest release's file only: stable.json is not read, nor set in wrangler.jsonc", async () => {
+test("/hub/stable/* ask GitHub for the latest release's file only: stable.json is not read, nor set in cloudflare.config.ts", async () => {
 	for (const [stable, file] of [["/hub/stable/install.sh", "install.sh"], ["/hub/stable/latest.json", "manifest.json"]] as const) {
 		const gh = github();
 		// A STABLE left in the vars of the Worker makes no difference.
 		await handle(get(stable), { RELEASES, STABLE: "https://raw.githubusercontent.com/4rtofl/Gasho.Epic/main/stable.json" } as Env, { fetcher: gh.fetcher });
 		assert.deepEqual(gh.urls, [`${RELEASES}/latest/download/${file}`], stable);
 	}
-	const wrangler = fs.readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8");
-	assert.doesNotMatch(wrangler, /"STABLE"|stable\.json/);
+	assert.doesNotMatch(read("cloudflare.config.ts"), /\bSTABLE\b|stable\.json/);
+});
+
+// ---- the settings of the Worker, and the commands that run it (Gasho.Hub#406) ----
+
+test("cloudflare.config.ts has the settings wrangler.jsonc had", () => {
+	// Read as text: cf/config is not there to import, as CI runs these tests without npm install.
+	const config = read("cloudflare.config.ts")
+		.replace(/^\s*\/\/.*$/gm, "")
+		.replace(/\s+/g, " ");
+	for (const setting of [
+		'name: "gasho-hub-install"',
+		'entrypoint: "src/index.ts"',
+		'compatibilityDate: "2026-11-01"',
+		"workersDev: false",
+		"observability: { enabled: true, }",
+		'triggers: [ triggers.fetch({ pattern: "gasho.4rtofl.org/hub/*", zone: "4rtofl.org", }), ]',
+		`env: { RELEASES: bindings.text("${RELEASES}"), }`,
+	]) {
+		assert.ok(config.includes(setting), setting);
+	}
+});
+
+test("the scripts run cf, and wrangler.jsonc is gone", () => {
+	assert.equal(fs.existsSync(new URL("../wrangler.jsonc", import.meta.url)), false);
+	const { scripts, devDependencies } = JSON.parse(read("package.json"));
+	assert.equal(scripts.dev, "cf dev");
+	assert.equal(scripts.deploy, "cf deploy");
+	assert.equal(scripts.tail, "cf observability tail --worker gasho-hub-install");
+	// cf build runs wrangler.
+	assert.deepEqual(Object.keys(devDependencies).sort(), ["cf", "wrangler"]);
+});
+
+test("the README shows the commands of cf, and none of wrangler", () => {
+	const readme = read("README.md");
+	assert.doesNotMatch(readme, /wrangler (dev|deploy|tail|login)|npx wrangler|wrangler\.jsonc/);
+	for (const command of ["npx cf auth login", "npx cf deploy", "npx cf dev", "npx cf observability tail --worker gasho-hub-install"]) {
+		assert.ok(readme.includes(command), command);
+	}
 });
