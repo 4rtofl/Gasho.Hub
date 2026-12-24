@@ -268,6 +268,78 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	says(badTheme(`{"theme":{"background":"`+strings.Repeat("x", 65)+`"}}`), "theme.background")
 }
 
+// 12 (4rtofl/Gasho.Hub#403). A plugin without parts of 1.x may say the plugin API 2 as its api, up to the one its parts
+// may be built for, so that a Gasho without it does not take the plugin.
+func TestAPluginWithoutPartsOf1xMaySayThePluginAPI2AsItsAPI(t *testing.T) {
+	all := files("gasho-plugin.json", "web.js", "daemon.js", "daemon.wasm", "hub.wasm")
+	const (
+		wasm  = `{"id":"hello","name":"Hello","version":"1.0.0","api":"2.2","wasm":{"api":"2.2","daemon":"daemon.wasm","hub":"hub.wasm"}}`
+		theme = `{"id":"hello","name":"Hello","version":"1.0.0","api":"2.2","theme":{"background":"#10141c"}}`
+	)
+	for _, c := range []struct{ base, extra, says string }{
+		{wasm, `{}`, ""},
+		{wasm, `{"api":"2.0","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`, ""},
+		{wasm, `{"theme":{"background":"#10141c"}}`, ""},
+		{wasm, `{"methods":{"list":{"kind":"read"}},"settings":{"n":{"type":"number","scope":"server","label":"n"}}}`, ""},
+		{theme, `{}`, ""},
+		{theme, `{"api":"2.0"}`, ""},
+		{wasm, `{"api":"2.3"}`, "このプラグインはプラグインの API 2.3 が要りますが、この Gasho は 2.2 までです。"},
+		{theme, `{"api":"2.3"}`, "このプラグインはプラグインの API 2.3 が要りますが、この Gasho は 2.2 までです。"},
+		{theme, `{"api":"3.0"}`, "このプラグインはプラグインの API 3.0 が要りますが、この Gasho は 2.2 までです。"},
+		{theme, `{"api":"0.9"}`, "API 0.9"},
+		{theme, `{"api":"2"}`, "api は 1.0 の形で書いてください。"},
+		{wasm, `{"api":"2.1"}`, "api（2.1）と wasm.api（2.2）を同じにしてください。"},
+		{wasm, `{"wasm":{"api":"2.1","daemon":"daemon.wasm"}}`, "api（2.2）と wasm.api（2.1）を同じにしてください。"},
+		{wasm, `{"web":{"js":"web.js"}}`, "web は、プラグインの API 1.x のものです。"},
+		{wasm, `{"daemon":{"js":"daemon.js"}}`, "daemon は、プラグインの API 1.x のものです。"},
+		{theme, `{"web":{"js":"web.js"}}`, "web は、プラグインの API 1.x のものです。"},
+		// Its permissions of 1.x are where they were, all of them (terminal is of 1.22), and nowhere else.
+		{wasm, `{"permissions":["session.input","session.launch","session.remove","worktree.remove","session.notification","terminal"]}`, ""},
+		{wasm, `{"permissions":["process"]}`, "permissions に使えるのは"},
+		{wasm, `{"wasm":{"api":"2.2","daemon":"daemon.wasm","permissions":["session.input"]}}`, "wasm.permissions に使えるのは"},
+		// Of 1.x, wasm.api is any there is, as before.
+		{wasm, `{"api":"1.21","web":{"js":"web.js"}}`, ""},
+	} {
+		m, err := CheckManifest(with(t, c.base, c.extra), "hello", all)
+		switch {
+		case c.says == "" && err != nil:
+			t.Errorf("%s %s: %v", c.base, c.extra, err)
+		case c.says != "" && (err == nil || !strings.Contains(err.Error(), c.says)):
+			t.Errorf("%s %s: %v, not %q", c.base, c.extra, err, c.says)
+		case c.says == "" && m == nil:
+			t.Errorf("%s %s: no manifest", c.base, c.extra)
+		}
+	}
+	m, err := CheckManifest(with(t, wasm, `{"permissions":["terminal"],"wasm":{"api":"2.2","daemon":"daemon.wasm","permissions":["github.read"]}}`), "hello", all)
+	if err != nil || !HasPermission(m, "terminal") || text(t, Permissions(m)) != `["terminal","github.read"]` {
+		t.Errorf("its permissions: %v %v", m, err)
+	}
+	// Whether a gasho-daemon runs it is by its plugin API 2, not by that of 1.x.
+	state := func(extra string, status DaemonStatus) string {
+		t.Helper()
+		m, err := CheckManifest(with(t, wasm, extra), "hello", all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status.Plugins = map[string]PluginStatus{"hello": {State: "running"}}
+		return DaemonStateOf(Entry{ID: "hello", Revision: &Revision{Manifest: m}}, true, true, &status).State
+	}
+	for _, c := range []struct {
+		status DaemonStatus
+		want   string
+	}{
+		{DaemonStatus{API: "1.31", WasmAPI: "2.2"}, "running"},
+		{DaemonStatus{API: "1.31", WasmAPI: "2.3"}, "running"},
+		{DaemonStatus{API: "1.31", WasmAPI: "2.1"}, "old"},
+		{DaemonStatus{API: "1.31"}, "old"},
+		{DaemonStatus{API: "2.2"}, "old"},
+	} {
+		if got := state(`{}`, c.status); got != c.want {
+			t.Errorf("%+v: %s, not %s", c.status, got, c.want)
+		}
+	}
+}
+
 func TestDaemonsRunPluginsOfTheirAPI(t *testing.T) {
 	if !Supports("1.22", "1.0") || !Supports("1.2x", "1.2") || Supports("1.1", "1.2") || Supports("2.0", "2.0") || Supports("x", "1.0") {
 		t.Error("Supports")

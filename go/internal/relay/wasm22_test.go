@@ -6,6 +6,8 @@ package relay_test
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -860,5 +862,45 @@ func TestTheViewsOfAPageAwayAreToldTheyAreNotSeen(t *testing.T) {
 				t.Errorf("the hub part: %v", m)
 			}
 		})
+	}
+}
+
+// 12 (4rtofl/Gasho.Hub#403). A plugin whose api is of the plugin API 2 runs on the working servers whose gasho-daemon runs
+// that one (wasmApi), whatever it runs of 1.x: a screen and a hub part call it there, and are told why elsewhere.
+func TestAPluginOfPluginAPI2IsCalledWhereItsPluginAPI2Runs(t *testing.T) {
+	h, host, registry := withHubPartsOf(t, "2.2")
+	manifest := `{"id":"rewind","name":"Rewind","version":"1.3.0","api":"2.2","methods":{"list":{"kind":"read"}},` +
+		`"wasm":{"api":"2.2","hub":"hub.wasm","daemon":"daemon.wasm"}}`
+	if err := os.WriteFile(filepath.Join(registry.Dir, "rewind", "gasho-plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	registry.Scan()
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunningOf(t, h, host, w.browser, "2.2")
+	w.daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canTakePluginCaller": true})
+	for w.browser.next("machine")["machine"].(map[string]any)["canTakePluginCaller"] != true {
+	}
+	const wasmOld = "この working server の gasho-daemon は古いため、wasm のプラグインを動かせません。gasho-daemon を更新してください。"
+	for _, s := range []struct{ wasmAPI, state string }{{"2.1", "old"}, {"2.2", "running"}} {
+		w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": s.wasmAPI, "plugins": []any{
+			map[string]any{"id": "rewind", "state": "running", "sha256": shaOf(rewindDaemon)}}})
+		for infoOf(t, w.browser.next("plugins"), "rewind")["daemon"].(map[string]any)[w.machine].(map[string]any)["state"] != s.state {
+		}
+		w.browser.send(map[string]any{"type": "plugin.request", "requestId": "b", "plugin": "rewind", "machine": w.machine, "method": "list"})
+		c.send(map[string]any{"type": "daemons.call", "requestId": "h", "plugin": "rewind", "machine": w.machine, "method": "list"})
+		if s.state == "old" {
+			if got := w.browser.next("plugin.response"); got["error"] != wasmOld {
+				t.Errorf("%s: a screen is told %v", s.wasmAPI, got)
+			}
+			if got := c.next("daemons.result"); got["error"] != wasmOld {
+				t.Errorf("%s: a hub part is told %v", s.wasmAPI, got)
+			}
+			continue
+		}
+		for range 2 {
+			if got := w.daemon.next("plugin.request"); got["plugin"] != "rewind" || got["method"] != "list" {
+				t.Errorf("%s: asked %v", s.wasmAPI, got)
+			}
+		}
 	}
 }
