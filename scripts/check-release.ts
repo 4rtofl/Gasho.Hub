@@ -5,7 +5,8 @@
 // Checks the files of a release that pack.ts built (or that were downloaded from one), as what reads them will:
 //
 //   - manifest.json has the version in the source, "gashoWeb": true (the screen is gasho-web's: Gasho.Hub#29), and a
-//     SHA-256 and size that match each tarball; with GASHO_NATIVE_REQUIRED=1, a tarball for each of RELEASE_TARGETS
+//     SHA-256 and size that match each tarball; with GASHO_NATIVE_REQUIRED=1, a tarball for each of RELEASE_TARGETS, and
+//     what gasho-plugin-host was built from ("pluginHost": Gasho.Hub#398)
 //   - each tarball has gasho-hub and gasho-plugin-host at its top, and nothing else (gasho-hub alone for one built by
 //     hand without gasho-plugin-host; never with GASHO_NATIVE_REQUIRED=1)
 //   - install.sh has the version and the SHA-256 of each tarball of manifest.json, and is scripts/install.sh with them
@@ -23,7 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { designated, details, entitlementProblems, entitlementsOf, IDENTIFIER, SIGNED, signedProblems } from "./sign.ts";
 import { BINARY, RELEASE_TARGETS } from "./native.ts";
-import { PLUGIN_HOST } from "./plugin-host.ts";
+import { parseHostSource, PLUGIN_HOST } from "./plugin-host.ts";
 import { CONTENTS, hubVersion, INSTALL_SH, INSTALL_TEMPLATE, installScript, MANIFEST, OUT, readInstallScript, readManifest, sha256, tarballName } from "./pack.ts";
 
 function check(dir: string): void {
@@ -36,6 +37,9 @@ function check(dir: string): void {
   if (required !== "" && process.platform !== "darwin") problems.push(`GASHO_SIGNING_REQUIRED is checked on macOS only, not on ${process.platform}`);
   if (manifest.version !== want) problems.push(`${MANIFEST} says ${manifest.version}, not ${want}`);
   if (manifest.gashoWeb !== true) problems.push(`${MANIFEST} does not say "gashoWeb": true`);
+  const host = parseHostSource(manifest.pluginHost);
+  if (host) console.log(`${PLUGIN_HOST}: from Gasho.Daemon ${host.commit} (${host.crates.join(", ")})`);
+  else if (process.env.GASHO_NATIVE_REQUIRED === "1") problems.push(`${MANIFEST} does not say what ${PLUGIN_HOST} was built from`);
   const platforms = Object.keys(manifest.platforms).sort();
   const missing = Object.keys(RELEASE_TARGETS).filter((p) => !platforms.includes(p));
   if (process.env.GASHO_NATIVE_REQUIRED === "1" && missing.length > 0) problems.push(`no tarball for ${missing.join(", ")}`);

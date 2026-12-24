@@ -302,6 +302,20 @@ test("a change of Gasho.Daemon that goes into gasho-plugin-host alone is release
   }
 });
 
+test("the release tells the pull request of Gasho.Epic that moved what it is released for", async () => {
+  const { root, commit, base } = released();
+  const asked: string[] = [];
+  const epic = (submodule: string) => {
+    asked.push(submodule);
+    return { number: 212, title: submodule };
+  };
+  const host = await makePlan(deps(root, base, ["1.3.0"], [], { ...moved(["wasm-host/src/lib.rs"]), epic }));
+  assert.deepEqual(host.release?.epic, { number: 212, title: "Gasho.Daemon" });
+  const fixed = commit("go/internal/hub/hub.go", "package hub\n", "直す");
+  await makePlan(deps(root, fixed, ["1.3.0"], [], { epic }));
+  assert.deepEqual(asked, ["Gasho.Daemon", "Gasho.Hub"]);
+});
+
 test("a change of Gasho.Daemon that does not go into gasho-plugin-host releases nothing", async () => {
   const { root, base } = released();
   const files = ["daemon/src/daemon.rs", "terminal-host/src/main.rs", "docs/plugin-host.md", "README.md", "scripts/release.ts", "wasm-host/tests/limits.rs", "wasm-host/probe/src/lib.rs", "wasm-host/README.md", "plugin-host/tests/hub.rs", "plugin-host/probe/Cargo.lock", "protocol/schema/protocol.ts"];
