@@ -672,3 +672,49 @@ func TestAHubPartIsToldWhyADaemonPartDoesNotRun(t *testing.T) {
 		call(fmt.Sprint("status ", i), s.want)
 	}
 }
+
+// Claude Code's models are not among those its gasho-daemon tells of the agents (AgentInfo.models), but the working
+// server's own (MachineInfo.models): a hub part is told those, but the default, with the effort levels of those the
+// account's list tells of (MachineInfo.modelCatalog).
+func TestAHubPartIsToldTheModelsOfClaudeCode(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunningOf(t, h, host, w.browser, "2.2")
+	names := []any{map[string]any{"id": "default", "name": "Default (recommended)"}, map[string]any{"id": "sonnet", "name": "Sonnet 5.6"},
+		map[string]any{"id": "opus", "name": "Opus 5.6"}, map[string]any{"id": "haiku", "name": "Haiku 5.5"}}
+	catalog := []any{map[string]any{"value": "default", "displayName": "Default (recommended)", "effortLevels": []any{"low"}},
+		map[string]any{"value": "opus", "displayName": "Opus", "effortLevels": []any{"low", "high"}}, map[string]any{"value": "haiku", "displayName": "Haiku"}}
+	claude := func(more map[string]any) map[string]any {
+		a := map[string]any{"status": "available", "canLaunch": true, "operations": []any{"model"}}
+		for k, v := range more {
+			a[k] = v
+		}
+		return map[string]any{"claude": a, "codex": map[string]any{"status": "available"}}
+	}
+	for _, s := range []struct {
+		what         string
+		capabilities map[string]any
+		want         string
+	}{
+		{"its own list", map[string]any{"models": names, "modelCatalog": catalog, "agents": claude(nil)},
+			`[{"efforts":[],"id":"sonnet","name":"Sonnet 5.6"},{"efforts":["low","high"],"id":"opus","name":"Opus 5.6"},{"efforts":[],"id":"haiku","name":"Haiku 5.5"}]`},
+		{"no catalog", map[string]any{"models": names[:2], "agents": claude(nil)}, `[{"efforts":[],"id":"sonnet","name":"Sonnet 5.6"}]`},
+		{"told of the agent", map[string]any{"models": names, "agents": claude(map[string]any{"models": []any{map[string]any{"id": "x", "name": "X", "efforts": []any{}}}})},
+			`[{"efforts":[],"id":"x","name":"X"}]`},
+		{"none known", map[string]any{"agents": claude(nil)}, `[]`},
+	} {
+		s.capabilities["type"], s.capabilities["canLaunch"] = "capabilities", true
+		w.daemon.send(s.capabilities)
+		var agents []any
+		for len(agents) == 0 {
+			agents, _ = c.next("daemons")["machines"].([]any)[0].(map[string]any)["agents"].([]any)
+		}
+		if got := asJSON(agents[0].(map[string]any)["models"]); got != s.want {
+			t.Errorf("%s: %s, not %s", s.what, got, s.want)
+		}
+		// They are of Claude Code alone.
+		if got := asJSON(agents[1].(map[string]any)["models"]); got != `[]` {
+			t.Errorf("%s: codex: %s", s.what, got)
+		}
+	}
+}
