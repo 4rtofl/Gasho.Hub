@@ -381,12 +381,15 @@ func (h *Hub) DeviceRevoked(id string) {
 	h.enqueue(func() error { return h.disconnectRevoked([]string{id}) })
 }
 
-// DeviceRenamed tells the browsers of a working server renamed.
+// DeviceRenamed tells the browsers, and its own gasho-daemon, of a working server renamed.
 func (h *Hub) DeviceRenamed(id, name string) {
 	h.enqueue(func() error {
 		if m := h.machines[id]; m != nil {
 			m["name"] = name
 			h.broadcastMachine(id)
+			if d := h.daemons[id]; d != nil {
+				h.sendMachineName(d, name)
+			}
 		}
 		h.senjuRenamed(id, name)
 		return nil

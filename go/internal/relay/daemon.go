@@ -240,6 +240,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// the whole list, as before. docs/sessions.md.
 	// plugin.hub: it relays the daemon parts' hub.call to the hub parts (plugin.hub.call, hubparts.go).
 	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed", "plugin.hub"}})
+	h.sendMachineName(c, device.Name)
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
 	if err != nil {
@@ -288,6 +289,12 @@ func (h *Hub) sessionsTaken(c *conn, id string, m map[string]any, sessions []any
 	h.forgetEndedScreenSessions(id)
 	h.hubDaemonsChanged()
 	return nil
+}
+
+// sendMachineName tells a gasho-daemon the name its working server has in Gasho (machine.name), which its plugins are
+// told (host.machine): it knows only its host name. One that does not know the message passes it by.
+func (h *Hub) sendMachineName(c *conn, name string) {
+	h.send(c, map[string]any{"type": "machine.name", "name": name})
 }
 
 // askSessions asks a gasho-daemon for its whole list of sessions (sessions.get), once until it tells it: what changed

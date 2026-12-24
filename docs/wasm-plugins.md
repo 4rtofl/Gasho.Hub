@@ -68,6 +68,8 @@ gasho-hub が確かめること（`plugins.CheckManifest`）：
 - 有効か無効かが変わると（On/Off、チャネル、gasho-daemon のつなぎ直し）、`plugins` を送り直します
 - `daemon.js` は、今までどおり `plugin.code.get` で配ります
 
+`{ type: "machine.name", name }` で、その working server の Gasho での名前も伝えます（API 2.2 の `host.machine` の `name`）。gasho-daemon が知っているのはホスト名だけで、画面で付けた名前と違うことがあるためです。つながったとき（`plugins` より先）と、名前を変えたときに、その working server の gasho-daemon にだけ送ります。版では分けません。知らない gasho-daemon は、知らない種類のメッセージとして読み飛ばします。
+
 component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type: "plugin.shared.set", requestId, plugin, key, value }`。画面の `plugin.shared` と同じ上限（キー 100 文字、値 64KB、全部で 256KB）で確かめ、答えは `{ type: "plugin.shared.result", requestId, error? }` です。hub.db に書き込めないときは、値を変えず、`error` に「プラグインの共有の値を保存できませんでした（hub.db に書き込めません：<hub.db のエラー>）。」を入れて答えます。
 
 ## 画面に伝えること
@@ -119,7 +121,7 @@ gasho-daemon → gasho-hub → 画面：
 
 ### 操作の記録（`plugin.operation`、API 2.2）
 
-画面の操作（`plugin.view.event`）から daemon の part が GitHub に書き込むと、gasho-daemon が `{ type: "plugin.operation", plugin, summary, requestId? }` を送ります（「write」のメソッドの呼び出しは、今までどおり gasho-hub が自分で記録する。その中から部分が文を付けて書き込んだときも、`plugin.operation` が届く）。gasho-hub は、操作の記録に `Gasho:plugin.call` として `Hello：gh issue edit 17 (by <機器> via hello)` の形で 1 行書きます（`relay/operations.go`）。
+画面の操作（`plugin.view.event`）から daemon の part が GitHub に書き込んだときと、daemon の part がセッションを起動・送信・削除したときや worktree を消したときに、gasho-daemon が `{ type: "plugin.operation", plugin, summary, requestId? }` を送ります（「write」のメソッドの呼び出しは、今までどおり gasho-hub が自分で記録する。その中から部分が文を付けて書き込んだときも、`plugin.operation` が届く）。gasho-hub は、操作の記録に `Gasho:plugin.call` として `Hello：gh issue edit 17 (by <機器> via hello)` の形で 1 行書きます（`relay/operations.go`）。
 
 - `requestId` は、元になった `plugin.view.event` か `plugin.request` のものです。だれの頼みかは、送ってから 10 分のあいだ覚えておくので、答えたあとや画面が閉じたあとに届いても、機器が分かります。hub の part の `daemons.call` なら `by hub` です
 - 知らない `requestId`、ほかの working server やほかのプラグインの `requestId`、無いときは、機器なし（`(via hello)`）で書きます
