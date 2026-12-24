@@ -35,6 +35,12 @@ SPDX-License-Identifier: MPL-2.0
 }
 ```
 
+1.x の部分を持たないプラグインは、最上位の `api` に `2.N` を書けます（4rtofl/Gasho.Hub#403）。画面を移し終えたプラグインを `"api": "2.2"` で出すと、2.2 を知らない Gasho には入らず、前のバージョンが動き続けます。
+
+- 受けるのは、`wasm.api` と同じく 2.2 までです。`web` と `daemon` は書けません。`wasm` があれば、`wasm.api` と同じ値にします。`theme` だけのプラグインも書けます
+- `permissions`・`methods`・`settings` は、1.x のときと同じです
+- working server で動くか（`old`）は、`plugin.status` の `api` でなく `wasmApi` で見分けます
+
 gasho-hub が確かめること（`plugins.CheckManifest`）：
 
 - `wasm.api` は `2.0` の形で、この gasho-hub が受ける 2.2 まで（`plugins.WasmAPI`）。2.3 以上と 3.x は断ります。入っているプラグインの新しいバージョンを断ったときは、入っているバージョンが動き続けます

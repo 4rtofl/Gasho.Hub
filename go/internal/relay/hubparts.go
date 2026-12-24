@@ -796,11 +796,7 @@ func (h *Hub) whyNotRunning(entry plugins.Entry, machine string, state plugins.D
 	case "offline":
 		return "この working server はオフラインです。"
 	case "old":
-		// Of the plugin API 1, or only of 2 (DaemonStateOf).
-		if s, ok := h.plugins.status[machine]; ok && plugins.Supports(s.API, manifestString(manifest, "api")) {
-			return wasmOld
-		}
-		return oldDaemon
+		return oldDaemonOf(h.plugins.status[machine], manifest)
 	case "off":
 		return here + "では動かしていません。"
 	case "stopped":

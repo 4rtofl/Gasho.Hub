@@ -185,7 +185,8 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	}
 	says(bad(`{"id":"Hello"}`, "hello", all), "id")
 	says(bad(`{}`, "other", all), "フォルダーの名前")
-	says(bad(`{"api":"2.0"}`, "hello", all), "API 2.0")
+	// 2.x is of a plugin without parts of 1.x (TestAPluginWithoutPartsOf1xMaySayThePluginAPI2AsItsAPI).
+	says(bad(`{"api":"2.0"}`, "hello", all), "api を 2.0 にするときは書けません")
 	// 1.23 brought the chats and the conversation parts of the web part (4rtofl/Gasho.Epic#176).
 	if said := bad(`{"api":"1.23"}`, "hello", all); said != "" {
 		t.Errorf("api 1.23: %s", said)

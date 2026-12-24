@@ -451,6 +451,16 @@ func child(v any, key string) (any, bool) {
 	return o.Get(key)
 }
 
+// oldDaemonOf is why a gasho-daemon that said status is too old for the plugin of manifest, for the person: it runs no
+// plugin of its api of 1.x, or not the plugin API 2 it is built for.
+func oldDaemonOf(status plugins.DaemonStatus, manifest *plugins.Object) string {
+	api := manifestString(manifest, "api")
+	if status.API != "" && (plugins.WasmSupports(plugins.WasmAPI, api) || status.Runs(api)) {
+		return wasmOld
+	}
+	return oldDaemon
+}
+
 func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 	reply := func(e string) error {
 		h.send(c, responseError(rid, e))
@@ -502,8 +512,8 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 		return reply("この working server はオフラインです。")
 	}
 	status, ok := h.plugins.status[machine]
-	if !ok || !plugins.Supports(status.API, manifestString(manifest, "api")) {
-		return reply(oldDaemon)
+	if !ok || !status.Runs(manifestString(manifest, "api")) {
+		return reply(oldDaemonOf(status, manifest))
 	}
 	if status.Plugins[entry.ID].State == "off" {
 		return reply("この working server の gasho-daemon は、プラグインを動かさない設定です（GASHO_PLUGINS）。")
