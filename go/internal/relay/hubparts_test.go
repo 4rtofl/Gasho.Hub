@@ -130,9 +130,15 @@ func (h *hostT) source(dir string) *relay.PluginHost {
 // started is the next gasho-plugin-host gasho-hub starts, said hello by it.
 func (h *hostT) started() *hostConn {
 	h.t.Helper()
+	return h.startedOf("2.0")
+}
+
+// startedOf is started, by a gasho-plugin-host that serves the plugin API 2 api.
+func (h *hostT) startedOf(api string) *hostConn {
+	h.t.Helper()
 	select {
 	case c := <-h.conns:
-		c.send(map[string]any{"type": "hello", "version": "1.120.0", "api": "2.0"})
+		c.send(map[string]any{"type": "hello", "version": "1.120.0", "api": api})
 		return c
 	case <-time.After(10 * time.Second):
 		h.t.Fatal("gasho-plugin-host was not started")
@@ -303,7 +309,13 @@ func infoOf(t *testing.T, msg map[string]any, plugin string) map[string]any {
 // host, and its plugin.start.
 func hubRunning(t *testing.T, h *hubT, host *hostT, browser *peer) (*hostConn, map[string]any) {
 	t.Helper()
-	c := host.started()
+	return hubRunningOf(t, h, host, browser, "2.0")
+}
+
+// hubRunningOf is hubRunning, in a gasho-plugin-host that serves the plugin API 2 api.
+func hubRunningOf(t *testing.T, h *hubT, host *hostT, browser *peer, api string) (*hostConn, map[string]any) {
+	t.Helper()
+	c := host.startedOf(api)
 	c.next("daemons")
 	start := c.next("plugin.start")
 	c.running(start)

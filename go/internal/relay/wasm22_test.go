@@ -1,0 +1,580 @@
+// SPDX-FileCopyrightText: 2026 4rtofl
+//
+// SPDX-License-Identifier: MPL-2.0
+
+package relay_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
+)
+
+// The plugin API 2.2 through the relay (4rtofl/Gasho.Epic#1677, 4rtofl/Gasho.Hub#402): what a component asks of the
+// screen after its answer, larger events, what is left out for a gasho-daemon or gasho-plugin-host of 2.1, the views
+// kept while a screen is away, and what the hub parts are told and may do.
+
+// runs has the gasho-daemon say it runs components of the plugin API 2 api, hello's and rewind's daemon parts among
+// them; page hears of it all before it returns.
+func (w wasmPeers) runs(t *testing.T, page *peer, api string) {
+	t.Helper()
+	w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": api, "plugins": []any{
+		map[string]any{"id": "hello", "state": "running", "sha256": shaOf(helloWasm)},
+		map[string]any{"id": "rewind", "state": "running", "sha256": shaOf(rewindDaemon)},
+	}})
+	for page.next("machine")["machine"].(map[string]any)["wasmApi"] != api {
+	}
+}
+
+// otherDevice is a page of another browser, registered anew.
+func (h *hubT) otherDevice() *peer {
+	h.t.Helper()
+	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPad"}, nil)
+	return h.wasmPage(strings.Split(headers.Get("Set-Cookie"), ";")[0], wasmVersion)
+}
+
+// hubPage asks for the page instance of rewind's hub part, through to gasho-plugin-host: the instance it is told.
+func hubPage(t *testing.T, c *hostConn, page *peer, instance string) string {
+	t.Helper()
+	page.send(map[string]any{"type": "plugin.view.render", "requestId": "page-" + instance, "plugin": "rewind", "instance": instance,
+		"view": map[string]any{"slot": "page", "id": "main"}})
+	r := c.next("plugin.view.render")
+	c.send(map[string]any{"type": "plugin.view.tree", "requestId": r["requestId"], "revision": 2, "tree": map[string]any{"nodes": []any{}, "fill": false}})
+	if got := page.next("plugin.view.tree"); got["error"] != nil || got["revision"] != float64(2) {
+		t.Fatalf("plugin.view.tree: %v", got)
+	}
+	return r["instance"].(string)
+}
+
+// away ends the connection of a page, and waits for the relay to have left n views of pages that are away.
+func (h *hubT) away(page *peer, n int) {
+	h.t.Helper()
+	page.c.CloseNow()
+	h.viewsLeft(n)
+}
+
+func (h *hubT) viewsLeft(n int) {
+	h.t.Helper()
+	for end := time.Now().Add(5 * time.Second); h.hub.ViewsLeft() != n; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			h.t.Fatalf("%d views of pages away, not %d", h.hub.ViewsLeft(), n)
+		}
+	}
+}
+
+// 1. The screens are told which plugin API 2 this Gasho server relays.
+func TestTheScreensAreToldThePluginAPI2OfTheGashoServer(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	if got := h.browserOfSnapshot(w.cookie)["server"].(map[string]any)["wasmApi"]; got != "2.2" {
+		t.Errorf("ServerInfo.wasmApi: %v", got)
+	}
+}
+
+// 2. What a component asks of the screen after it answered an event (plugin.view.screen) goes to the screen that shows
+// the view, and to no other; not for a view it does not have, nor beyond the limits of plugin.view.result.
+func TestWhatAViewAsksOfTheScreenGoesToTheScreenThatShowsItAlone(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunning(t, h, host, w.browser)
+	w.runs(t, w.browser, "2.2")
+	a, b := w.browser, h.otherDevice()
+	ofDaemon := openViewOf(t, w, a, "rewind", "r1", "panel")
+	openViewOf(t, w, b, "rewind", "r2", "panel")
+	ofHub := hubPage(t, c, a, "page")
+
+	toast := []any{map[string]any{"type": "notify", "message": "消しました", "tone": "success"}}
+	many := make([]any, 101)
+	for i := range many {
+		many[i] = map[string]any{"type": "close-panel"}
+	}
+	ask := func(plugin, instance string, actions any) map[string]any {
+		return map[string]any{"type": "plugin.view.screen", "plugin": plugin, "instance": instance, "actions": actions}
+	}
+	for _, part := range []struct {
+		name     string
+		say      func(any)
+		instance string
+		other    string
+		want     string
+	}{
+		{"daemon", w.daemon.send, ofDaemon, ofHub, `{"actions":` + asJSON(toast) + `,"instance":"panel","machine":"` + w.machine + `","plugin":"rewind","type":"plugin.view.screen"}`},
+		{"hub", c.send, ofHub, ofDaemon, `{"actions":` + asJSON(toast) + `,"instance":"page","plugin":"rewind","type":"plugin.view.screen"}`},
+	} {
+		for what, msg := range map[string]map[string]any{
+			"a view not known":          ask("rewind", "nobody", toast),
+			"another plugin's view":     ask("plain", part.instance, toast),
+			"a view of the other part":  ask("rewind", part.other, toast),
+			"no list":                   ask("rewind", part.instance, map[string]any{"type": "close-panel"}),
+			"more than 100":             ask("rewind", part.instance, many),
+			"more than 256 KiB of JSON": ask("rewind", part.instance, []any{map[string]any{"type": "copy", "text": strings.Repeat("x", 256*1024)}}),
+		} {
+			part.say(msg)
+			part.say(map[string]any{"type": "plugin.view.refresh", "plugin": "rewind"})
+			if m := a.next("plugin.view.screen", "plugin.view.refresh"); m["type"] != "plugin.view.refresh" {
+				t.Errorf("%s: %s: %.200s", part.name, what, asJSON(m))
+			}
+		}
+		part.say(ask("rewind", part.instance, toast))
+		if got := asJSON(a.next("plugin.view.screen")); got != part.want {
+			t.Errorf("%s: %s, not %s", part.name, got, part.want)
+		}
+	}
+	b.notSent("plugin.view.screen")
+}
+
+// 3. An event of a view has up to 256 KiB (the text of an issue in one field); a view's context stays at 64 KiB. A tree
+// has up to 4 MiB.
+func TestAnEventHasUpTo256KiBAndATreeUpTo4MiB(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	w.runs(t, w.browser, "2.2")
+	openView(t, w, w.browser, "r1", "i1")
+
+	// {"value":"…"} is 12 bytes and the text.
+	event := func(rid string, size int) {
+		w.browser.send(map[string]any{"type": "plugin.view.event", "requestId": rid, "plugin": "hello", "machine": w.machine, "instance": "i1",
+			"event": map[string]any{"value": strings.Repeat("x", size-12)}})
+	}
+	event("fits", 256*1024)
+	e := w.daemon.next("plugin.view.event")
+	if n := len(asJSON(e["event"])); n != 256*1024 {
+		t.Errorf("an event of 256 KiB: %d bytes", n)
+	}
+	w.daemon.send(map[string]any{"type": "plugin.view.result", "requestId": e["requestId"]})
+	if r := w.browser.next("plugin.view.result"); r["requestId"] != "fits" || r["error"] != nil {
+		t.Errorf("an event of 256 KiB: %v", r)
+	}
+	event("larger", 256*1024+1)
+	if r := w.browser.next("plugin.view.result"); r["requestId"] != "larger" || !strings.Contains(asJSON(r["error"]), "大きすぎます（256KB まで）") {
+		t.Errorf("a larger one: %v", r)
+	}
+	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "context", "plugin": "hello", "machine": w.machine, "instance": "i1",
+		"view": map[string]any{"slot": "answer-selection", "id": "meaning", "selectedText": strings.Repeat("x", 64*1024)}})
+	if r := w.browser.next("plugin.view.tree"); r["requestId"] != "context" || !strings.Contains(asJSON(r["error"]), "大きすぎます（64KB まで）") {
+		t.Errorf("a context over 64 KiB: %v", r)
+	}
+
+	// {"nodes":["…"]} is 13 bytes and the text.
+	for size, tooLarge := range map[int]bool{4 << 20: false, 4<<20 + 1: true} {
+		w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "tree", "plugin": "hello", "machine": w.machine, "instance": "i1",
+			"view": map[string]any{"slot": "answer-selection", "id": "meaning"}})
+		r := w.daemon.next("plugin.view.render")
+		w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": r["requestId"], "tree": map[string]any{"nodes": []any{strings.Repeat("x", size-14)}}})
+		got := w.browser.next("plugin.view.tree")
+		if (got["error"] != nil) != tooLarge || (got["tree"] == nil) != tooLarge {
+			t.Errorf("a tree of %d bytes: %.200s", size, asJSON(got))
+		}
+	}
+}
+
+// 4. What the plugin API 2.2 adds to a view's context and to the app's (utcOffset, visible, kept, drafts) goes to a
+// gasho-daemon and a gasho-plugin-host of 2.2, and is left out for one of 2.1, which would drop the whole message.
+func TestWhatPluginAPI22AddsToAViewIsLeftOutForAnOlderPart(t *testing.T) {
+	const (
+		app    = `{"kind":"web","narrow":false,"revision":2,"settings":{}}`
+		appAll = `{"kept":{"tab":"files"},"kind":"web","narrow":false,"revision":2,"settings":{},"utcOffset":540,"visible":false}`
+	)
+	for api, wants := range map[string]struct{ app, view string }{
+		"2.0":  {app, `{"app":` + app + `,"id":"main","slot":"page"}`},
+		"2.1":  {app, `{"app":` + app + `,"id":"main","slot":"page"}`},
+		"2.2":  {appAll, `{"app":` + appAll + `,"drafts":["body"],"id":"main","slot":"page"}`},
+		"2.10": {appAll, `{"app":` + appAll + `,"drafts":["body"],"id":"main","slot":"page"}`},
+	} {
+		t.Run(api, func(t *testing.T) {
+			h, host, _ := withHubParts(t)
+			w := h.wasmRegistered(wasmVersion)
+			c, _ := hubRunningOf(t, h, host, w.browser, api)
+			w.runs(t, w.browser, api)
+			context := map[string]any{"slot": "page", "id": "main", "drafts": []any{"body"}, "app": map[string]any{"kind": "web", "revision": 2,
+				"narrow": false, "settings": map[string]any{}, "utcOffset": 540, "visible": false, "kept": map[string]any{"tab": "files"}}}
+			for _, part := range []struct {
+				name    string
+				machine any
+				next    func(...string) map[string]any
+			}{{"daemon", w.machine, w.daemon.next}, {"hub", nil, c.next}} {
+				say := func(msg map[string]any) {
+					msg["plugin"] = "rewind"
+					if part.machine != nil {
+						msg["machine"] = part.machine
+					}
+					w.browser.send(msg)
+				}
+				say(map[string]any{"type": "plugin.view.render", "requestId": "r", "instance": "i1", "view": context})
+				if got := asJSON(part.next("plugin.view.render")["view"]); got != wants.view {
+					t.Errorf("%s: the view: %s, not %s", part.name, got, wants.view)
+				}
+				say(map[string]any{"type": "plugin.view.contributions", "requestId": "c", "place": "session-header", "app": context["app"]})
+				if got := asJSON(part.next("plugin.view.contributions")["app"]); got != wants.app {
+					t.Errorf("%s: the app of the contributions: %s, not %s", part.name, got, wants.app)
+				}
+			}
+		})
+	}
+}
+
+// 5. The views of a page whose connection is gone are kept for 5 minutes: the same browser that asks for one of them
+// by its instance goes on with the same view, and the parts are not told it was away. Another browser does not reach it.
+func TestTheViewsOfAPageAwayAreKeptFor5MinutesForItsBrowser(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunning(t, h, host, w.browser)
+	w.runs(t, w.browser, "2.2")
+	page := w.browser
+	panel, main := openViewOf(t, w, page, "rewind", "r1", "panel"), hubPage(t, c, page, "page")
+	h.away(page, 2)
+
+	// Nothing is told while it is away, and nothing it is asked comes to another browser's page.
+	other := h.otherDevice()
+	w.daemon.send(map[string]any{"type": "plugin.view.invalidate", "plugin": "rewind", "instance": panel})
+	c.send(map[string]any{"type": "plugin.view.screen", "plugin": "rewind", "instance": main, "actions": []any{map[string]any{"type": "back"}}})
+	if got := redrawn(t, other, "rewind", w.daemon.send); got != "" {
+		t.Errorf("told another browser: %s", got)
+	}
+	other.notSent("plugin.view.screen")
+	other.send(map[string]any{"type": "plugin.view.event", "requestId": "e", "plugin": "rewind", "machine": w.machine, "instance": "panel", "event": map[string]any{"action": "x"}})
+	if r := other.next("plugin.view.result"); r["error"] == nil {
+		t.Errorf("another browser's event: %v", r)
+	}
+	other.send(map[string]any{"type": "plugin.view.close", "plugin": "rewind", "machine": w.machine, "instance": "panel"})
+	if got := openViewOf(t, w, other, "rewind", "o1", "panel"); got == panel {
+		t.Errorf("another browser has the view: %s", got)
+	}
+
+	// Back within 5 minutes: the same views.
+	h.hub.TimePassesForViews(4 * time.Minute)
+	page = h.wasmPage(w.cookie, wasmVersion)
+	if got := openViewOf(t, w, page, "rewind", "r2", "panel"); got != panel {
+		t.Errorf("the daemon part's view: %s, not %s", got, panel)
+	}
+	if got := hubPage(t, c, page, "page"); got != main {
+		t.Errorf("the hub part's view: %s, not %s", got, main)
+	}
+	h.viewsLeft(0)
+	h.hub.TimePassesForViews(time.Hour)
+	w.daemon.send(map[string]any{"type": "plugin.view.invalidate", "plugin": "rewind", "instance": panel})
+	if got := redrawn(t, page, "rewind", w.daemon.send); got != "rewind/"+w.machine+"/panel" {
+		t.Errorf("drawn again once back: %q", got)
+	}
+
+	// Closed by the page once it is back, whether it drew it again or not.
+	h.away(page, 2)
+	page = h.wasmPage(w.cookie, wasmVersion)
+	page.send(map[string]any{"type": "plugin.view.close", "plugin": "rewind", "instance": "page"})
+	if got := c.next("plugin.view.close"); got["instance"] != main {
+		t.Errorf("plugin.view.close: %v", got)
+	}
+	h.viewsLeft(1)
+	// Away for 5 minutes: closed.
+	h.hub.TimePassesForViews(5 * time.Minute)
+	if got := w.daemon.next("plugin.view.close"); got["plugin"] != "rewind" || got["instance"] != panel {
+		t.Errorf("plugin.view.close after 5 minutes: %v", got)
+	}
+	if got := openViewOf(t, w, page, "rewind", "r3", "panel"); got == panel {
+		t.Error("the view closed is there again")
+	}
+}
+
+// A page that is back before the relay found its connection gone (a phone that slept a moment: a ping finds it) goes on
+// with its views too; what the connection before does then does not close them.
+func TestAPageBackBeforeItsConnectionIsFoundGoneGoesOnWithItsViews(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	w.runs(t, w.browser, "2.2")
+	before := w.browser
+	panel := openView(t, w, before, "r1", "panel")
+	page := h.wasmPage(w.cookie, wasmVersion)
+	if got := openView(t, w, page, "r2", "panel"); got != panel {
+		t.Fatalf("%s, not %s", got, panel)
+	}
+	w.daemon.send(map[string]any{"type": "plugin.view.invalidate", "plugin": "hello", "instance": panel})
+	if got := redrawn(t, page, "hello", w.daemon.send); got != "hello/"+w.machine+"/panel" {
+		t.Errorf("drawn again: %q", got)
+	}
+	if got := redrawn(t, before, "hello", w.daemon.send); got != "" {
+		t.Errorf("the connection before is told: %q", got)
+	}
+	// What the connection before still says of it is not taken.
+	before.send(map[string]any{"type": "plugin.view.event", "requestId": "late", "plugin": "hello", "machine": w.machine, "instance": "panel", "event": map[string]any{"action": "x"}})
+	if r := before.next("plugin.view.result"); r["requestId"] != "late" || r["error"] == nil {
+		t.Errorf("an event of the connection before: %v", r)
+	}
+	before.send(map[string]any{"type": "plugin.view.close", "plugin": "hello", "machine": w.machine, "instance": "panel"})
+	before.notSent("plugin.view.result")
+	before.c.CloseNow()
+	for h.hub.Pages() != 1 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.hub.TimePassesForViews(time.Hour)
+	if got := openView(t, w, page, "r3", "panel"); got != panel {
+		t.Errorf("once the connection before is gone: %s, not %s", got, panel)
+	}
+}
+
+// A view asked for by the same instance for another place, id, session or worktree is not the one before: an app started
+// again may come to the same instance by chance. The one before is closed.
+func TestAViewOfAnotherPlaceIsNotGoneOnWith(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	w.runs(t, w.browser, "2.2")
+	page, was := w.browser, ""
+	for i, view := range []map[string]any{
+		{"slot": "session-panel", "id": "panel", "sessionId": "s1"},
+		{"slot": "session-panel", "id": "panel", "sessionId": "s2"},
+		{"slot": "session-panel", "id": "other", "sessionId": "s2"},
+		{"slot": "worktree-view", "id": "other", "worktree": "/w"},
+		{"slot": "worktree-view", "id": "other", "worktree": "/x"},
+	} {
+		page.send(map[string]any{"type": "plugin.view.render", "requestId": fmt.Sprint("r", i), "plugin": "hello", "machine": w.machine, "instance": "i1", "view": view})
+		if i > 0 {
+			if c := w.daemon.next("plugin.view.close", "plugin.view.render"); c["type"] != "plugin.view.close" || c["instance"] != was {
+				t.Fatalf("%v: %v, not the close of %s", view, c, was)
+			}
+		}
+		r := w.daemon.next("plugin.view.render")
+		if r["instance"] == was {
+			t.Errorf("%v: goes on with the view before", view)
+		}
+		was = r["instance"].(string)
+		h.away(page, 1)
+		page = h.wasmPage(w.cookie, wasmVersion)
+	}
+	// Its arguments may change: the same view.
+	page.send(map[string]any{"type": "plugin.view.render", "requestId": "last", "plugin": "hello", "machine": w.machine, "instance": "i1",
+		"view": map[string]any{"slot": "worktree-view", "id": "other", "worktree": "/x", "params": map[string]any{"pr": "7"}}})
+	if r := w.daemon.next("plugin.view.render"); r["instance"] != was {
+		t.Errorf("with other arguments: %v, not %s", r, was)
+	}
+}
+
+// The views kept of a browser are 200 at most, the ones left first closed first; none are kept of one whose
+// registration is taken back.
+func TestTheViewsKeptOfABrowserHaveALimitAndGoWithItsRegistration(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	w.runs(t, w.browser, "2.2")
+	first := openView(t, w, w.browser, "r", "first")
+	h.away(w.browser, 1)
+	page := h.wasmPage(w.cookie, wasmVersion)
+	for i := range 200 {
+		openView(t, w, page, fmt.Sprint("r", i), fmt.Sprint("v", i))
+	}
+	h.away(page, 200)
+	if got := w.daemon.next("plugin.view.close"); got["instance"] != first {
+		t.Errorf("closed: %v, not the first", got)
+	}
+	device, _, _ := strings.Cut(strings.TrimPrefix(w.cookie, "gasho_device="), ".")
+	h.hub.DeviceRevoked(device)
+	h.viewsLeft(0)
+	w.daemon.next("plugin.view.close")
+}
+
+// 6. A gasho-plugin-host of the plugin API 2.2 is told more of the sessions and the working servers; one of 2.1 what it
+// was told before.
+func TestAHubPartOf22IsToldMoreOfTheSessionsAndWorkingServers(t *testing.T) {
+	for api, more := range map[string]bool{"2.1": false, "2.2": true} {
+		t.Run(api, func(t *testing.T) {
+			h, host, _ := withHubParts(t)
+			w := h.wasmRegistered(wasmVersion)
+			c, _ := hubRunningOf(t, h, host, w.browser, api)
+			w.daemon.send(map[string]any{"type": "sessions", "sessions": []any{
+				map[string]any{"sessionId": "s1", "cwd": "/w", "status": "idle", "rcMode": "off", "prLinks": []any{}, "managed": true, "title": "題",
+					"startedAt": 10, "lastActivityAt": 100, "pendingInputs": 2, "model": "Opus 5.6", "previousSessionIds": []any{"s0"},
+					"background":      []any{map[string]any{"id": "b1", "kind": "shell", "title": "make"}, map[string]any{"id": "b2", "kind": "shell", "title": "serve"}},
+					"awaiting":        map[string]any{"for": "CI", "then": "直す", "at": 50},
+					"gitBranch":       "main",
+					"bridgeSessionId": "session_x"},
+				map[string]any{"sessionId": "s2", "cwd": "/w", "status": "idle", "rcMode": "off", "prLinks": []any{}, "managed": true},
+			}})
+			w.daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "profiles": []any{"chat"}, "agents": map[string]any{
+				"codex": map[string]any{"status": "loginRequired"},
+				"claude": map[string]any{"status": "available", "version": "2.1.0", "canLaunch": true, "operations": []any{"model", "effort"},
+					"models": []any{map[string]any{"id": "opus", "name": "Opus", "efforts": []any{"low", "high"}, "defaultEffort": "high"},
+						map[string]any{"id": "haiku", "name": "Haiku", "efforts": []any{}}}},
+			}})
+			s1 := `{"cwd":"/w","gitBranch":"main","machine":"` + w.machine + `","managed":true,"sessionId":"s1","status":"idle"}`
+			s2 := `{"cwd":"/w","machine":"` + w.machine + `","managed":true,"sessionId":"s2","status":"idle"}`
+			machine := `{"id":"` + w.machine + `","name":"ubuntu","online":true,"plugins":{}}`
+			if more {
+				s1 = `{"awaiting":"CI","background":2,"cwd":"/w","gitBranch":"main","lastActivityAt":100,"machine":"` + w.machine + `","managed":true,` +
+					`"model":"Opus 5.6","pendingInputs":2,"previousSessionIds":["s0"],"sessionId":"s1","startedAt":10,"status":"idle","title":"題"}`
+				machine = `{"agents":[{"canLaunch":true,"id":"claude","models":[{"defaultEffort":"high","efforts":["low","high"],"id":"opus","name":"Opus"},` +
+					`{"efforts":[],"id":"haiku","name":"Haiku"}],"operations":["model","effort"],"status":"available"},` +
+					`{"canLaunch":false,"id":"codex","models":[],"operations":[],"status":"loginRequired"}],` +
+					`"id":"` + w.machine + `","name":"ubuntu","online":true,"plugins":{},"profiles":["chat"]}`
+			}
+			for {
+				d := c.next("daemons")
+				sessions, machines := asJSON(d["sessions"]), asJSON(d["machines"])
+				if !strings.Contains(sessions, `"s1"`) || more && !strings.Contains(machines, `"codex"`) {
+					continue
+				}
+				if want := `[` + s1 + `,` + s2 + `]`; sessions != want {
+					t.Errorf("sessions:\n%s\nnot\n%s", sessions, want)
+				}
+				if want := `[` + machine + `]`; machines != want {
+					t.Errorf("machines:\n%s\nnot\n%s", machines, want)
+				}
+				return
+			}
+		})
+	}
+}
+
+// What only the times of the last activity change is told a hub part once in a while (10 s; not each time an agent says
+// a word, as every one of the part's pages may be drawn again for it), and with the next other change.
+func TestTheTimesOfTheLastActivityAloneAreToldAHubPartOnceInAWhile(t *testing.T) {
+	for name, hold := range map[string]time.Duration{"with another change": time.Hour, "alone": 600 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			h, host, _ := withHubParts(t, func(p *relay.PluginHost) { p.ActivityHold = hold })
+			w := h.wasmRegistered(wasmVersion)
+			c, _ := hubRunningOf(t, h, host, w.browser, "2.2")
+			tell := func(status string, first, second int) {
+				w.daemon.send(map[string]any{"type": "sessions", "sessions": []any{
+					map[string]any{"sessionId": "s1", "cwd": "/w", "status": status, "rcMode": "off", "prLinks": []any{}, "managed": true, "lastActivityAt": first},
+					map[string]any{"sessionId": "s2", "cwd": "/w", "status": "busy", "rcMode": "off", "prLinks": []any{}, "managed": true, "lastActivityAt": second},
+				}})
+			}
+			told := func() string {
+				out := []string{}
+				for _, s := range c.next("daemons")["sessions"].([]any) {
+					out = append(out, fmt.Sprintf("%v %v %v", s.(map[string]any)["sessionId"], s.(map[string]any)["status"], s.(map[string]any)["lastActivityAt"]))
+				}
+				return strings.Join(out, ", ")
+			}
+			tell("busy", 200, 100)
+			for told() != "s1 busy 200, s2 busy 100" {
+			}
+			// Their order goes by those times: it changes with them.
+			tell("busy", 200, 300)
+			if hold < time.Hour {
+				if got := told(); got != "s2 busy 300, s1 busy 200" {
+					t.Errorf("told: %s", got)
+				}
+				return
+			}
+			// Longer than any other change is held.
+			time.Sleep(500 * time.Millisecond)
+			tell("idle", 200, 400)
+			if got := told(); got != "s2 busy 400, s1 idle 200" {
+				t.Errorf("told: %s", got)
+			}
+		})
+	}
+}
+
+// 7. A hub part's daemons.call may say what it does, for the operations log, and wait for less than the method's time.
+func TestAHubPartsCallSaysWhatItDoesAndHowLongItWaits(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunningOf(t, h, host, w.browser, "2.2")
+	w.runs(t, w.browser, "2.2")
+	w.daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canTakePluginCaller": true})
+	for w.browser.next("machine")["machine"].(map[string]any)["canTakePluginCaller"] != true {
+	}
+	call := func(rid, method string, more map[string]any) map[string]any {
+		t.Helper()
+		msg := map[string]any{"type": "daemons.call", "requestId": rid, "plugin": "rewind", "machine": w.machine, "method": method}
+		for k, v := range more {
+			msg[k] = v
+		}
+		c.send(msg)
+		return w.daemon.next("plugin.request")
+	}
+	for _, s := range []struct {
+		summary any
+		want    string
+	}{
+		{"  #17 のラベルを変える ", "Rewind：#17 のラベルを変える (by hub via rewind)"},
+		{strings.Repeat("長", 400), "Rewind：" + strings.Repeat("長", 300) + " (by hub via rewind)"},
+		{"", "Rewind：move (by hub via rewind)"},
+		{7, "Rewind：move (by hub via rewind)"},
+		{nil, "Rewind：move (by hub via rewind)"},
+	} {
+		r := call("s", "move", map[string]any{"summary": s.summary})
+		if r["summary"] != nil || r["write"] != true {
+			t.Errorf("plugin.request: %v", r)
+		}
+		if e := w.browser.next("event")["event"].(map[string]any); e["summary"] != s.want || e["event"] != "Gasho:plugin.call" || e["machine"] != w.machine {
+			t.Errorf("the operations log: %v, not %q", e, s.want)
+		}
+	}
+	// A method that only reads is not recorded, whatever it says.
+	call("read", "list", map[string]any{"summary": "読む"})
+	w.browser.notSent("event")
+	// list takes 5 s at most.
+	if r := call("t", "list", map[string]any{"timeoutMs": 1200}); r["timeoutMs"] != float64(1200) {
+		t.Errorf("timeoutMs 1200: %v", r["timeoutMs"])
+	}
+	for _, ms := range []any{60_000, nil, 0, -1, 1.5, "1"} {
+		if r := call("t", "list", map[string]any{"timeoutMs": ms}); r["timeoutMs"] != float64(5000) {
+			t.Errorf("timeoutMs %v: %v", ms, r["timeoutMs"])
+		}
+	}
+	// It fails by then, though the gasho-daemon says nothing (the relay's margin of 3 s added).
+	since := time.Now()
+	call("late", "move", map[string]any{"timeoutMs": 100})
+	for {
+		r := c.next("daemons.result")
+		if r["requestId"] != "late" {
+			continue
+		}
+		if took := time.Since(since); r["error"] == nil || took > 9*time.Second {
+			t.Errorf("not answered: %v after %s", r, took)
+		}
+		break
+	}
+}
+
+// 8. A hub part sets its own settings (plugin.setting.set), checked as a screen's are: kept, told to the screens and to
+// the part, and recorded with the plugin's id for who did it. Others are refused, with why.
+func TestAHubPartSetsItsOwnSettings(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunningOf(t, h, host, w.browser, "2.2")
+	set := func(rid, plugin, key string, value any) map[string]any {
+		t.Helper()
+		c.send(map[string]any{"type": "plugin.setting.set", "requestId": rid, "plugin": plugin, "key": key, "value": value})
+		return c.next("plugin.setting.result", "plugin.settings")
+	}
+	if s := set("s1", "rewind", "limit", 50); s["type"] != "plugin.settings" || s["plugin"] != "rewind" || asJSON(s["settings"]) != `{"limit":50}` {
+		t.Errorf("the part is told: %v", s)
+	}
+	if r := c.next("plugin.setting.result"); r["requestId"] != "s1" || r["error"] != nil {
+		t.Errorf("plugin.setting.result: %v", r)
+	}
+	if e := w.browser.next("event")["event"].(map[string]any); e["event"] != "Gasho:plugin.setting" || e["summary"] != "Rewind：件数 = 50 (by rewind)" {
+		t.Errorf("the operations log: %v", e)
+	}
+	for asJSON(infoOf(t, w.browser.next("plugins"), "rewind")["values"]) != `{"color":"blue","limit":50}` {
+	}
+
+	for _, r := range []struct {
+		plugin, key string
+		value       any
+		says        string
+	}{
+		{"rewind", "nope", 1, "この設定はありません。"},
+		{"rewind", "color", "red", "この設定は、hub の part の設定ではありません。"},
+		{"rewind", "limit", "many", "数を入れてください。"},
+		{"plain", "limit", 1, "hub の part"},
+		{"nobody", "limit", 1, "このプラグインはありません。"},
+	} {
+		got := set("no", r.plugin, r.key, r.value)
+		if e, _ := got["error"].(string); got["type"] != "plugin.setting.result" || got["requestId"] != "no" || !strings.Contains(e, r.says) {
+			t.Errorf("%s %s = %v: %v (should say %q)", r.plugin, r.key, r.value, got, r.says)
+		}
+	}
+	w.browser.notSent("event")
+	// hub.db cannot keep it: answered with why.
+	h.failWritesOf(true, "plugin_settings")
+	if r := set("full", "rewind", "limit", 60); r["type"] != "plugin.setting.result" || !isNotSaved(r["error"], "プラグインの設定") {
+		t.Errorf("not kept: %v", r)
+	}
+	if got := asJSON(infoOf(t, h.browserOfSnapshot(w.cookie), "rewind")["values"]); got != `{"color":"blue","limit":50}` {
+		t.Errorf("kept: %s", got)
+	}
+}
