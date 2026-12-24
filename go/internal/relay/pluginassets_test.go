@@ -157,9 +157,15 @@ func TestAPluginsImageIsNotAskedOfAnOldGashoDaemonNorForAPluginNotEnabled(t *tes
 	w.browser.send(map[string]any{"type": "plugin.enable", "requestId": "off", "plugin": "hello", "enabled": false})
 	w.browser.next("plugin.result")
 	fails("not enabled", w.machine, "hello", name, 403, "無効")
-	w.daemon.notSent("plugin.asset.get")
-	w.daemon.c.CloseNow()
-	for w.browser.next("machine")["machine"].(map[string]any)["online"] != false {
+	// None of them was asked: the first that is, is one that may be.
+	w.browser.send(map[string]any{"type": "plugin.enable", "requestId": "on", "plugin": "hello", "enabled": true})
+	w.browser.next("plugin.result")
+	read := make(chan relay.MediaAnswer, 1)
+	go func() { read <- h.hub.PluginAsset(w.machine, "hello", name, 5, 6) }()
+	if ask := w.daemon.next("plugin.asset.get"); ask["offset"] != 5.0 || ask["length"] != 6.0 {
+		t.Errorf("asked: %v", ask)
 	}
+	w.daemon.c.CloseNow()
+	<-read
 	fails("away", w.machine, "hello", name, 503, "オフライン")
 }
