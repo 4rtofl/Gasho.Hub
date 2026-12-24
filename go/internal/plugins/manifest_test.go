@@ -473,6 +473,7 @@ func TestWhatPluginAPI22AddsToContributesIsTakenOfAPluginBuiltForItAlone(t *test
 		{`{"sessionPanel":[{"id":"a","title":"説明"}]}`, "wasm.contributes.sessionPanel の a の title"},
 		{`{"sessionPanel":[{"id":"a","when":"github"}]}`, "wasm.contributes.sessionPanel の a の when"},
 		{`{"sessionPanel":[{"id":"a","opens":"b"}]}`, "wasm.contributes.sessionPanel の a の opens"},
+		{`{"sessionPanel":[{"id":"a","agents":["claude","codex","antigravity"]}]}`, "wasm.contributes.sessionPanel の a の agents"},
 		{`{"page":[{"id":"main","layout":"full"}]}`, "wasm.contributes.page の main の layout"},
 		{`{"homeTile":[{"id":"t","after":"sessions"}]}`, "wasm.contributes.homeTile の t の after"},
 		{`{"homeTile":[{"id":"t","size":"small"}]}`, "wasm.contributes.homeTile の t の size"},

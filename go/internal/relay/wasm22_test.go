@@ -591,3 +591,84 @@ func TestAHubPartSetsItsOwnSettings(t *testing.T) {
 		t.Errorf("kept: %s", got)
 	}
 }
+
+// A session whose id changes under a view (/clear) keeps it: the page draws it again by its instance with the new id, on
+// the same connection. From then on it is of that session: a page that comes back goes on with it, and what it did on
+// GitHub is recorded with the session's new id.
+func TestAViewGoesOnAsTheIdOfItsSessionChanges(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	w.runs(t, w.browser, "2.2")
+	render := func(page *peer, rid, session string) any {
+		t.Helper()
+		page.send(map[string]any{"type": "plugin.view.render", "requestId": rid, "plugin": "hello", "machine": w.machine, "instance": "i1",
+			"view": map[string]any{"slot": "session-panel", "id": "panel", "sessionId": session}})
+		m := w.daemon.next("plugin.view.render", "plugin.view.close")
+		if m["type"] != "plugin.view.render" || m["view"].(map[string]any)["sessionId"] != session {
+			t.Fatalf("%s: %v", rid, m)
+		}
+		return m["instance"]
+	}
+	page := h.wasmPage(w.cookie, wasmVersion)
+	was := render(page, "r1", "s1")
+	if got := render(page, "r2", "s2"); got != was {
+		t.Errorf("after /clear: %v, not %v", got, was)
+	}
+	page.send(map[string]any{"type": "plugin.view.event", "requestId": "e", "plugin": "hello", "machine": w.machine, "instance": "i1", "event": map[string]any{"action": "x"}})
+	w.daemon.send(map[string]any{"type": "plugin.operation", "plugin": "hello", "summary": "x", "requestId": w.daemon.next("plugin.view.event")["requestId"]})
+	if e := w.browser.next("event")["event"].(map[string]any); e["sessionId"] != "s2" {
+		t.Errorf("the operations log: %v", e)
+	}
+	h.away(page, 1)
+	if got := render(h.wasmPage(w.cookie, wasmVersion), "r3", "s2"); got != was {
+		t.Errorf("once back: %v, not %v", got, was)
+	}
+}
+
+// A hub part's daemons.call that finds the daemon part not running is told why, as the screens tell it: the parts show
+// it to the person as it is.
+func TestAHubPartIsToldWhyADaemonPartDoesNotRun(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunningOf(t, h, host, w.browser, "2.2")
+	w.daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canTakePluginCaller": true})
+	for w.browser.next("machine")["machine"].(map[string]any)["canTakePluginCaller"] != true {
+	}
+	const (
+		old     = "この working server の gasho-daemon は古いため、プラグインを使えません。gasho-daemon を更新してください。"
+		wasmOld = "この working server の gasho-daemon は古いため、wasm のプラグインを動かせません。gasho-daemon を更新してください。"
+	)
+	call := func(what, want string) {
+		t.Helper()
+		c.send(map[string]any{"type": "daemons.call", "requestId": what, "plugin": "rewind", "machine": w.machine, "method": "list"})
+		if got := c.next("daemons.result"); got["requestId"] != what || got["error"] != want {
+			t.Errorf("%s: %v, not %q", what, got, want)
+		}
+	}
+	call("no plugin.status", old)
+	for i, s := range []struct {
+		api, wasmAPI string
+		part         map[string]any
+		want         string
+	}{
+		{"1.20", "2.0", nil, old},
+		{"1.31", "1.0", nil, wasmOld},
+		{"1.31", "2.0", nil, "Rewind は、この working server ではまだ動いていません。"},
+		{"1.31", "2.1", map[string]any{"state": "stopped"}, "Rewind は、この working server ではまだ動いていません。"},
+		{"1.31", "2.0", map[string]any{"state": "off"}, "Rewind は、この working server では動かしていません。"},
+		{"1.31", "2.1", map[string]any{"state": "failed"}, "Rewind は、この working server で動かせませんでした。"},
+		{"1.31", "2.0", map[string]any{"state": "failed", "error": "gh がありません。"}, "Rewind は、この working server で動かせませんでした：gh がありません。"},
+		{"1.31", "2.1", map[string]any{"state": "failed", "error": strings.Repeat("長", 600)}, "Rewind は、この working server で動かせませんでした：" + strings.Repeat("長", 500)},
+	} {
+		parts := []any{}
+		if s.part != nil {
+			s.part["id"] = "rewind"
+			parts = append(parts, s.part)
+		}
+		// wasmApi differs each time, for the screens to be told: what follows is after it.
+		w.daemon.send(map[string]any{"type": "plugin.status", "api": s.api, "wasmApi": s.wasmAPI, "plugins": parts})
+		for m := w.browser.next("machine")["machine"].(map[string]any); m["wasmApi"] != s.wasmAPI || m["pluginApi"] != s.api; m = w.browser.next("machine")["machine"].(map[string]any) {
+		}
+		call(fmt.Sprint("status ", i), s.want)
+	}
+}
