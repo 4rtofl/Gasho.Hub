@@ -34,20 +34,27 @@ func mediaFailed(status int, e string) MediaAnswer { return MediaAnswer{Status: 
 // pendingMedia is a read of a part of a file waiting for the working server's answer.
 type pendingMedia struct {
 	machine string
-	offset  int64
-	length  int64
-	done    chan<- MediaAnswer
+	// answer is the type of its answer (media, plugin.asset).
+	answer string
+	offset int64
+	length int64
+	done   chan<- MediaAnswer
 }
 
 // Media reads a part of a file Claude sent in a session on a working server (media.get), for /media/: length bytes
 // from offset (none, to learn the file's type, size and version). It waits for the answer, for requestTimeout at most;
 // once the relay has ended (Wait), it answers 503 at once.
 func (h *Hub) Media(machine, sessionID, file string, offset, length int64) MediaAnswer {
-	done := make(chan MediaAnswer, 1)
-	h.enqueue(func() error {
+	return h.awaitMedia(func(done chan<- MediaAnswer) error {
 		h.media(machine, sessionID, file, offset, length, done)
 		return nil
 	})
+}
+
+// awaitMedia has the event loop ask for a part of a file, and waits for its answer.
+func (h *Hub) awaitMedia(ask func(done chan<- MediaAnswer) error) MediaAnswer {
+	done := make(chan MediaAnswer, 1)
+	h.enqueue(func() error { return ask(done) })
 	select {
 	case a := <-done:
 		return a
@@ -80,6 +87,12 @@ func (h *Hub) media(machine, sessionID, file string, offset, length int64, done 
 		done <- mediaFailed(503, "この working server はオフラインです。")
 		return
 	}
+	h.askMedia(daemon, map[string]any{"type": "media.get", "sessionId": sessionID, "path": file},
+		&pendingMedia{machine: machine, answer: "media", offset: offset, length: length, done: done})
+}
+
+// askMedia sends ask, for the part r, to the gasho-daemon of its working server.
+func (h *Hub) askMedia(daemon *conn, ask map[string]any, r *pendingMedia) {
 	id := newID()
 	h.after(requestTimeout, func() {
 		if r := h.mediaParts[id]; r != nil {
@@ -87,15 +100,16 @@ func (h *Hub) media(machine, sessionID, file string, offset, length int64, done 
 			r.done <- mediaFailed(504, noAnswer)
 		}
 	})
-	h.send(daemon, map[string]any{"type": "media.get", "requestId": id, "sessionId": sessionID, "path": file, "offset": offset, "length": length})
-	h.mediaParts[id] = &pendingMedia{machine: machine, offset: offset, length: length, done: done}
+	ask["requestId"], ask["offset"], ask["length"] = id, r.offset, r.length
+	h.send(daemon, ask)
+	h.mediaParts[id] = r
 }
 
-// onMedia takes a working server's answer to media.get.
-func (h *Hub) onMedia(machine string, msg map[string]any) {
+// onMedia takes a working server's answer t to media.get or plugin.asset.get.
+func (h *Hub) onMedia(machine, t string, msg map[string]any) {
 	rid, _ := str(get(msg, "requestId"))
 	r := h.mediaParts[rid]
-	if r == nil || r.machine != machine {
+	if r == nil || r.machine != machine || r.answer != t {
 		return
 	}
 	delete(h.mediaParts, rid)

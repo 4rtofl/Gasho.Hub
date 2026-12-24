@@ -772,6 +772,7 @@ func (h *Hub) onDaemonsCall(gen uint64, msg map[string]any) error {
 	}
 	id := newID()
 	h.plugins.calls[id] = &pendingCall{seq: h.nextSeq(), machine: machine, host: true, hostGen: gen, clientRequestID: rid}
+	h.askedBy(id, asker{machine: machine, plugin: entry.ID, by: "hub"})
 	h.after(time.Duration(timeoutMs)*time.Millisecond+relayMargin, func() { h.onPluginCallTimeout(id) })
 	writeFlag := undefined
 	if write {

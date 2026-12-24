@@ -52,7 +52,7 @@ tarball には `gasho-hub` だけが入っています。ブラウザーが gash
 
 ### 画面（gasho-web）のオリジン
 
-gasho-web が配る画面は、gasho-hub の `/api/`・`/ws/client`・`/plugins/`・`/media/` を使います（4rtofl/Gasho.Epic#4）。許すのは、次のオリジン（画面を開いた URL の `scheme://ホスト名:ポート`）のページです。
+gasho-web が配る画面は、gasho-hub の `/api/`・`/ws/client`・`/plugins/`・`/plugin-assets/`・`/media/` を使います（4rtofl/Gasho.Epic#4）。許すのは、次のオリジン（画面を開いた URL の `scheme://ホスト名:ポート`）のページです。
 
 - gasho-hub 自身のオリジン
 - gasho-hub を開いたのと同じホスト名で、ポートが `GASHO_WEB_PORT`（既定 7740）のもの。http・https のどちらも

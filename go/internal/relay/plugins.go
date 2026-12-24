@@ -78,6 +78,8 @@ type pluginHub struct {
 	views     map[string]*view
 	viewKeys  map[viewKey]*view
 	viewCalls map[string]*viewCall
+	// asked is who asked a working server for what its plugins do, by the relay's request id (operations.go).
+	asked map[string]asker
 	// host is gasho-plugin-host, which runs the hub parts (hubparts.go).
 	host hubHost
 }
@@ -85,7 +87,7 @@ type pluginHub struct {
 func newPluginHub(host *PluginHost) pluginHub {
 	return pluginHub{
 		status: map[string]plugins.DaemonStatus{}, calls: map[string]*pendingCall{}, busy: map[string]bool{},
-		views: map[string]*view{}, viewKeys: map[viewKey]*view{}, viewCalls: map[string]*viewCall{},
+		views: map[string]*view{}, viewKeys: map[viewKey]*view{}, viewCalls: map[string]*viewCall{}, asked: map[string]asker{},
 		host: newHubHost(host),
 	}
 }
@@ -518,6 +520,7 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 	timeoutMs := seconds * 1000
 	h.after(time.Duration(timeoutMs)*time.Millisecond+relayMargin, func() { h.onPluginCallTimeout(id) })
 	h.plugins.calls[id] = &pendingCall{seq: h.nextSeq(), client: c, clientRequestID: rid, machine: machine}
+	h.askedBy(id, asker{machine: machine, plugin: entry.ID, session: strOr(sessionID), by: c.device})
 	kind, _ := child(spec, "kind")
 	write := kind == "write"
 	if write {

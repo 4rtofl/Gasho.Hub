@@ -69,8 +69,9 @@ type view struct {
 	left            time.Time
 	machine, plugin string
 	instance        string
-	// where is the place it shows in (placeOf): a page goes on with a view left only in the same one.
-	where string
+	// where is the place it shows in (placeOf): a page goes on with a view left only in the same one; session, the
+	// session of it.
+	where, session string
 	// retold is the version (SHA-256) of its part that ran anew and it was told to be drawn again for, while it has
 	// not been drawn since ("": none).
 	retold string
@@ -153,6 +154,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 	out := map[string]any{"type": t, "plugin": plugin}
 	timeout := renderTimeout
 	var drawn *view
+	session := ""
 	switch t {
 	case "plugin.view.render":
 		instance, ok := str(get(msg, "instance"))
@@ -185,7 +187,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 			}
 		}
 		if v == nil {
-			v = &view{id: newID(), device: c.device, machine: machine, plugin: plugin, instance: instance, where: where}
+			v = &view{id: newID(), device: c.device, machine: machine, plugin: plugin, instance: instance, where: where, session: strOr(get(context, "sessionId"))}
 			h.plugins.views[v.id] = v
 			h.plugins.viewKeys[v.key()] = v
 		}
@@ -214,7 +216,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 			if v == nil || v.client != c {
 				return reply("この view は開かれていません。開き直してください。")
 			}
-			out["instance"] = v.id
+			out["instance"], session = v.id, v.session
 		} else {
 			place, ok := str(get(msg, "place"))
 			if !ok || place == "" || jsLen(place) > 100 {
@@ -224,6 +226,7 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 			if !h.viewTarget(msg, out) {
 				return reply("セッションか worktree の指定が正しくありません。")
 			}
+			session = strOr(out["sessionId"])
 		}
 		event := get(msg, "event")
 		if !defined(event) {
@@ -240,6 +243,9 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 	id := newID()
 	out["requestId"] = id
 	h.plugins.viewCalls[id] = &viewCall{seq: h.nextSeq(), client: c, clientRequestID: rid, machine: machine, plugin: plugin, answer: answer, view: drawn}
+	if t == "plugin.view.event" && !hub {
+		h.askedBy(id, asker{machine: machine, plugin: plugin, session: session, by: c.device})
+	}
 	h.after(timeout, func() {
 		if call := h.plugins.viewCalls[id]; call != nil {
 			delete(h.plugins.viewCalls, id)

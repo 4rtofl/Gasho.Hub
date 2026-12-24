@@ -139,8 +139,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		delete(h.pending, rid)
 		h.send(req.client, obj("type", "git.graph", "machine", id, "sessionId", get(msg, "sessionId"), "repo", req.repo,
 			"graph", get(msg, "graph"), "error", get(msg, "error")))
-	case "media":
-		h.onMedia(id, msg)
+	case "media", "plugin.asset":
+		h.onMedia(id, t, msg)
 	case "dir", "file":
 		rid, _ := str(get(msg, "requestId"))
 		req := h.pending[rid]
@@ -174,6 +174,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		h.onTerminalDaemonMessage(id, t, msg, raw)
 	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set", "plugin.hub.call":
 		return h.onPluginDaemonMessage(id, c, msg)
+	case "plugin.operation":
+		h.onPluginOperation(id, msg)
 	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.screen", "plugin.view.refresh":
 		return h.onViewDaemonMessage(id, t, msg, raw)
 	case "worktree.name":

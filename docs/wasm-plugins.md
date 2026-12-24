@@ -117,6 +117,24 @@ gasho-daemon → gasho-hub → 画面：
 
 木と WIT の値の JSON は jco の JS の形（variant は `{ tag, val }`）です。gasho-hub は中を読まないので、形は確かめません（gasho-daemon が、番号が前を指すか・1 つの node が 2 か所に入らないか・10000 node と 4MiB までかを確かめてから送ります）。
 
+### 操作の記録（`plugin.operation`、API 2.2）
+
+画面の操作（`plugin.view.event`）から daemon の part が GitHub に書き込むと、gasho-daemon が `{ type: "plugin.operation", plugin, summary, requestId? }` を送ります（「write」のメソッドの呼び出しは、今までどおり gasho-hub が自分で記録する。その中から部分が文を付けて書き込んだときも、`plugin.operation` が届く）。gasho-hub は、操作の記録に `Gasho:plugin.call` として `Hello：gh issue edit 17 (by <機器> via hello)` の形で 1 行書きます（`relay/operations.go`）。
+
+- `requestId` は、元になった `plugin.view.event` か `plugin.request` のものです。だれの頼みかは、送ってから 10 分のあいだ覚えておくので、答えたあとや画面が閉じたあとに届いても、機器が分かります。hub の part の `daemons.call` なら `by hub` です
+- 知らない `requestId`、ほかの working server やほかのプラグインの `requestId`、無いときは、機器なし（`(via hello)`）で書きます
+- `summary` は、改行と続く空白を 1 つの空白にし、300 文字までにします。空なら書きません
+
+### プラグインが見せる画像（`/plugin-assets/`、API 2.2）
+
+木の画像の `gasho-asset:<working server の id>/<SHA-256>` を、画面は `GET /plugin-assets/<working server の id>/<プラグインの id>/<SHA-256>` で読みます（`media/assets.go`）。
+
+- 登録した画面だけが読めます（ほかは 401）。確かめと、許した origin の画面への渡し方（CORS）は `/media/` と同じです
+- gasho-hub は `{ type: "plugin.asset.get", requestId, plugin, name, offset, length }` で gasho-daemon に頼み、`{ type: "plugin.asset", requestId, media?, error?, notFound? }` で受けます。1 回に 1MiB までで、読めた分から画面に送ります
+- 出すのは PNG・JPEG・GIF・WebP だけです。gasho-daemon の言う型と、中身の頭のバイトの両方で確かめます。ほかの型・名前の形でないもの・無い画像は 404 です
+- `Cache-Control: private, max-age=31536000, immutable` と `X-Content-Type-Options: nosniff` を付けます。名前が中身の SHA-256 なので、同じ URL の中身は変わりません
+- 次のときは gasho-daemon に送らずに断ります：プラグインが無い（404）・無効（403）、working server がオフラインか `wasmApi` が 2.1 まで（503）
+
 ## hub の part（gasho-plugin-host）
 
 `wasm.hub` のあるプラグインの hub の part（world `gasho:plugin/hub-plugin`）は、gasho-hub が子のプロセスにした gasho-plugin-host（Gasho.Daemon の `plugin-host/`、4rtofl/Gasho.Daemon#362）で動きます（4rtofl/Gasho.Epic#1176、4rtofl/Gasho.Hub#335）。実装は `go/internal/pluginhost`（プロセス）と `go/internal/relay/hubparts.go`（中継）、試験は `relay/hubparts_test.go` です。メッセージの形の正は Gasho.Daemon の `protocol/schema/protocol.ts` の `HubToPluginHost`・`PluginHostToHub` で、決まりは Gasho.Daemon の `docs/plugin-host.md` にあります。
