@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Compared, HostSource } from "./plugin-host.ts";
 import { buildVersion, gitlinkSource, GITLINK_URL, makePlan, nextVersion, notesSection, parseGitlink, parseSeries, readGitlink, readSeries, releaseNotes, type PlanDeps } from "./release.ts";
 
 test("the section under ## リリースの文 of a pull request's description is read up to the next heading", () => {
@@ -154,6 +155,8 @@ function repo() {
   // The release.ts of these rules (it reads GASHO_GITLINK_URL), on every commit after the first.
   fs.mkdirSync(path.join(root, "scripts"));
   fs.writeFileSync(path.join(root, "scripts/release.ts"), "process.env.GASHO_GITLINK_URL;\n");
+  // Its pack.ts, which records what gasho-plugin-host was built from in the release.
+  fs.writeFileSync(path.join(root, "scripts/pack.ts"), "manifest.pluginHost = host;\n");
   const write = (file: string, text: string) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), text);
@@ -167,7 +170,13 @@ function repo() {
   return { root, git, commit };
 }
 
-function deps(root: string, gitlink: string | (() => Promise<string>), published: string[], pulls: string[] = []): PlanDeps {
+/** The commit of Gasho.Daemon the last release's gasho-plugin-host was built from, and one after it. */
+const DAEMON = "d".repeat(40);
+const DAEMON_NEXT = "e".repeat(40);
+const CRATES = ["plugin-host", "protocol", "wasm-host"];
+
+/** What the plan reads: Gasho.Daemon has not moved since the last release, unless `host` says otherwise. */
+function deps(root: string, gitlink: string | (() => Promise<string>), published: string[], pulls: string[] = [], host: Partial<PlanDeps> = {}): PlanDeps {
   return {
     root,
     gitlink: typeof gitlink === "string" ? async () => gitlink : gitlink,
@@ -178,6 +187,22 @@ function deps(root: string, gitlink: string | (() => Promise<string>), published
       return [{ number: 7, title: "直す", labels: [] }];
     },
     epic: () => ({ number: 211, title: "submodule を進める" }),
+    daemon: async () => DAEMON,
+    pluginHost: () => ({ commit: DAEMON, crates: CRATES }),
+    compare: async () => assert.fail("nothing to compare"),
+    ...host,
+  };
+}
+
+/** Gasho.Daemon moved on from `last` (what the last release says of its gasho-plugin-host), with these files changed. */
+function moved(files: string[], last: HostSource | undefined = { commit: DAEMON, crates: CRATES }, compared: Partial<Compared> = {}): Partial<PlanDeps> {
+  return {
+    daemon: async () => DAEMON_NEXT,
+    pluginHost: () => last,
+    compare: async (from, to) => {
+      assert.deepEqual([from, to], [DAEMON, DAEMON_NEXT]);
+      return { ahead: true, complete: true, files, ...compared };
+    },
   };
 }
 
@@ -197,6 +222,7 @@ test("the plan releases from the gitlink, not from the head of main", async () =
   assert.deepEqual(plan, {
     base: fixed,
     ref: fixed,
+    daemon: DAEMON,
     release: { from: "1.3.0", version: "1.3.1", tag: "hub-v1.3.1", bump: "patch", why: "修正", pulls: [7], series: { series: "1.3", issue: 6 }, epic: { number: 211, title: "submodule を進める" } },
   });
   assert.deepEqual(ranges, [`hub-v1.3.0..${fixed}`]);
@@ -228,7 +254,7 @@ test("a tag without a published release is published first, alone, from the tag"
   const fixed = commit("go/internal/hub/hub.go", "package hub\n", "直す");
   git("tag", "hub-v1.3.1");
   const more = commit("go/internal/hub/more.go", "package hub\n", "足す");
-  assert.deepEqual(await makePlan(deps(root, more, ["1.3.0"])), { base: more, ref: "hub-v1.3.1", pending: "hub-v1.3.1" });
+  assert.deepEqual(await makePlan(deps(root, more, ["1.3.0"])), { base: more, ref: "hub-v1.3.1", daemon: DAEMON, pending: "hub-v1.3.1" });
   assert.notEqual(fixed, more);
 });
 
@@ -240,6 +266,129 @@ test("without its first tag, the version in the gitlink's source is released", a
   assert.equal(plan.ref, first);
   assert.equal(plan.release?.version, "1.3.0");
   assert.equal(plan.release?.bump, "first");
+  assert.equal(plan.daemon, DAEMON);
+});
+
+/** A repository released at 1.3.0, whose gitlink has nothing new since. */
+function released() {
+  const { root, git, commit } = repo();
+  commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  git("tag", "hub-v1.3.0");
+  return { root, git, commit, base: commit("docs/a.md", "a\n", "書く") };
+}
+
+// 4rtofl/Gasho.Hub#398: what builds, signs and packs gasho-plugin-host goes into a release too.
+test("a change of plugin-host.ts or of the entitlements alone is released", async () => {
+  for (const file of ["scripts/plugin-host.ts", "scripts/gasho-plugin-host.entitlements"]) {
+    const { root, commit } = released();
+    const changed = commit(file, "changed\n", "直す");
+    const plan = await makePlan(deps(root, changed, ["1.3.0"]));
+    assert.equal(plan.release?.version, "1.3.1", file);
+    assert.equal(plan.release?.bump, "patch", file);
+  }
+});
+
+test("a change of Gasho.Daemon that goes into gasho-plugin-host alone is released, built from that commit", async () => {
+  const { root, base } = released();
+  for (const file of ["wasm-host/src/limits.rs", "plugin-host/src/main.rs", "wasm-host/wit/world.wit", "plugin-host/build.rs", "protocol/src/lib.rs", "wasm-host/Cargo.toml", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]) {
+    const ranges: string[] = [];
+    const plan = await makePlan(deps(root, base, ["1.3.0"], ranges, moved(["README.md", file])));
+    assert.equal(plan.release?.version, "1.3.1", file);
+    assert.equal(plan.release?.bump, "patch", file);
+    assert.equal(plan.ref, base, file);
+    assert.equal(plan.daemon, DAEMON_NEXT, file);
+    // No pull request of this repository goes into it.
+    assert.deepEqual([plan.release?.pulls, ranges], [[], []], file);
+  }
+});
+
+test("a change of Gasho.Daemon that does not go into gasho-plugin-host releases nothing", async () => {
+  const { root, base } = released();
+  const files = ["daemon/src/daemon.rs", "terminal-host/src/main.rs", "docs/plugin-host.md", "README.md", "scripts/release.ts", "wasm-host/tests/limits.rs", "wasm-host/probe/src/lib.rs", "wasm-host/README.md", "plugin-host/tests/hub.rs", "plugin-host/probe/Cargo.lock", "protocol/schema/protocol.ts"];
+  assert.deepEqual(await makePlan(deps(root, base, ["1.3.0"], [], moved(files))), { base, ref: base });
+  // Not moved at all: nothing is compared (deps fails on it).
+  assert.deepEqual(await makePlan(deps(root, base, ["1.3.0"])), { base, ref: base });
+});
+
+test("when the change of Gasho.Daemon cannot be told, it is released", async () => {
+  const { root, base } = released();
+  const last = { commit: DAEMON, crates: CRATES };
+  const cases: Record<string, Partial<PlanDeps>> = {
+    "a commit that is gone": { ...moved([]), compare: async () => undefined },
+    "a list of files cut short": moved(["README.md"], last, { complete: false }),
+    "a commit that does not follow the last one": moved([], last, { ahead: false }),
+  };
+  for (const [name, host] of Object.entries(cases)) assert.equal((await makePlan(deps(root, base, ["1.3.0"], [], host))).release?.version, "1.3.1", name);
+  // One that could not be asked (GitHub does not answer) is no answer: the plan stops, and the next run looks again.
+  await assert.rejects(makePlan(deps(root, base, ["1.3.0"], [], { ...moved([]), compare: async () => {
+    throw new Error("502 Bad Gateway");
+  } })), /nothing is released: 502/);
+});
+
+test("a last release without the record is released from once, and the next runs compare with what that one says", async () => {
+  const { root, git, base } = released();
+  const first = await makePlan(deps(root, base, ["1.3.0"], [], { ...moved([]), pluginHost: () => undefined, compare: async () => assert.fail("nothing to compare with") }));
+  assert.equal(first.release?.version, "1.3.1");
+  assert.equal(first.daemon, DAEMON_NEXT);
+  // It is released, on the same commit of this repository, with its record.
+  git("tag", "hub-v1.3.1", base);
+  const asked: string[] = [];
+  const next = (host: Partial<PlanDeps>) =>
+    deps(root, base, ["1.3.0", "1.3.1"], [], {
+      ...host,
+      pluginHost: (tag) => {
+        asked.push(tag);
+        return { commit: DAEMON, crates: CRATES };
+      },
+    });
+  assert.deepEqual(await makePlan(next({})), { base, ref: base });
+  assert.deepEqual(await makePlan(next(moved(["daemon/src/daemon.rs"]))), { base, ref: base });
+  assert.equal((await makePlan(next(moved(["wasm-host/src/lib.rs"])))).release?.version, "1.3.2");
+  assert.deepEqual(asked, ["hub-v1.3.1", "hub-v1.3.1", "hub-v1.3.1"]);
+});
+
+test("a gitlink whose scripts write no record is not released for the lack of one: every run would release it again", async () => {
+  const { root, git, commit } = repo();
+  commit("scripts/pack.ts", "// no record\n", "前のしくみ");
+  commit("go/internal/version/version.go", 'var Version = "1.3.0"\n', "1.3.0");
+  git("tag", "hub-v1.3.0");
+  const docs = commit("docs/a.md", "a\n", "書く");
+  const none = { ...moved([]), pluginHost: () => undefined };
+  assert.deepEqual(await makePlan(deps(root, docs, ["1.3.0"], [], none)), { base: docs, ref: docs });
+  // The gitlink moves on to scripts that write it: released, as any change of them is.
+  const now = commit("scripts/pack.ts", "manifest.pluginHost = host;\n", "このしくみ");
+  assert.equal((await makePlan(deps(root, now, ["1.3.0"], [], none))).release?.version, "1.3.1");
+});
+
+test("what this repository changed is released without looking at Gasho.Daemon's changes", async () => {
+  const { root, commit } = released();
+  const fixed = commit("go/internal/hub/hub.go", "package hub\n", "直す");
+  const unread = { daemon: async () => DAEMON_NEXT, pluginHost: () => assert.fail("not read") };
+  const plan = await makePlan(deps(root, fixed, ["1.3.0"], [], unread));
+  assert.equal(plan.release?.version, "1.3.1");
+  assert.equal(plan.daemon, DAEMON_NEXT);
+});
+
+test("a commit of Gasho.Daemon, or a last release, that cannot be read stops the plan", async () => {
+  const { root, base } = released();
+  const unread = async () => {
+    throw new Error("503");
+  };
+  await assert.rejects(makePlan(deps(root, base, ["1.3.0"], [], { daemon: unread })), /Gasho\.Daemon could not be read.*nothing is released: 503/);
+  await assert.rejects(makePlan(deps(root, base, ["1.3.0"], [], { pluginHost: () => {
+    throw new Error("503");
+  } })), /hub-v1\.3\.0.*nothing is released: 503/);
+});
+
+test("a release says the commit of Gasho.Daemon its gasho-plugin-host was built from", () => {
+  const one = releaseNotes("1.0.5", "1.0.4", [{ number: 3, title: "直す", labels: [] }], undefined, undefined, { commit: DAEMON, only: false });
+  assert.equal(one, `gasho-hub 1.0.4 → 1.0.5（修正）\n\ngasho-plugin-host は 4rtofl/Gasho.Daemon@${DAEMON} からビルドした。\n\n## マージした PR\n\n- #3 直す\n`);
+  // Released for Gasho.Daemon's change alone: no pull request here, and none went into main directly either.
+  const only = releaseNotes("1.0.5", "1.0.4", [], undefined, { number: 211, title: "submodule を進める" }, { commit: DAEMON, only: true });
+  assert.equal(
+    only,
+    `gasho-hub 1.0.4 → 1.0.5（修正）\n\n4rtofl/Gasho.Epic#211 submodule を進める から出した。\n\ngasho-plugin-host は 4rtofl/Gasho.Daemon@${DAEMON} からビルドした。\n\n## マージした PR\n\nなし（gasho-plugin-host のビルドし直し）\n`,
+  );
 });
 
 test("a gitlink that cannot be read, or is not a commit here, stops the plan", async () => {
@@ -355,13 +504,15 @@ test("a release builds gasho-plugin-host from Gasho.Epic's gitlink of Gasho.Daem
   const host = jobText("plugin-host");
   const steps = jobSteps("plugin-host");
   const at = (run: string) => steps.findIndex((s) => s.run?.startsWith(run));
-  assert.ok(at("node scripts/plugin-host.ts ref") >= 0, "it reads the commit");
+  // The commit the plan chose, the same for both machines, and not read again as Gasho.Epic's main moves on.
+  assert.equal(at("node scripts/plugin-host.ts ref"), -1);
+  assert.match(jobText("plan"), /\n      daemon: \$\{\{ steps\.plan\.outputs\.daemon \}\}\n/);
   assert.equal(steps[at("node scripts/plugin-host.ts build")]?.run, "node scripts/plugin-host.ts build ${{ matrix.platform }} gasho-daemon dist/plugin-host");
   assert.ok(at("node scripts/plugin-host.ts probe") >= 0, "with the tests' hub part");
   // From Gasho.Epic's main: no pull request's title; with the release's profile.
   assert.ok(!/TITLE:/.test(host));
   assert.ok(!/GASHO_CARGO_PROFILE/.test(host), "with the release's profile");
-  assert.match(host, /repository: 4rtofl\/Gasho\.Daemon\n\s+ref: \$\{\{ steps\.daemon\.outputs\.ref \}\}\n\s+path: gasho-daemon/);
+  assert.match(host, /repository: 4rtofl\/Gasho\.Daemon\n\s+ref: \$\{\{ needs\.plan\.outputs\.daemon \}\}\n\s+path: gasho-daemon/);
   assert.match(host, /needs: \[plan, macos\]\n\s+(#.*\n\s+)*if: .*needs\.plan\.outputs\.todo == 'true'/);
   assert.match(host, /name: plugin-host-\$\{\{ matrix\.platform \}\}\n\s+path: dist\/plugin-host\//);
   assert.ok(!/APPLE_|secrets\.(?!GITHUB_TOKEN)/.test(host), "none of Apple's secrets where Gasho.Daemon is built");
