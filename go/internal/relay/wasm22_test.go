@@ -372,6 +372,19 @@ func TestTheViewsKeptOfABrowserHaveALimitAndGoWithItsRegistration(t *testing.T) 
 	w.daemon.next("plugin.view.close")
 }
 
+// A gasho-plugin-host of the plugin API 2.2 is told what a hub part may do (its permissions, those of wasm.permissions
+// too), to check what it asks of the screen; one of 2.1 is not.
+func TestAHubPartIsStartedWithItsPermissionsInAGashoPluginHostOf22(t *testing.T) {
+	for api, want := range map[string]string{"2.1": "null", "2.2": `["terminal","session.input","process"]`} {
+		h, host, _ := withHubParts(t)
+		w := h.wasmRegistered(wasmVersion)
+		_, start := hubRunningOf(t, h, host, w.browser, api)
+		if got := asJSON(start["permissions"]); got != want {
+			t.Errorf("%s: %s, not %s", api, got, want)
+		}
+	}
+}
+
 // 6. A gasho-plugin-host of the plugin API 2.2 is told more of the sessions and the working servers; one of 2.1 what it
 // was told before.
 func TestAHubPartOf22IsToldMoreOfTheSessionsAndWorkingServers(t *testing.T) {

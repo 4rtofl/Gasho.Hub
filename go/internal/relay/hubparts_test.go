@@ -221,10 +221,10 @@ func withHubParts(t *testing.T, tune ...func(*relay.PluginHost)) (*hubT, *hostT,
 	dir := t.TempDir()
 	for id, files := range map[string]map[string]string{
 		"rewind": {
-			"gasho-plugin.json": `{"id":"rewind","name":"Rewind","version":"1.2.0","api":"1.21","web":{"js":"web.js"},` +
+			"gasho-plugin.json": `{"id":"rewind","name":"Rewind","version":"1.2.0","api":"1.22","web":{"js":"web.js"},"permissions":["terminal","session.input"],` +
 				`"methods":{"list":{"kind":"read","timeoutSeconds":5},"move":{"kind":"write"},"wait":{"kind":"read","timeoutSeconds":1}},` +
 				`"settings":{"color":{"label":"色","scope":"server","type":"string","default":"blue"}},` +
-				`"wasm":{"api":"2.0","hub":"hub.wasm","daemon":"daemon.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20}},` +
+				`"wasm":{"api":"2.0","hub":"hub.wasm","daemon":"daemon.wasm","permissions":["process"],"settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20}},` +
 				`"contributes":{"page":[{"id":"main","label":"巻き戻し"}],"sessionCategories":[{"id":"sessions","hideSessionTabs":true}]}}}`,
 			"web.js": "export default {}", "hub.wasm": rewindHub, "daemon.wasm": rewindDaemon,
 		},
