@@ -154,10 +154,8 @@ func (m *Manager) update(ctx context.Context, id, device string, audit Audit) er
 		return errors.New(notInCatalog)
 	}
 	current, hasCurrent := "", false
-	if installed.Revision != nil {
-		if v, ok := installed.Revision.Manifest.Get("version"); ok {
-			current, hasCurrent = asString(v)
-		}
+	if v, ok := installed.Manifest().Get("version"); ok {
+		current, hasCurrent = asString(v)
 	}
 	if hasCurrent && current != "" && CompareVersions(entry.Version, current) <= 0 {
 		return fmt.Errorf("カタログに %s より新しい版はありません。", current)
@@ -184,12 +182,8 @@ func (m *Manager) update(ctx context.Context, id, device string, audit Audit) er
 func (m *Manager) remove(ctx context.Context, id, device string, audit Audit) error {
 	entry, known := m.Registry.Get(id)
 	shown := id
-	if known && entry.Revision != nil {
-		if v, ok := entry.Revision.Manifest.Get("name"); ok {
-			if s, ok := asString(v); ok {
-				shown = s
-			}
-		}
+	if known {
+		shown = entry.Name()
 	}
 	removed, err := RemovePluginFolder(m.Registry.Dir, id)
 	if err != nil {

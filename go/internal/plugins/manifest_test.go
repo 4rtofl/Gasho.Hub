@@ -56,16 +56,16 @@ func TestVersionsAreOrdered(t *testing.T) {
 }
 
 func TestAManifestIsChecked(t *testing.T) {
-	fs := files("web.js", "gasho-plugin.json")
-	_, err := CheckManifest(value(t, `{"id":"hello","name":" Hello ","version":"1.0.0","api":"1.0","web":{"js":"web.js"},"methods":{"x":{"kind":"read","timeoutSeconds":1.5}}}`), "hello", fs)
-	if err == nil || err.Error() != "methods があるのに daemon がありません。" {
+	fs := files("app.wasm", "gasho-plugin.json")
+	_, err := CheckManifest(value(t, `{"id":"hello","name":" Hello ","version":"1.0.0","api":"1.0","wasm":{"api":"2.0","app":"app.wasm"},"methods":{"x":{"kind":"read","timeoutSeconds":1.5}}}`), "hello", fs)
+	if err == nil || err.Error() != "methods があるのに、wasm.daemon も wasm.hub もありません。" {
 		t.Errorf("%v", err)
 	}
-	ok, err := CheckManifest(value(t, `{"id":"hello","name":" Hello ","version":"1.0.0","api":"1.0","web":{"js":"web.js"}}`), "hello", fs)
-	if err != nil || text(t, ok) != `{"id":"hello","name":"Hello","version":"1.0.0","api":"1.0","web":{"js":"web.js"}}` {
+	ok, err := CheckManifest(value(t, `{"id":"hello","name":" Hello ","version":"1.0.0","api":"1.0","wasm":{"api":"2.0","app":"app.wasm"}}`), "hello", fs)
+	if err != nil || text(t, ok) != `{"id":"hello","name":"Hello","version":"1.0.0","api":"1.0","wasm":{"api":"2.0","app":"app.wasm"}}` {
 		t.Errorf("%s %v", text(t, ok), err)
 	}
-	_, err = CheckManifest(value(t, `{"id":"hello","name":"x","version":"1.0.0","api":"1.99","web":{"js":"web.js"}}`), "", fs)
+	_, err = CheckManifest(value(t, `{"id":"hello","name":"x","version":"1.0.0","api":"1.99","wasm":{"api":"2.0","app":"app.wasm"}}`), "", fs)
 	if err == nil || err.Error() != "このプラグインはプラグインの API 1.99 が要りますが、この Gasho は 1.31 までです。" {
 		t.Errorf("%v", err)
 	}
@@ -94,11 +94,10 @@ func TestSettingProblemChecksValuesAgainstTheirSettings(t *testing.T) {
 	}
 }
 
-// manifest is plugins.test.ts's manifest.
+// manifest is plugins.test.ts's manifest, with a component in place of its parts of 1.x.
 const manifest = `{
 	"id": "hello", "name": "Hello", "version": "1.0.0", "api": "1.2",
-	"web": { "js": "web.js", "css": "web.css" },
-	"daemon": { "js": "daemon.js" },
+	"wasm": { "api": "2.0", "daemon": "daemon.wasm" },
 	"methods": { "greet": { "kind": "read" }, "save": { "kind": "write", "timeoutSeconds": 30 } },
 	"settings": {
 		"interval": { "type": "number", "scope": "server", "label": "間隔", "default": 60, "min": 0, "max": 3600 },
@@ -141,12 +140,12 @@ func indexOf(list []string, s string) int {
 // apps/hub/test/plugins.test.ts:55 (4rtofl/Gasho.Legacy 3cbef57). undefined in the TypeScript test is null here: the
 // key is left out.
 func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing.T) {
-	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js")
+	all := files("gasho-plugin.json", "daemon.wasm")
 	ok, err := CheckManifest(value(t, manifest), "hello", all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := text(t, ok); got != `{"id":"hello","name":"Hello","version":"1.0.0","api":"1.2","web":{"js":"web.js","css":"web.css"},"daemon":{"js":"daemon.js"},"methods":{"greet":{"kind":"read"},"save":{"kind":"write","timeoutSeconds":30}},"settings":{"interval":{"type":"number","scope":"server","label":"間隔","default":60,"min":0,"max":3600},"compact":{"type":"boolean","scope":"browser","label":"詰めて出す"}}}` {
+	if got := text(t, ok); got != `{"id":"hello","name":"Hello","version":"1.0.0","api":"1.2","methods":{"greet":{"kind":"read"},"save":{"kind":"write","timeoutSeconds":30}},"settings":{"interval":{"type":"number","scope":"server","label":"間隔","default":60,"min":0,"max":3600},"compact":{"type":"boolean","scope":"browser","label":"詰めて出す"}},"wasm":{"api":"2.0","daemon":"daemon.wasm"}}` {
 		t.Errorf("%s", got)
 	}
 	// A number of seconds with a fraction is still taken, as a whole number of at least 1.
@@ -186,7 +185,7 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	says(bad(`{"id":"Hello"}`, "hello", all), "id")
 	says(bad(`{}`, "other", all), "フォルダーの名前")
 	// 2.x is of a plugin without parts of 1.x (TestAPluginWithoutPartsOf1xMaySayThePluginAPI2AsItsAPI).
-	says(bad(`{"api":"2.0"}`, "hello", all), "api を 2.0 にするときは書けません")
+	says(bad(`{"api":"2.0","daemon":{"js":"daemon.js"}}`, "hello", all), "api を 2.0 にするときは書けません")
 	// 1.23 brought the chats and the conversation parts of the web part (4rtofl/Gasho.Epic#176).
 	if said := bad(`{"api":"1.23"}`, "hello", all); said != "" {
 		t.Errorf("api 1.23: %s", said)
@@ -227,9 +226,9 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	says(bad(`{"version":"1"}`, "hello", all), "version")
 	says(bad(`{"genre":"Dev Tools"}`, "hello", all), "genre")
 	says(bad(`{"genre":["devtools"]}`, "hello", all), "genre")
-	says(bad(`{"web":{"js":"../x.js"}}`, "hello", all), "web.js")
-	says(bad(`{}`, "hello", files("gasho-plugin.json", "web.js", "web.css")), "daemon.js のファイル（daemon.js）がありません")
-	says(bad(`{"web":null,"daemon":null}`, "hello", all), "web・daemon・theme")
+	says(bad(`{"wasm":{"api":"2.0","daemon":"../x.wasm"}}`, "hello", all), "daemon.wasm のファイルの指定が正しくありません。")
+	says(bad(`{}`, "hello", files("gasho-plugin.json")), "daemon.wasm のファイル（daemon.wasm）がありません")
+	says(bad(`{"wasm":null}`, "hello", all), "theme か wasm のどちらかは要ります。")
 	says(bad(`{"methods":{"go":{"kind":"maybe"}}}`, "hello", all), "kind")
 	says(bad(`{"permissions":["root"]}`, "hello", all), "permissions")
 	// The permission terminal is of the plugin API 1.22.
@@ -299,7 +298,7 @@ func TestAPluginWithoutPartsOf1xMaySayThePluginAPI2AsItsAPI(t *testing.T) {
 		{wasm, `{"permissions":["process"]}`, "permissions に使えるのは"},
 		{wasm, `{"wasm":{"api":"2.2","daemon":"daemon.wasm","permissions":["session.input"]}}`, "wasm.permissions に使えるのは"},
 		// Of 1.x, wasm.api is any there is, as before.
-		{wasm, `{"api":"1.21","web":{"js":"web.js"}}`, ""},
+		{wasm, `{"api":"1.21"}`, ""},
 	} {
 		m, err := CheckManifest(with(t, c.base, c.extra), "hello", all)
 		switch {
@@ -345,17 +344,11 @@ func TestDaemonsRunPluginsOfTheirAPI(t *testing.T) {
 	if !Supports("1.22", "1.0") || !Supports("1.2x", "1.2") || Supports("1.1", "1.2") || Supports("2.0", "2.0") || Supports("x", "1.0") {
 		t.Error("Supports")
 	}
-	if got := FileURL("a", "0123456789abcdef", "assets/x y.js"); got != "/plugins/a/0123456789abcdef/assets/x%20y.js" {
-		t.Errorf("%s", got)
-	}
 }
 
 func TestJSHelpers(t *testing.T) {
 	if jsTrim("\ufeff a 　") != "a" || jsSlice("a😀b", 2) != "a" || jsSlice("a😀b", 3) != "a😀" || jsLen("😀") != 2 {
 		t.Error("js")
-	}
-	if encodeURIComponent("é/ (x)!") != "%C3%A9%2F%20(x)!" {
-		t.Error(encodeURIComponent("é/ (x)!"))
 	}
 	if !equal(value(t, `{"a":[1,"x"],"b":null}`), value(t, `{"b":null,"a":[1,"x"]}`)) || equal(value(t, "1"), value(t, "1.0")) {
 		t.Error("equal")
@@ -369,8 +362,6 @@ func TestJSHelpers(t *testing.T) {
 // word-meaning as it moves to wasm.
 const wasmManifest = `{
 	"id": "hello", "name": "Hello", "version": "1.1.0", "api": "1.21",
-	"web": { "js": "web.js", "css": "web.css" },
-	"daemon": { "js": "daemon.js" },
 	"methods": { "meaning": { "kind": "read", "timeoutSeconds": 60 } },
 	"wasm": {
 		"api": "2.0",
@@ -387,12 +378,12 @@ const wasmManifest = `{
 // A plugin with its 2.x part (4rtofl/Gasho.Hub#334) is taken with it, as it was written, beside its 1.x part; one whose
 // 2.x part is not right is refused, with why.
 func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T) {
-	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "app.wasm", "hub.wasm")
+	all := files("gasho-plugin.json", "daemon.wasm", "app.wasm", "hub.wasm")
 	m, err := CheckManifest(value(t, wasmManifest), "hello", all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := text(t, m); got != `{"id":"hello","name":"Hello","version":"1.1.0","api":"1.21","web":{"js":"web.js","css":"web.css"},"daemon":{"js":"daemon.js"},"methods":{"meaning":{"kind":"read","timeoutSeconds":60}},"wasm":{"api":"2.0","daemon":"daemon.wasm","app":"app.wasm","permissions":["process"],"commands":["claude"],"contributes":{"answerSelection":[{"id":"meaning","label":"意味を調べる","parts":["app","daemon"]}]}}}` {
+	if got := text(t, m); got != `{"id":"hello","name":"Hello","version":"1.1.0","api":"1.21","methods":{"meaning":{"kind":"read","timeoutSeconds":60}},"wasm":{"api":"2.0","daemon":"daemon.wasm","app":"app.wasm","permissions":["process"],"commands":["claude"],"contributes":{"answerSelection":[{"id":"meaning","label":"意味を調べる","parts":["app","daemon"]}]}}}` {
 		t.Errorf("%s", got)
 	}
 	// Its 1.x permissions stay as they were: process is of the 2.x part only.
@@ -437,8 +428,8 @@ func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T
 		}
 	}
 	// Its files must be there.
-	says(bad(`{}`, files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "app.wasm")), "daemon.wasm のファイル（daemon.wasm）がありません")
-	says(bad(`{}`, files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm")), "app.wasm のファイル（app.wasm）がありません")
+	says(bad(`{}`, files("gasho-plugin.json", "app.wasm")), "daemon.wasm のファイル（daemon.wasm）がありません")
+	says(bad(`{}`, files("gasho-plugin.json", "daemon.wasm")), "app.wasm のファイル（app.wasm）がありません")
 	says(bad(`{"wasm":{"api":"2.0","hub":"../hub.wasm"}}`, all), "hub.wasm のファイルの指定")
 	says(bad(`{"wasm":{"api":"2.0"}}`, all), "wasm に daemon・hub・app のどれか")
 	says(bad(`{"wasm":"daemon.wasm"}`, all), "wasm が正しくありません")
@@ -482,7 +473,7 @@ func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T
 // The plugin API 2.1 (4rtofl/Gasho.Hub#400): its five permissions are taken in wasm.permissions with process, of a
 // plugin built for 2.1 or newer; one of 2.0 that asks for them is told to be of 2.1.
 func TestThePermissionsOfPluginAPI21AreTakenOfAPluginBuiltForItAlone(t *testing.T) {
-	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "app.wasm")
+	all := files("gasho-plugin.json", "daemon.wasm", "app.wasm")
 	check := func(wasm string) (*Object, error) {
 		return CheckManifest(with(t, wasmManifest, `{"wasm":`+wasm+`}`), "hello", all)
 	}
@@ -529,7 +520,7 @@ func TestThePermissionsOfPluginAPI21AreTakenOfAPluginBuiltForItAlone(t *testing.
 // What the plugin API 2.2 adds to wasm.contributes (4rtofl/Gasho.Hub#402) is taken of a plugin built for 2.2 or newer, as
 // it was written; one of 2.1 that has it is told to be of 2.2. What no plugin API names is still taken of any.
 func TestWhatPluginAPI22AddsToContributesIsTakenOfAPluginBuiltForItAlone(t *testing.T) {
-	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "hub.wasm", "app.wasm")
+	all := files("gasho-plugin.json", "daemon.wasm", "hub.wasm", "app.wasm")
 	check := func(api, part, contributes string) (string, string) {
 		m, err := CheckManifest(with(t, wasmManifest, `{"wasm":{"api":"`+api+`","`+part+`":"`+part+`.wasm","contributes":`+contributes+`}}`), "hello", all)
 		if err != nil {
@@ -581,7 +572,7 @@ func TestWhatPluginAPI22AddsToContributesIsTakenOfAPluginBuiltForItAlone(t *test
 // for a plugin with a hub.wasm; a Gasho server that knows no wasm does not read them, and still refuses the scope hub in
 // settings.
 func TestTheSettingsOfAHubPartAreOfScopeHubInWasmSettings(t *testing.T) {
-	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "app.wasm", "hub.wasm")
+	all := files("gasho-plugin.json", "daemon.wasm", "app.wasm", "hub.wasm")
 	hub := `{"settings":{"color":{"label":"色","scope":"server","type":"string"}},` +
 		`"wasm":{"api":"2.0","hub":"hub.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20,"min":1}}}}`
 	m, err := CheckManifest(with(t, wasmManifest, hub), "hello", all)

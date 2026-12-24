@@ -61,7 +61,7 @@ interface BetaFeature {
 ```
 
 - 中身は、On/Off をやめたときに trial だった機能（4rtofl/Gasho.Hub の 9efc336 の `go/internal/beta/features.json`）のうち、`wasm-plugins` を除く 20 件を固めたものです：`sidebar-items`・`unified-accounts`・`prompt-tools`・`qwen-code`・`worktree-remove-background`・`session-tab-pin`・`reactions`・`senju`・`reply-data-table`・`ctrl-enter-send`・`chat-attachments`・`session-account-switch`・`scheduled-messages`・`tab-question-bubble`・`plugin-session-run`・`antigravity-usage`・`cvp-model-label`・`tab-shortcuts`・`model-catalog`・`github-ref-cards`
-- `wasm-plugins`（4rtofl/Gasho.Epic#1175）は載せません。Gasho.Mobile は wasm を知らず、gasho-daemon は wasm をいつも扱って `plugin.status` の `wasmApi` で言うためです。gasho-hub は、版が 1.110.0 からの gasho-daemon に wasm の部分を知らせ、それより古いものには 1.x の部分だけを知らせます（[wasm-plugins.md](wasm-plugins.md)）
+- `wasm-plugins`（4rtofl/Gasho.Epic#1175）は載せません。Gasho.Mobile は wasm を知らず、gasho-daemon は wasm をいつも扱って `plugin.status` の `wasmApi` で言うためです。gasho-hub は、版が 1.110.0 からの gasho-daemon に wasm の部分を知らせ、それより古いものには空の一覧を送ります（[wasm-plugins.md](wasm-plugins.md)）
 - 4rtofl/Gasho.Hub#333 のあとに足す機能は、この表に載せません。Canary だけに入れる機能は、アプリがビルドの指定（Gasho.GPUI の `canary` の feature など）で分け、gasho-hub と gasho-daemon は口を足すだけにします
 - どれも、いつも On で有効です。前に利用者が Off にしていた機能も On になります（4rtofl/Gasho.Web#384 で Gasho.Web の trial の機能を On に固めるのと同じ）。gasho-daemon がつながっていない・古いときも、`missing` は空です（gasho-daemon の版も 1 本なので）
 - 中身は変わらないので、gasho-daemon がつながる・外れるときも送り直しません
@@ -121,6 +121,8 @@ interface BetaFeature {
 
 ## 消した口
 
+### チャネルと Beta の On/Off
+
 4rtofl/Gasho.Hub#333 で消しました。どれも、無いときの古いアプリの扱いが「Beta（最新）」なので、古いアプリはそのまま最新の版を見ます。
 
 | 口 | 古いアプリが無いときにすること |
@@ -133,3 +135,24 @@ interface BetaFeature {
 | `GASHO_HUB_CHANNEL`（install.sh・`gasho-hub install`） | 見ない。`hub-release-channel`（hub.db の隣）も書かない |
 
 Gasho.Mobile は、このうちどれも読んでいません（main の c6e0b85 の `ServerInfo`・`LatestVersions`）。
+
+### プラグインの `web.js`・`daemon.js`
+
+4rtofl/Gasho.Hub#408 で消しました（4rtofl/Gasho.Epic#1702）。古い作りのプラグインをどう扱うかは、[wasm-plugins.md](wasm-plugins.md) の「1.x の部分（`web`・`daemon`）が残っているもの」にあります。
+
+| 口 | 使っていたもの | 前の相手が、今の gasho-hub とつながったときのこと |
+|---|---|---|
+| `GET /plugins/<id>/<hash>/<file>`（`web.js`・`web.css` など） | Gasho.Web（プラグインの web の部分） | 登録したブラウザーには 404、登録の無い要求には今までどおり 401。画面のほかの部分は動く。`/plugins/<id>/components/<sha256>` は残る |
+| `PluginInfo.web` | Gasho.Web（`web.js` の URL） | 無いので、`web.js` を読みにいかない |
+| `snapshot.pluginEvents`、gasho-hub → 画面：`plugin.event` | Gasho.Web（web の部分の `usePluginEvent`） | 知らせが無いものとして動く |
+| gasho-daemon → gasho-hub：`plugin.code.get`、その答えの `plugin.code` | `daemon.js` を動かす gasho-daemon（4rtofl/Gasho.Daemon#489 より前） | 読み飛ばし、答えない。接続は切れず、component は動く |
+| gasho-daemon → gasho-hub：`plugin.event` | 同じ | 読み飛ばす |
+| `DaemonPluginEntry` の、`wasm` の無い項目 | component を動かせない gasho-daemon（1.110.0 より前） | 空の `plugins` を受け取り、プラグインを動かさない。ほかの機能は動く |
+| `gasho-plugin.json` の `web`・`daemon` | 画面を `web.js` で出すプラグイン | 新しくは入れられない。入っているものは、一覧にわけを出して止まる |
+
+残していないことは、次で確かめます。どれも、この変更を main に入れる前に見ます。
+
+- プラグイン：カタログ（`GashoPlugins` のリリース `catalog` の `catalog.json`）に載っているどのプラグインも、`.tgz` の `gasho-plugin.json` に `web` も `daemon` も無いか、`wasm.contributes` に項目がある。リリースの `.tgz` を展開したフォルダーで `gasho-hub plugin add <フォルダー>` を流すと、古い作りのものは断られる（別の `GASHO_PLUGINS_DIR` で流す）
+- 入っているもの：Gasho サーバーのマシンで `gasho-hub plugin list` を流し、「古い作り」と出るものが無い
+- 画面：Gasho.Web の出回っている版が、`PluginInfo.web` の無いプラグインの `web.js` を読みにいかない（`apps/web/src/plugins/registry.ts`）。Gasho.GPUI と Gasho.Mobile は `web.js` を動かしたことが無い
+- gasho-daemon：画面の working server の一覧に出る版が、どれも 1.110.0 以上

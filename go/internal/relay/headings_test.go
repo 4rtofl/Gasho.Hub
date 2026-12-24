@@ -265,7 +265,8 @@ func TestAHeadingThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 	}
 }
 
-// withManifests starts the relay with plugins of these manifests installed, by their ids: each with a web.js.
+// withManifests starts the relay with plugins of these manifests installed, by their ids: of the old make too, as those with a
+// web.js alone are.
 func withManifests(t *testing.T, manifests map[string]string) *hubT {
 	t.Helper()
 	dir := t.TempDir()
@@ -283,7 +284,7 @@ func withManifests(t *testing.T, manifests map[string]string) *hubT {
 	registry := plugins.NewRegistry(filepath.Join(dir, "plugins"), filepath.Join(dir, "cache"))
 	registry.Scan()
 	for id := range manifests {
-		if e, ok := registry.Get(id); !ok || e.Revision == nil {
+		if e, ok := registry.Get(id); !ok || e.Manifest() == nil {
 			t.Fatalf("plugin %s: %+v", id, e)
 		}
 	}
@@ -293,7 +294,7 @@ func withManifests(t *testing.T, manifests map[string]string) *hubT {
 // worktreeStatus is the manifest of the plugin Worktree Status, as its 1.0.0 is (web part only).
 const worktreeStatus = `{"id":"worktree-status","name":"Worktree Status","version":"1.0.0","api":"1.9","web":{"js":"web.js"}}`
 
-// A screen that still runs the plugin Worktree Status (not updated yet) keeps its shared values as before, and what it
+// A screen that still runs the plugin Worktree Status (loaded before the Gasho server ran no web.js) keeps its shared values as before, and what it
 // writes is moved to the headings, until a browser changes them there: from then on, the plugin's values are its own.
 func TestWhatThePluginWritesIsMovedUntilTheHeadingsAreChanged(t *testing.T) {
 	h := withManifests(t, map[string]string{"worktree-status": worktreeStatus})

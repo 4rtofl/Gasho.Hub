@@ -48,7 +48,7 @@ func Settings(ctx context.Context, id string) (*Object, error) {
 	return values(ctx, "plugin_settings", id)
 }
 
-// Shared is the JSON values a plugin's web part keeps for every browser (useSharedState), as saved.
+// Shared is the JSON values a plugin keeps for every screen, as saved.
 func Shared(ctx context.Context, id string) (*Object, error) { return values(ctx, "plugin_shared", id) }
 
 // Values is the values of the settings the Gasho server keeps (scope "server", and "hub" in wasm.settings) of a plugin
@@ -118,15 +118,11 @@ func apiPrefix(api string) (int64, int64, bool) {
 }
 
 // HasDaemonPart says whether a manifest (as CheckManifest made it) has a part that runs on the working servers: a
-// daemon.js (1.x), or a daemon.wasm (2.x).
-func HasDaemonPart(m *Object) bool { return m.Has("daemon") || WasmFile(m, "daemon") != "" }
+// daemon.wasm.
+func HasDaemonPart(m *Object) bool { return WasmFile(m, "daemon") != "" }
 
-// wasmOnly says whether the daemon part of a manifest (as CheckManifest made it) is a component alone (2.x), with no
-// daemon.js.
-func wasmOnly(m *Object) bool { return !m.Has("daemon") && WasmFile(m, "daemon") != "" }
-
-// wasmAPIOf is the plugin API 2 the components of a manifest (as CheckManifest made it) are built for: "" for none.
-func wasmAPIOf(m *Object) string {
+// WasmAPIOf is the plugin API 2 the components of a manifest (as CheckManifest made it) are built for: "" for none.
+func WasmAPIOf(m *Object) string {
 	w, _ := m.Get("wasm")
 	api, _ := get(w, "api")
 	s, _ := asString(api)
@@ -156,22 +152,13 @@ func Supports(api, wants string) bool {
 	return ok && major == APIMajor && wantsMajor == major && minor >= wantsMinor
 }
 
-// FileURL is the URL a browser loads a file of a version of a plugin from.
-func FileURL(id, hash, file string) string {
-	parts := strings.Split(file, "/")
-	for i, p := range parts {
-		parts[i] = encodeURIComponent(p)
-	}
-	return "/plugins/" + encodeURIComponent(id) + "/" + hash + "/" + strings.Join(parts, "/")
-}
-
 // PluginStatus is how a gasho-daemon says one of its plugins stands.
 type PluginStatus struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
 	Hash  string `json:"hash,omitempty"`
 	Error string `json:"error,omitempty"`
-	// SHA256 is the SHA-256 of the component that runs (plugin API 2): "" while daemon.js does.
+	// SHA256 is the SHA-256 of the component that runs (plugin API 2).
 	SHA256 string `json:"sha256,omitempty"`
 }
 
@@ -259,8 +246,8 @@ type DaemonState struct {
 
 // DaemonStateOf is how the daemon part of e stands on a working server: connected says whether the working server
 // is connected (with a gasho-daemon the relay knows), status is what its gasho-daemon said (nil when it said
-// nothing). A gasho-daemon that runs components, but none of the plugin API 2 e is built for, is old for a plugin with
-// no daemon.js to run in its place.
+// nothing). A gasho-daemon that runs no component of the plugin API 2 e is built for is old for it, unless it says why
+// it runs none at all.
 func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) DaemonState {
 	if !connected {
 		return DaemonState{State: "offline"}
@@ -276,7 +263,8 @@ func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) Daemo
 	if status == nil || !status.Runs(wants) {
 		return DaemonState{State: "old"}
 	}
-	if e.Revision != nil && status.WasmAPI != "" && wasmOnly(e.Revision.Manifest) && !WasmSupports(status.WasmAPI, wasmAPIOf(e.Revision.Manifest)) {
+	runs := e.Revision == nil || !HasDaemonPart(e.Revision.Manifest) || WasmSupports(status.WasmAPI, WasmAPIOf(e.Revision.Manifest))
+	if !runs && status.WasmAPI != "" {
 		return DaemonState{State: "old"}
 	}
 	if !enabled {
@@ -284,6 +272,9 @@ func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) Daemo
 	}
 	own, ok := status.Plugins[e.ID]
 	if !ok {
+		if !runs {
+			return DaemonState{State: "old"}
+		}
 		return DaemonState{State: "stopped"}
 	}
 	return DaemonState{State: own.State, Error: own.Error, Wasm: own.SHA256 != ""}
@@ -297,26 +288,19 @@ type DaemonStates func(e Entry, enabled bool) map[string]DaemonState
 // (the plugin is disabled or has no hub.wasm, or the Gasho server runs no gasho-plugin-host).
 type HubStates func(e Entry, enabled bool) *DaemonState
 
-// WebURLs is where a browser loads a plugin's web part from.
-type WebURLs struct {
-	JS  string `json:"js,omitempty"`
-	CSS string `json:"css,omitempty"`
-}
-
 // Info is an installed plugin as browsers see it (PluginInfo of the protocol).
 type Info struct {
-	ID       string   `json:"id"`
-	Manifest *Object  `json:"manifest"`
-	Dev      bool     `json:"dev"`
-	Enabled  bool     `json:"enabled"`
-	Values   *Object  `json:"values"`
-	Shared   *Object  `json:"shared"`
-	Hash     string   `json:"hash,omitempty"`
-	Web      *WebURLs `json:"web,omitempty"`
-	Error    string   `json:"error,omitempty"`
+	ID       string  `json:"id"`
+	Manifest *Object `json:"manifest"`
+	Dev      bool    `json:"dev"`
+	Enabled  bool    `json:"enabled"`
+	Values   *Object `json:"values"`
+	Shared   *Object `json:"shared"`
+	Hash     string  `json:"hash,omitempty"`
+	Error    string  `json:"error,omitempty"`
 	// Components are its components of plugin API 2, for an app that runs a part itself (Gasho.GPUI, the app part).
 	Components []Component `json:"components,omitempty"`
-	// Daemon is there for a plugin with a daemon part, of 1.x or 2.x (an empty object with no working server).
+	// Daemon is there for a plugin with a daemon part (an empty object with no working server).
 	Daemon map[string]DaemonState `json:"-"`
 	// Hub is how its hub part (plugin API 2) stands in gasho-plugin-host, while the Gasho server runs it.
 	Hub *DaemonState `json:"hub,omitempty"`
@@ -338,10 +322,9 @@ func (i Info) MarshalJSON() ([]byte, error) {
 // InfoOf is the plugin e as browsers see it; daemon says how its daemon part stands (nil: no working server), hub how
 // its hub part does (nil: none runs).
 func InfoOf(ctx context.Context, e Entry, daemon DaemonStates, hub HubStates) (Info, error) {
-	manifest := NewObject()
-	if e.Revision != nil {
-		manifest = e.Revision.Manifest
-	} else {
+	manifest := e.Manifest()
+	if manifest == nil {
+		manifest = NewObject()
 		manifest.Set("id", e.ID)
 		manifest.Set("name", e.ID)
 		manifest.Set("version", "")
@@ -352,26 +335,14 @@ func InfoOf(ctx context.Context, e Entry, daemon DaemonStates, hub HubStates) (I
 		return Info{}, err
 	}
 	info := Info{ID: e.ID, Manifest: manifest, Dev: e.Dev, Enabled: enabled, Values: NewObject(), Error: e.Error}
-	if e.Revision != nil {
-		if info.Values, err = Values(ctx, e.ID, manifest); err != nil {
-			return Info{}, err
-		}
+	if info.Values, err = Values(ctx, e.ID, manifest); err != nil {
+		return Info{}, err
 	}
 	if info.Shared, err = Shared(ctx, e.ID); err != nil {
 		return Info{}, err
 	}
 	if e.Revision != nil {
 		info.Hash = e.Revision.Hash
-		if web, ok := manifest.Get("web"); ok {
-			url := func(k string) string {
-				v, _ := get(web, k)
-				if f, ok := asString(v); ok {
-					return FileURL(e.ID, e.Revision.Hash, f)
-				}
-				return ""
-			}
-			info.Web = &WebURLs{JS: url("js"), CSS: url("css")}
-		}
 		info.Components = e.Revision.Components
 	}
 	if hub != nil && e.Revision != nil {
@@ -399,74 +370,4 @@ func Infos(ctx context.Context, entries []Entry, daemon DaemonStates, hub HubSta
 		out = append(out, info)
 	}
 	return json.Marshal(out)
-}
-
-// ---- the events of daemon parts ----
-
-// MaxRetained is the kept events (retain) of a plugin on one working server, at most: the oldest go first.
-const MaxRetained = 32
-
-type retained struct {
-	event json.RawMessage
-	hash  string
-}
-
-// Retained is the kept events of daemon parts (retain), by "<plugin>\x00<machine>\x00<topic>", in the order they
-// were kept, with the version of the plugin that sent each. The relay keeps them (Put when a daemon part asks, Delete
-// when its plugin is removed, disabled or replaced).
-type Retained struct {
-	keys   []string
-	events map[string]retained
-}
-
-// Put keeps event, the newest of topic of the plugin on the working server machine, sent by the version hash of the
-// plugin: last, in place of the one kept before. Of the plugin on that working server, the oldest beyond MaxRetained
-// are dropped.
-func (r *Retained) Put(plugin, machine, topic string, event json.RawMessage, hash string) {
-	if r.events == nil {
-		r.events = map[string]retained{}
-	}
-	key := plugin + "\x00" + machine + "\x00" + topic
-	r.keys = slices.DeleteFunc(r.keys, func(k string) bool { return k == key })
-	r.keys = append(r.keys, key)
-	r.events[key] = retained{event, hash}
-	prefix := plugin + "\x00" + machine + "\x00"
-	own := 0
-	for _, k := range r.keys {
-		if strings.HasPrefix(k, prefix) {
-			own++
-		}
-	}
-	drop := own - MaxRetained
-	r.Delete(func(k, _ string) bool {
-		if drop > 0 && strings.HasPrefix(k, prefix) {
-			drop--
-			return true
-		}
-		return false
-	})
-}
-
-// Delete forgets the kept events for which drop says so (given each key and the version that sent it), in their
-// order.
-func (r *Retained) Delete(drop func(key, hash string) bool) {
-	keys := r.keys[:0]
-	for _, k := range r.keys {
-		if drop(k, r.events[k].hash) {
-			delete(r.events, k)
-			continue
-		}
-		keys = append(keys, k)
-	}
-	r.keys = keys
-}
-
-// Events is the kept events, in JSON: snapshot.pluginEvents (an empty list when there are none).
-func (r *Retained) Events() json.RawMessage {
-	out := make([]json.RawMessage, 0, len(r.keys))
-	for _, k := range r.keys {
-		out = append(out, r.events[k].event)
-	}
-	b, _ := json.Marshal(out)
-	return b
 }

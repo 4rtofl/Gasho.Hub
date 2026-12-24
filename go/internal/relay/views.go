@@ -31,7 +31,7 @@ import (
 
 const (
 	// wasmVersion is the least version of gasho-daemon that runs components (wasm-plugins' requires): an older one is
-	// told the plugins as of 1.x alone.
+	// told of no plugin.
 	wasmVersion = "1.110.0"
 	// wasmViewsAPI is the plugin API 2 that added to what a screen says of a view (viewFor).
 	wasmViewsAPI = "2.2"
@@ -336,7 +336,7 @@ func (h *Hub) hubViewRefused(c *conn, plugin, _ string) (string, error) {
 	}
 	entry, ok := h.pluginEntry(plugin)
 	if !ok || entry.Revision == nil {
-		return noPlugin, nil
+		return whyNoPlugin(entry), nil
 	}
 	name := manifestString(entry.Revision.Manifest, "name")
 	enabled, err := plugins.Enabled(h.ctx, entry.ID)
@@ -379,7 +379,7 @@ func (h *Hub) viewRefused(c *conn, plugin, machine string) (string, error) {
 	}
 	entry, ok := h.pluginEntry(plugin)
 	if !ok || entry.Revision == nil {
-		return noPlugin, nil
+		return whyNoPlugin(entry), nil
 	}
 	manifest := entry.Revision.Manifest
 	name := manifestString(manifest, "name")
@@ -647,7 +647,7 @@ func (h *Hub) onSharedSet(c *conn, msg map[string]any) error {
 func (h *Hub) sharedSet(msg map[string]any, reply func(e string), part string) error {
 	entry, ok := h.pluginEntry(get(msg, "plugin"))
 	if !ok || entry.Revision == nil {
-		reply(noPlugin)
+		reply(whyNoPlugin(entry))
 		return nil
 	}
 	if plugins.WasmFile(entry.Revision.Manifest, part) == "" {

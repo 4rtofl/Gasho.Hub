@@ -77,12 +77,28 @@ type Entry struct {
 	Dev bool
 	// Revision is the version in use: nil when no version of it passed the checks.
 	Revision *Revision
+	// Old is the version there when it is of the old make (ErrOldMake): listed, and never run. Revision is nil then.
+	Old *Revision
 	// Error is why the folder (or its newest files) cannot be used.
 	Error string
 }
 
+// Manifest is what the list shows of e: the manifest of the version in use, or of the one of the old make; nil for none.
+func (e Entry) Manifest() *Object {
+	switch {
+	case e.Revision != nil:
+		return e.Revision.Manifest
+	case e.Old != nil:
+		return e.Old.Manifest
+	}
+	return nil
+}
+
 func (e Entry) same(o Entry) bool {
-	if e.ID != o.ID || e.Dev != o.Dev || e.Error != o.Error || (e.Revision == nil) != (o.Revision == nil) {
+	if e.ID != o.ID || e.Dev != o.Dev || e.Error != o.Error || (e.Revision == nil) != (o.Revision == nil) || (e.Old == nil) != (o.Old == nil) {
+		return false
+	}
+	if e.Old != nil && e.Old.Hash != o.Old.Hash {
 		return false
 	}
 	// A manifest and the components are made from the files (whose hash it is) and the folder's name (the id).
@@ -214,7 +230,7 @@ type Read struct {
 }
 
 // ReadPluginFolder reads and checks a plugin folder: its manifest, and its files with their hash. name is the name
-// of its folder, which must be its id ("" to not check it).
+// of its folder, which must be its id ("" to not check it). One of the old make is read, and given with ErrOldMake.
 func ReadPluginFolder(folder, name string) (Read, error) {
 	list, err := filesOf(folder)
 	if err != nil {
@@ -244,9 +260,9 @@ func ReadPluginFolder(folder, name string) (Read, error) {
 	if err != nil {
 		return Read{}, errors.New("gasho-plugin.json を JSON として読めません。")
 	}
-	m, err := CheckManifest(raw, name, rels)
-	if err != nil {
-		return Read{}, err
+	m, wrong := CheckManifest(raw, name, rels)
+	if wrong != nil && !errors.Is(wrong, ErrOldMake) {
+		return Read{}, wrong
 	}
 	h := sha256.New()
 	for _, f := range files {
@@ -256,7 +272,7 @@ func ReadPluginFolder(folder, name string) (Read, error) {
 		h.Write([]byte{0})
 		h.Write(f.Data)
 	}
-	return Read{Manifest: m, Hash: hex.EncodeToString(h.Sum(nil))[:16], Files: files, Components: componentsOf(m, files)}, nil
+	return Read{Manifest: m, Hash: hex.EncodeToString(h.Sum(nil))[:16], Files: files, Components: componentsOf(m, files)}, wrong
 }
 
 // componentsOf is the components of plugin API 2 a manifest names, with the SHA-256 and size of their files.
@@ -713,25 +729,6 @@ func (r *Registry) lost(id, file string) {
 	r.later(settle)
 }
 
-// FilePath is a file of a version of a plugin, to serve: false when there is no such file (one of the version in use is
-// there again soon: lost).
-func (r *Registry) FilePath(id, hash, rel string) (string, bool) {
-	if !IsID(id) || !isHash(hash) {
-		return "", false
-	}
-	safe, ok := SafeRelative(rel)
-	if !ok {
-		return "", false
-	}
-	file := filepath.Join(r.CacheDir, id, hash, filepath.FromSlash(safe))
-	st, err := os.Stat(file)
-	if err != nil || !st.Mode().IsRegular() {
-		r.lost(id, file)
-		return "", false
-	}
-	return file, true
-}
-
 // ComponentPath is the file of a component of a plugin (plugin API 2), by its SHA-256, to serve: false when the plugin
 // has no such component (one of another plugin's, or of a version whose copy is gone; that of the version in use is there
 // again soon: lost).
@@ -751,41 +748,6 @@ func (r *Registry) ComponentPath(id, sha256 string) (string, bool) {
 		return "", false
 	}
 	return file, true
-}
-
-// DaemonCode is the daemon part of a version of a plugin (still in the cache), for gasho-daemon.
-func (r *Registry) DaemonCode(id, hash string) (string, bool) {
-	var manifest any
-	if e, ok := r.Get(id); ok && e.Revision != nil && e.Revision.Hash == hash {
-		manifest = e.Revision.Manifest
-	} else {
-		file, ok := r.FilePath(id, hash, "gasho-plugin.json")
-		if !ok {
-			return "", false
-		}
-		data, err := os.ReadFile(file)
-		if err != nil {
-			return "", false
-		}
-		if manifest, err = Decode(data); err != nil {
-			return "", false
-		}
-	}
-	daemon, _ := get(manifest, "daemon")
-	js, _ := get(daemon, "js")
-	rel, ok := asString(js)
-	if !ok {
-		return "", false
-	}
-	file, ok := r.FilePath(id, hash, rel)
-	if !ok {
-		return "", false
-	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return "", false
-	}
-	return string(data), true
 }
 
 // scanOnce reads the folders: the plugins, the folders to watch, whether a build is to be waited for, and whether a copy
@@ -835,6 +797,10 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 			continue
 		}
 		read, err := ReadPluginFolder(real, name)
+		if errors.Is(err, ErrOldMake) {
+			next[name] = Entry{ID: name, Dev: dev, Old: &Revision{Hash: read.Hash, Manifest: read.Manifest}, Error: OldMakeNotRun}
+			continue
+		}
 		if err != nil {
 			// The version in use stays, with the error of the newer files.
 			if hadPrior && prior.Revision != nil {

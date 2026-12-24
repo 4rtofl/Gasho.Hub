@@ -33,8 +33,8 @@ func withPlugins(t *testing.T) *hubT {
 		if err := os.MkdirAll(folder, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		manifest := `{"id":"` + id + `","name":"` + strings.ToUpper(id[:1]) + id[1:] + `","version":"1.0.0","api":"1.22","web":{"js":"web.js"}` + extra + `}`
-		for name, data := range map[string]string{"gasho-plugin.json": manifest, "web.js": "export default {}"} {
+		manifest := `{"id":"` + id + `","name":"` + strings.ToUpper(id[:1]) + id[1:] + `","version":"1.0.0","api":"1.22","wasm":{"api":"2.0","daemon":"daemon.wasm"}` + extra + `}`
+		for name, data := range map[string]string{"gasho-plugin.json": manifest, "daemon.wasm": "\x00asm"} {
 			if err := os.WriteFile(filepath.Join(folder, name), []byte(data), 0o644); err != nil {
 				t.Fatal(err)
 			}

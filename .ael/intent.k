@@ -78,8 +78,8 @@ ael.Invariant("plugin_files_for_registered_browsers") {
 
 impl.Bind(ref.invariant("plugin_files_for_registered_browsers")) {
     verified_by = [
-        impl.symbol("TestAPluginsFilesGoToRegisteredBrowsersOnly", file = "go/internal/files/plugins_test.go", purpose = "登録の判定を差し替えて、cookie の無い要求が 401、判定の失敗が 500、パスの外へ出る要求が 404 になることを確かめる。")
-        impl.symbol("TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs", file = "go/internal/serve/serve_test.go", purpose = "組み上げたサーバーで、cookie の無い /plugins/ の要求が 401 になることを確かめる。")
+        impl.symbol("TestAPluginsFilesGoToRegisteredBrowsersOnly", file = "go/internal/files/plugins_test.go", purpose = "登録の判定を差し替えて、component を求める要求が、cookie の無いとき 401、判定の失敗のとき 500、パスの外へ出るとき 404 になり、前に web.js があった所も、登録の無い要求には 401、登録したブラウザーには 404 になることを確かめる。")
+        impl.symbol("TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs", file = "go/internal/serve/serve_test.go", purpose = "組み上げたサーバーで、cookie の無い /plugins/ の要求が、component でも、前に web.js があった所でも 401 になることを確かめる。")
     ]
 }
 

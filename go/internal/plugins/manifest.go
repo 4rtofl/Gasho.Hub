@@ -68,7 +68,7 @@ var permissions = []string{
 	"session.remove",
 	"worktree.remove",
 	"session.notification",
-	// terminal opens the pty terminal of a session's folder in the web part (4rtofl/Gasho.Epic#84).
+	// terminal opens the pty terminal of a session's folder (4rtofl/Gasho.Epic#84).
 	"terminal",
 }
 
@@ -229,7 +229,7 @@ func CompareVersions(a, b string) int {
 	return 1
 }
 
-// SafeRelative is a file of the plugin, relative to its folder ("web.js", "assets/x.js"): never one outside it.
+// SafeRelative is a file of the plugin, relative to its folder ("hub.wasm", "wasm/app.wasm"): never one outside it.
 func SafeRelative(p any) (string, bool) {
 	s, ok := asString(p)
 	if !ok || s == "" || jsLen(s) > 300 || strings.ContainsAny(s, "\x00\\") {
@@ -345,9 +345,35 @@ func themeError(themeV any, api string) string {
 	return ""
 }
 
+// ErrOldMake says that a plugin is of the old make: it has a part of the plugin API 1 (`web`, a web.js; `daemon`, a
+// daemon.js), which no Gasho runs any more (4rtofl/Gasho.Epic#1702), and no component of it draws anything
+// (`wasm.contributes`). It is not installed; one that is installed already is listed, and does not run (OldMakeNotRun).
+var ErrOldMake = errors.New("このプラグインは古い作り（web.js・daemon.js）なので、この Gasho では使えません。")
+
+// OldMakeNotRun is why a plugin of the old make that is installed does not run (Entry.Error).
+const OldMakeNotRun = "このプラグインは古い作り（web.js・daemon.js）なので、動かせません。新しいバージョンに更新してください。"
+
+// ofOldMake says whether the gasho-plugin.json r is of the old make (ErrOldMake).
+func ofOldMake(r *Object) bool {
+	if !r.Has("web") && !r.Has("daemon") {
+		return false
+	}
+	wasm, _ := r.Get("wasm")
+	contributes, _ := get(wasm, "contributes")
+	places, _ := asObject(contributes)
+	for _, place := range places.Keys() {
+		if items, _ := places.values[place].([]any); len(items) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // CheckManifest checks a plugin's gasho-plugin.json (raw, as Decode reads it): its fields, the plugin API it needs,
 // and that the files it names are among files (paths relative to its folder). folder is the name of its folder,
-// which must be its id ("" to not check it). It gives the manifest, or what is wrong with it.
+// which must be its id ("" to not check it). It gives the manifest, or what is wrong with it. Its parts of the plugin
+// API 1 (`web`, `daemon`) are read past, and are not in the manifest; one of the old make is given with ErrOldMake, as
+// what the list shows of it (its name, version and settings).
 func CheckManifest(raw any, folder string, files map[string]bool) (*Object, error) {
 	r, ok := asObject(raw)
 	if !ok {
@@ -404,6 +430,13 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 	if hasGenre {
 		m.Set("genre", genre)
 	}
+	if ofOldMake(r) {
+		// Its settings, for what is kept of them to be shown; those that are not right are left out.
+		if settings, err := settingsOf(r); err == nil && settings != nil {
+			m.Set("settings", settings)
+		}
+		return m, ErrOldMake
+	}
 	fileOf := func(v any, what string) (string, error) {
 		rel, ok := SafeRelative(v)
 		if !ok {
@@ -413,41 +446,6 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 			return "", fmt.Errorf("%s のファイル（%s）がありません。ビルドしましたか。", what, rel)
 		}
 		return rel, nil
-	}
-	if webV, ok := r.Get("web"); ok {
-		web, ok := asObject(webV)
-		if !ok {
-			return nil, errors.New("web が正しくありません。")
-		}
-		w := NewObject()
-		js, _ := web.Get("js")
-		rel, err := fileOf(js, "web.js")
-		if err != nil {
-			return nil, err
-		}
-		w.Set("js", rel)
-		if css, ok := web.Get("css"); ok {
-			rel, err := fileOf(css, "web.css")
-			if err != nil {
-				return nil, err
-			}
-			w.Set("css", rel)
-		}
-		m.Set("web", w)
-	}
-	if daemonV, ok := r.Get("daemon"); ok {
-		daemon, ok := asObject(daemonV)
-		if !ok {
-			return nil, errors.New("daemon が正しくありません。")
-		}
-		js, _ := daemon.Get("js")
-		rel, err := fileOf(js, "daemon.js")
-		if err != nil {
-			return nil, err
-		}
-		d := NewObject()
-		d.Set("js", rel)
-		m.Set("daemon", d)
 	}
 	if themeV, ok := r.Get("theme"); ok {
 		if wrong := themeError(themeV, api); wrong != "" {
@@ -473,8 +471,8 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 		}
 		wasm = w
 	}
-	if !m.Has("web") && !m.Has("daemon") && !m.Has("theme") && wasm == nil {
-		return nil, errors.New("web・daemon・theme・wasm のどれかは要ります。")
+	if !m.Has("theme") && wasm == nil {
+		return nil, errors.New("theme か wasm のどちらかは要ります。")
 	}
 	if methodsV, ok := r.Get("methods"); ok {
 		methods, ok := asObject(methodsV)
@@ -506,8 +504,8 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 			}
 			out.Set(key, s)
 		}
-		if out.Len() > 0 && !m.Has("daemon") && !wasm.Has("daemon") && !wasm.Has("hub") {
-			return nil, errors.New("methods があるのに daemon がありません。")
+		if out.Len() > 0 && !wasm.Has("daemon") && !wasm.Has("hub") {
+			return nil, errors.New("methods があるのに、wasm.daemon も wasm.hub もありません。")
 		}
 		m.Set("methods", out)
 	}
@@ -537,19 +535,11 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 		}
 		m.Set("permissions", seen)
 	}
-	if settingsV, ok := r.Get("settings"); ok {
-		settings, ok := asObject(settingsV)
-		if !ok {
-			return nil, errors.New("settings が正しくありません。")
-		}
-		for _, key := range settings.keys {
-			if !isKey(key) {
-				return nil, fmt.Errorf("settings の名前（%s）が正しくありません。", key)
-			}
-			if wrong := settingError("settings", key, settings.values[key], "browser", "server"); wrong != "" {
-				return nil, errors.New(wrong)
-			}
-		}
+	settings, err := settingsOf(r)
+	if err != nil {
+		return nil, err
+	}
+	if settings != nil {
 		m.Set("settings", settings)
 	}
 	if wasm != nil {
@@ -563,6 +553,27 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 		m.Set("wasm", wasm)
 	}
 	return m, nil
+}
+
+// settingsOf is the settings of gasho-plugin.json, checked: nil when it has none.
+func settingsOf(r *Object) (*Object, error) {
+	v, ok := r.Get("settings")
+	if !ok {
+		return nil, nil
+	}
+	settings, ok := asObject(v)
+	if !ok {
+		return nil, errors.New("settings が正しくありません。")
+	}
+	for _, key := range settings.keys {
+		if !isKey(key) {
+			return nil, fmt.Errorf("settings の名前（%s）が正しくありません。", key)
+		}
+		if wrong := settingError("settings", key, settings.values[key], "browser", "server"); wrong != "" {
+			return nil, errors.New(wrong)
+		}
+	}
+	return settings, nil
 }
 
 // keysOf is the keys of a value of a manifest that is an object (none for another).

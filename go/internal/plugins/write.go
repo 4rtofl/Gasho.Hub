@@ -44,7 +44,7 @@ func SetSetting(ctx context.Context, id, key, json string) error {
 	return setValue(ctx, "plugin_settings", id, key, json)
 }
 
-// SetShared keeps a value of a plugin's web part (useSharedState), as JSON text already checked, so that its size is
+// SetShared keeps a value a plugin shares between screens, as JSON text already checked, so that its size is
 // what was counted.
 func SetShared(ctx context.Context, id, key, json string) error {
 	return setValue(ctx, "plugin_shared", id, key, json)
@@ -76,12 +76,9 @@ func name(m *Object) string {
 	return s
 }
 
-// Name is the name of the plugin e: its manifest's, or its id when no version of it passed the checks.
+// Name is the name of the plugin e: its manifest's, or its id when it has none.
 func (e Entry) Name() string {
-	if e.Revision == nil {
-		return e.ID
-	}
-	if v, ok := e.Revision.Manifest.Get("name"); ok {
+	if v, ok := e.Manifest().Get("name"); ok {
 		if s, ok := asString(v); ok {
 			return s
 		}
@@ -113,18 +110,19 @@ func DisableOtherThemes(ctx context.Context, entries []Entry, id, themeName, dev
 }
 
 // DaemonEntries is the plugins with a daemon part among entries, as gasho-daemons are told to run them
-// (DaemonPluginEntry of the protocol). wasm: the Beta feature wasm-plugins is enabled for the gasho-daemons, which are
-// told then the parts of plugin API 2 too (DaemonPluginWasm: the components, all the permissions, the commands) and the
-// plugin's shared values; and of a plugin of the 2.x part alone. Otherwise each is as for a plugin of 1.x alone.
+// (DaemonPluginEntry of the protocol): the components, all the permissions and the commands (DaemonPluginWasm), and the
+// plugin's shared values. wasm: the gasho-daemons run components; the others are told of none.
 func DaemonEntries(ctx context.Context, entries []Entry, wasm bool) ([]any, error) {
 	out := []any{}
+	if !wasm {
+		return out, nil
+	}
 	for _, e := range entries {
 		if e.Revision == nil {
 			continue
 		}
 		m := e.Revision.Manifest
-		component := wasm && WasmFile(m, "daemon") != ""
-		if !m.Has("daemon") && !component {
+		if !HasDaemonPart(m) {
 			continue
 		}
 		run, err := Enabled(ctx, e.ID)
@@ -135,26 +133,21 @@ func DaemonEntries(ctx context.Context, entries []Entry, wasm bool) ([]any, erro
 		if err != nil {
 			return nil, err
 		}
-		entry := map[string]any{"id": e.ID, "hash": e.Revision.Hash, "run": run, "settings": settings}
+		shared, err := Shared(ctx, e.ID)
+		if err != nil {
+			return nil, err
+		}
+		w, _ := m.Get("wasm")
+		told := map[string]any{"api": WasmAPIOf(m), "components": e.Revision.Components}
+		if all := Permissions(m); len(all) > 0 {
+			told["permissions"] = all
+		}
+		if commands, ok := get(w, "commands"); ok {
+			told["commands"] = commands
+		}
+		entry := map[string]any{"id": e.ID, "hash": e.Revision.Hash, "run": run, "settings": settings, "wasm": told, "shared": shared}
 		if HasPermission(m, "session.notification") {
 			entry["sessionStop"] = true
-		}
-		if component {
-			w, _ := m.Get("wasm")
-			api, _ := get(w, "api")
-			told := map[string]any{"api": api, "components": e.Revision.Components}
-			if all := Permissions(m); len(all) > 0 {
-				told["permissions"] = all
-			}
-			if commands, ok := get(w, "commands"); ok {
-				told["commands"] = commands
-			}
-			entry["wasm"] = told
-			shared, err := Shared(ctx, e.ID)
-			if err != nil {
-				return nil, err
-			}
-			entry["shared"] = shared
 		}
 		out = append(out, entry)
 	}

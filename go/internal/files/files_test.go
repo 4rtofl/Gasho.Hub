@@ -18,15 +18,3 @@ func TestPathsAreDecodedAsDecodeURIComponentDecodesThem(t *testing.T) {
 		}
 	}
 }
-
-func TestTypesOfTheFiles(t *testing.T) {
-	for file, want := range map[string]string{
-		"index.html": "text/html; charset=utf-8", "a.mjs": "text/javascript; charset=utf-8", "x.map": "application/json",
-		"m.webmanifest": "application/manifest+json", "f.woff2": "font/woff2", "noext": "application/octet-stream",
-		"a.HTML": "application/octet-stream",
-	} {
-		if got := MimeOf(file); got != want {
-			t.Errorf("%s: %q, want %q", file, got, want)
-		}
-	}
-}

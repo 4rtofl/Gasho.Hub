@@ -7,6 +7,7 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -35,9 +36,8 @@ func write(t *testing.T, dir string, files map[string]string) {
 func hello() map[string]string {
 	return map[string]string{
 		"gasho-plugin.json": manifest,
-		"web.js":            "export default {}",
-		"web.css":           "body {}",
-		"daemon.js":         "module.exports = {}",
+		"daemon.wasm":       "\x00asm hello",
+		"style.css":         "body {}",
 	}
 }
 
@@ -82,14 +82,8 @@ func TestTheRegistryReadsThePluginsAndKeepsTheirVersions(t *testing.T) {
 	if !entries[3].Dev || entries[3].Revision == nil {
 		t.Errorf("theme %+v", entries[3])
 	}
-	if file, ok := r.FilePath("hello", h.Revision.Hash, "web.js"); !ok || file != filepath.Join(cache, "hello", h.Revision.Hash, "web.js") {
+	if file, ok := r.ComponentPath("hello", sha256Hex("\x00asm hello")); !ok || file != filepath.Join(cache, "hello", h.Revision.Hash, "daemon.wasm") {
 		t.Errorf("%s %v", file, ok)
-	}
-	if _, ok := r.FilePath("hello", h.Revision.Hash, "../x"); ok {
-		t.Error("outside")
-	}
-	if code, ok := r.DaemonCode("hello", h.Revision.Hash); !ok || code != "module.exports = {}" {
-		t.Errorf("%q", code)
 	}
 	gen := r.Generation()
 
@@ -243,7 +237,7 @@ func TestTheRegistrySeesChangesUnderALinkedFolderAndOfTheLink(t *testing.T) {
 	third := hash()
 	elsewhere := filepath.Join(root, "other", "hello")
 	write(t, elsewhere, hello())
-	write(t, elsewhere, map[string]string{"web.css": "body { color: red }"})
+	write(t, elsewhere, map[string]string{"style.css": "body { color: red }"})
 	// gasho-plugin.json last, as a build writes it: a file newer than it (by more than 1 ms, as on a slow machine)
 	// would be a build under way, and the version before would stay.
 	write(t, elsewhere, map[string]string{"gasho-plugin.json": manifest})
@@ -291,7 +285,7 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	status, ok := ParseStatus(json.RawMessage(`{"type":"plugin.status","api":"1.21","plugins":[{"id":"hello","state":"failed","error":"boom"},{"id":"x","state":"weird"}]}`))
+	status, ok := ParseStatus(json.RawMessage(`{"type":"plugin.status","api":"1.21","wasmApi":"2.0","plugins":[{"id":"hello","state":"failed","error":"boom"},{"id":"x","state":"weird"}]}`))
 	if !ok || len(status.Plugins) != 1 {
 		t.Fatalf("%+v", status)
 	}
@@ -310,8 +304,7 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 	hash := func() string { e, _ := r.Get("hello"); return e.Revision.Hash }()
 	want := `[{"id":"broken","manifest":{"id":"broken","name":"broken","version":"","api":""},"dev":false,"enabled":true,"values":{},"shared":{},"error":"gasho-plugin.json がありません。"},` +
 		`{"id":"hello","manifest":` + compact(t, manifest) + `,"dev":false,"enabled":false,"values":{"interval":60},"shared":{"board":{"b":1,"a":[2]}},"hash":"` + hash + `",` +
-		`"web":{"js":"/plugins/hello/` + hash + `/web.js","css":"/plugins/hello/` + hash + `/web.css"},` +
-		`"daemon":{"m1":{"state":"off"},"m2":{"state":"offline"},"m3":{"state":"failed","error":"boom"},"m4":{"state":"old"}}}]`
+		`"components":[{"part":"daemon","sha256":"` + sha256Hex("\x00asm hello") + `","size":10}],"daemon":{"m1":{"state":"off"},"m2":{"state":"offline"},"m3":{"state":"failed","error":"boom"},"m4":{"state":"old"}}}]`
 	if string(got) != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -320,42 +313,38 @@ func TestBrowsersSeeThePluginsWithTheirStateSettingsAndDaemonParts(t *testing.T)
 	if !strings.Contains(string(got), `"daemon":{}`) {
 		t.Errorf("%s", got)
 	}
-	var none Retained
-	if string(none.Events()) != "[]" {
-		t.Errorf("%s", none.Events())
-	}
-	none.Put("p", "m", "a", json.RawMessage(`{"topic":"x"}`), "h1")
-	none.Put("p", "m", "b", json.RawMessage(`{"topic":"y"}`), "h2")
-	none.Put("p", "m", "c", json.RawMessage(`{"topic":"c"}`), "h1")
-	none.Put("p", "m", "a", json.RawMessage(`{"topic":"z"}`), "h1")
-	none.Delete(func(_, hash string) bool { return hash == "h2" })
-	// The newest of a topic is kept last.
-	if string(none.Events()) != `[{"topic":"c"},{"topic":"z"}]` {
-		t.Errorf("%s", none.Events())
-	}
 }
 
 // compact is manifest as CheckManifest gives it: the same keys in the same order, written without spaces.
 func compact(t *testing.T, s string) string {
 	t.Helper()
-	m, err := CheckManifest(value(t, s), "", files("gasho-plugin.json", "web.js", "web.css", "daemon.js"))
+	m, err := CheckManifest(value(t, s), "", files("gasho-plugin.json", "daemon.wasm"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return text(t, m)
 }
 
-// The version of a plugin is the hash of its files.
+// The version of a plugin is the hash of its files: that of one of the old make too, as it always was.
 func TestTheVersionOfAPluginIsTheHashOfItsFiles(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "hello")
 	write(t, dir, map[string]string{
-		"web.js":            "export default {}",
-		"web.css":           ".x{}",
-		"daemon.js":         "export default { methods: {} }",
-		"gasho-plugin.json": compactJSON(t, manifest),
+		"web.js":    "export default {}",
+		"web.css":   ".x{}",
+		"daemon.js": "export default { methods: {} }",
+		"gasho-plugin.json": compactJSON(t, `{
+			"id": "hello", "name": "Hello", "version": "1.0.0", "api": "1.2",
+			"web": { "js": "web.js", "css": "web.css" },
+			"daemon": { "js": "daemon.js" },
+			"methods": { "greet": { "kind": "read" }, "save": { "kind": "write", "timeoutSeconds": 30 } },
+			"settings": {
+				"interval": { "type": "number", "scope": "server", "label": "間隔", "default": 60, "min": 0, "max": 3600 },
+				"compact": { "type": "boolean", "scope": "browser", "label": "詰めて出す" }
+			}
+		}`),
 	})
 	read, err := ReadPluginFolder(dir, "hello")
-	if err != nil {
+	if !errors.Is(err, ErrOldMake) {
 		t.Fatal(err)
 	}
 	if read.Hash != "2dc772c712d89c11" {
@@ -388,7 +377,7 @@ func TestALinkPointedElsewhereIsSeenWithNoWordFromTheSystem(t *testing.T) {
 	first, second := filepath.Join(root, "a", "hello"), filepath.Join(root, "b", "hello")
 	write(t, first, hello())
 	write(t, second, hello())
-	write(t, second, map[string]string{"web.css": "body { color: red }"})
+	write(t, second, map[string]string{"style.css": "body { color: red }"})
 	write(t, second, map[string]string{"gasho-plugin.json": manifest})
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -458,11 +447,11 @@ func start(t *testing.T, r *Registry) {
 	r.Start(ctx)
 }
 
-// built writes hello with css as its web.css in folder, as a build does: gasho-plugin.json last.
+// built writes hello with css as its style.css in folder, as a build does: gasho-plugin.json last.
 func built(t *testing.T, folder, css string) {
 	t.Helper()
 	write(t, folder, hello())
-	write(t, folder, map[string]string{"web.css": css, "assets/deep.js": css})
+	write(t, folder, map[string]string{"style.css": css, "assets/deep.js": css})
 	time.Sleep(10 * time.Millisecond)
 	write(t, folder, map[string]string{"gasho-plugin.json": manifest})
 }
@@ -489,7 +478,7 @@ func changedInPlace(t *testing.T, r *Registry, folder string) {
 	t.Helper()
 	time.Sleep(4 * settle)
 	past := time.Now().Add(-time.Hour)
-	for _, rel := range []string{"web.css", "assets/deep.js"} {
+	for _, rel := range []string{"style.css", "assets/deep.js"} {
 		write(t, folder, map[string]string{rel: "in place"})
 		if err := os.Chtimes(filepath.Join(folder, rel), past, past); err != nil {
 			t.Fatal(err)
@@ -506,7 +495,7 @@ func TestALinkedFolderMadeAgainLaterIsReadAgain(t *testing.T) {
 	r, work := linked(t)
 	built(t, work, "first")
 	start(t, r)
-	serves(t, r, "at the start", "web.css", "first")
+	serves(t, r, "at the start", "style.css", "first")
 	if err := os.RemoveAll(work); err != nil {
 		t.Fatal(err)
 	}
@@ -518,7 +507,7 @@ func TestALinkedFolderMadeAgainLaterIsReadAgain(t *testing.T) {
 		}
 	}
 	built(t, work, "second")
-	serves(t, r, "made again", "web.css", "second")
+	serves(t, r, "made again", "style.css", "second")
 	changedInPlace(t, r, work)
 }
 
@@ -533,7 +522,7 @@ func TestALinkedFolderMadeAfterTheStartIsRead(t *testing.T) {
 	// Once the reads of the start are over.
 	time.Sleep(4 * settle)
 	built(t, work, "first")
-	serves(t, r, "made after the start", "web.css", "first")
+	serves(t, r, "made after the start", "style.css", "first")
 	changedInPlace(t, r, work)
 }
 
@@ -554,12 +543,12 @@ func TestALinkedFolderReplacedAtOnceIsStillWatched(t *testing.T) {
 			r, work := linked(t)
 			built(t, work, "first")
 			start(t, r)
-			serves(t, r, "at the start", "web.css", "first")
+			serves(t, r, "at the start", "style.css", "first")
 			if err := away(work); err != nil {
 				t.Fatal(err)
 			}
 			built(t, work, "second")
-			serves(t, r, "replaced", "web.css", "second")
+			serves(t, r, "replaced", "style.css", "second")
 			changedInPlace(t, r, work)
 		})
 	}
@@ -622,7 +611,7 @@ func TestThePluginsStayWhileTheirFolderCannotBeRead(t *testing.T) {
 	if e, ok := r.Get("hello"); !ok || !e.same(before) {
 		t.Errorf("while it cannot be read: %+v", e)
 	}
-	if _, ok := r.FilePath("hello", before.Revision.Hash, "web.js"); !ok {
+	if _, ok := r.ComponentPath("hello", sha256Hex("\x00asm hello")); !ok {
 		t.Error("its copy is gone")
 	}
 	built(t, filepath.Join(away, "hello"), "second")
@@ -632,13 +621,12 @@ func TestThePluginsStayWhileTheirFolderCannotBeRead(t *testing.T) {
 	if err := os.Rename(away, dir); err != nil {
 		t.Fatal(err)
 	}
-	serves(t, r, "once it can be read", "web.css", "second")
+	serves(t, r, "once it can be read", "style.css", "second")
 }
 
-// What gasho-daemons are told of a plugin with its 2.x part (4rtofl/Gasho.Hub#334): while wasm-plugins is enabled, its
-// components (part, SHA-256, size), all its permissions (of 1.x and 2.x) and commands, and its shared values too;
-// otherwise, as for a plugin of 1.x alone, so that a
-// gasho-daemon that knows no wasm runs its daemon.js as before. A plugin of the 2.x part alone is told only then.
+// What gasho-daemons are told of a plugin (4rtofl/Gasho.Hub#334): its components (part, SHA-256, size), all its
+// permissions (of 1.x and 2.x) and commands, and its shared values. A gasho-daemon that runs no component is told of
+// none; and of a plugin without a daemon part, no gasho-daemon is.
 func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(t *testing.T) {
 	ctx := hubDB(t)
 	root := t.TempDir()
@@ -649,8 +637,7 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 		"daemon.wasm":       "\x00asm only",
 	})
 	write(t, filepath.Join(dir, "plain"), map[string]string{
-		"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.0","daemon":{"js":"daemon.js"}}`,
-		"daemon.js":         "module.exports = {}",
+		"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.6","theme":{"background":"#000"}}`,
 	})
 	r := NewRegistry(dir, filepath.Join(root, "cache"))
 	r.Quiet = true
@@ -664,7 +651,7 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := text(t, off); got != `[{"hash":"`+hash("hello")+`","id":"hello","run":true,"settings":{}},{"hash":"`+hash("plain")+`","id":"plain","run":true,"settings":{}}]` {
+	if got := text(t, off); got != `[]` {
 		t.Errorf("off: %s", got)
 	}
 	on, err := DaemonEntries(ctx, r.Entries(), true)
@@ -673,15 +660,12 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 	}
 	want := `[{"hash":"` + hash("hello") + `","id":"hello","run":true,"settings":{},"shared":{"board":{"b":1}},"wasm":{"api":"2.0","commands":["claude"],` +
 		`"components":[{"part":"daemon","sha256":"` + sha256Hex("\x00asm d") + `","size":6},{"part":"app","sha256":"` + sha256Hex("\x00asm a") + `","size":6}],"permissions":["process"]}},` +
-		`{"hash":"` + hash("only") + `","id":"only","run":true,"settings":{},"shared":{},"wasm":{"api":"2.0","components":[{"part":"daemon","sha256":"` + sha256Hex("\x00asm only") + `","size":9}],"permissions":["session.input","process"]}},` +
-		`{"hash":"` + hash("plain") + `","id":"plain","run":true,"settings":{}}]`
+		`{"hash":"` + hash("only") + `","id":"only","run":true,"settings":{},"shared":{},"wasm":{"api":"2.0","components":[{"part":"daemon","sha256":"` + sha256Hex("\x00asm only") + `","size":9}],"permissions":["session.input","process"]}}]`
 	if got := text(t, on); got != want {
 		t.Errorf("on:\ngot  %s\nwant %s", got, want)
 	}
 
-	// Browsers are told its web part where it always was, and its 2.x part's permissions and commands, in its manifest,
-	// for the confirmation of an install.
-	// And where its components run (DaemonPluginStatus.sha256), and its components, for an app that runs a part itself.
+	// Browsers are told its permissions and commands, in its manifest, for the confirmation of an install. And where its components run (DaemonPluginStatus.sha256), and its components, for an app that runs a part itself.
 	status := DaemonStatus{API: "1.31", WasmAPI: "2.0", Plugins: map[string]PluginStatus{
 		"hello": {ID: "hello", State: "running", Hash: hash("hello"), SHA256: sha256Hex("\x00asm d")},
 		"plain": {ID: "plain", State: "running", Hash: hash("plain")},
@@ -706,9 +690,6 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 		if info["id"] != "hello" {
 			continue
 		}
-		if web := text(t, info["web"]); web != `{"js":"/plugins/hello/`+hash("hello")+`/web.js"}` {
-			t.Errorf("web: %s", web)
-		}
 		w := info["manifest"].(map[string]any)["wasm"].(map[string]any)
 		if text(t, w["permissions"]) != `["process"]` || text(t, w["commands"]) != `["claude"]` {
 			t.Errorf("wasm: %v", w)
@@ -725,8 +706,8 @@ func TestGashoDaemonsAreToldTheComponentsOfAPluginOnlyWhileWasmPluginsIsEnabled(
 		seen[info["id"].(string)] = true
 		switch info["id"] {
 		case "plain":
-			// A plugin of 1.x alone, as before.
-			if _, ok := info["components"]; ok || text(t, info["daemon"]) != `{"m1":{"state":"running"}}` {
+			// A theme alone, as before.
+			if info["components"] != nil || info["daemon"] != nil || info["hash"] != hash("plain") || info["error"] != nil {
 				t.Errorf("plain: %v", info)
 			}
 		case "only":
@@ -813,20 +794,11 @@ func asked(r *Registry, n int, request func()) int {
 // of the plugin again (it asks no more until then) (4rtofl/Gasho.Epic#1605).
 func TestAFileAskedForAfterTheCacheIsEmptiedIsThereAgain(t *testing.T) {
 	t.Parallel()
-	for name, get := range map[string]func(r *Registry, hash string) bool{
-		"FilePath": func(r *Registry, hash string) bool {
-			_, ok := r.FilePath("hello", hash, "web.js")
+	for name, component := range map[string]string{"the daemon part": "\x00asm d", "the app part": "\x00asm a"} {
+		get := func(r *Registry) bool {
+			_, ok := r.ComponentPath("hello", sha256Hex(component))
 			return ok
-		},
-		"ComponentPath": func(r *Registry, _ string) bool {
-			_, ok := r.ComponentPath("hello", sha256Hex("\x00asm a"))
-			return ok
-		},
-		"DaemonCode": func(r *Registry, hash string) bool {
-			code, ok := r.DaemonCode("hello", hash)
-			return ok && code == "module.exports = {}"
-		},
-	} {
+		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r, v := installed(t)
@@ -835,13 +807,13 @@ func TestAFileAskedForAfterTheCacheIsEmptiedIsThereAgain(t *testing.T) {
 			defer stop()
 			// Emptied twice: the first time, asked for once; then, until it is there, as a page loaded again does.
 			for _, once := range []bool{true, false} {
-				if !get(r, v.Hash) {
+				if !get(r) {
 					t.Fatal("not there at first")
 				}
 				if err := os.RemoveAll(r.CacheDir); err != nil {
 					t.Fatal(err)
 				}
-				if get(r, v.Hash) {
+				if get(r) {
 					t.Fatal("there with no cache")
 				}
 				limit := time.Now().Add(10 * time.Second)
@@ -850,7 +822,7 @@ func TestAFileAskedForAfterTheCacheIsEmptiedIsThereAgain(t *testing.T) {
 						_, err := os.Stat(filepath.Join(v.Dir, "wasm", "app.wasm"))
 						there = err == nil
 					} else {
-						there = get(r, v.Hash)
+						there = get(r)
 					}
 					if !there && time.Now().After(limit) {
 						t.Fatalf("not there again (asked for once: %v)", once)
@@ -875,7 +847,7 @@ func TestACopyThatIsNotWholeIsMadeAgain(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			before, v := installed(t)
-			if err := spoil(filepath.Join(v.Dir, "web.js")); err != nil {
+			if err := spoil(filepath.Join(v.Dir, "daemon.wasm")); err != nil {
 				t.Fatal(err)
 			}
 			// As a gasho-hub started again.
@@ -909,21 +881,19 @@ func TestRequestsForAFileThatIsNotThereAreNotReadsOverAndOver(t *testing.T) {
 	if e.Revision.Hash == first.Hash {
 		t.Fatal("no new version")
 	}
-	if n := asked(r, 100, func() { r.FilePath("hello", e.Revision.Hash, "nothing.js") }); n != 0 {
+	if n := asked(r, 100, func() { r.ComponentPath("hello", sha256Hex("nothing")) }); n != 0 {
 		t.Errorf("a file the version does not have: %d reads", n)
 	}
 	if err := os.RemoveAll(r.CacheDir); err != nil {
 		t.Fatal(err)
 	}
 	if n := asked(r, 100, func() {
-		r.FilePath("hello", first.Hash, "web.js")
-		r.DaemonCode("hello", first.Hash)
 		r.ComponentPath("hello", sha256Hex("\x00asm d"))
 	}); n != 0 {
 		t.Errorf("a version before the one in use: %d reads", n)
 	}
 	if n := asked(r, 100, func() {
-		if _, ok := r.FilePath("hello", e.Revision.Hash, "web.js"); ok {
+		if _, ok := r.ComponentPath("hello", sha256Hex("\x00asm d2")); ok {
 			t.Fatal("there with no cache")
 		}
 	}); n != 1 {
@@ -944,7 +914,7 @@ func TestTheListSaysWhyACopyCannotBeMadeAgain(t *testing.T) {
 	if e, _ := r.Get("hello"); e.Error != "新しい版に問題があります：gasho-plugin.json を JSON として読めません。" || e.Revision == nil || e.Revision.Hash != v.Hash {
 		t.Errorf("broken: %+v", e)
 	}
-	if n := asked(r, 100, func() { r.FilePath("hello", v.Hash, "web.js") }); n > 1 {
+	if n := asked(r, 100, func() { r.ComponentPath("hello", sha256Hex("\x00asm d")) }); n > 1 {
 		t.Errorf("broken: %d reads", n)
 	}
 	gen := r.Generation()
@@ -969,15 +939,15 @@ func TestTheListSaysWhyACopyCannotBeMadeAgain(t *testing.T) {
 	if e, _ := r.Get("hello"); e.Error != "" {
 		t.Errorf("it can be again: %+v", e)
 	}
-	if _, ok := r.FilePath("hello", v.Hash, "web.js"); !ok {
+	if _, ok := r.ComponentPath("hello", sha256Hex("\x00asm d")); !ok {
 		t.Error("it can be again: not there")
 	}
 }
 
 // A plugin of the plugin API 2.1 (4rtofl/Gasho.Hub#400) is installed with its permissions, which browsers see in its
 // manifest and gasho-daemons are told. A gasho-daemon that runs components of 2.0 alone does not run it: it is said to
-// be old for the plugin, whatever it says of it itself (it finds no daemon.js), unless the plugin has a daemon.js, which
-// it runs as before.
+// be old for the plugin, whatever it says of it itself (it finds no daemon.js), also when the plugin has a daemon.js, which
+// is run no more.
 func TestAPluginOfPluginAPI21IsToldWithItsPermissionsAndAGashoDaemonOf20IsOldForIt(t *testing.T) {
 	ctx := hubDB(t)
 	root := t.TempDir()
@@ -991,7 +961,7 @@ func TestAPluginOfPluginAPI21IsToldWithItsPermissionsAndAGashoDaemonOf20IsOldFor
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(dir, "both"), map[string]string{
-		"gasho-plugin.json": `{"id":"both","name":"Both","version":"1.0.0","api":"1.21","daemon":{"js":"daemon.js"},` + wasm + `}`,
+		"gasho-plugin.json": `{"id":"both","name":"Both","version":"1.0.0","api":"1.21","daemon":{"js":"daemon.js"},` + strings.Replace(wasm, `"permissions"`, `"contributes":{"page":[{"id":"main"}]},"permissions"`, 1) + `}`,
 		"daemon.js":         "module.exports = {}",
 		"daemon.wasm":       "\x00asm both",
 	})
@@ -1028,7 +998,7 @@ func TestAPluginOfPluginAPI21IsToldWithItsPermissionsAndAGashoDaemonOf20IsOldFor
 	}
 	want := map[string]string{
 		"newer": `{"of 2.0":{"state":"old"},"of 2.0, off":{"state":"old"},"of 2.1":{"state":"running"},"runs no wasm":{"state":"stopped"}}`,
-		"both":  `{"of 2.0":{"error":"no daemon.js","state":"failed"},"of 2.0, off":{"state":"off"},"of 2.1":{"state":"running"},"runs no wasm":{"state":"stopped"}}`,
+		"both":  `{"of 2.0":{"state":"old"},"of 2.0, off":{"state":"old"},"of 2.1":{"state":"running"},"runs no wasm":{"state":"stopped"}}`,
 	}
 	if len(list) != len(want) {
 		t.Fatalf("%s", infos)

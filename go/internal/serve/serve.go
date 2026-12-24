@@ -363,14 +363,14 @@ func Shared(screen http.Handler, allowed origins.Policy) http.Handler {
 	})
 }
 
-// files serves the installed plugins' files to registered browsers, and tells a browser that opens this Gasho server
+// files serves the installed plugins' components to registered browsers and gasho-daemons, and tells a browser that opens this Gasho server
 // that gasho-web serves the screen, on webPort.
 func (f *features) files(appCtx context.Context, webPort int) *files.Files {
 	return PluginFiles(appCtx, webPort, f.registry)
 }
 
-// PluginFiles serves the files of the plugins of registry (nil: none) to registered browsers, and their components
-// (plugin API 2) to registered gasho-daemons too; and tells a browser that opens this Gasho server that gasho-web
+// PluginFiles serves the components of the plugins of registry (nil: none) to registered browsers and gasho-daemons, and
+// tells a browser that opens this Gasho server that gasho-web
 // serves the screen, on webPort.
 func PluginFiles(appCtx context.Context, webPort int, registry *plugins.Registry) *files.Files {
 	f := &files.Files{
@@ -379,7 +379,7 @@ func PluginFiles(appCtx context.Context, webPort int, registry *plugins.Registry
 		Machine:    func(r *http.Request) (bool, error) { return registeredMachine(appCtx, r) },
 	}
 	if registry != nil {
-		f.PluginFile, f.PluginComponent = registry.FilePath, registry.ComponentPath
+		f.PluginComponent = registry.ComponentPath
 	}
 	return f
 }

@@ -4,9 +4,9 @@
 
 // Package pluginhost runs gasho-plugin-host, the program that runs the hub parts of plugins (plugin API 2, hub.wasm),
 // as a child process of gasho-hub (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335; docs/wasm-plugins.md). The two say
-// HubToPluginHost and PluginHostToHub of Gasho.Daemon's protocol to each other as gasho-daemon and `node daemon.js` do:
-// one message per line of JSON over a Unix socket the child has at fd 3. It stops its parts and ends when the socket
-// closes. What it writes to stderr (and stdout) goes to gasho-hub's log, a line each.
+// HubToPluginHost and PluginHostToHub of Gasho.Daemon's protocol to each other: one message per line of JSON over a Unix
+// socket the child has at fd 3. It stops its parts and ends when the socket closes. What it writes to stderr (and
+// stdout) goes to gasho-hub's log, a line each.
 package pluginhost
 
 import (

@@ -12,15 +12,13 @@ SPDX-License-Identifier: MPL-2.0
 
 ## gasho-plugin.json の `wasm`
 
-移す間は、1 つのプラグインに 1.x の部分（`web`・`daemon`）と 2.x の部分（`wasm`）を両方入れます。`api` は 1.x のままにし、2.x の部分は `wasm` の欄にまとめます。`wasm` の欄を知らない gasho-hub・gasho-daemon・画面は、それを読まずに今と同じに動きます。
+プラグインの動く部分は、`wasm` の欄にまとめた component だけです。1.x の部分（`web` の `web.js`、`daemon` の `daemon.js`）は、gasho-hub が受けて配るのをやめました（4rtofl/Gasho.Epic#1702、4rtofl/Gasho.Hub#408）。
 
 ```json
 {
   "id": "word-meaning",
   "version": "1.1.0",
   "api": "1.21",
-  "web": { "js": "web.js", "css": "web.css" },
-  "daemon": { "js": "daemon.js" },
   "methods": { "meaning": { "kind": "read", "timeoutSeconds": 60 } },
   "wasm": {
     "api": "2.0",
@@ -34,6 +32,16 @@ SPDX-License-Identifier: MPL-2.0
   }
 }
 ```
+
+### 1.x の部分（`web`・`daemon`）が残っているもの
+
+- `wasm.contributes` に項目が 1 つでもあるもの（画面を component で出すもの）は、`web` と `daemon` を読み飛ばし、component だけを動かします。ファイルがあるかも見ず、画面に伝える `manifest` にも入れません
+- 項目が 1 つも無いもの（`wasm` の無いものと、daemon の component だけのものを含む）は「古い作り」です（`plugins.ErrOldMake`）
+  - 新しく入れることは断ります：「このプラグインは古い作り（web.js・daemon.js）なので、この Gasho では使えません。」
+  - もう入っているものは、一覧に名前・バージョン・設定の値を残し、`PluginInfo.error` でわけを伝えます：「このプラグインは古い作り（web.js・daemon.js）なので、動かせません。新しいバージョンに更新してください。」。component があっても、gasho-daemon にも gasho-plugin-host にも渡しません。On/Off・設定・`shared`・`plugin-data` には触らないので、新しいバージョンに更新すると、前の値のまま動きます
+- `web` も `daemon` も無い `api` 1.x のプラグイン（テーマだけ・component だけ）は、今までどおり動きます
+
+### 最上位の `api` に `2.N` を書く
 
 1.x の部分を持たないプラグインは、最上位の `api` に `2.N` を書けます（4rtofl/Gasho.Hub#403）。画面を移し終えたプラグインを `"api": "2.2"` で出すと、2.2 を知らない Gasho には入らず、前のバージョンが動き続けます。
 
@@ -61,18 +69,17 @@ gasho-hub が確かめること（`plugins.CheckManifest`）：
   - 200：`Content-Type: application/wasm`、`Cache-Control: private, max-age=31536000, immutable`。gzip にはしません（受けた側が SHA-256 をそのまま確かめるため）
   - 401：認証が無い・違う。404：そのプラグインに、その SHA-256 の component が無い（ほかのプラグインのもの、覚えていないもの）
   - 前の版の component も、その版の写し（キャッシュ。5 つの版まで）が残るあいだは取れます
-- gasho-daemon の token で取れるのは component だけで、web の部分のファイル（`/plugins/<id>/<hash>/<file>`）は今までどおりブラウザーだけです
+- gasho-daemon の token で取れるのは component だけで、前に web の部分のファイルがあった所（`/plugins/<id>/<hash>/<file>`）は、今までどおり 401 です。登録したブラウザーには 404 を返します（[compatibility.md](compatibility.md) の「消した口」）
 
 ## gasho-daemon に伝えること（`plugins`）
 
-版が 1.110.0 からの gasho-daemon（component を動かせる版）にだけ、`DaemonPluginEntry` に次を載せます。それより古い gasho-daemon には、今までどおり 1.x の部分（`id`・`hash`・`run`・`settings`・`sessionStop`）だけを伝えます。
+版が 1.110.0 からの gasho-daemon（component を動かせる版）にだけ、`wasm.daemon` のあるプラグインを伝えます。`DaemonPluginEntry` には、`id`・`hash`・`run`・`settings`・`sessionStop` のほかに次を載せます。それより古い gasho-daemon には、空の `plugins` を送ります。
 
 - `wasm`（`DaemonPluginWasm`）：`api`、`components`（`part`・`sha256`・`size`）、`permissions`（`permissions` と `wasm.permissions` を合わせた全部）、`commands`
 - `shared`：プラグインが Gasho サーバーに置く JSON の値（`PluginInfo.shared` と同じ）。画面の `plugin.shared` か component の `plugin.shared.set` で変わると、`plugins` を送り直します
-- `daemon.js` の無い、2.x の部分だけのプラグインも入れます
-- `wasm.api` がその gasho-daemon の `wasmApi` より新しいプラグインも、ほかと同じに入れます。`permissions` に知らない名前があっても、gasho-daemon は読み飛ばします（`wasm` を読む 1.114.0 からのどの版も、知らない文字列の値を `Unrecognized` として読む）。gasho-daemon は、動かせない component の代わりに `daemon.js` を動かします
+- `wasm.api` がその gasho-daemon の `wasmApi` より新しいプラグインも、ほかと同じに入れます。`permissions` に知らない名前があっても、gasho-daemon は読み飛ばします（`wasm` を読む 1.114.0 からのどの版も、知らない文字列の値を `Unrecognized` として読む）
 - 有効か無効かが変わると（On/Off、チャネル、gasho-daemon のつなぎ直し）、`plugins` を送り直します
-- `daemon.js` は、今までどおり `plugin.code.get` で配ります
+- 前の gasho-daemon が送る `plugin.code.get`（`daemon.js` を求める）と `plugin.event` は、読み飛ばします（[compatibility.md](compatibility.md) の「消した口」）
 
 `{ type: "machine.name", name }` で、その working server の Gasho での名前も伝えます（API 2.2 の `host.machine` の `name`）。gasho-daemon が知っているのはホスト名だけで、画面で付けた名前と違うことがあるためです。つながったとき（`plugins` より先）と、名前を変えたときに、その working server の gasho-daemon にだけ送ります。版では分けません。知らない gasho-daemon は、知らない種類のメッセージとして読み飛ばします。
 
@@ -82,7 +89,7 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 
 - `PluginInfo.manifest.wasm`：`gasho-plugin.json` の `wasm` の欄（入れたあとの確かめに出す権限と `commands` もここ）
 - `PluginInfo.components`：component（`part`・`sha256`・`size`）。app の part を動かすアプリ（Gasho.GPUI）が取ります
-- `PluginInfo.daemon[machine].state`：`daemon.js` の無いプラグインの `wasm.api` を、その gasho-daemon の `wasmApi` が受けないときは `old`（画面は gasho-daemon が古いと言う）。view を頼まれたときも、gasho-daemon を更新するよう言って断ります
+- `PluginInfo.daemon[machine].state`：プラグインの `wasm.api` を、その gasho-daemon の `wasmApi` が受けないときは `old`（画面は gasho-daemon が古いと言う）。view を頼まれたときも、gasho-daemon を更新するよう言って断ります
 - `PluginInfo.daemon[machine].wasm`：その working server で動いているのが component のとき `true`（`plugin.status` の `sha256`）
 - `ServerInfo.wasmApi`：この gasho-hub が中継できるプラグインの API（`"2.2"`）。無い gasho-hub は 2.1 まで。画面は、2.2 以上のときだけ、`view` に API 2.2 の項目（下の「古い相手に送らないもの」）を書きます
 - `MachineInfo.wasmApi`：その gasho-daemon が動かす component の API（`plugin.status` の `wasmApi`）

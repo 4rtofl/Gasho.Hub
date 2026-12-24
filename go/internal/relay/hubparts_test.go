@@ -214,8 +214,8 @@ const (
 	rewindDaemon = "\x00asm\x0d\x00\x01\x00 the daemon part of rewind"
 )
 
-// withHubParts starts the relay with rewind (a hub part, a daemon part, and web.js for the screens before), and plain
-// (1.x alone), gasho-plugin-host played by host.
+// withHubParts starts the relay with rewind (a hub part, a daemon part, and a web.js for the screens before), and plain
+// (a daemon part alone), gasho-plugin-host played by host.
 func withHubParts(t *testing.T, tune ...func(*relay.PluginHost)) (*hubT, *hostT, *plugins.Registry) {
 	t.Helper()
 	return withHubPartsOf(t, "2.0", tune...)
@@ -235,8 +235,8 @@ func withHubPartsOf(t *testing.T, api string, tune ...func(*relay.PluginHost)) (
 			"web.js": "export default {}", "hub.wasm": rewindHub, "daemon.wasm": rewindDaemon,
 		},
 		"plain": {
-			"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.21","web":{"js":"web.js"},"daemon":{"js":"daemon.js"}}`,
-			"web.js":            "export default {}", "daemon.js": "module.exports = {}",
+			"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.21","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`,
+			"daemon.wasm":       "\x00asm plain",
 		},
 	} {
 		folder := filepath.Join(dir, "plugins", id)

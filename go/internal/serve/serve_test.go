@@ -170,7 +170,10 @@ func TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs(t *testing.T) {
 	if a := ask(t, "POST", s.URL+"/", nil); a.status != 405 {
 		t.Errorf("POST: %+v", a)
 	}
-	// A plugin's files are for registered browsers only.
+	// A plugin's components are for registered browsers and gasho-daemons only; so is what is said of where its files were.
+	if a := ask(t, "GET", s.URL+"/plugins/x/components/"+strings.Repeat("0", 64), nil); a.status != 401 || a.body != "not registered" {
+		t.Errorf("a plugin's component: %+v", a)
+	}
 	if a := ask(t, "GET", s.URL+"/plugins/x/0123456789abcdef/web.js", nil); a.status != 401 || a.body != "this browser is not registered" {
 		t.Errorf("a plugin's file: %+v", a)
 	}
