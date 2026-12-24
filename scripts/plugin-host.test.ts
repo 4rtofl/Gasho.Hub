@@ -9,8 +9,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { CONTENTS, programsOf } from "./pack.ts";
-import { cargoArgs, DAEMON_REPO, daemonRef, parentOf, PLUGIN_HOST, PLUGIN_HOST_IDENTIFIER, PROBE, RUST_TARGETS } from "./plugin-host.ts";
+import { CONTENTS, hostSourceOf, programsOf } from "./pack.ts";
+import { cargoArgs, compareDaemon, cratesOf, DAEMON_REPO, daemonRef, HOST_SOURCE_FILE, hostInputs, parentOf, parseHostSource, PLUGIN_HOST, PLUGIN_HOST_IDENTIFIER, PROBE, RUST_TARGETS } from "./plugin-host.ts";
 
 const EPIC = "https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Daemon";
 const PULLS = `https://api.github.com/repos/${DAEMON_REPO}/pulls?state=open&per_page=100`;
@@ -125,4 +125,92 @@ test("a tarball has gasho-hub and gasho-plugin-host, and a release needs both", 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// Which commit of Gasho.Daemon a release's gasho-plugin-host was built from, and what of it goes in
+// (4rtofl/Gasho.Hub#398): a release is made when that changed (release.ts).
+const FROM = "a".repeat(40);
+const TO = "b".repeat(40);
+const COMPARE = `https://api.github.com/repos/${DAEMON_REPO}/compare/${FROM}...${TO}?per_page=1`;
+
+test("the crates that go in are those of the path dependencies cargo resolves, without those of the tests", () => {
+  const root = "/x/gasho-daemon";
+  const pkg = (name: string, dir: string) => ({ id: `path+file://${root}/${dir}#${name}@0.1.0`, name, source: null, manifest_path: `${root}/${dir}/Cargo.toml` });
+  const host = pkg("gasho-plugin-host", "plugin-host");
+  const wasm = pkg("gasho-wasm-host", "wasm-host");
+  const protocol = pkg("gasho-protocol", "protocol");
+  const codegen = pkg("gasho-codegen", "crates/codegen");
+  const testing = pkg("gasho-testing", "testing");
+  const daemon = pkg("gasho-daemon", "daemon");
+  const serde = { id: "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.0", name: "serde", source: "registry+https://github.com/rust-lang/crates.io-index", manifest_path: "/home/x/.cargo/registry/src/serde-1.0.0/Cargo.toml" };
+  const dep = (p: { id: string }, ...kinds: (string | null)[]) => ({ pkg: p.id, dep_kinds: kinds.map((kind) => ({ kind, target: null })) });
+  const metadata = {
+    workspace_root: root,
+    packages: [daemon, host, wasm, protocol, codegen, testing, serde],
+    resolve: {
+      nodes: [
+        { id: daemon.id, deps: [dep(wasm, null)] },
+        { id: host.id, deps: [dep(wasm, null), dep(serde, null), dep(testing, "dev")] },
+        { id: wasm.id, deps: [dep(protocol, "dev", null), dep(codegen, "build")] },
+        { id: protocol.id, deps: [dep(serde, null)] },
+        { id: codegen.id, deps: [] },
+        { id: testing.id, deps: [] },
+        { id: serde.id, deps: [] },
+      ],
+    },
+  };
+  assert.deepEqual(cratesOf(metadata), ["crates/codegen", "plugin-host", "protocol", "wasm-host"]);
+  assert.throws(() => cratesOf({ ...metadata, packages: [serde] }), /no gasho-plugin-host/);
+});
+
+test("of the files that changed, those of the crates and of the build go in; their tests and documents do not", () => {
+  const crates = ["plugin-host", "wasm-host"];
+  const into = ["Cargo.lock", "Cargo.toml", ".cargo/config.toml", "plugin-host/build.rs", "plugin-host/src/main.rs", "rust-toolchain.toml", "wasm-host/Cargo.toml", "wasm-host/src/README.md", "wasm-host/wit/world.wit"];
+  const not = ["README.md", "daemon/Cargo.toml", "daemon/src/main.rs", "plugin-host/probe/src/lib.rs", "plugin-host/tests/hub.rs", "protocol/src/lib.rs", "wasm-host-extra/src/lib.rs", "wasm-host/README.md", "scripts/Cargo.toml"];
+  assert.deepEqual(hostInputs([...not, ...into], crates).sort(), [...into].sort());
+  // A crate that was not in the last release is one of plugin-host's when its Cargo.toml says so, which is a change.
+  assert.deepEqual(hostInputs(["protocol/src/lib.rs"], [...crates, "protocol"]), ["protocol/src/lib.rs"]);
+});
+
+test("the files that changed between two commits of Gasho.Daemon are read in one request", async () => {
+  const { get, asked } = api({ [COMPARE]: { status: "ahead", files: [{ filename: "README.md" }, { filename: "docs/limits.rs", previous_filename: "wasm-host/src/limits.rs" }] } });
+  // A file moved away is gone from where it was.
+  assert.deepEqual(await compareDaemon(FROM, TO, get), { ahead: true, complete: true, files: ["README.md", "docs/limits.rs", "wasm-host/src/limits.rs"] });
+  assert.deepEqual(asked, [COMPARE]);
+  // GitHub gives 300 files at most, and says nothing of the others.
+  const many = api({ [COMPARE]: { status: "ahead", files: Array.from({ length: 300 }, (_, i) => ({ filename: `docs/${i}.md` })) } });
+  assert.equal((await compareDaemon(FROM, TO, many.get))?.complete, false);
+  // Without the list, it is not known whole either.
+  assert.equal((await compareDaemon(FROM, TO, api({ [COMPARE]: { status: "ahead" } }).get))?.complete, false);
+  // From the commit where the two parted, not from the last release's: what that had is not told.
+  for (const status of ["behind", "diverged"]) assert.equal((await compareDaemon(FROM, TO, api({ [COMPARE]: { status, files: [] } }).get))?.ahead, false, status);
+  // A commit that is gone (a force push).
+  assert.equal(await compareDaemon(FROM, TO, api({}).get), undefined);
+  await assert.rejects(compareDaemon(FROM, TO, async (url) => {
+    throw new Error(`${url}: 502 Bad Gateway`);
+  }), /502/);
+});
+
+test("a release has the commit and the crates gasho-plugin-host was built from, the same for every machine", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-host-source-"));
+  const [mac, linux] = ["darwin-arm64", "linux-x64"].map((p) => path.join(dir, p));
+  const source = { commit: FROM, crates: ["plugin-host", "wasm-host"] };
+  const put = (at: string, value: unknown) => fs.writeFileSync(path.join(at, HOST_SOURCE_FILE), JSON.stringify(value));
+  try {
+    for (const d of [mac, linux]) fs.mkdirSync(d);
+    // By hand, without gasho-plugin-host: nothing to say. A release needs it.
+    assert.equal(hostSourceOf([mac, linux], false), undefined);
+    assert.throws(() => hostSourceOf([mac, linux], true), /gasho-plugin-host\.json/);
+    put(mac, source);
+    assert.throws(() => hostSourceOf([mac, linux], true), /gasho-plugin-host\.json/);
+    put(linux, source);
+    assert.deepEqual(hostSourceOf([mac, linux], true), source);
+    put(linux, { ...source, commit: TO });
+    assert.throws(() => hostSourceOf([mac, linux], false), /not built from the same commit/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // What a release says is read as it is written, and anything else is no record.
+  assert.deepEqual(parseHostSource(JSON.parse(JSON.stringify(source))), source);
+  for (const bad of [undefined, null, {}, FROM, { commit: "main", crates: ["plugin-host"] }, { commit: FROM }, { commit: FROM, crates: [] }, { commit: FROM, crates: [1] }]) assert.equal(parseHostSource(bad), undefined, JSON.stringify(bad));
 });

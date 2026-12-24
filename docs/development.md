@@ -89,9 +89,17 @@ gitlink は `https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub` 
 - gitlink のコミットがこの決まりより前（その `scripts/release.ts` が `GASHO_GITLINK_URL` を読まない）：plan のあとの job はそのコミットの scripts を動かし、古い scripts は版を main に push するので、何も出さずに成功で終わる
 - tag を push したのにリリースを出せなかった版があれば、gitlink より先に、その tag から出す
 
-1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める。続けて、出すコミットの macOS の確かめ（`macos.yml` の `darwin-arm64`）の結果を見る（下の「macOS の確かめとリリース」）
+1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める。変わっていなければ、gasho-plugin-host に入る Gasho.Daemon のソースも見る（下の「Gasho.Daemon だけの変更で出すリリース」）。続けて、出すコミットの macOS の確かめ（`macos.yml` の `darwin-arm64`）の結果を見る（下の「macOS の確かめとリリース」）
 2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64）の runner で gasho-hub を静的に（cgo を使わずに）ビルドする（`scripts/native.ts`）。macOS のものは Developer ID で署名して公証に通し（`scripts/sign.ts`）、tarball にして確かめる（README の「署名」）
-3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、gitlink のコミットに tag を付けて tag だけを push し、artifact attestations を付けて GitHub Releases に出す
+3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true` と、gasho-plugin-host を作った Gasho.Daemon のコミットの `"pluginHost"`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、gitlink のコミットに tag を付けて tag だけを push し、artifact attestations を付けて GitHub Releases に出す
+
+Gasho.Daemon だけの変更で出すリリース（4rtofl/Gasho.Hub#398）：gasho-hub の tarball には、Gasho.Daemon からビルドする gasho-plugin-host が入ります。プラグインの囲い（`wasm-host/`）の直しが gasho-daemon にだけ届くことが無いように、Gasho.Hub に変更が無くても、gasho-plugin-host に入るものが変わったら z を上げて出します。
+
+- 記録：`scripts/plugin-host.ts build` が、ビルドした Gasho.Daemon のコミットと、入った crate（`cargo metadata` で `path` の依存をたどったもの。試験だけの依存は除く）を `gasho-plugin-host.json` に書き、`pack.ts` が `manifest.json` の `pluginHost` に入れる。2 つのマシンのコミットが違うと、リリースは止まる。`curl -fsSL https://gasho.4rtofl.org/hub/latest.json` でも読める
+- 判定：plan が、前のリリースの `manifest.json` のコミットと、Gasho.Epic の main の submodule `Gasho.Daemon` が指すコミットを、GitHub の compare API で比べる。記録した crate のフォルダー（`tests/`・`benches/`・`examples/`・`probe/`・`schema/` と、直下の `.md`・`.sh` は除く）、`Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`・`.cargo/` のどれかが変わっていれば出す。Gasho.Hub に変更があるときは、どのみち出すので比べない
+- `Cargo.lock` は、gasho-daemon だけの依存が変わったときも出す。変わることが少なく、直しが届かないより、余計に出るほうがよいため
+- 分からないときは出す：コミットのどちらかが無い、前のコミットの続きでない、変わったファイルが多くて一覧が切れている（300 個以上）、前のリリースに記録が無い。記録の無いリリースからは一度だけ出て、次からは、そのリリースの記録と比べる。gitlink のコミットの `pack.ts` が記録を書かないときは、出しても記録が付かず毎回出てしまうので、記録が無いことを理由には出さない
+- GitHub が答えないとき（404 のほかの失敗）は、plan が止まり、次の起動でまた見る
 
 macOS の確かめとリリース（4rtofl/Gasho.Epic#1549）：PR では macOS を確かめないので、macOS の確かめが通ったコミットだけを公開します。plan の job の `scripts/macos-result.ts read` が、出すコミットの `macos.yml` の run と、コミットのステータス `macos (release)` を読みます。
 

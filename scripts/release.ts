@@ -17,6 +17,12 @@
 // release.ts does not read GASHO_GITLINK_URL: the jobs after plan run the scripts of that commit, which would push the
 // version to main), nothing is released and the plan ends well: the next run looks again.
 //
+// gasho-plugin-host, in the same tarballs, is built from Gasho.Daemon at the commit Gasho.Epic's main points its
+// submodule Gasho.Daemon at (plugin-host.ts). manifest.json of a release says that commit and the crates that went in
+// ("pluginHost"), and the plan compares it with the commit of now: when what goes into gasho-plugin-host changed, or that
+// cannot be told, gasho-hub is released (z up) with no change of this repository (4rtofl/Gasho.Hub#398). A last release
+// without the record is released from once. When this repository changed, that is not looked at: it is released anyway.
+//
 // Versions are x.y.z. The apps of Gasho share x.y, the series: 4rtofl/Gasho.Epic keeps it in versions.json
 // ({"series": "1.3", "issue": 6}: the series, and the issue of Gasho.Epic that set it), and raises it when it merges a
 // feature (y) or a large change (x) (4rtofl/Gasho.Epic#6). The plan reads it from VERSIONS_URL (GASHO_VERSIONS_URL
@@ -51,7 +57,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { OUT, pack, readManifest, releaseFiles } from "./pack.ts";
+import { MANIFEST, OUT, pack, readManifest, releaseFiles } from "./pack.ts";
+import { compareDaemon, type Compared, DAEMON_REPO, daemonRef, type HostSource, hostInputs, parseHostSource, PLUGIN_HOST } from "./plugin-host.ts";
 import { VERSION_FILE, versionOf, writeVersion as writeVersionIn } from "./version.ts";
 import { ROOT } from "./native.ts";
 
@@ -61,9 +68,14 @@ export const VERSIONS_URL = "https://raw.githubusercontent.com/4rtofl/Gasho.Epic
 /** The repository whose main says which commit is released, and its submodule of this repository. */
 export const EPIC_REPO = "4rtofl/Gasho.Epic";
 export const SUBMODULE = "Gasho.Hub";
+/** Its submodule of Gasho.Daemon, whose commit gasho-plugin-host is built from. */
+const DAEMON_SUBMODULE = "Gasho.Daemon";
 /** The variable that overrides GITLINK_URL; a release.ts that reads it makes releases from the gitlink. */
 export const GITLINK_ENV = "GASHO_GITLINK_URL";
 const RELEASE_SCRIPT = "scripts/release.ts";
+/** The script that writes the record of gasho-plugin-host into a release, and the name it has there. */
+const PACK_SCRIPT = "scripts/pack.ts";
+const HOST_RECORD = "pluginHost";
 /** Where the gitlink of Gasho.Hub on Gasho.Epic's main is read (its .sha); GASHO_GITLINK_URL overrides it. */
 export const GITLINK_URL = `https://api.github.com/repos/${EPIC_REPO}/contents/${SUBMODULE}`;
 /** What goes into a release: a change under these paths releases it. */
@@ -74,7 +86,9 @@ export const SOURCES = [
   "go/internal",
   "scripts/pack.ts",
   "scripts/native.ts",
+  "scripts/plugin-host.ts",
   "scripts/sign.ts",
+  "scripts/gasho-plugin-host.entitlements",
   "scripts/install.sh",
 ];
 
@@ -86,7 +100,7 @@ export interface Series {
   issue: number;
 }
 
-/** The pull request of Gasho.Epic that moved the gitlink. */
+/** The pull request of Gasho.Epic that moved the gitlink (Gasho.Daemon's, for a release made for its change alone). */
 export interface EpicPull {
   number: number;
   title: string;
@@ -97,6 +111,8 @@ export interface Plan {
   base: string;
   /** What this run builds and publishes from: `base` (with the new version written), or the tag still to publish. */
   ref: string;
+  /** The commit of Gasho.Daemon this run builds gasho-plugin-host from, when it builds anything. */
+  daemon?: string;
   release?: { from: string; version: string; tag: string; bump: Bump; why: string; pulls: number[]; series: Series; epic?: EpicPull };
   /** A tag without a published release (a run that failed after the tag was pushed): this run publishes only it. */
   pending?: string;
@@ -248,14 +264,15 @@ export function notesSection(body: string | null | undefined): string {
 
 /**
  * What a release says: how the version went up (with the issue of Gasho.Epic that set the series, when it went up and
- * `series` is that series), and the pull requests merged since the tag before it.
+ * `series` is that series), the commit of Gasho.Daemon its gasho-plugin-host was built from, and the pull requests merged
+ * since the tag before it (`only`: nothing of this repository changed since then).
  */
-export function releaseNotes(version: string, from: string | undefined, pulls: Pull[], series?: Series, epic?: EpicPull): string {
-  const by = epic ? `\n${EPIC_REPO}#${epic.number} ${epic.title} から出した。\n` : "";
+export function releaseNotes(version: string, from: string | undefined, pulls: Pull[], series?: Series, epic?: EpicPull, host?: { commit: string; only: boolean }): string {
+  const by = (epic ? `\n${EPIC_REPO}#${epic.number} ${epic.title} から出した。\n` : "") + (host ? `\n${PLUGIN_HOST} は ${DAEMON_REPO}@${host.commit} からビルドした。\n` : "");
   if (from === undefined) return `gasho-hub ${version}（最初の公開）\n${by}`;
   const up = seriesOf(version) !== seriesOf(from);
   const reason = why(up ? "series" : "patch", version, series);
-  const list = pulls.length ? pulls.map((p) => `- #${p.number} ${p.title}`).join("\n") : up ? "なし" : "なし（main に直接入った変更）";
+  const list = pulls.length ? pulls.map((p) => `- #${p.number} ${p.title}`).join("\n") : up ? "なし" : host?.only ? `なし（${PLUGIN_HOST} のビルドし直し）` : "なし（main に直接入った変更）";
   const notes = pulls.map((p) => ({ p, text: notesSection(p.body) })).filter((n) => n.text !== "");
   const told = notes.map((n) => (notes.length > 1 ? `### #${n.p.number} ${n.p.title}\n\n${n.text}` : n.text)).join("\n\n");
   return `gasho-hub ${from} → ${version}（${reason}）\n${by}\n## マージした PR\n\n${list}\n${told ? `\n## お知らせ\n\n${told}\n` : ""}`;
@@ -289,8 +306,14 @@ export interface PlanDeps {
   published(): string[];
   /** The merged pull requests of the commits in a range `<a>..<b>`. */
   pulls(range: string): Pull[];
-  /** The pull request of Gasho.Epic that moved the gitlink to its commit, if it can be told. */
-  epic(): EpicPull | undefined;
+  /** The pull request of Gasho.Epic that moved the gitlink of `submodule` to its commit, if it can be told. */
+  epic(submodule: string): EpicPull | undefined;
+  /** The commit Gasho.Epic's main points Gasho.Daemon at. */
+  daemon(): Promise<string>;
+  /** What the gasho-plugin-host of the published release of `tag` was built from; undefined when it does not say. */
+  pluginHost(tag: string): HostSource | undefined;
+  /** What changed in Gasho.Daemon between two commits; undefined when one of them is not there. */
+  compare(from: string, to: string): Promise<Compared | undefined>;
 }
 
 /** Reads the gitlink, or the plan stops: nothing is released without it. */
@@ -317,6 +340,50 @@ function haveCommit(root: string, sha: string): void {
 function fromGitlink(root: string, commit: string): boolean {
   const show = spawnSync("git", ["show", `${commit}:${RELEASE_SCRIPT}`], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
   return show.status === 0 && show.stdout.includes(GITLINK_ENV);
+}
+
+/** Reads the commit of Gasho.Daemon to build gasho-plugin-host from, or the plan stops. */
+async function daemonOrStop(read: () => Promise<string>): Promise<string> {
+  try {
+    return await read();
+  } catch (e) {
+    fail(`the gitlink of Gasho.Daemon could not be read, so nothing is released: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/**
+ * Why the gasho-plugin-host of the last release (`tag`) is to be built again from `daemon`, or undefined when nothing
+ * that goes into it changed. What cannot be told counts as a change; what could not be asked stops the plan.
+ */
+async function hostChange(deps: PlanDeps, tag: string, base: string, daemon: string): Promise<string | undefined> {
+  let last: HostSource | undefined;
+  let compared: Compared | undefined;
+  try {
+    last = deps.pluginHost(tag);
+    if (last && last.commit !== daemon) compared = await deps.compare(last.commit, daemon);
+  } catch (e) {
+    fail(`what changed in ${PLUGIN_HOST} since ${tag} could not be read, so nothing is released: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!last) {
+    // Only when the release made from the gitlink's commit will say it (its pack.ts): otherwise every run would release
+    // it again.
+    const show = spawnSync("git", ["show", `${base}:${PACK_SCRIPT}`], { cwd: deps.root, encoding: "utf8", maxBuffer: 64 << 20 });
+    if (show.status === 0 && show.stdout.includes(HOST_RECORD)) return `${tag} does not say what it was built from`;
+    console.log(`${PLUGIN_HOST}: ${tag} does not say what it was built from, and a release from the gitlink ${base.slice(0, 7)} would not either; it is left until the gitlink moves on`);
+    return undefined;
+  }
+  const range = `${last.commit.slice(0, 7)} → ${daemon.slice(0, 7)}`;
+  if (last.commit === daemon) {
+    console.log(`${PLUGIN_HOST}: Gasho.Daemon is still at ${daemon.slice(0, 7)}`);
+    return undefined;
+  }
+  if (!compared) return `Gasho.Daemon ${range}: one of them is not there to compare`;
+  if (!compared.ahead) return `Gasho.Daemon ${range}: the second does not follow the first`;
+  const files = hostInputs(compared.files, last.crates);
+  if (files.length) return `Gasho.Daemon ${range}: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`;
+  if (!compared.complete) return `Gasho.Daemon ${range}: too many files changed to tell`;
+  console.log(`${PLUGIN_HOST}: nothing that goes into it changed (Gasho.Daemon ${range})`);
+  return undefined;
 }
 
 function isAncestor(root: string, a: string, b: string): boolean {
@@ -347,14 +414,14 @@ export async function makePlan(deps: PlanDeps = defaultDeps()): Promise<Plan> {
     const newest = [...published].sort(compareVersions).at(-1);
     if (newest && compareVersions(version, newest) < 0) fail(`${version} is older than the release ${TAG_PREFIX}${newest}: write a newer version in ${VERSION_FILE}`);
     console.log(`gasho-hub: no tag yet; first release ${version}`);
-    const epic = deps.epic();
-    return { base, ref: base, release: { from: "", version, tag: TAG_PREFIX + version, bump: "first", why: why("first", version), pulls: [], series: current, ...(epic ? { epic } : {}) } };
+    const epic = deps.epic(SUBMODULE);
+    return { base, ref: base, daemon: await daemonOrStop(deps.daemon), release: { from: "", version, tag: TAG_PREFIX + version, bump: "first", why: why("first", version), pulls: [], series: current, ...(epic ? { epic } : {}) } };
   }
   const from = tag.slice(TAG_PREFIX.length);
   // The programs carry the version: one run builds them from one commit. A tag left unpublished goes first, alone.
   if (!published.includes(from)) {
     console.log(`${tag}: tagged but its release is not published yet; publishing it, and what is new in the next run`);
-    return { base, ref: tag, pending: tag };
+    return { base, ref: tag, daemon: await daemonOrStop(deps.daemon), pending: tag };
   }
   // The gitlink is behind the last tag (or off its line): a release from it would go back. Wait for it to move on.
   if (!isAncestor(root, tag, base)) {
@@ -364,11 +431,17 @@ export async function makePlan(deps: PlanDeps = defaultDeps()): Promise<Plan> {
   const source = versionAt(base);
   if (source !== from) console.log(`::warning::gasho-hub: the source says ${source}, the last tag ${tag}; the tag wins`);
   const changed = git("diff", "--name-only", tag, base, "--", ...SOURCES).split("\n").filter(Boolean);
+  const daemon = await daemonOrStop(deps.daemon);
   let next: ReturnType<typeof nextVersion>;
+  let host: string | undefined;
   try {
     next = nextVersion(from, current.series, changed.length > 0);
   } catch (e) {
     fail(`${e instanceof Error ? e.message : String(e)} (${tag}): fix versions.json of 4rtofl/Gasho.Epic; nothing is released`);
+  }
+  if (!next) {
+    host = await hostChange(deps, tag, base, daemon);
+    if (host) next = nextVersion(from, current.series, true);
   }
   if (!next) {
     console.log(`gasho-hub: no change from ${tag} to the gitlink ${base.slice(0, 7)}, and the series is still ${current.series}`);
@@ -376,11 +449,12 @@ export async function makePlan(deps: PlanDeps = defaultDeps()): Promise<Plan> {
   }
   const { version, bump } = next;
   const pulls = changed.length ? deps.pulls(`${tag}..${base}`) : [];
-  const epic = deps.epic();
-  console.log(`gasho-hub: ${from} → ${version} (${bump === "series" ? `series ${current.series}` : bump}; ${changed.length} files changed; pull requests ${pulls.map((p) => `#${p.number}`).join(", ") || "none"}${epic ? `; 4rtofl/Gasho.Epic#${epic.number}` : ""})`);
+  const epic = deps.epic(host ? DAEMON_SUBMODULE : SUBMODULE);
+  console.log(`gasho-hub: ${from} → ${version} (${bump === "series" ? `series ${current.series}` : bump}; ${changed.length} files changed${host ? `; ${PLUGIN_HOST}: ${host}` : ""}; pull requests ${pulls.map((p) => `#${p.number}`).join(", ") || "none"}${epic ? `; 4rtofl/Gasho.Epic#${epic.number}` : ""})`);
   return {
     base,
     ref: base,
+    daemon,
     release: {
       from,
       version,
@@ -402,16 +476,20 @@ function defaultDeps(): PlanDeps {
     published: publishedVersions,
     pulls: pullRequests,
     epic: epicPull,
+    daemon: async () => (await daemonRef()).ref,
+    // The record is in the release itself, which is not changed once published.
+    pluginHost: (tag) => parseHostSource((JSON.parse(run("gh", ["release", "download", tag, "--pattern", MANIFEST, "--output", "-"])) as Record<string, unknown>)[HOST_RECORD]),
+    compare: (from, to) => compareDaemon(from, to),
   };
 }
 
 /**
- * The pull request of Gasho.Epic whose merge last moved the gitlink of Gasho.Hub on its main, read with gh. It is only
+ * The pull request of Gasho.Epic whose merge last moved the gitlink of `submodule` on its main, read with gh. It is only
  * told in the release: when it cannot be read, the release goes without it.
  */
-function epicPull(): EpicPull | undefined {
+function epicPull(submodule: string): EpicPull | undefined {
   if (process.env.GASHO_GITLINK_URL) return undefined;
-  const commit = spawnSync("gh", ["api", `repos/${EPIC_REPO}/commits?path=${SUBMODULE}&sha=main&per_page=1`, "--jq", ".[0].sha"], { cwd: ROOT, encoding: "utf8" });
+  const commit = spawnSync("gh", ["api", `repos/${EPIC_REPO}/commits?path=${submodule}&sha=main&per_page=1`, "--jq", ".[0].sha"], { cwd: ROOT, encoding: "utf8" });
   const sha = commit.status === 0 ? commit.stdout.trim() : "";
   const gh = sha ? spawnSync("gh", ["api", `repos/${EPIC_REPO}/commits/${sha}/pulls`, "--jq", "[.[] | select(.merged_at != null) | {number, title}] | .[0]"], { cwd: ROOT, encoding: "utf8" }) : undefined;
   if (!gh || gh.status !== 0 || !gh.stdout.trim() || gh.stdout.trim() === "null") {
@@ -489,11 +567,12 @@ function tagRelease(plan: Plan): string {
 }
 
 /**
- * What the release of `tag` says, from the tag before it (the newest older one in its history). The issue of
+ * What the release of `tag` says, from the tag before it (the newest older one in its history), with the commit of
+ * Gasho.Daemon its gasho-plugin-host was built from (`daemon`, of the manifest.json to publish). The issue of
  * Gasho.Epic that set the series is the plan's ($PLAN) when it made this tag; else versions.json's, if its series is
  * still the tag's x.y (without it, the release says only the series).
  */
-async function notesOf(tag: string): Promise<string> {
+async function notesOf(tag: string, daemon?: string): Promise<string> {
   const version = tag.slice(TAG_PREFIX.length);
   const tags = git("tag", "--list", "--merged", tag).split("\n").filter(Boolean);
   const previous = latestTag(tags, TAG_PREFIX, version);
@@ -511,7 +590,8 @@ async function notesOf(tag: string): Promise<string> {
       }
     }
   }
-  return releaseNotes(version, from, previous ? pullRequests(`${previous}..${tag}`) : [], set, ours?.epic);
+  const host = daemon ? { commit: daemon, only: previous !== undefined && git("diff", "--name-only", previous, tag, "--", ...SOURCES) === "" } : undefined;
+  return releaseNotes(version, from, previous ? pullRequests(`${previous}..${tag}`) : [], set, ours?.epic, host);
 }
 
 /**
@@ -533,7 +613,7 @@ async function publish(tag: string): Promise<void> {
     run("gh", ["release", "delete", tag, "--yes"], "inherit");
   }
   const notes = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-notes-")), "notes.md");
-  fs.writeFileSync(notes, await notesOf(tag));
+  fs.writeFileSync(notes, await notesOf(tag, manifest.pluginHost?.commit));
   const prerelease = process.env.HUB_PRERELEASE === "true";
   const files = releaseFiles(manifest).map((f) => path.join(OUT, f));
   run("gh", ["release", "create", tag, "--draft", "--verify-tag", "--title", `gasho-hub ${version}`, "--notes-file", notes, ...(prerelease ? ["--prerelease"] : []), ...files], "inherit");
@@ -581,6 +661,7 @@ if (import.meta.main) {
       pending: plan.pending ?? "",
       ref: plan.ref,
       base: plan.base,
+      daemon: plan.daemon ?? "",
     });
   } else if (step === "apply") {
     const version = buildVersion(planFromEnv());
