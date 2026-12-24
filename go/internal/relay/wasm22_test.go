@@ -718,3 +718,42 @@ func TestAHubPartIsToldTheModelsOfClaudeCode(t *testing.T) {
 		}
 	}
 }
+
+// A gasho-daemon is told the name its working server has in Gasho (machine.name), for its plugins: as it connects, before
+// what it is to run, and as the person changes it. The others are not told of another's.
+func TestAGashoDaemonIsToldTheNameOfItsWorkingServer(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	machine, daemon, browser, _ := h.registered(wasmVersion)
+	other := h.wasmRegistered(wasmVersion)
+	connect := func(id, token string) *peer {
+		d, _ := h.dial("/ws/daemon", nil)
+		d.send(map[string]any{"type": "hello", "machineId": id, "token": token, "daemonVersion": wasmVersion})
+		return d
+	}
+	_, _, paired := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "gpu"}, nil)
+	id, token := paired["deviceId"].(string), paired["token"].(string)
+	d := connect(id, token)
+	if m := d.next("machine.name", "plugins"); m["type"] != "machine.name" || m["name"] != "gpu" {
+		t.Fatalf("as it connects: %v", m)
+	}
+	h.hub.DeviceRenamed(id, "学習用")
+	if m := d.next("machine.name"); m["name"] != "学習用" {
+		t.Errorf("renamed: %v", m)
+	}
+	for browser.next("machine")["machine"].(map[string]any)["name"] != "学習用" {
+	}
+	// Each hears of its own alone: the next name each is told is its own.
+	h.hub.DeviceRenamed(machine, "a")
+	h.hub.DeviceRenamed(other.machine, "b")
+	for want, p := range map[string]*peer{"a": daemon, "b": other.daemon} {
+		for {
+			m := p.next("machine.name")
+			if m["name"] == want {
+				break
+			}
+			if m["name"] != "ubuntu" {
+				t.Fatalf("%s is told %v", want, m)
+			}
+		}
+	}
+}
