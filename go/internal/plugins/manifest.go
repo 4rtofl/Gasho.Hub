@@ -50,7 +50,7 @@ var (
 var (
 	contributesPlaces22 = []string{"sessionHeader", "worktreeTabs"}
 	contributesFields22 = map[string][]string{
-		"sessionPanel": {"order", "title", "when", "opens"},
+		"sessionPanel": {"order", "title", "when", "agents", "opens"},
 		"page":         {"layout"},
 		"homeTile":     {"after", "size", "tall"},
 	}

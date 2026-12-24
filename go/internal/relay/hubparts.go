@@ -768,7 +768,7 @@ func (h *Hub) onDaemonsCall(gen uint64, msg map[string]any) error {
 		return err
 	}
 	if state := h.pluginDaemonStates(entry, enabled)[machine]; state.State != "running" {
-		return reply(name + " は、この working server では動いていません。")
+		return reply(h.whyNotRunning(entry, machine, state))
 	}
 	id := newID()
 	h.plugins.calls[id] = &pendingCall{seq: h.nextSeq(), machine: machine, host: true, hostGen: gen, clientRequestID: rid}
@@ -785,6 +785,34 @@ func (h *Hub) onDaemonsCall(gen uint64, msg map[string]any) error {
 	h.send(daemon, obj("type", "plugin.request", "requestId", id, "plugin", entry.ID, "method", method, "params", params,
 		"timeoutMs", timeoutMs, "write", writeFlag, "caller", "hub"))
 	return nil
+}
+
+// whyNotRunning is why the daemon part of a plugin does not run on a working server (state), for the person: a hub part
+// shows it as it is.
+func (h *Hub) whyNotRunning(entry plugins.Entry, machine string, state plugins.DaemonState) string {
+	manifest := entry.Revision.Manifest
+	here := manifestString(manifest, "name") + " は、この working server "
+	switch state.State {
+	case "offline":
+		return "この working server はオフラインです。"
+	case "old":
+		// Of the plugin API 1, or only of 2 (DaemonStateOf).
+		if s, ok := h.plugins.status[machine]; ok && plugins.Supports(s.API, manifestString(manifest, "api")) {
+			return wasmOld
+		}
+		return oldDaemon
+	case "off":
+		return here + "では動かしていません。"
+	case "stopped":
+		return here + "ではまだ動いていません。"
+	case "failed":
+		if state.Error != "" {
+			// At most 500 characters (plugins.ParseStatus).
+			return here + "で動かせませんでした：" + state.Error
+		}
+		return here + "で動かせませんでした。"
+	}
+	return here + "では動いていません。"
 }
 
 // daemonsAnswer answers a hub part's daemons.call, made by the gasho-plugin-host gen.

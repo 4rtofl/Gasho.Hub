@@ -44,7 +44,7 @@ gasho-hub が確かめること（`plugins.CheckManifest`）：
 - `wasm.contributes` は、場所ごとの項目の並びのオブジェクト（JSON で 64KB まで）。各項目に `id`（英小文字・数字・`-` の 1〜64 文字）があり、同じ場所の中で重なりません。`parts` があれば、`app`・`daemon`・`hub` から 1 つ以上で、そのプラグインがその part の component を持つこと。ほかの中身は、書いたまま残します
 - `wasm.contributes` のうち、API 2.2 で足したものは、`wasm.api` が 2.2 以上のときだけ書けます。2.1 までのプラグインにあれば「wasm.contributes.sessionPanel の a の order は、プラグインの API 2.2 からです。wasm.api を 2.2 以上にしてください。」の形で断ります。値の形は見ません（画面が、違う形の値を無いものとして扱う）。どの API にも無い名前は、今までどおり書いたまま画面に渡します
   - 場所 `sessionHeader`（会話の上のヘッダー）・`worktreeTabs`（worktree のタブの行）。書ける項目は 1 つだけで、`wasm.daemon` が要ります
-  - `sessionPanel` の項目の `order`・`title`・`when`・`opens`、`page` の項目の `layout`、`homeTile` の項目の `after`・`size`・`tall`
+  - `sessionPanel` の項目の `order`・`title`・`when`・`agents`（`["claude","codex"]` のように書くと、そのエージェントのセッションにだけボタンを出す）・`opens`、`page` の項目の `layout`、`homeTile` の項目の `after`・`size`・`tall`
 - `web`・`daemon`・`theme` が無くても、`wasm` があればプラグインです。`methods` は、`daemon` か `wasm.daemon`・`wasm.hub` があるときに書けます
 
 ## component を覚えて配る
@@ -97,7 +97,7 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 - `plugin.view.render` は「無ければ作って描く」です。gasho-daemon がつなぎ直すと、その working server の view を開いている画面に `plugin.view.invalidate` を送り、描き直させます
 - 動き直した部分は、前に描いた view を持っていません。`plugin.status` で、部分が `running` でない状態から `running` になったとき（落ちて動き直した、gasho-daemon がつなぎ直したあとに動き出した）と、`running` のまま `sha256` が変わったときは、その部分の view を開いている画面にだけ `plugin.view.invalidate` を送ります。daemon の part は working server ごとに、hub の part は Gasho サーバーの 1 つを見ます（4rtofl/Gasho.Hub#390）。知らせても描けなかった view には、描けるまで、同じ版の部分についてもう一度は送りません（部分が動いていないあいだに頼んで断られたときは送る）。描くたびに部分が落ちる view が、部分を 10 分に 5 回落として止めたままにしないためです
 - 画面とのつながりが切れても、その画面の view は 5 分のあいだ残します（4rtofl/Gasho.Hub#402）。スマホの画面を消して戻ったときに、開いていたダイアログや選びかけのものが消えないようにするためです
-  - 同じ機器の画面が、同じ `instance` で `plugin.view.render` を送ると、同じ view のまま続きます。続けられるのは、`view` の `slot`・`id`・`sessionId`・`worktree` も前と同じときだけです。違えば、前の view を閉じて新しく作ります
+  - 同じ機器の画面が、同じ `instance` で `plugin.view.render` を送ると、同じ view のまま続きます。続けられるのは、`view` の `slot`・`id`・`sessionId`・`worktree` も前と同じときだけです。違えば、前の view を閉じて新しく作ります。比べるのは、最後の描き直しの値です。`/clear` でセッションの id が変わっても、同じ接続から同じ `instance` で描き直せば同じ view のまま続き、そのあとは新しい id の view として扱います（操作の記録の `sessionId` も）
   - 前の接続が切れたことに、gasho-hub がまだ気づいていなくても（気づくのは ping で、1 分ほどかかることがある）、後から描き直しを頼んだ接続に引き継ぎます。引き継いだあとに前の接続から届いた `plugin.view.event` は誤りにし、`plugin.view.close` は効かせません
   - gasho-daemon と gasho-plugin-host には、切れたことも戻ったことも伝えません。画面がいないあいだに来た `plugin.view.invalidate` と `plugin.view.screen` は捨てます（戻った画面は、必ず描き直しを頼む）
   - 5 分たつか、戻った画面が `plugin.view.close` を送ると閉じ、`plugin.view.close` を送ります。残すのは 1 つの機器で 200 までで、超えたら先に残したものから閉じます。機器の登録を外したときは、すぐに閉じます
@@ -159,7 +159,7 @@ gasho-daemon → gasho-hub → 画面：
 
 hub の part と daemon の part：
 
-- hub の part の `daemons.call` は、指した working server の gasho-daemon に `plugin.request`（`caller: "hub"`）として送り、答えを `daemons.result` で返します。無い・つながっていない・その daemon の part が動いていない working server は `error` です。`capabilities` で `canTakePluginCaller`（`plugin.request` の `caller` を受け、part の call-context に渡す。gasho-hub は `MachineInfo` にも写す）を言わない gasho-daemon には送らず、「この working server の gasho-daemon は古いため、hub の part からは呼べません。」で返します。caller を知らない gasho-daemon は、呼び出しを app からのものとして動かしてしまうためです（版の数では決めない。[compatibility.md](compatibility.md)）。`summary`（API 2.2）があると、「write」のメソッドの操作の記録の文がそれになります（300 文字まで。無ければメソッドの名前）。`timeoutMs`（API 2.2）が `methods` の `timeoutSeconds` より短ければ、その時間で時間切れにします。長ければ `timeoutSeconds` までです
+- hub の part の `daemons.call` は、指した working server の gasho-daemon に `plugin.request`（`caller: "hub"`）として送り、答えを `daemons.result` で返します。無い・つながっていない・その daemon の part が動いていない working server は `error` です。動いていないときの `error` は、そのまま利用者に見せられるわけの文です（gasho-daemon が古い・動かしていない・まだ動いていない・動かせなかった。動かせなかったときは、gasho-daemon の言うわけを 500 文字まで付ける）。`capabilities` で `canTakePluginCaller`（`plugin.request` の `caller` を受け、part の call-context に渡す。gasho-hub は `MachineInfo` にも写す）を言わない gasho-daemon には送らず、「この working server の gasho-daemon は古いため、hub の part からは呼べません。」で返します。caller を知らない gasho-daemon は、呼び出しを app からのものとして動かしてしまうためです（版の数では決めない。[compatibility.md](compatibility.md)）。`summary`（API 2.2）があると、「write」のメソッドの操作の記録の文がそれになります（300 文字まで。無ければメソッドの名前）。`timeoutMs`（API 2.2）が `methods` の `timeoutSeconds` より短ければ、その時間で時間切れにします。長ければ `timeoutSeconds` までです
 - daemon の part の `hub.call` は、gasho-daemon からの `plugin.hub.call`（`requestId`・`plugin`・`method`・`params?`）を、hub の part への `plugin.request`（`caller: "daemon"` と `machine`）にし、答えを `plugin.hub.result` で返します。gasho-hub は `hub.features` で `plugin.hub` を名乗ります（gasho-daemon は、名乗る gasho-hub にだけ送る）
 - hub の part の `plugin.shared.set` は、画面の `plugin.shared` と同じ上限で確かめて保存し、`plugin.shared.result` で答えます（hub.db に書き込めないときは、daemon の part と同じ `error`）
 - hub の part の `plugin.setting.set`（API 2.2。`requestId`・`plugin`・`key`・`value`）は、自分の設定（`wasm.settings`）を変えます。画面の `plugin.setting` と同じ確かめをして保存し、画面と hub の part に知らせてから、`plugin.setting.result`（`requestId`・`error?`）で答えます。操作の記録には、機器の代わりにプラグインの id を書きます（`Rewind：件数 = 50 (by rewind)`）。無い設定・scope が `hub` でない設定・型に合わない値は、わけを `error` に入れて断ります

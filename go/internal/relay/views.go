@@ -70,7 +70,7 @@ type view struct {
 	machine, plugin string
 	instance        string
 	// where is the place it shows in (placeOf): a page goes on with a view left only in the same one; session, the
-	// session of it.
+	// session of it. Both as the page last said: the id of a session changes (/clear).
 	where, session string
 	// retold is the version (SHA-256) of its part that ran anew and it was told to be drawn again for, while it has
 	// not been drawn since ("": none).
@@ -187,12 +187,13 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 			}
 		}
 		if v == nil {
-			v = &view{id: newID(), device: c.device, machine: machine, plugin: plugin, instance: instance, where: where, session: strOr(get(context, "sessionId"))}
+			v = &view{id: newID(), device: c.device, machine: machine, plugin: plugin, instance: instance}
 			h.plugins.views[v.id] = v
 			h.plugins.viewKeys[v.key()] = v
 		}
 		// The page is back, on another connection: the one before may not be found gone yet (a ping finds it).
 		v.client, v.left = c, time.Time{}
+		v.where, v.session = where, strOr(get(context, "sessionId"))
 		out["instance"], out["view"] = v.id, h.viewFor(machine, context)
 		drawn = v
 	case "plugin.view.contributions":
