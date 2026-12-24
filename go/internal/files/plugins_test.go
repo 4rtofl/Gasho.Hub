@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,17 +24,19 @@ import (
 // plugins.test.ts:119 (4rtofl/Gasho.Legacy 3cbef57): a plugin's files, to registered browsers only, and nothing outside
 // the plugin's version.
 func TestAPluginsFilesGoToRegisteredBrowsersOnly(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "web.js")
-	if err := os.WriteFile(file, []byte("export default {}"), 0o644); err != nil {
+	const component = "\x00asm\x0d\x00\x01\x00"
+	sha := strings.Repeat("0123456789abcdef", 4)
+	file := filepath.Join(t.TempDir(), "app.wasm")
+	if err := os.WriteFile(file, []byte(component), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var asked []string
 	var failure error
 	f := &Files{
 		Registered: func(r *http.Request) (bool, error) { return r.Header.Get("Cookie") == "ok", failure },
-		PluginFile: func(id, hash, rel string) (string, bool) {
-			asked = append(asked, id+"|"+hash+"|"+rel)
-			return file, id == "hello" && hash == "0123456789abcdef" && rel == "web.js"
+		PluginComponent: func(id, sha256 string) (string, bool) {
+			asked = append(asked, id+"|"+sha256)
+			return file, id == "hello" && sha256 == sha
 		},
 	}
 	get := func(path, cookie string) *httptest.ResponseRecorder {
@@ -45,31 +48,44 @@ func TestAPluginsFilesGoToRegisteredBrowsersOnly(t *testing.T) {
 		f.ServeHTTP(w, r)
 		return w
 	}
-	w := get("/plugins/hello/0123456789abcdef/web.js", "ok")
-	if w.Code != 200 || w.Body.String() != "export default {}" || w.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" ||
-		w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" {
+	path := "/plugins/hello/components/" + sha
+	w := get(path, "ok")
+	if w.Code != 200 || w.Body.String() != component || w.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" ||
+		w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Content-Type") != "application/wasm" {
 		t.Errorf("%d %v %s", w.Code, w.Header(), w.Body)
 	}
-	for _, path := range []string{"/plugins/hello/0123456789abcdef/..%2Fhello%2Fweb.js", "/plugins/hello/0123456789abcdef/%E0%A4", "/plugins/hello"} {
+	// Outside its folder, a path that cannot be decoded, and one that names no component.
+	for _, path := range []string{
+		"/plugins/..%2Fhello/components/" + sha, "/plugins/hello/components/..%2F..%2Fhello%2Fapp.wasm", "/plugins/%E0%A4/components/" + sha,
+		"/plugins/hello/components/" + sha + "/x", "/plugins/hello/components", "/plugins/hello",
+	} {
 		if w := get(path, "ok"); w.Code != 404 || w.Body.String() != "not found" {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
 	}
-	if w := get("/plugins/hello/0123456789abcdef/web.js", ""); w.Code != 401 || w.Body.String() != "this browser is not registered" {
+	want := []string{"hello|" + sha, "../hello|" + sha, "hello|..%2F..%2Fhello%2Fapp.wasm"}
+	if !slices.Equal(asked, want) {
+		t.Errorf("asked for %q", asked)
+	}
+	if w := get(path, ""); w.Code != 401 || w.Body.String() != "not registered" {
 		t.Errorf("no cookie: %d %s", w.Code, w.Body)
 	}
+	// Where a screen from before reads a web.js: there is none for anyone, which only a registered browser is told.
+	before := "/plugins/hello/0123456789abcdef/web.js"
+	if w := get(before, "ok"); w.Code != 404 || w.Body.String() != "not found" {
+		t.Errorf("web.js: %d %s", w.Code, w.Body)
+	}
+	if w := get(before, ""); w.Code != 401 || w.Body.String() != "this browser is not registered" {
+		t.Errorf("web.js, no cookie: %d %s", w.Code, w.Body)
+	}
 	failure = errors.New("db")
-	if w := get("/plugins/hello/0123456789abcdef/web.js", "ok"); w.Code != 500 || w.Body.String() != "internal error" {
-		t.Errorf("a failure: %d %s", w.Code, w.Body)
-	}
-	want := []string{"hello|0123456789abcdef|web.js", "hello|0123456789abcdef|../hello/web.js", "hello||"}
-	if len(asked) != len(want) {
-		t.Fatalf("%q", asked)
-	}
-	for i := range want {
-		if asked[i] != want[i] {
-			t.Errorf("%q", asked)
+	for _, path := range []string{path, before} {
+		if w := get(path, "ok"); w.Code != 500 || w.Body.String() != "internal error" {
+			t.Errorf("a failure: %s: %d %s", path, w.Code, w.Body)
 		}
+	}
+	if len(asked) != len(want) {
+		t.Errorf("asked for one it does not answer: %q", asked)
 	}
 }
 
