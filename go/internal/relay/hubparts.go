@@ -1065,8 +1065,32 @@ func hubAgentsOf(m map[string]any) []any {
 			}
 			models = append(models, model)
 		}
+		if kind == "claude" && len(models) == 0 {
+			models = claudeModelsOf(m)
+		}
 		out = append(out, map[string]any{"id": kind, "status": get(a, "status"), "canLaunch": isTrue(get(a, "canLaunch")),
 			"operations": listOr(get(a, "operations")), "models": models})
+	}
+	return out
+}
+
+// claudeModelsOf is Claude Code's models on a working server, as those of an agent: a gasho-daemon tells them apart
+// (MachineInfo.models), and the effort levels of those the default account offers (modelCatalog).
+func claudeModelsOf(m map[string]any) []any {
+	out := []any{}
+	for _, x := range listOr(get(m, "models")) {
+		id := strOr(get(x, "id"))
+		if id == "default" {
+			continue
+		}
+		efforts := []any{}
+		for _, c := range listOr(get(m, "modelCatalog")) {
+			if strOr(get(c, "value")) == id {
+				efforts = listOr(get(c, "effortLevels"))
+				break
+			}
+		}
+		out = append(out, map[string]any{"id": id, "name": get(x, "name"), "efforts": efforts})
 	}
 	return out
 }
