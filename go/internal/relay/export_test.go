@@ -29,3 +29,14 @@ func (h *Hub) SessionsWriteTimeUp() {
 	case <-h.done:
 	}
 }
+
+// CommandsTimeUp is the time of every command waiting for its working server's answer up, as their timers would take
+// it (commandTimeout), once the relay has taken all that was given it before.
+func (h *Hub) CommandsTimeUp() {
+	h.enqueue(func() error {
+		for rid := range h.commands {
+			h.commandTimeUp(rid)
+		}
+		return nil
+	})
+}

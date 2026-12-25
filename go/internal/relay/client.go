@@ -877,16 +877,21 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 		pc.secret = strOr(cmd["key"])
 	}
 	h.commands[rid] = pc
-	h.after(commandTimeout(t), func() {
-		if h.commands[rid] == pc {
-			delete(h.commands, rid)
-			h.send(pc.client, obj("type", "command.result", "requestId", nullUndefined(pc.clientRequestID),
-				"machine", nullUndefined(pc.machine), "result", failed(noAnswer)))
-		}
-	})
+	h.after(commandTimeout(t), func() { h.commandTimeUp(rid) })
 	out["requestId"] = rid
 	h.send(daemon, out)
 	return nil
+}
+
+// commandTimeUp answers a command still not answered by its working server, whose own answer is passed by from then on.
+func (h *Hub) commandTimeUp(rid string) {
+	pc := h.commands[rid]
+	if pc == nil {
+		return
+	}
+	delete(h.commands, rid)
+	h.send(pc.client, obj("type", "command.result", "requestId", nullUndefined(pc.clientRequestID),
+		"machine", nullUndefined(pc.machine), "result", failed(noAnswer)))
 }
 
 // nullUndefined is undefined for null: what the browser did not send is left out of the answer.

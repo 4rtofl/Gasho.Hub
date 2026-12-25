@@ -272,3 +272,45 @@ func TestAnAnswerToAHandoffThatIsNotAskedIsRefused(t *testing.T) {
 		t.Fatalf("a refused answer is relayed: %v", got)
 	}
 }
+
+// A handoff gasho-daemon has not answered in time may still go on: it is not said to have failed. What else is not
+// answered in time, a handoff declined with it, is told as before, and so is why a handoff is not answered at all.
+func TestAHandoffNotAnsweredInTimeIsNotSaidToHaveFailed(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.asking()
+	const silent = "working server から応答がありません。"
+	send := func(rid, command string, more map[string]any) {
+		t.Helper()
+		browser.send(changed(map[string]any{"type": command, "requestId": rid, "machine": machine, "sessionId": "s1"}, more))
+	}
+	to := map[string]any{"handoff": "h1", "to": map[string]any{"agent": "codex", "model": "gpt-6.3-astra"}}
+	for i, c := range []struct {
+		command string
+		more    map[string]any
+		why     string
+	}{
+		{"session.handoff", to, "ubuntu からまだ応答がありません。引き継ぎが終わると、新しい司令塔がセッションの一覧に出ます。"},
+		{"session.handoff", map[string]any{"handoff": "h1"}, silent},
+		{"session.fork", nil, silent},
+		{"session.rename", map[string]any{"name": "続き"}, silent},
+		{"session.interrupt", nil, silent},
+	} {
+		rid := fmt.Sprint(i)
+		send(rid, c.command, c.more)
+		daemon.next(c.command)
+		h.hub.CommandsTimeUp()
+		if e := refusal(t, browser, rid); e != c.why {
+			t.Errorf("%s %v: %v", c.command, c.more, e)
+		}
+	}
+	send("cut", "session.handoff", to)
+	daemon.next("session.handoff")
+	daemon.c.CloseNow()
+	if e := refusal(t, browser, "cut"); e != "working server との接続が切れました。" {
+		t.Errorf("the connection is lost: %v", e)
+	}
+	send("offline", "session.handoff", to)
+	if e := refusal(t, browser, "offline"); e != "この working server はオフラインです。" {
+		t.Errorf("offline: %v", e)
+	}
+}
