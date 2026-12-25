@@ -128,6 +128,27 @@ Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release に�
 node scripts/gasho-web.ts      # GASHO_WEB_REPO=<clone のパス> で、手元の clone から取れる。go が要る
 ```
 
+## gasho-daemon とつないで確かめる
+
+`tests/daemon/` は、このソースの gasho-hub と、公開済みの gasho-daemon をつないで確かめます（4rtofl/Gasho.Hub#410）。画面の代わりの client が、アプリと同じ `/api/pair` と `/ws/client` でつなぎ、登録、セッションの起動、指示と返事、許可の確認、gasho-hub の起動し直しを試します。ブラウザーは使いません。CI では、`daemon-e2e (linux-x64)` の job が PR ごとに流します。
+
+```sh
+npm ci
+go -C go build -o bin/e2e/gasho-hub ./cmd/gasho-hub
+node --test tests/daemon/*.test.ts
+```
+
+- gasho-daemon は、`https://gasho.4rtofl.org/daemon/` の最新のリリースから、流すマシンのもの（linux-x64・darwin-arm64）を取ります。大きさと SHA-256 がリリースの言うものと違えば、展開せずに落ちます。Rust のビルドは要りません
+- エージェントは gasho-daemon のモック（`GASHO_MOCK_AGENTS=1`。Gasho.Daemon の `docs/mock-agents.md`）です。AI もログインも要りません
+- 試験ごとに一時フォルダーを作り、空いているポートを使います。そのマシンで動いている gasho-hub・gasho-daemon には触りません
+- 落ちると、gasho-hub と gasho-daemon の両方のログを出します
+
+| 環境変数 | 意味 | 既定 |
+|---|---|---|
+| `GASHO_E2E_HUB_BIN` | 試す gasho-hub | `go/bin/e2e/gasho-hub` |
+| `GASHO_E2E_DAEMON_VERSION` | 取ってくる gasho-daemon の版（`1.128.0` など） | 最新のリリース |
+| `GASHO_E2E_DAEMON_BIN` | 自分でビルドした gasho-daemon を使う（取ってこない） | 無し |
+
 ## 入れ方と更新の確かめ
 
 CI（`.github/workflows/ci.yml`）と macOS の確かめ（`.github/workflows/macos.yml`）は、リリースと同じ形で tarball を作り、runner の home に入れて確かめます。
