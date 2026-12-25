@@ -366,3 +366,48 @@ func TestTheOrchestrationDefaultsOfAGashoDaemonAreTold(t *testing.T) {
 		}
 	}
 }
+
+// The effort a gasho-daemon recommends for a role (4rtofl/Gasho.Epic#1736) is told with it: a level, never
+// "recommended". One that is not as expected is left out alone, and so is its level for hard work.
+func TestTheEffortAGashoDaemonRecommendsForARoleIsTold(t *testing.T) {
+	h := start(t)
+	_, daemon, browser, _ := h.registered("1.121.0")
+	type m = map[string]any
+	candidates := []any{m{"agent": "claude", "model": "opus"}}
+	told := func(recommended any) any {
+		t.Helper()
+		daemon.send(m{"type": "capabilities", "canLaunch": true, "orchestrationDefaults": m{"models": []any{}, "roles": []any{
+			m{"name": "実装", "recommended": recommended, "candidates": candidates}, m{"name": "軽量作業", "candidates": candidates},
+		}}})
+		defaults, _ := browser.next("machine")["machine"].(m)["orchestrationDefaults"].(m)
+		roles, _ := defaults["roles"].([]any)
+		if len(roles) != 2 || !reflect.DeepEqual(roles[1], m{"name": "軽量作業", "candidates": candidates}) {
+			t.Fatalf("%v: the roles: %v", recommended, roles)
+		}
+		role := roles[0].(m)
+		if role["name"] != "実装" || !reflect.DeepEqual(role["candidates"], candidates) {
+			t.Fatalf("%v: the role: %v", recommended, role)
+		}
+		if r, has := role["recommended"]; has {
+			return r
+		}
+		return "none told"
+	}
+	for _, level := range []any{"none", "low", "medium", "high", "xhigh", "max"} {
+		for _, want := range []m{{"effort": level}, {"effort": "low", "hard": level}} {
+			if got := told(want); !reflect.DeepEqual(got, want) {
+				t.Errorf("%v: %v", want, got)
+			}
+		}
+	}
+	for _, hard := range []any{"recommended", "ultra", 5, nil} {
+		if got := told(m{"effort": "medium", "hard": hard, "since": 1}); !reflect.DeepEqual(got, m{"effort": "medium"}) {
+			t.Errorf("hard %v: %v", hard, got)
+		}
+	}
+	for _, wrong := range []any{nil, "medium", []any{}, m{}, m{"hard": "xhigh"}, m{"effort": "recommended"}, m{"effort": "ultra", "hard": "xhigh"}} {
+		if got := told(wrong); got != "none told" {
+			t.Errorf("%v: %v", wrong, got)
+		}
+	}
+}
