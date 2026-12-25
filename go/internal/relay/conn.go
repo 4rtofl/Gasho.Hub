@@ -61,6 +61,8 @@ type conn struct {
 	// says them, as a newer one never does. betaSent is the beta it was sent last (compat.go).
 	betaFeatures []string
 	betaSent     []byte
+	// refused are the parts of plugins that did not run as the browser asked for what they show (views.go).
+	refused map[viewPart]*refusedPart
 
 	mu      sync.Mutex
 	queue   []out
