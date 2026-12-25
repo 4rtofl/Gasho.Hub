@@ -32,14 +32,9 @@ import (
 )
 
 // releaseIn makes a release in dir: its gasho-hub says says to `version`, and fails `check-db` when dbFails.
-func releaseIn(t *testing.T, dir, says string, dbFails, web bool) {
+func releaseIn(t *testing.T, dir, says string, dbFails bool) {
 	t.Helper()
 	must(t, os.MkdirAll(dir, 0o755))
-	if web {
-		must(t, os.MkdirAll(filepath.Join(dir, "web"), 0o755))
-		must(t, os.WriteFile(filepath.Join(dir, "web/index.html"), []byte("<!doctype html>"), 0o644))
-		must(t, os.WriteFile(filepath.Join(dir, "web/build.json"), []byte(`{"build":"hub-`+says+`"}`), 0o644))
-	}
 	db := `[ -f "$2" ] || exit 3; echo ok`
 	if dbFails {
 		db = "echo 'no such column: x' >&2; exit 1"
@@ -48,16 +43,13 @@ func releaseIn(t *testing.T, dir, says string, dbFails, web bool) {
 	must(t, os.WriteFile(filepath.Join(dir, "gasho-hub"), []byte(script), 0o755))
 }
 
-// tsVersionIn makes the TypeScript gasho-hub's package in a folder of `versions`: cli.js, launcher.js and the screen.
+// tsVersionIn makes the TypeScript gasho-hub's package in a folder of `versions`: cli.js and launcher.js.
 func tsVersionIn(t *testing.T, dir string) {
 	t.Helper()
 	lib := filepath.Join(install.TSPackageIn(dir), "lib")
 	must(t, os.MkdirAll(lib, 0o755))
 	must(t, os.WriteFile(filepath.Join(lib, "cli.js"), nil, 0o644))
 	must(t, os.WriteFile(filepath.Join(lib, "launcher.js"), []byte("// the launcher\n"), 0o644))
-	web := filepath.Join(install.TSPackageIn(dir), "web")
-	must(t, os.MkdirAll(web, 0o755))
-	must(t, os.WriteFile(filepath.Join(web, "index.html"), nil, 0o644))
 }
 
 func must(t *testing.T, err error) {
@@ -74,11 +66,6 @@ type setup struct {
 
 func newSetup(t *testing.T) setup {
 	root := t.TempDir()
-	// gasho-web's service and layout are looked for here, never in the home of who runs the tests.
-	t.Setenv("HOME", filepath.Join(root, "home"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "home", ".config"))
-	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "home", ".local", "share"))
-	t.Setenv("GASHO_WEB_HOME", "")
 	s := setup{root: root, layout: install.LayoutIn(filepath.Join(root, "hub")), db: filepath.Join(root, "hub.db")}
 	must(t, os.WriteFile(s.db, []byte("the database"), 0o644))
 	// The service's file of `gasho-hub install`.
@@ -90,32 +77,7 @@ func newSetup(t *testing.T) setup {
 	return s
 }
 
-// fakeWeb is gasho-web as the tests see it: what was asked of it, and what it answers.
-type fakeWeb struct {
-	mu      sync.Mutex
-	asked   []string
-	failing map[string]error
-}
-
-func (w *fakeWeb) do(what string) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.asked = append(w.asked, what)
-	return w.failing[what]
-}
-
-func (w *fakeWeb) Ensure(context.Context) error { return w.do("ensure") }
-func (w *fakeWeb) Stop(context.Context) error   { return w.do("stop") }
-func (w *fakeWeb) Answers(context.Context) bool { return w.do("answers") == nil }
-
-func (w *fakeWeb) calls() []string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return append([]string{}, w.asked...)
-}
-
 type updating struct {
-	web    *fakeWeb
 	u      *Updater
 	mu     sync.Mutex
 	states []map[string]any
@@ -134,11 +96,11 @@ type opts struct {
 }
 
 func defaults() opts {
-	return opts{version: "1.0.0", service: true, releases: "http://127.0.0.1:9/hub", node: "node"}
+	return opts{version: "1.3.0", service: true, releases: "http://127.0.0.1:9/hub", node: "node"}
 }
 
 func newRun(s setup, o opts) *updating {
-	r := &updating{exited: make(chan int, 4), web: &fakeWeb{failing: map[string]error{}}}
+	r := &updating{exited: make(chan int, 4)}
 	how := install.Managed(o.version)
 	if o.install != nil {
 		how = *o.install
@@ -169,7 +131,6 @@ func newRun(s setup, o opts) *updating {
 		Poll:  10 * time.Millisecond,
 		Now:   o.now,
 		Log:   func(string) {},
-		Web:   r.web,
 	})
 	return r
 }
@@ -267,7 +228,7 @@ func TestOnlyAGashoHubInstalledByInstallShAndRunAsItsServiceCanBeUpdated(t *test
 	if _, ok := info["command"]; ok {
 		t.Error("a command for a clone")
 	}
-	equal(t, r.u.Start("1.0.1")["ok"], false)
+	equal(t, r.u.Start("1.3.1")["ok"], false)
 
 	o = defaults()
 	o.service = false
@@ -282,7 +243,7 @@ func TestOnlyAGashoHubInstalledByInstallShAndRunAsItsServiceCanBeUpdated(t *test
 	r.u.Load()
 	equal(t, asJSON(t, r.u.Info()), literal(t, `{"canUpdate": true}`))
 	equal(t, asJSON(t, r.u.Start("latest")), literal(t, `{"ok": false, "error": "版の指定が正しくありません。"}`))
-	equal(t, asJSON(t, r.u.Start("1.0.0")), literal(t, `{"ok": false, "error": "すでに 1.0.0 で動いています。"}`))
+	equal(t, asJSON(t, r.u.Start("1.3.0")), literal(t, `{"ok": false, "error": "すでに 1.3.0 で動いています。"}`))
 }
 
 // serveRelease serves a release of version as gasho.4rtofl.org/hub/ serves it (the tarball through a redirect), and
@@ -318,7 +279,7 @@ func serveRelease(t *testing.T, version string, tarball []byte, sha string) (str
 func tarOf(t *testing.T, dir string) []byte {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "t.tar.gz")
-	if b, err := exec.Command("tar", "-czf", out, "-C", dir, "gasho-hub", "web").CombinedOutput(); err != nil {
+	if b, err := exec.Command("tar", "-czf", out, "-C", dir, "gasho-hub").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, b)
 	}
 	data, err := os.ReadFile(out)
@@ -328,15 +289,15 @@ func tarOf(t *testing.T, dir string) []byte {
 
 func tarball(t *testing.T, says string) []byte {
 	dir := t.TempDir()
-	releaseIn(t, dir, says, false, true)
+	releaseIn(t, dir, says, false)
 	return tarOf(t, dir)
 }
 
 func TestAnUpdateDownloadsTheVersionChecksItHoldsNewCommandsAndSwitchesOnTrial(t *testing.T) {
 	s := newSetup(t)
-	releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)
-	must(t, SwitchTo(s.layout, "1.0.0"))
-	releases, asked := serveRelease(t, "1.0.1", tarball(t, "1.0.1"), "")
+	releaseIn(t, install.VersionDir(s.layout, "1.3.0"), "1.3.0", false)
+	must(t, SwitchTo(s.layout, "1.3.0"))
+	releases, asked := serveRelease(t, "1.3.1", tarball(t, "1.3.1"), "")
 	// Commands under way end one by one; the update waits for them.
 	var busy atomic.Int64
 	busy.Store(3)
@@ -351,8 +312,8 @@ func TestAnUpdateDownloadsTheVersionChecksItHoldsNewCommandsAndSwitchesOnTrial(t
 	}
 	r := newRun(s, o)
 	r.u.Load()
-	equal(t, asJSON(t, r.u.Start("1.0.1")), literal(t, `{"ok": true}`))
-	equal(t, asJSON(t, r.u.Start("1.0.2")), literal(t, `{"ok": false, "error": "1.0.1 に更新している途中です。"}`))
+	equal(t, asJSON(t, r.u.Start("1.3.1")), literal(t, `{"ok": true}`))
+	equal(t, asJSON(t, r.u.Start("1.3.2")), literal(t, `{"ok": false, "error": "1.3.1 に更新している途中です。"}`))
 	equal(t, r.settled(t), UpdateExitCode)
 	equal(t, r.steps(), []string{"install", "check", "drain", "restart"})
 	equal(t, busy.Load(), int64(0))
@@ -360,21 +321,21 @@ func TestAnUpdateDownloadsTheVersionChecksItHoldsNewCommandsAndSwitchesOnTrial(t
 	equal(t, r.held(), []string{Holding})
 	equal(t, asked.Load(), int64(1))
 
-	equal(t, CurrentVersion(s.layout), "1.0.1")
+	equal(t, CurrentVersion(s.layout), "1.3.1")
 	link, err := os.Readlink(s.layout.Current)
 	must(t, err)
-	equal(t, link, "versions/1.0.1")
+	equal(t, link, "versions/1.3.1")
 	trial, ok := ReadTrial(s.layout.TrialFile)
 	equal(t, ok, true)
-	equal(t, []any{trial.From, trial.To, trial.Starts}, []any{"1.0.0", "1.0.1", int64(0)})
+	equal(t, []any{trial.From, trial.To, trial.Starts}, []any{"1.3.0", "1.3.1", int64(0)})
 	// As the TypeScript gasho-hub writes it.
 	text, err := os.ReadFile(s.layout.TrialFile)
 	must(t, err)
-	if !strings.HasPrefix(string(text), "{\n  \"from\": \"1.0.0\",\n  \"to\": \"1.0.1\",\n  \"at\": ") {
+	if !strings.HasPrefix(string(text), "{\n  \"from\": \"1.3.0\",\n  \"to\": \"1.3.1\",\n  \"at\": ") {
 		t.Error(string(text))
 	}
 	// The database as it was, kept aside; the copy it was checked on is gone; nothing half-done in versions.
-	if _, err := os.Stat(DBCopyBefore(s.db, "1.0.1")); err != nil {
+	if _, err := os.Stat(DBCopyBefore(s.db, "1.3.1")); err != nil {
 		t.Error(err)
 	}
 	for _, n := range names(s.layout.Root) {
@@ -382,8 +343,8 @@ func TestAnUpdateDownloadsTheVersionChecksItHoldsNewCommandsAndSwitchesOnTrial(t
 			t.Error(n)
 		}
 	}
-	equal(t, names(s.layout.Versions), []string{"1.0.0", "1.0.1"})
-	equal(t, WholeRelease(install.VersionDir(s.layout, "1.0.1")), true)
+	equal(t, names(s.layout.Versions), []string{"1.3.0", "1.3.1"})
+	equal(t, WholeRelease(install.VersionDir(s.layout, "1.3.1")), true)
 }
 
 func exists(file string) bool {
@@ -393,24 +354,24 @@ func exists(file string) bool {
 
 func TestAVersionOnTrialSaysSoIsConfirmedAndThenRemovesWhatIsNoLongerNeeded(t *testing.T) {
 	s := newSetup(t)
-	for _, v := range []string{"1.0.0", "1.0.1", "1.0.2"} {
-		releaseIn(t, install.VersionDir(s.layout, v), v, false, true)
+	for _, v := range []string{"1.3.0", "1.3.1", "1.3.2"} {
+		releaseIn(t, install.VersionDir(s.layout, v), v, false)
 	}
-	must(t, SwitchTo(s.layout, "1.0.2"))
-	must(t, os.WriteFile(s.layout.TrialFile, []byte(`{"from":"1.0.1","to":"1.0.2","at":1000,"starts":1}`), 0o644))
-	for _, v := range []string{"1.0.1", "1.0.2"} {
+	must(t, SwitchTo(s.layout, "1.3.2"))
+	must(t, os.WriteFile(s.layout.TrialFile, []byte(`{"from":"1.3.1","to":"1.3.2","at":1000,"starts":1}`), 0o644))
+	for _, v := range []string{"1.3.1", "1.3.2"} {
 		must(t, os.WriteFile(DBCopyBefore(s.db, v), nil, 0o644))
 	}
-	must(t, os.MkdirAll(filepath.Join(s.layout.Versions, ".1.0.3-1-x"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(s.layout.Versions, ".1.3.3-1-x"), 0o755))
 	o := defaults()
-	o.version = "1.0.2"
+	o.version = "1.3.2"
 	r := newRun(s, o)
 	r.u.Load()
 	equal(t, r.u.OnTrial(), true)
 	info := asJSON(t, r.u.Info()).(map[string]any)
-	equal(t, info["progress"], literal(t, `{"version": "1.0.2", "step": "trial", "at": 1000}`))
-	equal(t, info["previous"], "1.0.1")
-	equal(t, info["installed"], literal(t, `["1.0.0", "1.0.1"]`))
+	equal(t, info["progress"], literal(t, `{"version": "1.3.2", "step": "trial", "at": 1000}`))
+	equal(t, info["previous"], "1.3.1")
+	equal(t, info["installed"], literal(t, `["1.3.0", "1.3.1"]`))
 
 	// Why it ends, for its next start; a stop is not a failure: the next start tries it again.
 	r.u.RecordFailure("listen EACCES")
@@ -424,15 +385,15 @@ func TestAVersionOnTrialSaysSoIsConfirmedAndThenRemovesWhatIsNoLongerNeeded(t *t
 	equal(t, r.u.OnTrial(), false)
 	equal(t, exists(s.layout.TrialFile), false)
 	record, _ := ReadRecord(s.layout.UpdateFile)
-	equal(t, []string{record.From, record.To}, []string{"1.0.1", "1.0.2"})
+	equal(t, []string{record.From, record.To}, []string{"1.3.1", "1.3.2"})
 	after := r.u.Info()
 	equal(t, after["progress"], nil)
-	equal(t, after["previous"], "1.0.1")
+	equal(t, after["previous"], "1.3.1")
 	// The version to go back to stays; an older one goes, with what was left half done and the copies of the database
 	// but the last.
-	equal(t, names(s.layout.Versions), []string{"1.0.1", "1.0.2"})
-	equal(t, exists(DBCopyBefore(s.db, "1.0.1")), false)
-	equal(t, exists(DBCopyBefore(s.db, "1.0.2")), true)
+	equal(t, names(s.layout.Versions), []string{"1.3.1", "1.3.2"})
+	equal(t, exists(DBCopyBefore(s.db, "1.3.1")), false)
+	equal(t, exists(DBCopyBefore(s.db, "1.3.2")), true)
 
 	// Not on trial: nothing is written.
 	equal(t, exists(s.layout.LastErrorFile), false)
@@ -440,61 +401,107 @@ func TestAVersionOnTrialSaysSoIsConfirmedAndThenRemovesWhatIsNoLongerNeeded(t *t
 	equal(t, exists(s.layout.LastErrorFile), false)
 }
 
-func TestGoingBackToTheTypeScriptVersionBeforeDownloadsNothingAndGoesThroughTheSameTrial(t *testing.T) {
+// The versions before 1.2.0 serve the screen themselves (the TypeScript ones too): this one neither goes back to one nor
+// says it can (4rtofl/Gasho.Epic#1020).
+func TestAVersionThatServesTheScreenItselfIsNotGoneBackTo(t *testing.T) {
 	s := newSetup(t)
-	ts := install.VersionDir(s.layout, "0.28.1")
-	tsVersionIn(t, ts)
-	// Its cli.js says its version through Node.js: a stand-in for node here.
-	node := filepath.Join(s.root, "node")
-	must(t, os.WriteFile(node, []byte("#!/bin/sh\ncase \"$2\" in version) echo 0.28.1 ;; check-db) echo ok ;; --check) echo ok ;; esac\n"), 0o755))
-	must(t, os.WriteFile(filepath.Join(install.TSPackageIn(ts), "web/build.json"), []byte("{}"), 0o644))
-	releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)
-	must(t, SwitchTo(s.layout, "1.0.0"))
-	must(t, os.WriteFile(s.layout.UpdateFile, []byte(`{"from":"0.28.1","to":"1.0.0","at":1}`), 0o644))
-	// The updater runs TypeScript versions with `node`: a stand-in.
-	o := defaults()
-	o.node = node
-	r := newRun(s, o)
+	tsVersionIn(t, install.VersionDir(s.layout, "0.28.1"))
+	for _, v := range []string{"1.1.0", "1.2.0", "1.3.0"} {
+		releaseIn(t, install.VersionDir(s.layout, v), v, false)
+	}
+	must(t, SwitchTo(s.layout, "1.3.0"))
+	must(t, os.WriteFile(s.layout.UpdateFile, []byte(`{"from":"1.1.0","to":"1.3.0","at":1}`), 0o644))
+	r := newRun(s, defaults())
 	r.u.Load()
-	equal(t, r.u.Info()["previous"], "0.28.1")
-	equal(t, asJSON(t, r.u.Info()["installed"]), literal(t, `["0.28.1"]`))
-	equal(t, asJSON(t, r.u.Start("0.28.1")), literal(t, `{"ok": true}`))
+	info := r.u.Info()
+	equal(t, info["previous"], nil)
+	equal(t, asJSON(t, info["installed"]), literal(t, `["1.2.0"]`))
+	for _, v := range []string{"0.28.1", "1.1.0", "1.0.3"} {
+		got := r.u.Start(v)
+		if e, _ := got["error"].(string); got["ok"] != false || !strings.Contains(e, v) || !strings.Contains(e, "1.2.0 より前") {
+			t.Errorf("%s: %v", v, got)
+		}
+	}
+	equal(t, CurrentVersion(s.layout), "1.3.0")
+	equal(t, asJSON(t, r.u.Start("1.2.0")), literal(t, `{"ok": true}`))
 	equal(t, r.settled(t), UpdateExitCode)
-	equal(t, CurrentVersion(s.layout), "0.28.1")
-	trial, _ := ReadTrial(s.layout.TrialFile)
-	equal(t, []string{trial.From, trial.To}, []string{"1.0.0", "0.28.1"})
-	// The TypeScript launcher is put beside `current`, for the service's script.
-	launcher, err := os.ReadFile(s.layout.Launcher)
-	must(t, err)
-	equal(t, string(launcher), "// the launcher\n")
+	equal(t, CurrentVersion(s.layout), "1.2.0")
+}
+
+// The versions before 1.2.0 update to this one from the screen, and it has no screen to take over from them with: it
+// ends before it takes a port, with why, and the version before runs again.
+func TestOnTrialAfterAVersionThatServesTheScreenItselfThisOneGoesBackWithWhy(t *testing.T) {
+	for _, c := range []struct {
+		from string
+		back bool
+	}{{"1.1.0", true}, {"1.0.3", true}, {"0.28.1", true}, {"1.2.0", false}, {"1.3.1", false}} {
+		s := newSetup(t)
+		if strings.HasPrefix(c.from, "0.") {
+			tsVersionIn(t, install.VersionDir(s.layout, c.from))
+		} else {
+			releaseIn(t, install.VersionDir(s.layout, c.from), c.from, false)
+		}
+		releaseIn(t, install.VersionDir(s.layout, "1.3.0"), "1.3.0", false)
+		must(t, BeginTrial(s.layout, c.from, "1.3.0", 1))
+		equal(t, StartOnTrial(s.layout, "1.3.0", func(string) {}, 2), "")
+		r := newRun(s, defaults())
+		r.u.Load()
+		err := r.u.CannotTakeOver()
+		if !c.back {
+			equal(t, err, nil)
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.from) || !strings.Contains(err.Error(), install.InstallCommand()) {
+			t.Fatalf("%s: %v", c.from, err)
+		}
+		r.u.RecordFailure(err.Error())
+		equal(t, StartOnTrial(s.layout, "1.3.0", func(string) {}, 3), c.from)
+		equal(t, CurrentVersion(s.layout), c.from)
+		back, _ := ReadRecord(s.layout.RollbackFile)
+		equal(t, *back.Error, err.Error())
+	}
+}
+
+// What the versions 1.1.0 to 1.128.0 got ready of gasho-web as they updated (web-release/, web-started.json) is of no
+// use to this one; gasho-web itself, installed elsewhere, is left as it is.
+func TestWhatTheVersionBeforeGotReadyOfGashoWebIsRemovedOnceConfirmed(t *testing.T) {
+	s := trialOf132(t)
+	left := filepath.Join(s.layout.Root, "web-release", "1.128.0")
+	must(t, os.MkdirAll(left, 0o755))
+	must(t, os.WriteFile(filepath.Join(s.layout.Root, "web-started.json"), []byte("{}"), 0o644))
+	web := filepath.Join(filepath.Dir(s.layout.Root), "web", "current")
+	must(t, os.MkdirAll(web, 0o755))
+	r := started(t, s)
+	r.u.Prune()
+	equal(t, exists(left), true) // Still on trial: the version before may need it.
+	r.u.Confirm()
+	equal(t, exists(filepath.Join(s.layout.Root, "web-release")), false)
+	equal(t, exists(filepath.Join(s.layout.Root, "web-started.json")), false)
+	equal(t, exists(web), true)
 }
 
 func TestAnUpdateThatFailsBeforeTheSwitchChangesNothingAndTakesNewCommandsAgain(t *testing.T) {
 	cases := []struct {
-		name               string
-		says               string
-		dbFails, web, busy bool
-		sha                string
-		error              string
-		held, kept         bool
+		name          string
+		says          string
+		dbFails, busy bool
+		sha           string
+		error         string
+		held, kept    bool
 	}{
-		{name: "the download does not match", says: "1.0.1", web: true, sha: strings.Repeat("0", 64), error: "の SHA-256 が manifest.json と合いません"},
-		{name: "it is another version", says: "9.9.9", web: true, error: "入れた Gasho サーバーが 1.0.1 ではなく 9.9.9 でした。"},
-		{name: "its screen is missing", says: "1.0.1", error: "gasho-hub と web/index.html がそろっていません"},
-		{name: "it cannot open the database", says: "1.0.1", dbFails: true, web: true, error: "1.0.1 では、データベース（の写し）を開けませんでした：no such column: x"},
-		{name: "commands under way do not end", says: "1.0.1", web: true, busy: true, error: "が 1 件、終わらなかったので、更新をやめました", held: true, kept: true},
+		{name: "the download does not match", says: "1.3.1", sha: strings.Repeat("0", 64), error: "の SHA-256 が manifest.json と合いません"},
+		{name: "it is another version", says: "9.9.9", error: "入れた Gasho サーバーが 1.3.1 ではなく 9.9.9 でした。"},
+		{name: "it cannot open the database", says: "1.3.1", dbFails: true, error: "1.3.1 では、データベース（の写し）を開けませんでした：no such column: x"},
+		{name: "commands under way do not end", says: "1.3.1", busy: true, error: "が 1 件、終わらなかったので、更新をやめました", held: true, kept: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := newSetup(t)
-			releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)
-			must(t, SwitchTo(s.layout, "1.0.0"))
+			releaseIn(t, install.VersionDir(s.layout, "1.3.0"), "1.3.0", false)
+			must(t, SwitchTo(s.layout, "1.3.0"))
 			dir := t.TempDir()
-			releaseIn(t, dir, c.says, c.dbFails, c.web)
-			if !c.web {
-				must(t, os.MkdirAll(filepath.Join(dir, "web"), 0o755))
-			}
-			releases, _ := serveRelease(t, "1.0.1", tarOf(t, dir), c.sha)
+			releaseIn(t, dir, c.says, c.dbFails)
+			releases, _ := serveRelease(t, "1.3.1", tarOf(t, dir), c.sha)
 			o := defaults()
 			o.releases = releases
 			busy := 0
@@ -504,11 +511,11 @@ func TestAnUpdateThatFailsBeforeTheSwitchChangesNothingAndTakesNewCommandsAgain(
 			o.inFlight = func() int { return busy }
 			r := newRun(s, o)
 			r.u.Load()
-			equal(t, r.u.Start("1.0.1")["ok"], true)
+			equal(t, r.u.Start("1.3.1")["ok"], true)
 			equal(t, r.settled(t), -1)
 			info := r.u.Info()
 			failed := info["failed"].(map[string]any)
-			equal(t, failed["version"], "1.0.1")
+			equal(t, failed["version"], "1.3.1")
 			if e := failed["error"].(string); !strings.Contains(e, c.error) {
 				t.Errorf("error: %s", e)
 			}
@@ -520,13 +527,13 @@ func TestAnUpdateThatFailsBeforeTheSwitchChangesNothingAndTakesNewCommandsAgain(
 			if got := r.held(); !(len(got) == 0 && len(want) == 0) {
 				equal(t, got, want)
 			}
-			equal(t, CurrentVersion(s.layout), "1.0.0")
+			equal(t, CurrentVersion(s.layout), "1.3.0")
 			equal(t, exists(s.layout.TrialFile), false)
-			equal(t, exists(DBCopyBefore(s.db, "1.0.1")), false)
+			equal(t, exists(DBCopyBefore(s.db, "1.3.1")), false)
 			// A version that did not pass its checks is gone; one that waited in vain is kept for the next try.
-			wantVersions := []string{"1.0.0"}
+			wantVersions := []string{"1.3.0"}
 			if c.kept {
-				wantVersions = []string{"1.0.0", "1.0.1"}
+				wantVersions = []string{"1.3.0", "1.3.1"}
 			}
 			equal(t, names(s.layout.Versions), wantVersions)
 			for _, n := range names(s.layout.Root) {
@@ -535,7 +542,7 @@ func TestAnUpdateThatFailsBeforeTheSwitchChangesNothingAndTakesNewCommandsAgain(
 				}
 			}
 			// It can be tried again.
-			equal(t, r.u.Start("1.0.1")["ok"], true)
+			equal(t, r.u.Start("1.3.1")["ok"], true)
 			r.settled(t)
 		})
 	}
@@ -543,30 +550,26 @@ func TestAnUpdateThatFailsBeforeTheSwitchChangesNothingAndTakesNewCommandsAgain(
 
 func TestAnUpdateToAGoVersionNeedsTheServicesFileThatStartsOne(t *testing.T) {
 	s := newSetup(t)
-	releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)
-	releaseIn(t, install.VersionDir(s.layout, "1.0.1"), "1.0.1", false, true)
-	must(t, SwitchTo(s.layout, "1.0.0"))
+	releaseIn(t, install.VersionDir(s.layout, "1.3.0"), "1.3.0", false)
+	releaseIn(t, install.VersionDir(s.layout, "1.3.1"), "1.3.1", false)
+	must(t, SwitchTo(s.layout, "1.3.0"))
 	// The TypeScript gasho-hub's own file: node launcher.mjs start.
 	must(t, os.WriteFile(s.serviceFile, []byte(fmt.Sprintf("[Service]\nExecStart=\"/usr/bin/node\" \"%s\" start\n", s.layout.Launcher)), 0o644))
 	r := newRun(s, defaults())
 	r.u.Load()
-	r.u.Start("1.0.1")
+	r.u.Start("1.3.1")
 	equal(t, r.settled(t), -1)
 	e := r.u.Info()["failed"].(map[string]any)["error"].(string)
 	if !strings.Contains(e, "TS 版の launcher では起動できない") || !strings.Contains(e, install.InstallCommand()) {
 		t.Error(e)
 	}
 	// Installed before: kept.
-	equal(t, WholeRelease(install.VersionDir(s.layout, "1.0.1")), true)
+	equal(t, WholeRelease(install.VersionDir(s.layout, "1.3.1")), true)
 }
 
-func TestATypeScriptVersionThatIsNotThereIsNotDownloaded(t *testing.T) {
+func TestAVersionThatIsNot1xIsNotDownloaded(t *testing.T) {
 	s := newSetup(t)
-	_, _, err := InstallVersion(context.Background(), s.layout, "0.29.0", "node", "http://127.0.0.1:9/hub")
-	if err == nil || !strings.Contains(err.Error(), "TS 版（npm の 0.x）") {
-		t.Error(err)
-	}
-	_, _, err = InstallVersion(context.Background(), s.layout, "2.0.0", "node", "http://127.0.0.1:9/hub")
+	_, _, err := InstallVersion(context.Background(), s.layout, "2.0.0", "node", "http://127.0.0.1:9/hub")
 	if err == nil || !strings.Contains(err.Error(), "1.x ではない") {
 		t.Error(err)
 	}
@@ -574,15 +577,15 @@ func TestATypeScriptVersionThatIsNotThereIsNotDownloaded(t *testing.T) {
 
 func TestAVersionThatWentBackByItselfSaysWhyForAWeek(t *testing.T) {
 	s := newSetup(t)
-	releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)
-	must(t, SwitchTo(s.layout, "1.0.0"))
+	releaseIn(t, install.VersionDir(s.layout, "1.3.0"), "1.3.0", false)
+	must(t, SwitchTo(s.layout, "1.3.0"))
 	now := int64(10_000_000_000)
-	must(t, os.WriteFile(s.layout.RollbackFile, fmt.Appendf(nil, `{"from":"1.0.1","to":"1.0.0","error":"listen EACCES","at":%d}`, now-1000), 0o644))
+	must(t, os.WriteFile(s.layout.RollbackFile, fmt.Appendf(nil, `{"from":"1.3.1","to":"1.3.0","error":"listen EACCES","at":%d}`, now-1000), 0o644))
 	o := defaults()
 	o.now = func() int64 { return now }
 	r := newRun(s, o)
 	r.u.Load()
-	equal(t, asJSON(t, r.u.Info()["rolledBack"]), literal(t, fmt.Sprintf(`{"from": "1.0.1", "to": "1.0.0", "at": %d, "error": "listen EACCES"}`, now-1000)))
+	equal(t, asJSON(t, r.u.Info()["rolledBack"]), literal(t, fmt.Sprintf(`{"from": "1.3.1", "to": "1.3.0", "at": %d, "error": "listen EACCES"}`, now-1000)))
 	o.now = func() int64 { return now + 8*24*3_600_000 }
 	later := newRun(s, o)
 	later.u.Load()
@@ -592,53 +595,53 @@ func TestAVersionThatWentBackByItselfSaysWhyForAWeek(t *testing.T) {
 // ---- the start on trial (the TypeScript launcher's) ----
 
 func TestAStartCountsOnceOnTrialAndGoesBackAfterThat(t *testing.T) {
-	trial := Trial{From: "0.28.1", To: "1.0.0", At: 1}
-	equal(t, PlanStartOf(Trial{}, false, "1.0.0", "1.0.0"), PlanStart)
-	equal(t, PlanStartOf(trial, true, "0.28.1", "1.0.0"), PlanDropTrial)
-	equal(t, PlanStartOf(trial, true, "1.0.0", "1.0.1"), PlanStart)
-	equal(t, PlanStartOf(trial, true, "1.0.0", "1.0.0"), PlanTry)
+	trial := Trial{From: "0.28.1", To: "1.3.0", At: 1}
+	equal(t, PlanStartOf(Trial{}, false, "1.3.0", "1.3.0"), PlanStart)
+	equal(t, PlanStartOf(trial, true, "0.28.1", "1.3.0"), PlanDropTrial)
+	equal(t, PlanStartOf(trial, true, "1.3.0", "1.3.1"), PlanStart)
+	equal(t, PlanStartOf(trial, true, "1.3.0", "1.3.0"), PlanTry)
 	trial.Starts = 1
-	equal(t, PlanStartOf(trial, true, "1.0.0", "1.0.0"), PlanRollback)
+	equal(t, PlanStartOf(trial, true, "1.3.0", "1.3.0"), PlanRollback)
 }
 
 func TestAVersionOnTrialThatEndedGoesBackToTheTypeScriptOneWithWhy(t *testing.T) {
 	s := newSetup(t)
 	tsVersionIn(t, install.VersionDir(s.layout, "0.28.1"))
-	releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)
-	must(t, BeginTrial(s.layout, "0.28.1", "1.0.0", 5))
+	releaseIn(t, install.VersionDir(s.layout, "1.3.0"), "1.3.0", false)
+	must(t, BeginTrial(s.layout, "0.28.1", "1.3.0", 5))
 	var logged []string
 	log := func(l string) { logged = append(logged, l) }
 	// The first start is counted.
-	equal(t, StartOnTrial(s.layout, "1.0.0", log, 10), "")
+	equal(t, StartOnTrial(s.layout, "1.3.0", log, 10), "")
 	trial, _ := ReadTrial(s.layout.TrialFile)
 	equal(t, trial.Starts, int64(1))
-	RecordFailure(s.layout, "1.0.0", "/api/health に答えませんでした", 11)
+	RecordFailure(s.layout, "1.3.0", "/api/health に答えませんでした", 11)
 	// The next: back to the version before.
-	equal(t, StartOnTrial(s.layout, "1.0.0", log, 20), "0.28.1")
+	equal(t, StartOnTrial(s.layout, "1.3.0", log, 20), "0.28.1")
 	equal(t, CurrentVersion(s.layout), "0.28.1")
 	back, _ := ReadRecord(s.layout.RollbackFile)
 	why := "/api/health に答えませんでした"
-	equal(t, back, Record{From: "1.0.0", To: "0.28.1", At: 20, Error: &why})
+	equal(t, back, Record{From: "1.3.0", To: "0.28.1", At: 20, Error: &why})
 	equal(t, exists(s.layout.TrialFile) || exists(s.layout.LastErrorFile), false)
 	if !strings.Contains(logged[0], "went back to 0.28.1") {
 		t.Error(logged)
 	}
 
 	// Killed without a word: why says so.
-	must(t, BeginTrial(s.layout, "0.28.1", "1.0.0", 30))
-	StartOnTrial(s.layout, "1.0.0", log, 31)
-	StartOnTrial(s.layout, "1.0.0", log, 32)
+	must(t, BeginTrial(s.layout, "0.28.1", "1.3.0", 30))
+	StartOnTrial(s.layout, "1.3.0", log, 31)
+	StartOnTrial(s.layout, "1.3.0", log, 32)
 	back, _ = ReadRecord(s.layout.RollbackFile)
 	equal(t, *back.Error, EndedUnconfirmed)
 
 	// A stop on trial is not a failure; nor is a version not there to go back to.
-	must(t, BeginTrial(s.layout, "0.28.1", "1.0.0", 40))
-	StartOnTrial(s.layout, "1.0.0", log, 41)
-	StoppedOnTrial(s.layout, "1.0.0")
-	equal(t, StartOnTrial(s.layout, "1.0.0", log, 42), "")
+	must(t, BeginTrial(s.layout, "0.28.1", "1.3.0", 40))
+	StartOnTrial(s.layout, "1.3.0", log, 41)
+	StoppedOnTrial(s.layout, "1.3.0")
+	equal(t, StartOnTrial(s.layout, "1.3.0", log, 42), "")
 	must(t, os.RemoveAll(install.VersionDir(s.layout, "0.28.1")))
-	equal(t, StartOnTrial(s.layout, "1.0.0", log, 43), "")
-	equal(t, CurrentVersion(s.layout), "1.0.0")
+	equal(t, StartOnTrial(s.layout, "1.3.0", log, 43), "")
+	equal(t, CurrentVersion(s.layout), "1.3.0")
 	equal(t, exists(s.layout.TrialFile), false)
 }
 
@@ -663,40 +666,40 @@ func TestTheTypeScriptGashoHubsFilesAreReadAsItWritesThem(t *testing.T) {
 
 func TestAfterGoingBackTheStartOfTheVersionBeforeKeepsTheCopyOfTheDatabaseFromBeforeTheUpdate(t *testing.T) {
 	s := newSetup(t)
-	releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)
-	releaseIn(t, install.VersionDir(s.layout, "1.1.0"), "1.1.0", false, true)
-	// 1.0.0 → 1.1.0: the copy taken before the switch; 1.1.0 migrated hub.db, failed on trial and went back.
-	must(t, os.WriteFile(DBCopyBefore(s.db, "1.1.0"), []byte("before 1.1.0"), 0o644))
-	must(t, BeginTrial(s.layout, "1.0.0", "1.1.0", 1))
+	releaseIn(t, install.VersionDir(s.layout, "1.3.0"), "1.3.0", false)
+	releaseIn(t, install.VersionDir(s.layout, "1.4.0"), "1.4.0", false)
+	// 1.3.0 → 1.4.0: the copy taken before the switch; 1.4.0 migrated hub.db, failed on trial and went back.
+	must(t, os.WriteFile(DBCopyBefore(s.db, "1.4.0"), []byte("before 1.4.0"), 0o644))
+	must(t, BeginTrial(s.layout, "1.3.0", "1.4.0", 1))
 	log := func(string) {}
-	equal(t, StartOnTrial(s.layout, "1.1.0", log, 2), "")
-	equal(t, StartOnTrial(s.layout, "1.1.0", log, 3), "1.0.0")
-	// 1.0.0 starts, not on trial: what serve does then.
+	equal(t, StartOnTrial(s.layout, "1.4.0", log, 2), "")
+	equal(t, StartOnTrial(s.layout, "1.4.0", log, 3), "1.3.0")
+	// 1.3.0 starts, not on trial: what serve does then.
 	r := newRun(s, defaults())
 	r.u.Load()
 	equal(t, r.u.OnTrial(), false)
 	r.u.Prune()
-	text, err := os.ReadFile(DBCopyBefore(s.db, "1.1.0"))
+	text, err := os.ReadFile(DBCopyBefore(s.db, "1.4.0"))
 	must(t, err)
-	equal(t, string(text), "before 1.1.0")
+	equal(t, string(text), "before 1.4.0")
 }
 
 func TestAConfirmKeepsTheCopyOfTheVersionThatWentBackLast(t *testing.T) {
 	s := newSetup(t)
-	for _, v := range []string{"1.0.0", "1.1.0", "1.2.0"} {
-		releaseIn(t, install.VersionDir(s.layout, v), v, false, true)
+	for _, v := range []string{"1.3.0", "1.4.0", "1.5.0"} {
+		releaseIn(t, install.VersionDir(s.layout, v), v, false)
 		must(t, os.WriteFile(DBCopyBefore(s.db, v), []byte(v), 0o644))
 	}
-	must(t, os.WriteFile(s.layout.RollbackFile, []byte(`{"from":"1.1.0","to":"1.0.0","error":"x","at":1}`), 0o644))
-	must(t, BeginTrial(s.layout, "1.0.0", "1.2.0", 2))
+	must(t, os.WriteFile(s.layout.RollbackFile, []byte(`{"from":"1.4.0","to":"1.3.0","error":"x","at":1}`), 0o644))
+	must(t, BeginTrial(s.layout, "1.3.0", "1.5.0", 2))
 	o := defaults()
-	o.version = "1.2.0"
+	o.version = "1.5.0"
 	r := newRun(s, o)
 	r.u.Load()
 	r.u.Confirm()
-	equal(t, exists(DBCopyBefore(s.db, "1.2.0")), true)
-	equal(t, exists(DBCopyBefore(s.db, "1.1.0")), true)
-	equal(t, exists(DBCopyBefore(s.db, "1.0.0")), false)
+	equal(t, exists(DBCopyBefore(s.db, "1.5.0")), true)
+	equal(t, exists(DBCopyBefore(s.db, "1.4.0")), true)
+	equal(t, exists(DBCopyBefore(s.db, "1.3.0")), false)
 }
 
 // unwritable is the ways update.json cannot be written: by itself (trial.json can), and with every new file of its
@@ -718,42 +721,42 @@ var unwritable = map[string]func(t *testing.T, l install.Layout) func(){
 	},
 }
 
-// started is 1.0.2 as its service starts it, on trial after 1.0.1.
+// started is 1.3.2 as its service starts it, on trial after 1.3.1.
 func started(t *testing.T, s setup) *updating {
 	t.Helper()
-	equal(t, StartOnTrial(s.layout, "1.0.2", func(string) {}, 2), "")
+	equal(t, StartOnTrial(s.layout, "1.3.2", func(string) {}, 2), "")
 	o := defaults()
-	o.version = "1.0.2"
+	o.version = "1.3.2"
 	r := newRun(s, o)
 	r.u.Load()
 	equal(t, r.u.OnTrial(), true)
 	return r
 }
 
-// trialOf102 is the update from 1.0.1 to 1.0.2, just switched.
-func trialOf102(t *testing.T) setup {
+// trialOf132 is the update from 1.3.1 to 1.3.2, just switched.
+func trialOf132(t *testing.T) setup {
 	s := newSetup(t)
-	for _, v := range []string{"1.0.1", "1.0.2"} {
-		releaseIn(t, install.VersionDir(s.layout, v), v, false, true)
+	for _, v := range []string{"1.3.1", "1.3.2"} {
+		releaseIn(t, install.VersionDir(s.layout, v), v, false)
 		must(t, os.WriteFile(DBCopyBefore(s.db, v), []byte(v), 0o644))
 	}
-	must(t, BeginTrial(s.layout, "1.0.1", "1.0.2", 1))
+	must(t, BeginTrial(s.layout, "1.3.1", "1.3.2", 1))
 	return s
 }
 
 func TestAConfirmThatCannotBeWrittenKeepsTheVersionBefore(t *testing.T) {
 	for name, breaks := range unwritable {
 		t.Run(name, func(t *testing.T) {
-			s := trialOf102(t)
+			s := trialOf132(t)
 			r := started(t, s)
 			breaks(t, s.layout)
 			r.u.Confirm()
-			equal(t, names(s.layout.Versions), []string{"1.0.1", "1.0.2"})
-			equal(t, r.u.Info()["previous"], "1.0.1")
-			equal(t, exists(DBCopyBefore(s.db, "1.0.1")), true)
+			equal(t, names(s.layout.Versions), []string{"1.3.1", "1.3.2"})
+			equal(t, r.u.Info()["previous"], "1.3.1")
+			equal(t, exists(DBCopyBefore(s.db, "1.3.1")), true)
 			// It can still be gone back to by the trial on record.
 			trial, _ := ReadTrial(s.layout.TrialFile)
-			equal(t, []string{trial.From, trial.To}, []string{"1.0.1", "1.0.2"})
+			equal(t, []string{trial.From, trial.To}, []string{"1.3.1", "1.3.2"})
 			// Nothing of the write that failed is left.
 			for _, n := range names(s.layout.Root) {
 				if strings.HasSuffix(n, ".tmp") {
@@ -767,7 +770,7 @@ func TestAConfirmThatCannotBeWrittenKeepsTheVersionBefore(t *testing.T) {
 func TestAConfirmThatCouldNotBeWrittenIsDoneByALaterStart(t *testing.T) {
 	for name, breaks := range unwritable {
 		t.Run(name, func(t *testing.T) {
-			s := trialOf102(t)
+			s := trialOf132(t)
 			r := started(t, s)
 			writable := breaks(t, s.layout)
 			r.u.Confirm()
@@ -777,32 +780,32 @@ func TestAConfirmThatCouldNotBeWrittenIsDoneByALaterStart(t *testing.T) {
 			r = started(t, s)
 			r.u.Confirm()
 			equal(t, r.u.OnTrial(), false)
-			equal(t, CurrentVersion(s.layout), "1.0.2")
+			equal(t, CurrentVersion(s.layout), "1.3.2")
 			equal(t, exists(s.layout.TrialFile) || exists(s.layout.RollbackFile), false)
 			record, _ := ReadRecord(s.layout.UpdateFile)
-			equal(t, []string{record.From, record.To}, []string{"1.0.1", "1.0.2"})
-			equal(t, r.u.Info()["previous"], "1.0.1")
-			equal(t, names(s.layout.Versions), []string{"1.0.1", "1.0.2"})
+			equal(t, []string{record.From, record.To}, []string{"1.3.1", "1.3.2"})
+			equal(t, r.u.Info()["previous"], "1.3.1")
+			equal(t, names(s.layout.Versions), []string{"1.3.1", "1.3.2"})
 		})
 	}
 }
 
 func TestCurrentIsNeverSwitchedToAVersionThatIsNotWhole(t *testing.T) {
 	s := newSetup(t)
-	releaseIn(t, install.VersionDir(s.layout, "1.0.0"), "1.0.0", false, true)
-	must(t, SwitchTo(s.layout, "1.0.0"))
+	releaseIn(t, install.VersionDir(s.layout, "1.3.0"), "1.3.0", false)
+	must(t, SwitchTo(s.layout, "1.3.0"))
 	// Not there, and half put in place (gasho-hub that may not be run yet).
-	if SwitchTo(s.layout, "1.0.1") == nil {
+	if SwitchTo(s.layout, "1.3.1") == nil {
 		t.Error("switched to a version not there")
 	}
-	half := install.VersionDir(s.layout, "1.0.2")
+	half := install.VersionDir(s.layout, "1.3.2")
 	must(t, os.MkdirAll(half, 0o755))
 	must(t, os.WriteFile(filepath.Join(half, "gasho-hub"), nil, 0o644))
-	if SwitchTo(s.layout, "1.0.2") == nil || BeginTrial(s.layout, "1.0.0", "1.0.2", 1) == nil {
+	if SwitchTo(s.layout, "1.3.2") == nil || BeginTrial(s.layout, "1.3.0", "1.3.2", 1) == nil {
 		t.Error("switched to a version half put in place")
 	}
 	equal(t, exists(s.layout.TrialFile), false)
-	equal(t, CurrentVersion(s.layout), "1.0.0")
+	equal(t, CurrentVersion(s.layout), "1.3.0")
 	// The TypeScript one, by its cli.js.
 	tsVersionIn(t, install.VersionDir(s.layout, "0.28.1"))
 	must(t, SwitchTo(s.layout, "0.28.1"))
