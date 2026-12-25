@@ -10,7 +10,9 @@ SPDX-License-Identifier: MPL-2.0
 
 持つのは、利用者が変えた所だけです。設定に無い項目には、gasho-daemon の組込の既定（`capabilities` の `orchestrationDefaults`）が使われます。重ねるのは gasho-daemon で、gasho-hub は形だけを確かめます。
 
-この文書と gasho-hub の実装（`go/internal/relay/orchestration.go`）と試験（`orchestration_test.go`）が、このメッセージの正です。型の名前は、Gasho.Daemon の `protocol/schema/protocol.ts` と同じです。オーケストレーション ON で起動する `session.launch` の `orchestration` は、[compatibility.md](compatibility.md#sessionlaunch-のオーケストレーションと開始モデル) にあります。
+残枠の閾値と、それによる振り替え・司令塔の引き継ぎの口は、4rtofl/Gasho.Epic#1737（4rtofl/Gasho.Hub#420）で足しました。いつ、どのモデルに替えるかは gasho-daemon が決め、gasho-hub は中継だけをします。
+
+この文書と gasho-hub の実装（`go/internal/relay/orchestration.go`・`handoff.go`）と試験（`orchestration_test.go`・`handoff_test.go`）が、このメッセージの正です。型の名前は、Gasho.Daemon の `protocol/schema/protocol.ts` と同じです。オーケストレーション ON で起動する `session.launch` の `orchestration` は、[compatibility.md](compatibility.md#sessionlaunch-のオーケストレーションと開始モデル) にあります。
 
 ## 型
 
@@ -35,6 +37,9 @@ interface OrchestrationRole {
   candidates?: OrchestrationCandidate[];
 }
 
+/** 使用率（1〜100 の整数）。この値以上で、Worker は振り替え、司令塔は確認を出す。 */
+interface OrchestrationLimits { worker?: number; commander?: number }
+
 /** 利用者が変えた所だけを持つ。無い項目は組込の既定。{} は「何も変えていない」。 */
 interface OrchestrationSettings {
   /** 既定の司令塔。model が無ければ、そのエージェントの既定のモデル。 */
@@ -42,6 +47,7 @@ interface OrchestrationSettings {
   /** 組込の特徴を、モデルごとに置き換える。 */
   models?: OrchestrationProfile[];
   roles?: OrchestrationRole[];
+  limits?: OrchestrationLimits;
 }
 
 /** gasho-daemon の組込の既定。Effort はすべて recommended。 */
@@ -53,6 +59,28 @@ interface OrchestrationDefaults {
     recommended?: { effort: OrchestrationLevel; hard?: OrchestrationLevel };
     candidates: OrchestrationModel[];
   }[];
+  /** これを言う gasho-daemon は、設定の limits に対応している。 */
+  limits?: { worker: number; commander: number };
+}
+
+/** 上限（か閾値）に当たった枠。 */
+interface OrchestrationLimit {
+  agent: AgentKind;
+  account?: string;
+  /** 5 時間・週・モデル別・グループ別。minutes は枠の長さが分かるとき、name はモデルかグループの名前。 */
+  window: { minutes?: Int; name?: string };
+  /** near：閾値以上。reached：上限のエラーで止まった。 */
+  kind: "near" | "reached";
+  percent?: number;
+  /** もう一度使える時刻（ms）。分からなければ無い。 */
+  resetsAt?: Int;
+}
+
+interface SessionInfo {
+  /** Worker：このセッションになるまでに飛ばした候補。古い順。 */
+  rerouted?: { from: OrchestrationModel; limit: OrchestrationLimit }[];
+  /** 司令塔：引き継ぎの確認。答えるまである。candidates は使えるものだけで、先頭がおすすめ。 */
+  handoff?: { id: string; limit: OrchestrationLimit; candidates: OrchestrationModel[] };
 }
 
 interface ServerInfo {
@@ -94,6 +122,7 @@ interface MachineInfo {
 | `roles` | 30 個まで。`name` は重ならない |
 | 役割の `name` | 空でない 60 文字まで。前後の空白、改行、制御文字は使えない |
 | `candidates` | 1 つの役割に 30 個まで。`[]` でもよい |
+| `limits` | `worker` と `commander` は、1〜100 の整数。どちらも省ける |
 
 - 文字の数は UTF-16 で数える
 - 型に無い項目があれば「オーケストレーションの設定に、この Gasho サーバーの知らない項目があります。gasho-hub を更新してください。」で断る。黙って落とすと、画面には保存できたと見え、知らない項目だけの設定は `{}` として今の設定を消してしまうため
@@ -101,11 +130,27 @@ interface MachineInfo {
 - 組込の役割の名前は gasho-daemon によって違いうるので、gasho-hub は見ない。独自の役割に `candidates` があるか、そのモデルがその working server で使えるかは、画面と gasho-daemon が見る
 - hub.db に書き込めないときは、`{ ok: false, error: "オーケストレーションの設定を保存できませんでした（hub.db に書き込めません：<hub.db のエラー>）。" }` で答える
 
-古い gasho-hub は、`orchestration.set` を読み飛ばして答えません。画面は、`ServerInfo` に `orchestration` があるときだけ送ります。
+古い gasho-hub は、`orchestration.set` を読み飛ばして答えません。画面は、`ServerInfo` に `orchestration` があるときだけ送ります。`limits` は、つながっている working server のどれかの `orchestrationDefaults` に `limits` があるときだけ付けます（下の「引き継ぎに対応しているかの見分け方」と同じ理由。`limits` を知らない gasho-hub は、設定の全体を断ります）。
+
+司令塔の引き継ぎの確認には、ほかのセッションの操作と同じく `machine` を付けた命令で答え、結果は `command.result` で届きます。
+
+| type | フィールド | 意味 |
+|---|---|---|
+| `session.handoff` | `machine`・`sessionId`・`handoff`（`SessionInfo.handoff` の `id`）・`to?`（`OrchestrationModel`） | `to` のモデルに引き継ぐ。`to` が無ければ「切り替えない」。引き継いだときは、結果の `sessionId` に新しいセッションの ID が入る |
+
+- gasho-hub は、`requestId` を付け替えて、`machine` を除いてそのまま gasho-daemon に渡し、答えを、送った画面にだけ返す。答えを待つのは 90 秒まで
+- `handoff` の無いセッションには、gasho-daemon に渡さずに「このセッションに、引き継ぎの確認はありません。」で断る。`handoff` の ID が今の確認のものか、`to` のモデルがいま使えるかは、gasho-daemon が見る
+- `handoff` が 1〜100 文字の文字列でなければ「引き継ぎの確認の指定が正しくありません。」で断る。`to` は、設定のモデルと同じ決まりで確かめる
 
 ### gasho-hub → ブラウザー
 
 - 設定が変わると、`server`（`ServerInfo` の全体）を送り直す
+
+### 引き継ぎに対応しているかの見分け方
+
+画面は、そのセッションの working server の `MachineInfo.orchestrationDefaults.limits` があり、かつ `SessionInfo.handoff` があるときだけ、引き継ぎの確認を出して `session.handoff` を送ります。
+
+`handoff` があるだけでは、送れません。gasho-hub は `SessionInfo` の知らない項目をそのまま画面に流すので、4rtofl/Gasho.Hub#420 より前の gasho-hub でも `handoff` は届きますが、その gasho-hub は `session.handoff` を読み飛ばして答えないためです。`orchestrationDefaults` は知っている項目だけを写すので、`limits` が届くのは、#420 からの gasho-hub だけです。
 
 ### gasho-hub → gasho-daemon
 
@@ -123,6 +168,14 @@ gasho-daemon は、`welcome` のたびに、前に受けた設定を忘れます
 - 上の決まりに合わないモデル・役割・候補（gasho-hub の知らないエージェントのものなど）は、それだけを落とし、ほかは写す。型に無い項目も落とす
 - 役割の `recommended` は、`effort` が `OrchestrationLevel` のどれでもなければ、それだけを落とし、役割と候補は写す。`hard` だけが合わなければ、`hard` だけを落とす
 - 同じモデルの特徴と、同じ名前の役割は、はじめのものだけを写す。上の数を超えたものは落とす
+- `limits` は、`worker` と `commander` の両方が 1〜100 の整数のときだけ写す
+
+セッションの `rerouted` と `handoff` は、次のように確かめて画面に送ります。合わないものを落としても、セッションとほかの項目はそのまま出ます。
+
+- `rerouted`：`from` か `limit` の合わないものを、1 つずつ落とす。1 つも残らなければ、`rerouted` を付けない
+- `handoff`：`id`（1〜100 文字）か `limit` が合わないか、`candidates` が配列でなければ、`handoff` を付けない。合わない候補は、それだけを落とす。候補が無くなっても、「切り替えない」と答えられるので出す
+- `limit`：`agent`・`account`・`window`・`kind` が合わなければ、合わないものとする。`minutes`（1 からの整数）・`name`（1〜100 文字）・`percent`（0 からの数）・`resetsAt`（整数）は、合わなければその項目だけを落とす
+- 型に無い項目は落とす
 
 ## hub.db
 

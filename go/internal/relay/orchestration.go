@@ -14,11 +14,11 @@ import (
 // ---- The settings of the orchestration (4rtofl/Gasho.Epic#1736, docs/orchestration.md) ----
 //
 // What the person changed of the orchestration (OrchestrationSettings: the agent and model that give the work, what
-// each model is good at, the models of each role and their effort) is ServerInfo.orchestration, {} while no one has
-// changed anything. A browser replaces it whole with orchestration.set (requestId, settings), answered with
-// server.result once every browser (server) and every gasho-daemon (orchestration.settings) was told. What it leaves
-// out is gasho-daemon's own (capabilities' orchestrationDefaults), and laying the one over the other is gasho-daemon's:
-// the Gasho server checks the form only.
+// each model is good at, the models of each role and their effort, the use of a plan to go by) is
+// ServerInfo.orchestration, {} while no one has changed anything. A browser replaces it whole with orchestration.set
+// (requestId, settings), answered with server.result once every browser (server) and every gasho-daemon
+// (orchestration.settings) was told. What it leaves out is gasho-daemon's own (capabilities' orchestrationDefaults),
+// and laying the one over the other is gasho-daemon's: the Gasho server checks the form only.
 
 const (
 	// orchestrationKey holds the settings as JSON; "" or absent: none.
@@ -34,6 +34,10 @@ const (
 	maxOrchestrationRole       = 60
 	maxOrchestrationCandidates = 30
 )
+
+// orchestrationLimits are the uses of a plan (OrchestrationLimits) from which a subtask is given to another model, and
+// the session that gives the work asks to be handed over.
+var orchestrationLimits = []string{"worker", "commander"}
 
 var (
 	// orchestrationLevels are OrchestrationLevel, the levels of effort.
@@ -129,6 +133,20 @@ func orchestrationRoleNameError(v any) string {
 	return ""
 }
 
+// orchestrationModelOf is a model as the protocol names it; undefined for what cannot be one.
+func orchestrationModelOf(v any) any {
+	if orchestrationModelError(v) != "" {
+		return undefined
+	}
+	return obj("agent", get(v, "agent"), "account", get(v, "account"), "model", get(v, "model"))
+}
+
+// isUsePercent is an integer from 1 to 100.
+func isUsePercent(v any) bool {
+	n, ok := safeInteger(v)
+	return ok && n >= 1 && n <= 100
+}
+
 // orchestrationModelKey is which model an entry is of.
 func orchestrationModelKey(v any) [3]string {
 	return [3]string{strOr(get(v, "agent")), strOr(get(v, "account")), strOr(get(v, "model"))}
@@ -142,7 +160,7 @@ func orchestrationSettingsError(v any) string {
 	if !isObject(v) {
 		return "オーケストレーションの設定の指定が正しくありません。"
 	}
-	if !hasOnly(v, "commander", "models", "roles") {
+	if !hasOnly(v, "commander", "models", "roles", "limits") {
 		return unknown
 	}
 	if c := get(v, "commander"); defined(c) {
@@ -155,6 +173,19 @@ func orchestrationSettingsError(v any) string {
 		}
 		if e := check(c); e != "" {
 			return e
+		}
+	}
+	if l := get(v, "limits"); defined(l) {
+		if !isObject(l) {
+			return "残枠の閾値の指定が正しくありません。"
+		}
+		if !hasOnly(l, orchestrationLimits...) {
+			return unknown
+		}
+		for _, k := range orchestrationLimits {
+			if n := get(l, k); defined(n) && !isUsePercent(n) {
+				return "残枠の閾値は、1〜100 の整数にしてください。"
+			}
 		}
 	}
 	if m := get(v, "models"); defined(m) {
@@ -268,13 +299,17 @@ func orchestrationDefaultsOf(v any) any {
 		seenRoles[name] = true
 		candidates := []any{}
 		for _, c := range list {
-			if len(candidates) < maxOrchestrationCandidates && orchestrationModelError(c) == "" {
-				candidates = append(candidates, obj("agent", get(c, "agent"), "account", get(c, "account"), "model", get(c, "model")))
+			if model := orchestrationModelOf(c); len(candidates) < maxOrchestrationCandidates && defined(model) {
+				candidates = append(candidates, model)
 			}
 		}
 		keptRoles = append(keptRoles, obj("name", name, "recommended", recommendedEffortOf(get(r, "recommended")), "candidates", candidates))
 	}
-	return map[string]any{"models": keptModels, "roles": keptRoles}
+	limits := undefined
+	if l := get(v, "limits"); isUsePercent(get(l, "worker")) && isUsePercent(get(l, "commander")) {
+		limits = map[string]any{"worker": get(l, "worker"), "commander": get(l, "commander")}
+	}
+	return obj("models", keptModels, "roles", keptRoles, "limits", limits)
 }
 
 // recommendedEffortOf is the effort a gasho-daemon recommends for a role: its level and, when it says one, the level

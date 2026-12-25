@@ -38,7 +38,7 @@ interface StagingIdle {
 
 ブラウザーが送るメッセージのうち、人が画面で何かをしたときに送るものだけを数えます。拒まれたもの（中身が正しくない、working server がオフライン）も、人が送ったので数えます。
 
-- セッションの操作：`session.launch`・`session.input`・`session.cancelInput`・`session.interrupt`・`session.stopTask`・`session.rename`・`session.fork`・`session.remove`・`session.resume`・`session.wake`・`session.end`
+- セッションの操作：`session.launch`・`session.input`・`session.cancelInput`・`session.interrupt`・`session.stopTask`・`session.rename`・`session.fork`・`session.handoff`・`session.remove`・`session.resume`・`session.wake`・`session.end`
 - 許可への答え：`permission.answer`
 - フォルダー・リポジトリ・ファイル：`folder.create`・`repo.clone`・`repo.register`・`repo.unregister`・`file.write`・`worktree.remove`・`worktree.name`・`worktree.place`、見出しの `heading.add`・`heading.rename`・`heading.move`・`heading.remove`
 - アカウント・自動処理・更新：`account.login.start`・`account.login.code`・`account.login.cancel`・`account.logout`・`account.default.set`・`account.api.add`・`account.cvp.set`・`automation.set`・`automation.create`・`automation.edit`・`automation.remove`・`automation.run`・`automation.chat`・`daemon.update`・`hub.update`・`server.channel.set`

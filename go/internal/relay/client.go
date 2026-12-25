@@ -342,7 +342,7 @@ func succeeded() map[string]any { return map[string]any{"ok": true} }
 // commandTypes are the commands relayed to working servers.
 var commandTypes = []string{
 	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
-	"session.switchAccount",
+	"session.switchAccount", "session.handoff",
 	"schedule.create", "schedule.edit", "schedule.cancel",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "file.write",
@@ -764,7 +764,8 @@ func commandTimeout(t string) time.Duration {
 		return stopTimeout
 	case "session.rename":
 		return renameTimeout
-	case "session.fork":
+	// A handoff starts a session too, once gasho-daemon has put together what it goes on with.
+	case "session.fork", "session.handoff":
 		return forkTimeout
 	case "session.remove", "session.end":
 		return removeTimeout
@@ -1045,6 +1046,18 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			name = pick(session, "title")
 		}
 		return join(name, h.sessionAccountSummary(machine, "claude", cmd))
+	case "session.handoff":
+		session := h.session(machine, v("sessionId"))
+		name := pick(session, "name")
+		if name == "" {
+			name = pick(session, "title")
+		}
+		to, ok := v("to").(map[string]any)
+		if !ok {
+			return join(name, "[stay]")
+		}
+		agent := strOr(to["agent"])
+		return join(name, "→", agent, strOr(to["model"]), h.sessionAccountSummary(machine, agent, to))
 	case "session.remove":
 		session := h.session(machine, v("sessionId"))
 		name := ""
@@ -1269,6 +1282,12 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("セッションのアカウントを切り替えられません。gasho-daemon を更新してください。")
+	case "session.handoff":
+		// One not as expected was left out of the session (handoffOf): it is on no screen.
+		if known && !defined(get(h.session(machine, cmd["sessionId"]), "handoff")) {
+			return "このセッションに、引き継ぎの確認はありません。"
+		}
+		return ""
 	case "schedule.create", "schedule.edit", "schedule.cancel":
 		if !known || truthy(mf("canScheduleMessages")) {
 			return ""
