@@ -94,7 +94,7 @@ const (
 	homeKindsKey = "home_notification_kinds"
 
 	// unanswerable is why an answer to a question that Claude Code now asks in the terminal is refused.
-	unanswerable = "この質問は Gasho から答えられなくなりました。端末で答えてください。"
+	unanswerable = "この質問は Gasho から答えられなくなりました。ターミナルで答えてください。"
 
 	filesTooOld = "この working server の gasho-daemon は古いため、ファイルを扱えません。gasho-daemon を 0.11.0 以上に更新してください。"
 	// Updating is why commands are held while the Gasho server updates itself.

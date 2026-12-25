@@ -726,7 +726,7 @@ func TestAQuestionThatCanNoLongerBeAnsweredFromGashoIsToldAndItsAnswersAreRefuse
 		id := "b" + strconv.Itoa(i)
 		answer(id, decision)
 		r := browser.next("command.result", "event")
-		if r["type"] != "command.result" || r["requestId"] != id || r["result"].(map[string]any)["error"] != "この質問は Gasho から答えられなくなりました。端末で答えてください。" {
+		if r["type"] != "command.result" || r["requestId"] != id || r["result"].(map[string]any)["error"] != "この質問は Gasho から答えられなくなりました。ターミナルで答えてください。" {
 			t.Fatalf("%s: %v", decision, r)
 		}
 	}
@@ -1064,7 +1064,7 @@ func TestFastIsToldRelayedAndRecordedOnlyForAGashoDaemonThatCan(t *testing.T) {
 	}
 	input["requestId"], input["fast"], input["text"] = "d", false, "/fast on"
 	browser.send(input)
-	if r := browser.next("command.result"); r["requestId"] != "d" || !strings.HasPrefix(r["result"].(map[string]any)["error"].(string), "Fast は、入力欄のツールのボタンで切り替えてください。") {
+	if r := browser.next("command.result"); r["requestId"] != "d" || r["result"].(map[string]any)["error"] != "/fast は Gasho から送れません。入力欄のツールのボタンで切り替えてください。" {
 		t.Fatalf("/fast: %v", r)
 	}
 }
