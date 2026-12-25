@@ -117,7 +117,7 @@ SPDX-License-Identifier: MPL-2.0
 | `html.close` | `view` | 見る口を閉じ、そのページを終える。答えは無い |
 | `html.show` | `view`・`shown`（真偽値）・`range?` | 見えているか。開いたときは見えている。`range` は前のものを置き換える（`card` で無ければ、見えていない）。見えていない状態から見える状態になったら、ページが変わっていなくても、今の画面を 1 枚送る |
 | `html.layout` | `view`・`layout`・`place`・`width`・`height`・`scale`・`range?` | 置き場所と大きさ。`range` は前のものを置き換える。`shown` は変えない |
-| `html.page.select` | `view`・`page` | 見るページを変える。前のページは動いたまま残り、入力途中の内容も残る |
+| `html.page.select` | `view`・`page` | 見るページを変える。前のページは動いたまま残り、入力途中の内容も残る。いつも `html.state` が返る |
 | `html.reload` | `view`・`page` | そのページをはじめから読み直す。入力途中の内容は消え、止めた通信の数も 0 に戻る |
 | `html.theme` | `view`・`theme`（`dark`・`light`） | 明暗。この見る口のすべてのページに効く。読み直さずに変える |
 | `html.input` | `view`・`page`・`input`（`BrowserInput`） | マウス・ホイール・キー・文字。下の「入力」 |
@@ -131,7 +131,7 @@ SPDX-License-Identifier: MPL-2.0
 | type | 欄 | 意味 |
 |---|---|---|
 | `html.opened` | gasho-daemon から：`view`・`error?`・`reason?`。アプリへ：`requestId`・`machine`・`view?`・`error?`・`reason?` | 開けたら `view`、断られたら `error`（利用者に見せる文）と `reason`（下の「開けない理由」） |
-| `html.state` | `view`・`status`（`starting`・`ready`）・`path`・`pages`（`HtmlPage` の配列）・`page` | まとまりの状態の**全部**。前のものを置き換える。変わるたびに送る（続けて変わるときは 50ms ほどまとめてよい）。`page` は、今見ているページ |
+| `html.state` | `view`・`status`（`starting`・`ready`）・`path`・`pages`（`HtmlPage` の配列）・`page` | まとまりの状態の**全部**。前のものを置き換える。変わるたびに送る（続けて変わるときは 50ms ほどまとめてよい）。`page` は、今見ているページで、ページの中のリンクでも変わる（下の「まとまりの中のリンク」） |
 | `html.frame` | `view`・`page`・`layout`・`seq`・`mime`・`width`・`height`・`top`・`cssWidth`・`cssHeight`・`data` | 画面 1 枚。下の「画面」 |
 | `html.blocked` | `view`・`page`・`count`・`targets`（`HtmlBlocked` の配列） | そのページの止めた通信の全部。前のものを置き換える。下の「止めた通信」 |
 | `html.focus` | `view`・`page`・`editable`・`rect?` | ページの中で、選ばれている要素か、文字のカーソルが動いた。下の「入力」 |
@@ -186,6 +186,18 @@ SPDX-License-Identifier: MPL-2.0
 
 `alert`・`confirm`・`prompt` は、gasho-daemon がすぐ閉じます（`alert` は OK、ほかはキャンセル）。別窓・ダウンロード・ファイルの選択・権限の求めは、何も起きません。
 
+## まとまりの中のリンク
+
+ページが、同じまとまりの中へ移ろうとしたとき（リンク・`location`・別窓。`02.html#手順` のように `#` があるものも）の決まりです。外への移動は、下の「止めた通信」です。
+
+- **行き先が `pages` にあり、利用者の入力から 1 秒のうちに起きたとき**：見るページが、`html.page.select` を受けたのと同じに変わります。gasho-daemon は、`page` を変えた `html.state` を送り、アプリはタブを合わせます。前のページは移らず、動いたまま、入力途中の内容も残ります。1 回の入力につき 1 回までです
+- `pages` にあるかは、`?` と `#` から後ろを除いた場所で見ます。行き先のページが動いていれば、読み直しません。`#` があれば、その場所を見せます（`card` では、`html.state` と新しいページの `height` のあとに、`html.reveal` を送る）
+- 利用者の入力なしに起きたときは、何も起きません（ページが、勝手にタブを替え続けないように）
+- `pages` に無いファイルへの移動と、まとまりの中へのフォームの送信は、何も起きません。ページは元のままです
+- どれも外への通信ではないので、`html.blocked` の件数に入れません
+- 同じページの中の `#` への移動は、タブを替えません。`card` では `html.reveal` です（上の「入力」）
+- `html.page.select` と行き違ったときは、**gasho-daemon があとに受けたほうが勝ちます**。gasho-daemon は、`html.page.select` のたびに、見るページが変わらなくても `html.state` を送ります。アプリは、いつも最後に届いた `html.state` の `page` に合わせます
+
 ## 止めた通信
 
 - 送るのは、止めた通信があるページだけです。無ければ `html.blocked` は届きません。`html.reload` で 0 に戻ったときは、`count: 0` と空の `targets` を送ります
@@ -197,7 +209,7 @@ SPDX-License-Identifier: MPL-2.0
 `HtmlBlocked`：
 
 - `url`：宛先。はじめに止めたときのもので、`?` から後ろも入ります（何を送ろうとしたかを、利用者が見られるように）。1,000 文字までで、超えたら切って `…` を付けます。`user:pass@` は落とします。`data:`・`blob:` は止めないので、入りません。名前解決や WebRTC のようにアドレスの形でないものは、`stun:example.com:3478`・`example.com` のように書きます
-- `kind`：読み込み（画像・スクリプト・CSS・フォント・`iframe`）`load`、ページの中のコードの通信（`fetch`・`XMLHttpRequest`・`sendBeacon`・`EventSource`・WebSocket・WebRTC）`connect`、別のページへの移動（リンク・`location`・`refresh`・別窓）`navigate`、フォームの送信 `form`、ほか（名前解決の先読みなど）`other`。知らない `kind` は、アプリが `other` として扱います
+- `kind`：読み込み（画像・スクリプト・CSS・フォント・`iframe`）`load`、ページの中のコードの通信（`fetch`・`XMLHttpRequest`・`sendBeacon`・`EventSource`・WebSocket・WebRTC）`connect`、まとまりの外への移動（リンク・`location`・`refresh`・別窓）`navigate`、フォームの送信 `form`、ほか（名前解決の先読みなど）`other`。知らない `kind` は、アプリが `other` として扱います
 
 アプリは、宛先を文字として見せるだけです。押しても開かず、画像などを取りに行きません。
 
@@ -493,7 +505,7 @@ export type HtmlViewEvent =
       /** As ReplyHtml.path. */
       path: string;
       pages: HtmlPage[];
-      /** The page this view shows. */
+      /** The page this view shows: the one selected last, by the app or by a link the person followed in a page. */
       page: string;
     }
   | {
