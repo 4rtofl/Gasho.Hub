@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（Stable）と Gasho Canary の違いは、アプリだけに置きます（4rtofl/Gasho.Epic#1016）。そのため 4rtofl/Gasho.Hub#333 で、gasho-hub から Beta 機能の On/Off とリリースのチャネル（Beta・Stable）をやめました。gasho-hub は、つないでくる古いアプリとの互換を保ちます。この文書は、その決まりと、互換のために残した口、消してよくなる条件を書きます。
 
-この文書と gasho-hub の実装（`go/internal/relay/compat.go`・`senju.go`・`go/internal/app/devices.go`・`pair.go`）と試験（`go/internal/relay/compat_test.go`・`launchtables_test.go`・`go/internal/latest/newest_test.go`・`go/internal/app/codekind_test.go`・`go/cmd/gasho-hub/main_test.go`）が、ここに書いた口の正です。
+この文書と gasho-hub の実装（`go/internal/relay/compat.go`・`senju.go`・`go/internal/app/devices.go`・`pair.go`）と試験（`go/internal/relay/compat_test.go`・`launchtables_test.go`・`launchorchestration_test.go`・`go/internal/latest/newest_test.go`・`go/internal/app/codekind_test.go`・`go/cmd/gasho-hub/main_test.go`）が、ここに書いた口の正です。
 
 ## 決まり
 
@@ -21,6 +21,22 @@ gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（
   - gasho-daemon が対応しているか：`MachineInfo` の `can*`（`canSenju`・`canPinSessions`・`canScheduleMessages` など）、`features`、`AgentInfo.operations`
 - gasho-hub は、対応していない gasho-daemon に命令を送らず、理由を返します（今までどおり `can*` を見て断る）
 - gasho-daemon が自分から動きを変える機能は、アプリが頼んだときだけ動かします。例：返答の表の決まりをエージェントに渡すかは、`session.launch` の `tables`（真偽値）でアプリが頼みます（4rtofl/Gasho.Daemon#352）。`tables` を受ける gasho-daemon は `capabilities` で `canLaunchTables: true` を言い、gasho-hub はそれを `MachineInfo` に写します。アプリは、`canLaunchTables` を言う working server にだけ `tables` を送ります（古い gasho-daemon は、知らないフィールドのある `session.launch` を断るため）。gasho-hub は、`tables` が真偽値でなければ「返答の表の指定が正しくありません。」で断り、ほかはそのまま中継します
+
+### `session.launch` のオーケストレーションと開始モデル
+
+返答の表と同じ作りで、オーケストレーション ON と、Claude Code のほかのエージェントの開始モデルを足しました（4rtofl/Gasho.Epic#1735、4rtofl/Gasho.Hub#414）。使うのは Gasho Canary だけです。
+
+| `session.launch` の口 | 形 | 受ける gasho-daemon が `capabilities` で言うもの |
+|---|---|---|
+| `orchestration` | 真偽値。`true` で、ほかのエージェントに作業を任せる道具をそのセッションに渡すように頼む。付けなければ OFF | `canLaunchOrchestration: true` |
+| `model`（`agent` が `codex`・`antigravity`・`qwen` のとき） | そのエージェントの一覧（`AgentInfo.models`）のモデル ID | `canLaunchAgentModel: true` |
+
+- gasho-hub は、2 つの `can*` を、`true` のときだけ `MachineInfo` に写します。アプリは、それを言う working server にだけ、その口を付けて送ります
+- `orchestration` が真偽値でなければ「オーケストレーションの指定が正しくありません。」で断ります。`canLaunchOrchestration` を言わない working server には、`true` でも `false` でも、送らずに断ります。古い gasho-daemon は、知らないフィールドのある `session.launch` を捨てて、答えも返さないためです
+- ほかのエージェントの `model` は、英数字で始まる 100 文字までの、英数字と `.` `_` `:` `/` `@` `+` `(` `)` `-` の文字列です。`AgentInfo.models` の `id` と `session.input` の `agentModel` と同じ決まりなので、画面に届いた一覧のモデルは、どれも送れます（`gpt-5.6-luna`、API 接続の `openai/gpt-5.6-luna`、Qwen Code の `qwen3-coder(openai)` など）。合わなければ「モデルの指定が正しくありません。」で断ります
+- `canLaunchAgentModel` を言わない working server には、ほかのエージェントのモデル ID の付いた `session.launch` を送らずに断ります
+- そのエージェントの一覧に本当にあるモデルかは、gasho-daemon が確かめます
+- 今までの口の扱いは変えていません。Claude Code の `model` は別名（`opus` など）か Claude Code の一覧のモデルだけを受け、`canLaunchAgentModel` を見ません。ほかのエージェントに別名を付けた `session.launch` は、今までどおり、どの gasho-daemon にもそのまま送ります
 
 ### 口は、使うアプリが残っていないときだけ消す
 

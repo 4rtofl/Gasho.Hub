@@ -783,10 +783,11 @@ func (h *Hub) cannotTakeModel(machine string, cmd map[string]any) string {
 	if t != "session.launch" && t != "session.input" || !defined(model) || isAlias(model) {
 		return ""
 	}
-	if t == "session.input" {
-		if agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent")); agent != "" && agent != "claude" {
-			return "モデルの指定が正しくありません。"
-		}
+	if t == "session.launch" && isOtherAgent(cmd["agent"]) {
+		return "" // A model of that agent's own list (unsupported).
+	}
+	if t == "session.input" && isOtherAgent(get(h.session(machine, cmd["sessionId"]), "agent")) {
+		return "モデルの指定が正しくありません。"
 	}
 	if !h.knowsCatalog(machine) {
 		return "この working server の gasho-daemon は古いため、Claude Code の一覧のモデルを扱えません。gasho-daemon を更新してください。"
@@ -1219,6 +1220,14 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 				}
 				return "この working server では " + name + " を使えません。" + agentInstallHints[agent]
 			}
+			// An alias goes to any gasho-daemon, as before.
+			if model := get(cmd, "model"); defined(model) && !isAlias(model) && !truthy(mf("canLaunchAgentModel")) {
+				return old(name + " のモデルを指定してセッションを起動できません。gasho-daemon を更新してください。")
+			}
+		}
+		// A gasho-daemon that does not know the field drops the whole launch, without an answer.
+		if known && defined(get(cmd, "orchestration")) && !truthy(mf("canLaunchOrchestration")) {
+			return old("オーケストレーションを指定してセッションを起動できません。gasho-daemon を更新してください。")
 		}
 	case "file.write":
 		if !known || versionAtLeast(daemonVersion, filesSince[0], filesSince[1]) {
