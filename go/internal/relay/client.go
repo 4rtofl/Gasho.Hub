@@ -1463,6 +1463,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.onPluginClientClose(c)
 			h.onTerminalClientClose(c)
 		}
+		h.onViewDeviceRevoked(id)
 		delete(h.memory, id)
 		h.forgetUsage(id)
 		delete(h.tellTokenDays, id)

@@ -337,19 +337,20 @@ func OnWebPort(allow *netallow.AllowList, hubURL func(host string) string) http.
 	return Allow(allow, webport.WellKnown(hubURL, webport.Only(files.Guide(hubURL))))
 }
 
-// screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/, read through the relay),
-// and the rest (next).
+// screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/) and the images plugins show
+// (/plugin-assets/), both read through the relay, and the rest (next).
 func screen(appCtx context.Context, hub *relay.Hub, next *files.Files, allowed origins.Policy) http.Handler {
-	return Shared(&media.Media{Ctx: appCtx, Read: hub.Media, Next: next}, allowed)
+	assets := &media.Assets{Ctx: appCtx, Read: hub.PluginAsset, Next: next}
+	return Shared(&media.Media{Ctx: appCtx, Read: hub.Media, Next: assets}, allowed)
 }
 
-// Shared gives the media (/media/) and the plugins' files (/plugins/) to the pages of the origins allowed too
+// Shared gives the media (/media/) and the plugins' files (/plugins/) and images (/plugin-assets/) to the pages of the origins allowed too
 // (gasho-web's, on another port), with the CORS headers (origins.Policy.Files); the screen's own files are left as
 // they are.
 func Shared(screen http.Handler, allowed origins.Policy) http.Handler {
 	shared := allowed.Files(screen)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p := r.URL.EscapedPath(); strings.HasPrefix(p, "/media/") || strings.HasPrefix(p, "/plugins/") {
+		if p := r.URL.EscapedPath(); strings.HasPrefix(p, "/media/") || strings.HasPrefix(p, "/plugins/") || strings.HasPrefix(p, "/plugin-assets/") {
 			shared.ServeHTTP(w, r)
 			return
 		}

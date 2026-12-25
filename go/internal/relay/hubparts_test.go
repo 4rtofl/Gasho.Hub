@@ -130,9 +130,15 @@ func (h *hostT) source(dir string) *relay.PluginHost {
 // started is the next gasho-plugin-host gasho-hub starts, said hello by it.
 func (h *hostT) started() *hostConn {
 	h.t.Helper()
+	return h.startedOf("2.0")
+}
+
+// startedOf is started, by a gasho-plugin-host that serves the plugin API 2 api.
+func (h *hostT) startedOf(api string) *hostConn {
+	h.t.Helper()
 	select {
 	case c := <-h.conns:
-		c.send(map[string]any{"type": "hello", "version": "1.120.0", "api": "2.0"})
+		c.send(map[string]any{"type": "hello", "version": "1.120.0", "api": api})
 		return c
 	case <-time.After(10 * time.Second):
 		h.t.Fatal("gasho-plugin-host was not started")
@@ -212,13 +218,19 @@ const (
 // (1.x alone), gasho-plugin-host played by host.
 func withHubParts(t *testing.T, tune ...func(*relay.PluginHost)) (*hubT, *hostT, *plugins.Registry) {
 	t.Helper()
+	return withHubPartsOf(t, "2.0", tune...)
+}
+
+// withHubPartsOf is withHubParts, with rewind built for the plugin API 2 api.
+func withHubPartsOf(t *testing.T, api string, tune ...func(*relay.PluginHost)) (*hubT, *hostT, *plugins.Registry) {
+	t.Helper()
 	dir := t.TempDir()
 	for id, files := range map[string]map[string]string{
 		"rewind": {
-			"gasho-plugin.json": `{"id":"rewind","name":"Rewind","version":"1.2.0","api":"1.21","web":{"js":"web.js"},` +
+			"gasho-plugin.json": `{"id":"rewind","name":"Rewind","version":"1.2.0","api":"1.22","web":{"js":"web.js"},"permissions":["terminal","session.input"],` +
 				`"methods":{"list":{"kind":"read","timeoutSeconds":5},"move":{"kind":"write"},"wait":{"kind":"read","timeoutSeconds":1}},` +
 				`"settings":{"color":{"label":"色","scope":"server","type":"string","default":"blue"}},` +
-				`"wasm":{"api":"2.0","hub":"hub.wasm","daemon":"daemon.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20}},` +
+				`"wasm":{"api":"` + api + `","hub":"hub.wasm","daemon":"daemon.wasm","permissions":["process"],"settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20}},` +
 				`"contributes":{"page":[{"id":"main","label":"巻き戻し"}],"sessionCategories":[{"id":"sessions","hideSessionTabs":true}]}}}`,
 			"web.js": "export default {}", "hub.wasm": rewindHub, "daemon.wasm": rewindDaemon,
 		},
@@ -303,7 +315,13 @@ func infoOf(t *testing.T, msg map[string]any, plugin string) map[string]any {
 // host, and its plugin.start.
 func hubRunning(t *testing.T, h *hubT, host *hostT, browser *peer) (*hostConn, map[string]any) {
 	t.Helper()
-	c := host.started()
+	return hubRunningOf(t, h, host, browser, "2.0")
+}
+
+// hubRunningOf is hubRunning, in a gasho-plugin-host that serves the plugin API 2 api.
+func hubRunningOf(t *testing.T, h *hubT, host *hostT, browser *peer, api string) (*hostConn, map[string]any) {
+	t.Helper()
+	c := host.startedOf(api)
 	c.next("daemons")
 	start := c.next("plugin.start")
 	c.running(start)
