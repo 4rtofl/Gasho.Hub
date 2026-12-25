@@ -89,6 +89,7 @@ test("a pull request runs no job of macOS in CI, not even a skipped one, and the
   assert.equal(on(CI), "  pull_request:\n  push:\n    branches: [main]");
   const names = jobs(CI).map((key) => field(CI, key, "name"));
   assert.deepEqual(names.sort(), [
+    "daemon-e2e (linux-x64)",
     "gasho-plugin-host (linux-x64)",
     "gasho-web",
     "go",
@@ -112,6 +113,16 @@ test("a pull request runs no job of macOS in CI, not even a skipped one, and the
     const text = read(file);
     if (/^  pull_request/m.test(on(text)) && file !== "perf.yml") assert.ok(!/macos-\d/.test(text), `${file} has no macOS runner`);
   }
+});
+
+// 4rtofl/Gasho.Hub#410: tests/daemon shows what both said when it fails (stage.test.ts).
+test("daemon-e2e runs the gasho-hub that CI built with a published gasho-daemon", () => {
+  assert.equal(field(CI, "daemon-e2e", "needs"), "[native]");
+  const text = steps(CI, "daemon-e2e").map((s) => s.text).join("\n");
+  assert.match(text, /name: native-linux-x64\n\s+path: native\n/);
+  assert.match(text, /run: node --test tests\/daemon\/\*\.test\.ts\n\s+env:\n\s+GASHO_E2E_HUB_BIN: native\/linux-x64\/gasho-hub/);
+  // The latest one, as its release has it: neither built here nor given.
+  assert.ok(!/GASHO_E2E_DAEMON|cargo|Gasho\.Daemon/.test(text));
 });
 
 test("CI keeps a result for every commit of main, and only a pull request's newer push cancels its older run", () => {
