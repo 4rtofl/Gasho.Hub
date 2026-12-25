@@ -581,7 +581,7 @@ func (h *Hub) onViewDaemonReady(machine string) {
 	for _, v := range h.plugins.views {
 		if v.machine == machine {
 			v.context = nil
-			h.send(v.client, invalidateOf(v))
+			h.send(v.client, anewOf(v))
 		}
 	}
 }
@@ -602,7 +602,7 @@ func (h *Hub) onViewPartsStatus(machine string, was, now map[string]plugins.Plug
 			continue
 		}
 		v.retold = part.SHA256
-		h.send(v.client, invalidateOf(v))
+		h.send(v.client, anewOf(v))
 	}
 }
 
@@ -617,6 +617,14 @@ func (h *Hub) partRuns(machine, plugin string) bool {
 // invalidateOf is what tells the page of v to draw it again: without machine for a view of a hub part.
 func invalidateOf(v *view) map[string]any {
 	return obj("type", "plugin.view.invalidate", "plugin", v.plugin, "machine", orUndefined(v.machine), "instance", v.instance)
+}
+
+// anewOf is invalidateOf for a view its part has no more (it started again, another version took its place, or what runs
+// it connected again): the page's next render makes it anew, so the page is to tell it again what the view shows.
+func anewOf(v *view) map[string]any {
+	m := invalidateOf(v)
+	m["anew"] = true
+	return m
 }
 
 // onViewDaemonClose: a working server is gone (machine "": gasho-plugin-host); the requests of views under way on it
