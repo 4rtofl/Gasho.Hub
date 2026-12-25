@@ -470,8 +470,6 @@ func TestTheHTMLOfAReplyEndsAsItsGashoDaemonConnectsAgainOrIsRevoked(t *testing.
 		d.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": "1.120.0"})
 		d.next("welcome")
 		d.send(map[string]any{"type": "capabilities", "canHtml": true})
-		app.send(map[string]any{"type": "ping"})
-		app.next("pong")
 		return d
 	}
 	ended := func(view, e string) {

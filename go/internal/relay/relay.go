@@ -265,6 +265,8 @@ type Hub struct {
 	terminals map[string]*terminal
 	// views are the views of sessions' browsers apps opened, by their id (browser.go).
 	views map[string]*browserView
+	// htmls are the views of the HTML of replies the apps opened, by their id (html.go).
+	htmls map[string]*browserView
 	// toolHooks are the latest hooks of tools, in the order they came: kept here, not in hub.db (daemon.go).
 	toolHooks []any
 
@@ -302,6 +304,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		mediaParts: map[string]*pendingMedia{},
 		terminals:  map[string]*terminal{},
 		views:      map[string]*browserView{},
+		htmls:      map[string]*browserView{},
 		senjus:     map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
 		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
 	}
@@ -574,8 +577,8 @@ func (h *Hub) flush() {
 		h.cutIfTooFarBehind(x.c)
 		// Terminal output, and what goes to a connection with terminal output still to write, is not waited for
 		// either: a slow browser's terminal would hold up every other relay (terminal.go). Nor is what goes to
-		// one that shows a browser: a frame may be before it (browser.go).
-		if !x.o.terminal && x.c.terminalQueued.Load() == 0 && x.c.views == 0 && !x.c.behind.Load() && !x.c.cut.Load() {
+		// one that shows a browser, or the HTML of a reply: a frame may be before it (browser.go, html.go).
+		if !x.o.terminal && x.c.terminalQueued.Load() == 0 && x.c.views+x.c.htmls == 0 && !x.c.behind.Load() && !x.c.cut.Load() {
 			waits = append(waits, wait{x.c, written})
 		}
 	}

@@ -1026,6 +1026,10 @@ func validateCommand(cmd any) string {
 		if has("browser") && !isBool(v("browser")) {
 			return "ブラウザーの道具の指定が正しくありません。"
 		}
+		// Whether it is given the tools that put HTML in its replies (docs/reply-html.md).
+		if has("html") && !isBool(v("html")) {
+			return "返答の HTML の道具の指定が正しくありません。"
+		}
 		if has("agent") && !oneOf(v("agent"), agentKinds) {
 			return "エージェントの指定が正しくありません。"
 		}

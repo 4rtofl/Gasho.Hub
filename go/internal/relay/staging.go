@@ -20,7 +20,8 @@ import (
 // shows (machine.get, transcript.get, dir.get, file.get, git.graph.get, usage.get, token.days.get, plugin.catalog.get,
 // latest.check and the listings session.history, session.skills, automation.runs, repo.cloneable, github.refs), marking the
 // notifications it showed as read (notification.read), sizing a terminal (terminal.resize), what follows from showing a browser (browser.show, browser.resize,
-// browser.frame.ack and what it asks of the page) and a plugin's own calls (plugin.request, plugin.shared). Nor is anything a gasho-daemon tells. A message counts whether or not it is then
+// browser.frame.ack and what it asks of the page) or the HTML of a reply (html.open, html.close, html.show, html.layout,
+// html.frame.ack, html.selection.get) and a plugin's own calls (plugin.request, plugin.shared). Nor is anything a gasho-daemon tells. A message counts whether or not it is then
 // refused (invalid, or its working server offline): a person sent it all the same.
 var humanInputs = map[string]bool{
 	// Commands relayed to a working server, but the listings.
@@ -43,6 +44,9 @@ var humanInputs = map[string]bool{
 	"browser.tab.select": true, "browser.navigate": true, "browser.history": true, "browser.input": true,
 	"browser.select.choose": true,
 	"browser.control":       true, "browser.install": true, "browser.data.clear": true,
+	// The HTML in a reply: not opening or closing it, which scrolling the conversation does.
+	"html.page.select": true, "html.reload": true, "html.theme": true, "html.input": true, "html.select.choose": true,
+	"html.source.get": true,
 	// Terminals and plugins.
 	"terminal.open": true, "terminal.input": true, "terminal.close": true, "terminal.end": true,
 	"plugin.enable": true, "plugin.setting": true, "plugin.install": true, "plugin.update": true, "plugin.remove": true,

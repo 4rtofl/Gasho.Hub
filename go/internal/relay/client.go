@@ -625,6 +625,9 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		"browser.element.get", "browser.element.reveal", "browser.marks.set", "browser.console.get",
 		"browser.selection.get", "browser.select.choose", "browser.ports.get", "browser.data.clear", "browser.control", "browser.install":
 		return h.onBrowserClientMessage(c, t, msg)
+	case "html.open", "html.close", "html.show", "html.layout", "html.page.select", "html.reload", "html.theme", "html.input",
+		"html.frame.ack", "html.selection.get", "html.select.choose", "html.source.get":
+		h.onHTMLClientMessage(c, t, msg)
 	case "plugin.request", "plugin.enable", "plugin.setting", "plugin.shared", "plugin.install", "plugin.update", "plugin.remove":
 		return h.onPluginClientMessage(c, msg)
 	case "plugin.view.render", "plugin.view.contributions", "plugin.view.event", "plugin.view.close":
@@ -1189,6 +1192,9 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		if t == "session.launch" && defined(get(cmd, "browser")) && !truthy(mf("canLaunchBrowser")) {
 			return old(browserToolsTooOld)
 		}
+		if t == "session.launch" && defined(get(cmd, "html")) && !truthy(mf("canLaunchHtml")) {
+			return old(htmlToolsTooOld)
+		}
 	}
 	switch t {
 	case "screen.grant", "screen.revoke":
@@ -1431,6 +1437,7 @@ func (h *Hub) onClientClose(c *conn) {
 	h.onPluginClientClose(c)
 	h.onTerminalClientClose(c)
 	h.onBrowserClientClose(c)
+	h.onHTMLClientClose(c)
 }
 
 // ---- devices ----
@@ -1463,6 +1470,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			}
 			h.onTerminalDaemonClose(id, terminalRevoked)
 			h.onBrowserDaemonClose(id, browserRevoked)
+			h.onHTMLDaemonClose(id, browserRevoked)
 		}
 		for _, c := range slices.Clone(h.clients) {
 			if c.device != id {
@@ -1475,6 +1483,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.onPluginClientClose(c)
 			h.onTerminalClientClose(c)
 			h.onBrowserClientClose(c)
+			h.onHTMLClientClose(c)
 		}
 		delete(h.memory, id)
 		h.forgetUsage(id)
