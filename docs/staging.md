@@ -42,7 +42,7 @@ interface StagingIdle {
 - 許可への答え：`permission.answer`
 - フォルダー・リポジトリ・ファイル：`folder.create`・`repo.clone`・`repo.register`・`repo.unregister`・`file.write`・`worktree.remove`・`worktree.name`・`worktree.place`、見出しの `heading.add`・`heading.rename`・`heading.move`・`heading.remove`
 - アカウント・自動処理・更新：`account.login.start`・`account.login.code`・`account.login.cancel`・`account.logout`・`account.default.set`・`account.api.add`・`account.cvp.set`・`automation.set`・`automation.create`・`automation.edit`・`automation.remove`・`automation.run`・`automation.chat`・`daemon.update`・`hub.update`・`server.channel.set`
-- 設定：`beta.set`・`defaultAgent.set`・`homeNotificationKinds.set`・`defaultEffort.set`・`defaultModel.set`・`agentDefault.set`
+- 設定：`beta.set`・`defaultAgent.set`・`homeNotificationKinds.set`・`defaultEffort.set`・`defaultModel.set`・`agentDefault.set`・`orchestration.set`
 - 端末：`terminal.open`・`terminal.input`・`terminal.close`・`terminal.end`
 - プラグインの管理：`plugin.enable`・`plugin.setting`・`plugin.install`・`plugin.update`・`plugin.remove`
 
