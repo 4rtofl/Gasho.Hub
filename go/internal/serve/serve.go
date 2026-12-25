@@ -317,9 +317,11 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 }
 
 // takeWebPort has gasho-web's port taken once it is free (webport.Taker), and serves handler there until ctx ends; not
-// when it is told not to (GASHO_WEB_PORT=0), or the port is this Gasho server's own.
+// when it is told not to (GASHO_WEB_PORT=0), or the port is this Gasho server's own. Nor in the staging stage
+// (GASHO_STAGING=1), which starts gasho-web there after this Gasho server; this condition goes with the stage
+// (4rtofl/Gasho.Epic#1021).
 func takeWebPort(ctx context.Context, cfg config.Config, port int, handler http.Handler) {
-	if port == 0 || port == cfg.Port {
+	if port == 0 || port == cfg.Port || cfg.Staging {
 		return
 	}
 	wait := time.Duration(0)
