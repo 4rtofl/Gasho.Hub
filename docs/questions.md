@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 Claude の質問（AskUserQuestion）は、gasho-daemon が hook で受け取り、セッションの `permissionRequests` に載せて画面に出します。hook が時間切れで切れたり（timeout は 1 時間）、hook が質問を gasho-daemon に渡せなかったりすると、Claude Code は端末の中の自前の質問の画面で待ちます。そのあいだに画面のカードから答えても届きません（4rtofl/Gasho.Epic#228）。そこで gasho-daemon が、その質問は端末で答えるものになったことを画面へ伝えられるようにしました（4rtofl/Gasho.Hub#102）。
 
-この文書と gasho-hub の実装（`go/internal/relay/client.go` の `unsupported`）と試験（`relay_test.go` の `TestAQuestionThatCanNoLongerBeAnsweredFromGashoIsToldAndItsAnswersAreRefused`）が、gasho-hub の中継の正です。型は Gasho.Daemon の `protocol/schema/protocol.ts` と Gasho.Web の `packages/protocol` に同じ形を足します（`docs/chat.md` の「protocol の置き場と反映の手順」）。
+この文書と gasho-hub の実装（`go/internal/relay/client.go` の `unsupported`）と試験（`relay_test.go` の `TestAQuestionThatCanNoLongerBeAnsweredFromGashoIsToldAndItsAnswersAreRefused`）が、gasho-hub の中継の正です。型は Gasho.Daemon の `protocol/schema/protocol.ts` に足します（`docs/chat.md` の「protocol の置き場と反映の手順」）。
 
 ## 型
 

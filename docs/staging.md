@@ -12,7 +12,7 @@ Epic の PR を CF の検証ステージに上げ、人が触って確かめら�
 
 ## 有効にする
 
-環境変数 `GASHO_STAGING=1` で有効になります（`1` のほかの値は無効）。検証ステージでは、コンテナの中の gasho-hub・gasho-web・gasho-daemon に `GASHO_STAGING=1` と `GASHO_STAGING_PR=<PR の番号>` を渡します。gasho-hub が読むのは `GASHO_STAGING` だけです。
+環境変数 `GASHO_STAGING=1` で有効になります（`1` のほかの値は無効）。検証ステージでは、コンテナの中の gasho-hub・gasho-daemon に `GASHO_STAGING=1` と `GASHO_STAGING_PR=<PR の番号>` を渡します。gasho-hub が読むのは `GASHO_STAGING` だけです。
 
 `GASHO_STAGING` が無いときは、`/staging/idle` は 404 です。ほかの動きは変わりません。
 
