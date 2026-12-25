@@ -975,3 +975,54 @@ func TestAnEventUnderWayWhenItsPartIsGoneIsAnsweredThatItsResultIsNotKnown(t *te
 		})
 	}
 }
+
+// 14 (4rtofl/Gasho.Hub#403). A screen told to draw a view again hears whether the part has it no more (anew: the part
+// started again, another version of it took its place, or what runs it connected again), and must be told anew what the
+// view shows; not when the part itself asked.
+func TestAScreenIsToldWhenThePartHasItsViewNoMore(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, start := hubRunning(t, h, host, w.browser)
+	w.runs(t, w.browser, "2.2")
+	page := w.browser
+	said := func(what string, machine any, instance string, anew any) {
+		t.Helper()
+		got := page.next("plugin.view.invalidate")
+		if got["plugin"] != "rewind" || got["machine"] != machine || got["instance"] != instance || got["anew"] != anew {
+			t.Errorf("%s: %v (anew should be %v)", what, got, anew)
+		}
+	}
+
+	ofDaemon := openViewOf(t, w, page, "rewind", "r1", "panel")
+	daemonSays := func(state, sha256 string) {
+		w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.2", "plugins": []any{
+			map[string]any{"id": "rewind", "state": state, "sha256": sha256}}})
+	}
+	w.daemon.send(map[string]any{"type": "plugin.view.invalidate", "plugin": "rewind", "instance": ofDaemon, "anew": true})
+	said("the daemon part asked", w.machine, "panel", nil)
+	daemonSays("running", shaOf("another version"))
+	said("another version of the daemon part", w.machine, "panel", true)
+	openViewOf(t, w, page, "rewind", "r2", "panel")
+	daemonSays("failed", shaOf("another version"))
+	daemonSays("running", shaOf("another version"))
+	said("the daemon part started again", w.machine, "panel", true)
+	openViewOf(t, w, page, "rewind", "r3", "panel")
+	w.daemon.c.CloseNow()
+	w.daemon, _ = h.dial("/ws/daemon", nil)
+	w.daemon.send(map[string]any{"type": "hello", "machineId": w.machine, "token": w.token, "daemonVersion": wasmVersion})
+	said("gasho-daemon connected again", w.machine, "panel", true)
+	page.send(map[string]any{"type": "plugin.view.close", "plugin": "rewind", "machine": w.machine, "instance": "panel"})
+
+	ofHub := hubPage(t, c, page, "page")
+	c.send(map[string]any{"type": "plugin.view.invalidate", "plugin": "rewind", "instance": ofHub})
+	said("the hub part asked", nil, "page", nil)
+	c.send(map[string]any{"type": "plugin.status", "plugins": []any{
+		map[string]any{"id": "rewind", "state": "running", "sha256": shaOf("another version")}}})
+	said("another version of the hub part", nil, "page", true)
+	c.send(map[string]any{"type": "plugin.status", "plugins": []any{
+		map[string]any{"id": "rewind", "state": "running", "sha256": start["sha256"]}}})
+	said("the version before in its place", nil, "page", true)
+	c.crash()
+	host.started()
+	said("gasho-plugin-host started again", nil, "page", true)
+}
