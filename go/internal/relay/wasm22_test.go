@@ -6,6 +6,7 @@ package relay_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1025,4 +1026,224 @@ func TestAScreenIsToldWhenThePartHasItsViewNoMore(t *testing.T) {
 	c.crash()
 	host.started()
 	said("gasho-plugin-host started again", nil, "page", true)
+}
+
+// askable is a page and a part of rewind (machine nil: its hub part) that it asks.
+type askable struct {
+	t        *testing.T
+	page     *peer
+	instance string
+	machine  any
+	say      func(any)
+	next     func(...string) map[string]any
+	asks     int
+}
+
+func (a *askable) ask(typ string, more map[string]any) string {
+	a.asks++
+	msg := map[string]any{"type": typ, "requestId": fmt.Sprint("ask-", a.asks), "plugin": "rewind"}
+	if a.machine != nil {
+		msg["machine"] = a.machine
+	}
+	maps.Copy(msg, more)
+	a.page.send(msg)
+	return msg["requestId"].(string)
+}
+
+func (a *askable) render() string {
+	return a.ask("plugin.view.render", map[string]any{"instance": a.instance, "view": map[string]any{"slot": "page", "id": "main"}})
+}
+
+func (a *askable) contributions() string {
+	return a.ask("plugin.view.contributions", map[string]any{"place": "worktree-tabs", "worktree": "/w"})
+}
+
+// refused reads the answer to the ask rid, which is to be an error.
+func (a *askable) refused(what, rid string) {
+	a.t.Helper()
+	if got := a.page.next("plugin.view.tree"); got["requestId"] != rid || got["error"] == nil {
+		a.t.Errorf("%s: %v (should be refused)", what, got)
+	}
+}
+
+// refreshed is how often the page was told to ask again for what the part shows (plugin.view.refresh), up to the tree
+// of a view it asks for now, which the part answers after all it said before: with e when it fails.
+func (a *askable) refreshed(e any) int {
+	a.t.Helper()
+	rid := a.render()
+	tree := map[string]any{"type": "plugin.view.tree", "requestId": a.next("plugin.view.render")["requestId"]}
+	if e != nil {
+		tree["error"] = e
+	} else {
+		tree["tree"] = map[string]any{"nodes": []any{}}
+	}
+	a.say(tree)
+	for n := 0; ; n++ {
+		m := a.page.next("plugin.view.tree", "plugin.view.refresh")
+		if m["type"] == "plugin.view.tree" {
+			if m["requestId"] != rid || m["error"] != e {
+				a.t.Errorf("plugin.view.tree: %v", m)
+			}
+			return n
+		}
+		if m["plugin"] != "rewind" || m["machine"] != a.machine {
+			a.t.Errorf("plugin.view.refresh: %v", m)
+		}
+	}
+}
+
+func (a *askable) wants(what string, n int) {
+	a.t.Helper()
+	if got := a.refreshed(nil); got != n {
+		a.t.Errorf("%s: told to ask again %d times, not %d", what, got, n)
+	}
+}
+
+// 15 (4rtofl/Gasho.Hub#403). A screen may miss that a part runs again (it takes in all it was told at once, and the part
+// stands as it did before): one whose view or contributions were refused, as the part did not run, is told to ask again
+// once it runs. The gasho-hub started again hears from the screen before it hears from gasho-daemon what runs there.
+func TestAScreenRefusedAsADaemonPartDidNotRunIsToldOnceItRuns(t *testing.T) {
+	h, _, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	says := func(m any) { w.daemon.send(m) }
+	next := func(types ...string) map[string]any { return w.daemon.next(types...) }
+	stands := func(state string) {
+		w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.2", "plugins": []any{
+			map[string]any{"id": "rewind", "state": state, "sha256": shaOf(rewindDaemon)}}})
+	}
+	connects := func() {
+		w.daemon, _ = h.dial("/ws/daemon", nil)
+		w.daemon.send(map[string]any{"type": "hello", "machineId": w.machine, "token": w.token, "daemonVersion": wasmVersion})
+		w.daemon.next("plugins")
+	}
+	var page *askable
+	// comes is stands, once the page heard so: before it is told to ask again.
+	comes := func(state string) {
+		t.Helper()
+		stands(state)
+		for {
+			m := page.page.next("plugins", "plugin.view.refresh")
+			if m["type"] == "plugin.view.refresh" {
+				t.Fatalf("told to ask again before the part is said to be %s", state)
+			}
+			if d, ok := infoOf(t, m, "rewind")["daemon"].(map[string]any)[w.machine].(map[string]any); ok && d["state"] == state {
+				return
+			}
+		}
+	}
+	page = &askable{t: t, page: w.browser, instance: "a", machine: w.machine, say: says, next: next}
+	other := &askable{t: t, page: h.wasmPage(w.cookie, wasmVersion), instance: "b", machine: w.machine, say: says, next: next}
+
+	for _, what := range []string{"a view", "contributions", "both"} {
+		// Connected, and what it runs not said yet.
+		if what != "contributions" {
+			page.refused(what, page.render())
+		}
+		if what != "a view" {
+			page.refused(what, page.contributions())
+		}
+		comes("stopped")
+		page.wants(what+", the part stopped", 0)
+		comes("running")
+		page.wants(what+", it runs", 1)
+		stands("running")
+		page.wants(what+", said again", 0)
+		other.wants(what+", a screen not refused", 0)
+
+		w.daemon.c.CloseNow()
+		for page.page.next("machine")["machine"].(map[string]any)["connected"] == true {
+		}
+		connects()
+	}
+
+	// One under way as gasho-daemon goes.
+	comes("running")
+	page.wants("nothing refused", 0)
+	rid := page.contributions()
+	w.daemon.next("plugin.view.contributions")
+	w.daemon.c.CloseNow()
+	page.refused("under way", rid)
+	connects()
+	comes("running")
+	page.wants("one under way", 1)
+	other.wants("a screen with none under way", 0)
+
+	// One that failed to be drawn is told again, as gasho-daemon is another.
+	for _, what := range []string{"it is to fail", "it failed"} {
+		w.daemon.c.CloseNow()
+		for page.page.next("machine")["machine"].(map[string]any)["connected"] == true {
+		}
+		page.refused(what, page.contributions())
+		connects()
+		comes("running")
+		if got := page.refreshed("no answer of GitHub"); got != 1 {
+			t.Errorf("%s: told to ask again %d times, not 1", what, got)
+		}
+	}
+
+	// Forgotten with its connection.
+	w.daemon.c.CloseNow()
+	for page.page.next("machine")["machine"].(map[string]any)["connected"] == true {
+	}
+	page.refused("offline", page.contributions())
+	page.page.c.CloseNow()
+	page.page = h.wasmPage(w.cookie, wasmVersion)
+	connects()
+	comes("running")
+	page.wants("another connection of the browser", 0)
+}
+
+func TestAScreenRefusedAsAHubPartDidNotRunIsToldOnceItRuns(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c := host.started()
+	c.next("daemons")
+	start := c.next("plugin.start")
+	says := func(m any) { c.send(m) }
+	next := func(types ...string) map[string]any { return c.next(types...) }
+	page := &askable{t: t, page: w.browser, instance: "a", say: says, next: next}
+	other := &askable{t: t, page: h.wasmPage(w.cookie, wasmVersion), instance: "b", say: says, next: next}
+
+	page.refused("a view", page.render())
+	page.refused("contributions", page.contributions())
+	c.running(start)
+	for hubOf(page.page.next("plugins"), "rewind")["state"] != "running" {
+	}
+	page.wants("it runs", 1)
+	c.running(start)
+	page.wants("said again", 0)
+	other.wants("a screen not refused", 0)
+
+	rid := page.contributions()
+	c.next("plugin.view.contributions")
+	c.crash()
+	page.refused("under way", rid)
+	c = host.started()
+	start = c.next("plugin.start")
+	c.running(start)
+	for hubOf(page.page.next("plugins"), "rewind")["state"] != "running" {
+	}
+	page.wants("one under way", 1)
+	other.wants("a screen with none under way", 0)
+
+	// A view whose render ends the part, while something else of the screen is refused: it is not told over and over,
+	// which would end the part for good (4rtofl/Gasho.Hub#390).
+	ends := func(what string, want int) {
+		t.Helper()
+		c.send(map[string]any{"type": "plugin.status", "plugins": []any{map[string]any{"id": "rewind", "state": "failed", "sha256": start["sha256"]}}})
+		for hubOf(page.page.next("plugins"), "rewind")["state"] != "failed" {
+		}
+		page.refused(what, page.contributions())
+		c.running(start)
+		for hubOf(page.page.next("plugins"), "rewind")["state"] != "running" {
+		}
+		if got := page.refreshed("trap"); got != want {
+			t.Errorf("%s: told to ask again %d times, not %d", what, got, want)
+		}
+	}
+	ends("its render is to end it", 1)
+	ends("its render ended it", 0)
+	ends("and again", 0)
+	page.wants("nothing more", 0)
+	ends("drawn since", 1)
 }
