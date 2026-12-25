@@ -82,8 +82,6 @@ export class Hub {
       GASHO_HUB_ENV: "off",
       GASHO_HUB_HOST: "127.0.0.1",
       GASHO_HUB_PORT: String(port),
-      // gasho-web's port (7740) is not taken: another Gasho may run on this machine.
-      GASHO_WEB_PORT: "0",
       GASHO_HUB_HOME: path.join(dir, "layout"),
       GASHO_DB: path.join(dir, "hub.db"),
       GASHO_PLUGINS_DIR: path.join(dir, "plugins"),

@@ -190,7 +190,8 @@ export class Stage {
   }
 
   static async open(o: { hub: string; daemon: string; env?: Record<string, string> }): Promise<Stage> {
-    const hub = await Hub.create({ bin: o.hub, env: o.env });
+    // gasho-web's port (7740) is left alone unless a test gives another: a Gasho may run on this machine.
+    const hub = await Hub.create({ bin: o.hub, env: { GASHO_WEB_PORT: "0", ...o.env } });
     const stage = new Stage(hub, o.daemon);
     try {
       await hub.start();
