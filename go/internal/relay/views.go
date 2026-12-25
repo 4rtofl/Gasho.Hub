@@ -111,6 +111,19 @@ type viewCall struct {
 	view *view
 }
 
+// viewPart is a part of a plugin that draws: on the working server machine ("": its hub part).
+type viewPart struct{ machine, plugin string }
+
+// refusedPart is that a page asked for a view or the contributions of a part that did not run (waits): it is told to
+// ask again once the part runs (onViewPartsStatus), as it may miss that the part does. told is the version (SHA-256) of
+// the part it was told so for, failed that the part failed to draw for it since: while nothing was drawn, it is not told
+// again for the same version, as what it asks for may be what ends the part (view.retold is so for a view).
+type refusedPart struct {
+	waits  bool
+	told   string
+	failed bool
+}
+
 // wasmFor says whether the gasho-daemon d is told the plugins' components: it is of the version that runs them.
 func (h *Hub) wasmFor(d *conn) bool {
 	return atLeast(strOr(get(h.machines[d.machine], "daemonVersion")), wasmVersion)
@@ -156,6 +169,9 @@ func (h *Hub) onViewClientMessage(c *conn, t string, msg map[string]any) error {
 	if wrong, err := refused(c, plugin, machine); err != nil || wrong != "" {
 		if err != nil {
 			return err
+		}
+		if answer == "plugin.view.tree" {
+			h.viewWaits(c, viewPart{machine, plugin})
 		}
 		return reply(wrong)
 	}
@@ -331,6 +347,57 @@ func (h *Hub) contextToHide(machine, plugin string, context any) map[string]any 
 	}
 	c, _ := context.(map[string]any)
 	return c
+}
+
+// viewWaits: what the page of c asked part to draw was refused, or lost with the part; it is told once the part runs.
+func (h *Hub) viewWaits(c *conn, part viewPart) {
+	// Of what there is alone, so that a page has no more of them than there are parts.
+	if _, ok := h.pluginEntry(part.plugin); !ok || part.machine != "" && h.machines[part.machine] == nil {
+		return
+	}
+	if c.refused == nil {
+		c.refused = map[viewPart]*refusedPart{}
+	}
+	if c.refused[part] == nil {
+		c.refused[part] = &refusedPart{}
+	}
+	c.refused[part].waits = true
+}
+
+// viewDrawn: part answered what the page of c asked it to draw, with a tree (ok) or an error.
+func viewDrawn(c *conn, part viewPart, ok bool) {
+	r := c.refused[part]
+	switch {
+	case r == nil:
+	case !ok:
+		r.failed = true
+	case r.waits:
+		r.told, r.failed = "", false
+	default:
+		delete(c.refused, part)
+	}
+}
+
+// refreshRefused tells the pages that wait for a part on machine ("": the hub parts) that runs now to ask again.
+func (h *Hub) refreshRefused(machine string, now map[string]plugins.PluginStatus) {
+	refused := h.viewRefused
+	if machine == "" {
+		refused = h.hubViewRefused
+	}
+	for _, c := range h.clients {
+		for part, r := range c.refused {
+			s := now[part.plugin]
+			if part.machine != machine || !r.waits || s.State != "running" || r.failed && r.told == s.SHA256 {
+				continue
+			}
+			// Refused again (of a plugin that is off, say), it would only wait again.
+			if wrong, err := refused(c, part.plugin, machine); err != nil || wrong != "" {
+				continue
+			}
+			r.waits, r.told, r.failed = false, s.SHA256, false
+			h.send(c, obj("type", "plugin.view.refresh", "plugin", part.plugin, "machine", orUndefined(machine)))
+		}
+	}
 }
 
 // hubViewRefused is why a page cannot have the views of plugin's hub part ("" when it can).
@@ -510,7 +577,11 @@ func (h *Hub) onViewDaemonMessage(machine, t string, msg map[string]any, raw map
 		}
 		delete(h.plugins.viewCalls, rid)
 		reply := map[string]any{"type": t, "requestId": call.clientRequestID}
-		if e, ok := str(get(msg, "error")); ok {
+		e, failed := str(get(msg, "error"))
+		if t == "plugin.view.tree" {
+			viewDrawn(call.client, viewPart{machine, call.plugin}, !failed)
+		}
+		if failed {
 			reply["error"] = jsSlice(e, 2000)
 			h.send(call.client, reply)
 			return nil
@@ -589,8 +660,10 @@ func (h *Hub) onViewDaemonReady(machine string) {
 // onViewPartsStatus: the parts on machine ("": the hub parts) stood as was, and stand as now (plugin.status). One that
 // runs anew, or another version of it in its place, has none of the views the one before drew: the pages that show
 // them are told to draw them again. A view told so that was not drawn since is not told again for the same version: its
-// render may be what ends the part, which is started no more after 5 ends in 10 minutes.
+// render may be what ends the part, which is started no more after 5 ends in 10 minutes. The pages a part refused are
+// told to ask again once it runs, after they are told that it does (pluginsToClients).
 func (h *Hub) onViewPartsStatus(machine string, was, now map[string]plugins.PluginStatus) {
+	defer h.refreshRefused(machine, now)
 	for _, v := range h.plugins.views {
 		before, part := was[v.plugin], now[v.plugin]
 		if v.machine != machine || part.State != "running" || before.State == "running" && before.SHA256 == part.SHA256 {
@@ -631,6 +704,14 @@ func anewOf(v *view) map[string]any {
 // fail, saying why; what the person did (plugin.view.result), that how it went is not known, as it may have been done.
 // Its views stay, to be drawn again once it is back (onViewDaemonReady).
 func (h *Hub) onViewDaemonClose(machine, why string) {
+	// The parts did not end by what a page asked for: the pages that wait for them are told whatever failed before.
+	for _, c := range h.clients {
+		for part, r := range c.refused {
+			if part.machine == machine {
+				r.told, r.failed = "", false
+			}
+		}
+	}
 	var gone []*viewCall
 	for id, call := range h.plugins.viewCalls {
 		if call.machine == machine {
@@ -647,6 +728,8 @@ func (h *Hub) onViewDaemonClose(machine, why string) {
 		e := why
 		if call.answer == "plugin.view.result" {
 			e = lost
+		} else {
+			h.viewWaits(call.client, viewPart{machine, call.plugin})
 		}
 		h.send(call.client, map[string]any{"type": call.answer, "requestId": call.clientRequestID, "error": e})
 	}

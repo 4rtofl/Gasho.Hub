@@ -105,6 +105,7 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 - `plugin.view.render` は「無ければ作って描く」です。gasho-daemon がつなぎ直すと、その working server の view を開いている画面に `plugin.view.invalidate` を送り、描き直させます
 - 動き直した部分は、前に描いた view を持っていません。`plugin.status` で、部分が `running` でない状態から `running` になったとき（落ちて動き直した、gasho-daemon がつなぎ直したあとに動き出した）と、`running` のまま `sha256` が変わったときは、その部分の view を開いている画面にだけ `plugin.view.invalidate` を送ります。daemon の part は working server ごとに、hub の part は Gasho サーバーの 1 つを見ます（4rtofl/Gasho.Hub#390）。知らせても描けなかった view には、描けるまで、同じ版の部分についてもう一度は送りません（部分が動いていないあいだに頼んで断られたときは送る）。描くたびに部分が落ちる view が、部分を 10 分に 5 回落として止めたままにしないためです
 - この 2 つ（つなぎ直したときと、部分が動き直したか新しいバージョンに替わったとき）の `plugin.view.invalidate` には、`anew: true` を付けます。次の `plugin.view.render` で view が作り直されるので、画面は、見せている値を伝え直します。部分が自分で頼んだ描き直しには付けません。`anew` を知らない画面は、読み飛ばして描き直します
+- 部分が動いていないために断った `plugin.view.render`・`plugin.view.contributions` は、画面の接続ごと・部分ごとに覚えておき、その部分が動いたら、その接続にだけ `plugin.view.refresh` を 1 度送ります（`plugins` で動いたことを伝えたあと）。描いている途中で部分がいなくなり、`error` で答えたものも同じです。状態の変化をまとめて受け取る画面は、部分が止まって動き直したことに気づかず、断られたままになるためです。gasho-hub を起動し直した直後は、gasho-daemon の状態が届く前に画面が頼むので、よく起きます。知らせたあとに部分が描けずに `error` を返した画面には、何か描けるまで、同じ版の部分についてもう一度は送りません（上の `plugin.view.invalidate` と同じわけ）。接続が切れたら忘れます
 - 画面とのつながりが切れても、その画面の view は 5 分のあいだ残します（4rtofl/Gasho.Hub#402）。スマホの画面を消して戻ったときに、開いていたダイアログや選びかけのものが消えないようにするためです
   - 同じ機器の画面が、同じ `instance` で `plugin.view.render` を送ると、同じ view のまま続きます。続けられるのは、`view` の `slot`・`id`・`sessionId`・`worktree` も前と同じときだけです。違えば、前の view を閉じて新しく作ります。比べるのは、最後の描き直しの値です。`/clear` でセッションの id が変わっても、同じ接続から同じ `instance` で描き直せば同じ view のまま続き、そのあとは新しい id の view として扱います（操作の記録の `sessionId` も）
   - 前の接続が切れたことに、gasho-hub がまだ気づいていなくても（気づくのは ping で、1 分ほどかかることがある）、後から描き直しを頼んだ接続に引き継ぎます。引き継いだあとに前の接続から届いた `plugin.view.event` は誤りにし、`plugin.view.close` は効かせません
@@ -121,7 +122,7 @@ gasho-daemon → gasho-hub → 画面：
 | `plugin.view.result` | `requestId`・`screen?`・`error?` | 頼んだ画面に。`screen` は 256KB まで |
 | `plugin.view.invalidate` | `plugin`・`instance`（gasho-hub の ID） | その view を開いた画面にだけ、`{ plugin, machine, instance }`（画面の `instance`）。部分が view を持たなくなったために gasho-hub が送るものには `anew: true` も付ける（上） |
 | `plugin.view.screen`（API 2.2） | `plugin`・`instance`（gasho-hub の ID）・`actions` | 操作に答えたあとの、画面への頼み。その view を開いている画面にだけ、`{ plugin, machine, instance, actions }`（画面の `instance`）。256KB か 100 個を超えるもの、知らない view・ほかのプラグインの view のものは捨てる |
-| `plugin.view.refresh` | `plugin` | すべての画面に、`{ plugin, machine }` |
+| `plugin.view.refresh` | `plugin` | すべての画面に、`{ plugin, machine }`（断った画面にだけ gasho-hub が送ることもある。上） |
 
 古い相手に送らないもの：gasho-daemon と gasho-plugin-host は、知らない項目のあるメッセージを丸ごと捨てます。そのため、API 2.2 で画面が書くようになった `app.utcOffset`・`app.visible`・`app.kept` と `view.drafts` は、`wasmApi` が 2.1 までの gasho-daemon と、`hello` の `api` が 2.1 までの gasho-plugin-host に送るときに外します（`plugin.view.render` と `plugin.view.contributions`）。
 
