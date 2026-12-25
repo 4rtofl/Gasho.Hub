@@ -15,19 +15,16 @@
 # its version and the SHA-256 of each tarball below (scripts/pack.ts). GASHO_HUB_RELEASES changes where it downloads
 # from (to try a release from elsewhere); the tarball is <GASHO_HUB_RELEASES>/<version>/<file>.
 #
-# The screen is gasho-web's (4rtofl/Gasho.Web), on 7740; gasho-hub listens on 7742. Once gasho-hub is installed, the
-# install.sh of gasho-web's latest release is run (GASHO_WEB_RELEASES, https://gasho.4rtofl.org/web by default, as
-# gasho-web's own install.sh reads it). When it fails, gasho-hub stays installed and this ends with 1, saying how to
-# install gasho-web.
+# It installs gasho-hub alone, on 7742: the screen is the Gasho Canary app's (docs/install.md). A gasho-web installed
+# before (4rtofl/Gasho.Web) is neither installed anew nor touched.
 #
 # GASHO_HUB_VERSION installs another version than this one: install.sh downloads that release's install.sh
-# (<GASHO_HUB_RELEASES>/<version>/install.sh), which has that version's SHA-256s, and runs it in its place. From 1.0.x or
-# the TypeScript gasho-hub, 1.1.0 comes first, as it is the version that gets gasho-web ready (docs/install.md):
+# (<GASHO_HUB_RELEASES>/<version>/install.sh), which has that version's SHA-256s, and runs it in its place:
 #
-#   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
+#   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.128.0 sh
 #
 # The Gasho server has no release channel any more (4rtofl/Gasho.Hub#333, docs/compatibility.md): GASHO_HUB_CHANNEL
-# is not looked at nor passed on, and gasho-web's latest release is installed.
+# is not looked at nor passed on.
 #
 # Beside what POSIX sh has, it uses curl, tar, uname, mktemp and sha256sum (shasum -a 256 on macOS) only.
 set -eu
@@ -36,7 +33,6 @@ VERSION="@VERSION@"
 SHA256_DARWIN_ARM64="@SHA256_DARWIN_ARM64@"
 SHA256_LINUX_X64="@SHA256_LINUX_X64@"
 RELEASES="${GASHO_HUB_RELEASES:-https://gasho.4rtofl.org/hub}"
-WEB_RELEASES="${GASHO_WEB_RELEASES:-https://gasho.4rtofl.org/web}"
 WANTED="${GASHO_HUB_VERSION:-}"
 unset GASHO_HUB_CHANNEL
 
@@ -99,19 +95,6 @@ other_version() {
   exit "$code"
 }
 
-# Installs gasho-web, the screen, with its own install.sh (into $tmp), once gasho-hub is installed: its latest release.
-install_web() {
-  web_url="${WEB_RELEASES%/}/install.sh"
-  web_command="curl -fsSL $web_url | sh"
-  say "installing gasho-web (the screen) with $web_url"
-  if curl -fsSL -o "$tmp/web-install.sh" "$web_url" && GASHO_WEB_RELEASES="$WEB_RELEASES" sh "$tmp/web-install.sh" </dev/null; then
-    say "gasho-web serves the screen; gasho-hub listens on 7742 (docs/install.md)"
-    return 0
-  fi
-  printf 'gasho-hub install.sh: gasho-hub %s は入りましたが、画面はまだ入っていません。%s で入れてください。\n' "$VERSION" "$web_command" >&2
-  exit 1
-}
-
 main() {
   if [ -n "$WANTED" ] && [ "$WANTED" != "$VERSION" ]; then
     other_version "$@"
@@ -152,10 +135,7 @@ main() {
   # Not from this script's stdin (curl … | sh reads the script from it).
   code=0
   "$tmp/release/gasho-hub" install "$@" </dev/null || code=$?
-  # gasho-hub not installed (or gone back to the version before, which serves the screen itself): gasho-web is not.
-  [ "$code" = 0 ] || exit "$code"
-  install_web
-  exit 0
+  exit "$code"
 }
 
 # All of it is read before any of it runs: a download cut short runs nothing.

@@ -234,10 +234,6 @@ type Hub struct {
 	// daemons are the connections of the working servers said hello, by machine id; daemonConns all daemons' open.
 	daemons     map[string]*conn
 	daemonConns map[*conn]bool
-	// followsHub is what each connected gasho-daemon said of canFollowHub in its capabilities (true or false), by
-	// machine id; not there when it has not said it (an older gasho-daemon). Kept apart from the machines: browsers
-	// are not told it (follow.go).
-	followsHub map[string]bool
 	// clients are the browsers' connections, in the order they connected.
 	clients  []*conn
 	pending  map[string]*pendingRequest
@@ -293,7 +289,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		machines: map[string]map[string]any{}, memory: map[string]any{}, usage: map[usageKey]any{},
 		usageReads: map[usageKey]uint64{}, usageAnswered: map[usageKey]int64{}, tellTokenDays: map[string]bool{},
 		leftOutSessions: map[string]int{},
-		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
+		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
 		plugins:    newPluginHub(src.PluginHost),

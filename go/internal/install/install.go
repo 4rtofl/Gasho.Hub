@@ -29,8 +29,6 @@ const (
 	// PluginHost runs the hub parts of plugins (plugin API 2), beside Program in a release (4rtofl/Gasho.Hub#335):
 	// built from Gasho.Daemon (its plugin-host/), as gasho-hub starts it.
 	PluginHost = "gasho-plugin-host"
-	// Web is the screen of a release before 1.2.0, beside the program (since then, gasho-web's).
-	Web = "web"
 	// LauncherEnv is how the service marks the process it starts (the TypeScript launcher's GASHO_HUB_LAUNCHER): with
 	// INVOCATION_ID (systemd) or XPC_SERVICE_NAME (launchd), the Gasho server knows that it runs as the service.
 	LauncherEnv = "GASHO_HUB_LAUNCHER"
@@ -127,9 +125,6 @@ func TSPackageIn(dir string) string {
 // CLIIn is the TypeScript gasho-hub's cli.js in a folder of `versions`.
 func CLIIn(dir string) string { return filepath.Join(TSPackageIn(dir), "lib", "cli.js") }
 
-// TSLauncherIn is the TypeScript gasho-hub's launcher in a folder of `versions`.
-func TSLauncherIn(dir string) string { return filepath.Join(TSPackageIn(dir), "lib", "launcher.js") }
-
 // BinaryIn is gasho-hub in a folder of `versions` (or wherever a release is unpacked).
 func BinaryIn(dir string) string { return filepath.Join(dir, Program) }
 
@@ -149,14 +144,6 @@ func Executable(file string) bool {
 func IsFile(path string) bool {
 	st, err := os.Stat(path)
 	return err == nil && st.Mode().IsRegular()
-}
-
-// WebIn is the screen of the version installed in dir: web/ beside gasho-hub, or the TypeScript package's.
-func WebIn(dir string) string {
-	if Executable(BinaryIn(dir)) {
-		return filepath.Join(dir, Web)
-	}
-	return filepath.Join(TSPackageIn(dir), Web)
 }
 
 // ProgramIn is what runs the version installed in dir: its gasho-hub if it may be run (as ServiceScript chooses, with

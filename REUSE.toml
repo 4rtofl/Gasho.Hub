@@ -1,12 +1,11 @@
 version = 1
 
-# Files that cannot hold a comment. tests/gasho-web/COMMIT is read as the commit of gasho-web the checks build, and
-# tests/parity/recordings/COMMIT as the commit of go/ the parity tests build (scripts/parity-go.ts).
+# Files that cannot hold a comment. tests/parity/recordings/COMMIT is read as the commit of go/ the parity tests build
+# (scripts/parity-go.ts).
 [[annotations]]
 path = [
   "**/*.json",
   "go/go.sum",
-  "tests/gasho-web/COMMIT",
   "tests/parity/recordings/COMMIT",
 ]
 SPDX-FileCopyrightText = "2026 4rtofl"
