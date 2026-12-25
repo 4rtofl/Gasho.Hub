@@ -105,3 +105,9 @@ func handoffError(cmd any) string {
 	}
 	return ""
 }
+
+// handoffLate is what the browser is told of a handoff to another model not answered in time by the working server
+// name: gasho-daemon may be at it still, which the Gasho server cannot tell.
+func handoffLate(name string) string {
+	return name + " からまだ応答がありません。引き継ぎが終わると、新しい司令塔がセッションの一覧に出ます。"
+}

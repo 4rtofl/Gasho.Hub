@@ -868,7 +868,10 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	}
 	h.recordScreenOperation(daemon, machineID, cmd)
 	rid := newID()
-	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t}
+	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t, late: noAnswer}
+	if t == "session.handoff" && defined(get(cmd, "to")) {
+		pc.late = handoffLate(strOr(get(h.machines[machineID], "name")))
+	}
 	out := clone(cmd)
 	if t == "account.api.add" {
 		// The key goes to gasho-daemon and nowhere else: it is kept only while the answer is awaited, to take it out of
@@ -891,7 +894,7 @@ func (h *Hub) commandTimeUp(rid string) {
 	}
 	delete(h.commands, rid)
 	h.send(pc.client, obj("type", "command.result", "requestId", nullUndefined(pc.clientRequestID),
-		"machine", nullUndefined(pc.machine), "result", failed(noAnswer)))
+		"machine", nullUndefined(pc.machine), "result", failed(pc.late)))
 }
 
 // nullUndefined is undefined for null: what the browser did not send is left out of the answer.

@@ -139,6 +139,7 @@ interface MachineInfo {
 | `session.handoff` | `machine`・`sessionId`・`handoff`（`SessionInfo.handoff` の `id`）・`to?`（`OrchestrationModel`） | `to` のモデルに引き継ぐ。`to` が無ければ「切り替えない」。引き継いだときは、結果の `sessionId` に新しいセッションの ID が入る |
 
 - gasho-hub は、`requestId` を付け替えて、`machine` を除いてそのまま gasho-daemon に渡し、答えを、送った画面にだけ返す。答えを待つのは 90 秒まで
+- 90 秒を過ぎても、gasho-daemon は引き継ぎを続けていることがある。`to` があるときは、失敗と言い切らずに、`{ ok: false, error: "<working server の名前> からまだ応答がありません。引き継ぎが終わると、新しい司令塔がセッションの一覧に出ます。" }` で答える。`to` が無いときは、ほかの操作と同じ「working server から応答がありません。」を返す。そのあとに届いた答えは捨てるので、90 秒を過ぎてから失敗した引き継ぎの理由は、画面に届かない
 - `handoff` の無いセッションには、gasho-daemon に渡さずに「このセッションに、引き継ぎの確認はありません。」で断る。`handoff` の ID が今の確認のものか、`to` のモデルがいま使えるかは、gasho-daemon が見る
 - `handoff` が 1〜100 文字の文字列でなければ「引き継ぎの確認の指定が正しくありません。」で断る。`to` は、設定のモデルと同じ決まりで確かめる
 
