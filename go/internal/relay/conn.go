@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -83,17 +84,32 @@ type conn struct {
 	outputQueued   atomic.Int64
 	drainWanted    atomic.Bool
 	drained        func()
+
+	// frames are the frames of browsers waiting to be written, the last one of each view only (browser.go), under mu:
+	// the writer takes them, one at a time, once nothing is queued. Their bytes are not in queued. views is how many
+	// views the connection has open, the event loop's: while it has one, what is sent to it is not waited for (flush),
+	// as it may wait behind a frame.
+	frames []frame
+	views  int
+}
+
+// frame is a frame of a browser's view, waiting to be written.
+type frame struct {
+	view string
+	text []byte
 }
 
 // out is a message to send, or the close to send (code set); written is closed once it is written (or dropped).
 // terminal is set for terminal output (terminal.go): its bytes are counted in terminalQueued until written (and in
-// outputQueued, unless screen is set: it is of a screen drawn), and the event loop does not wait for it.
+// outputQueued, unless screen is set: it is of a screen drawn), and the event loop does not wait for it. frame is the
+// view a frame of a browser is of: it goes to pushFrame, not to the queue.
 type out struct {
 	text     []byte
 	code     websocket.StatusCode
 	reason   string
 	terminal bool
 	screen   bool
+	frame    string
 	written  chan struct{}
 }
 
@@ -118,6 +134,31 @@ func (c *conn) push(o out) bool {
 	default:
 	}
 	return true
+}
+
+// pushFrame hands the writer a frame of a view, in place of the one of that view still waiting.
+func (c *conn) pushFrame(view string, text []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped {
+		return
+	}
+	if i := slices.IndexFunc(c.frames, func(f frame) bool { return f.view == view }); i >= 0 {
+		c.frames[i].text = text
+		return
+	}
+	c.frames = append(c.frames, frame{view, text})
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// dropFrame takes back the frame of a view still waiting.
+func (c *conn) dropFrame(view string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.frames = slices.DeleteFunc(c.frames, func(f frame) bool { return f.view == view })
 }
 
 // unwritten counts n bytes written (or dropped); with none left, the connection has caught up.
@@ -147,13 +188,13 @@ func (c *conn) stop() {
 	}
 }
 
-// write sends what is queued, in order, until stop or a close.
+// write sends what is queued, in order, until stop or a close; a frame of a browser only once nothing is queued.
 func (c *conn) write(ctx context.Context) {
 	defer func() {
 		c.mu.Lock()
 		c.stopped = true
 		rest := c.queue
-		c.queue = nil
+		c.queue, c.frames = nil, nil
 		c.mu.Unlock()
 		for _, o := range rest {
 			c.unwritten(int64(len(o.text)))
@@ -164,7 +205,16 @@ func (c *conn) write(ctx context.Context) {
 		c.mu.Lock()
 		batch, stopped := c.queue, c.stopped
 		c.queue = nil
+		var next []byte
+		if len(batch) == 0 && !stopped && len(c.frames) > 0 {
+			next = c.frames[0].text
+			c.frames = slices.Delete(c.frames, 0, 1)
+		}
 		c.mu.Unlock()
+		if next != nil {
+			_ = c.ws.Write(ctx, websocket.MessageText, next)
+			continue
+		}
 		for i, o := range batch {
 			if stopped {
 				c.unwritten(int64(len(o.text)))
@@ -193,6 +243,10 @@ func (c *conn) write(ctx context.Context) {
 		}
 		if stopped {
 			return
+		}
+		if len(batch) > 0 {
+			// A frame may wait, or more was queued.
+			continue
 		}
 		select {
 		case <-c.wake:
@@ -347,6 +401,10 @@ func parse(data []byte, daemon bool) (map[string]any, map[string]json.RawMessage
 	// Terminal output is relayed as it came too, many times a second (terminal.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"terminal.output"`)) {
 		return map[string]any{"type": "terminal.output"}, raw, true
+	}
+	// So is a frame of a browser (browser.go).
+	if daemon && bytes.Equal(raw["type"], []byte(`"browser.frame"`)) {
+		return map[string]any{"type": "browser.frame"}, raw, true
 	}
 	// The tree of a view (up to 1 MiB) is relayed as it came too, unread (views.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"plugin.view.tree"`)) {

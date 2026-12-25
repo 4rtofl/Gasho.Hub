@@ -620,6 +620,11 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		}
 	case "terminal.open", "terminal.input", "terminal.resize", "terminal.close", "terminal.end":
 		return h.onTerminalClientMessage(c, t, msg)
+	case "browser.open", "browser.close", "browser.show", "browser.resize", "browser.tab.add", "browser.tab.close",
+		"browser.tab.select", "browser.navigate", "browser.history", "browser.input", "browser.frame.ack",
+		"browser.element.get", "browser.element.reveal", "browser.marks.set", "browser.console.get",
+		"browser.selection.get", "browser.select.choose", "browser.ports.get", "browser.data.clear", "browser.control", "browser.install":
+		return h.onBrowserClientMessage(c, t, msg)
 	case "plugin.request", "plugin.enable", "plugin.setting", "plugin.shared", "plugin.install", "plugin.update", "plugin.remove":
 		return h.onPluginClientMessage(c, msg)
 	case "plugin.view.render", "plugin.view.contributions", "plugin.view.event", "plugin.view.close":
@@ -1180,6 +1185,10 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		if e := h.cannotTakeModel(machine, cmd); e != "" {
 			return e
 		}
+		// An older one does not take a session.launch with it at all.
+		if t == "session.launch" && defined(get(cmd, "browser")) && !truthy(mf("canLaunchBrowser")) {
+			return old(browserToolsTooOld)
+		}
 	}
 	switch t {
 	case "screen.grant", "screen.revoke":
@@ -1421,6 +1430,7 @@ func (h *Hub) onClientClose(c *conn) {
 	}
 	h.onPluginClientClose(c)
 	h.onTerminalClientClose(c)
+	h.onBrowserClientClose(c)
 }
 
 // ---- devices ----
@@ -1452,6 +1462,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 				h.close(d, CloseInvalidCredentials, "registration revoked")
 			}
 			h.onTerminalDaemonClose(id, terminalRevoked)
+			h.onBrowserDaemonClose(id, browserRevoked)
 		}
 		for _, c := range slices.Clone(h.clients) {
 			if c.device != id {
@@ -1463,6 +1474,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			delete(h.watching, c)
 			h.onPluginClientClose(c)
 			h.onTerminalClientClose(c)
+			h.onBrowserClientClose(c)
 		}
 		delete(h.memory, id)
 		h.forgetUsage(id)
