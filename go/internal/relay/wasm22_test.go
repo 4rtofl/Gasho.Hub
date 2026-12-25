@@ -904,3 +904,74 @@ func TestAPluginOfPluginAPI2IsCalledWhereItsPluginAPI2Runs(t *testing.T) {
 		}
 	}
 }
+
+// 13 (4rtofl/Gasho.Hub#403). What a person did in a view may have been done when the working server or gasho-plugin-host
+// that was asked is gone before it answered: the screen is told that how it went is not known. A tree asked for is
+// answered as before.
+func TestAnEventUnderWayWhenItsPartIsGoneIsAnsweredThatItsResultIsNotKnown(t *testing.T) {
+	for name, s := range map[string]struct {
+		hub          bool
+		gone         func(t *testing.T, w wasmPeers, c *hostConn)
+		result, tree string
+	}{
+		"the working server is gone": {
+			gone:   func(_ *testing.T, w wasmPeers, _ *hostConn) { w.daemon.c.CloseNow() },
+			result: "working server との接続が切れたので、結果が分かりません。",
+			tree:   "working server との接続が切れました。",
+		},
+		"gasho-plugin-host ended": {
+			hub:    true,
+			gone:   func(_ *testing.T, _ wasmPeers, c *hostConn) { c.crash() },
+			result: "プラグインが止まったので、結果が分かりません。",
+			tree:   "Gasho サーバーの gasho-plugin-host が止まりました。起動し直しています。",
+		},
+		"gasho-plugin-host was stopped": {
+			hub:    true,
+			gone:   func(t *testing.T, w wasmPeers, _ *hostConn) { enable(t, w.browser, "rewind", false) },
+			result: "プラグインが止まったので、結果が分かりません。",
+			tree:   "gasho-plugin-host を止めました。",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, host, _ := withHubParts(t)
+			w := h.wasmRegistered(wasmVersion)
+			c, _ := hubRunning(t, h, host, w.browser)
+			w.runs(t, w.browser, "2.2")
+			// Another page of the browser asks, so that what the one that stops the plugin is told is not mixed in.
+			page := h.wasmPage(w.cookie, wasmVersion)
+			ask := func(msg map[string]any) {
+				msg["plugin"], msg["instance"] = "rewind", "v"
+				if !s.hub {
+					msg["machine"] = w.machine
+				}
+				page.send(msg)
+			}
+			asked := w.daemon.next
+			if s.hub {
+				hubPage(t, c, page, "v")
+				asked = c.next
+			} else {
+				openViewOf(t, w, page, "rewind", "r", "v")
+			}
+			ask(map[string]any{"type": "plugin.view.event", "requestId": "e", "event": map[string]any{"type": "click"}})
+			asked("plugin.view.event")
+			ask(map[string]any{"type": "plugin.view.render", "requestId": "t", "view": map[string]any{"slot": "page", "id": "main"}})
+			asked("plugin.view.render")
+			s.gone(t, w, c)
+			if got := page.next("plugin.view.result"); got["requestId"] != "e" || got["error"] != s.result {
+				t.Errorf("the event: %v", got)
+			}
+			if got := page.next("plugin.view.tree"); got["requestId"] != "t" || got["error"] != s.tree {
+				t.Errorf("the tree: %v", got)
+			}
+			if s.hub {
+				return
+			}
+			// Not sent at all, it was surely not done.
+			ask(map[string]any{"type": "plugin.view.event", "requestId": "late", "event": map[string]any{"type": "click"}})
+			if got := page.next("plugin.view.result"); got["requestId"] != "late" || got["error"] != "この working server はオフラインです。" {
+				t.Errorf("an event once it is gone: %v", got)
+			}
+		})
+	}
+}

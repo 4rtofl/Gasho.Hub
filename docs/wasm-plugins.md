@@ -117,7 +117,7 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
   - gasho-daemon と gasho-plugin-host には、切れたことも戻ったことも伝えません（次の `app.visible` のほかは）。画面がいないあいだに来た `plugin.view.invalidate` と `plugin.view.screen` は捨てます（戻った画面は、必ず描き直しを頼む）
   - 切れて 10 秒たっても画面が戻らない view は、最後に送った `view` に `app.visible: false` を付けた `plugin.view.render` を 1 度送り、答えは捨てます。間隔で読み直す view が、閉じた画面のために読み続けないようにするためです。戻った画面が描き直しを頼むと、もとの見え方に戻ります。送るのは、`wasm.api` が 2.2 以上のプラグインの view で、相手の gasho-daemon か gasho-plugin-host も 2.2 以上のときだけです。画面がもう `visible: false` と伝えているときと、部分が動き直してその view を持っていないときは送りません
   - 5 分たつか、戻った画面が `plugin.view.close` を送ると閉じ、`plugin.view.close` を送ります。残すのは 1 つの機器で 200 までで、超えたら先に残したものから閉じます。機器の登録を外したときは、すぐに閉じます
-- 待つ時間：render と contributions は 15 秒、event は 63 秒（どちらも gasho-daemon が自分で打ち切る時間より長い）。過ぎたら `error` で答えます。gasho-daemon が切れたら、待っている要求は `error` で答えます
+- 待つ時間：render と contributions は 15 秒、event は 63 秒（どちらも gasho-daemon が自分で打ち切る時間より長い）。過ぎたら `error` で答えます。gasho-daemon が切れたら、待っている要求は `error` で答えます。`plugin.view.event` は、もう動いたかもしれないので、`error` で結果が分からないことを伝えます（「working server との接続が切れたので、結果が分かりません。」。gasho-plugin-host が止まったときは「プラグインが止まったので、結果が分かりません。」）
 
 gasho-daemon → gasho-hub → 画面：
 
