@@ -86,11 +86,12 @@ type conn struct {
 	drained        func()
 
 	// frames are the frames of browsers waiting to be written, the last one of each view only (browser.go), under mu:
-	// the writer takes them, one at a time, once nothing is queued. Their bytes are not in queued. views is how many
-	// views the connection has open, the event loop's: while it has one, what is sent to it is not waited for (flush),
-	// as it may wait behind a frame.
+	// the writer takes them, one at a time, once nothing is queued. Their bytes are not in queued. views and htmls are
+	// how many views of browsers and of the HTML of replies the connection has open, the event loop's: while it has
+	// one, what is sent to it is not waited for (flush), as it may wait behind a frame.
 	frames []frame
 	views  int
+	htmls  int
 }
 
 // frame is a frame of a browser's view, waiting to be written.
@@ -402,9 +403,12 @@ func parse(data []byte, daemon bool) (map[string]any, map[string]json.RawMessage
 	if daemon && bytes.Equal(raw["type"], []byte(`"terminal.output"`)) {
 		return map[string]any{"type": "terminal.output"}, raw, true
 	}
-	// So is a frame of a browser (browser.go).
+	// So is a frame of a browser (browser.go), or of the HTML of a reply (html.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"browser.frame"`)) {
 		return map[string]any{"type": "browser.frame"}, raw, true
+	}
+	if daemon && bytes.Equal(raw["type"], []byte(`"html.frame"`)) {
+		return map[string]any{"type": "html.frame"}, raw, true
 	}
 	// The tree of a view (up to 1 MiB) is relayed as it came too, unread (views.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"plugin.view.tree"`)) {

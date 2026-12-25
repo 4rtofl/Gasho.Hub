@@ -365,13 +365,18 @@ func (h *Hub) onBrowserClientMessage(c *conn, t string, msg map[string]any) erro
 
 // refuseBrowser tells a connection that its message (of type t) about a view was refused; the view goes on.
 func (h *Hub) refuseBrowser(c *conn, msg any, t, e string) {
+	h.send(c, refusedMessage(msg, "browser.refused", t, e))
+}
+
+// refusedMessage is a message of the type kind that says msg (of type t) was refused.
+func refusedMessage(msg any, kind, t, e string) map[string]any {
 	said := func(key string) any {
 		if v, ok := browserID(get(msg, key)); ok {
 			return v
 		}
 		return undefined
 	}
-	h.send(c, obj("type", "browser.refused", "view", said("view"), "message", t, "requestId", said("requestId"), "error", e))
+	return obj("type", kind, "view", said("view"), "message", t, "requestId", said("requestId"), "error", e)
 }
 
 func (h *Hub) browserOpen(c *conn, msg map[string]any) {
@@ -451,7 +456,7 @@ func (h *Hub) forgetView(view *browserView) {
 // onBrowserClientClose: an app's connection is gone; its views are closed (not in the operations log: it closed
 // nothing itself). When it connects again, it opens them again.
 func (h *Hub) onBrowserClientClose(c *conn) {
-	for _, view := range h.viewsSorted(func(v *browserView) bool { return v.client == c }) {
+	for _, view := range viewsSorted(h.views, func(v *browserView) bool { return v.client == c }) {
 		h.forgetView(view)
 		h.send(h.daemons[view.machine], map[string]any{"type": "browser.close", "view": view.id})
 	}
@@ -463,7 +468,7 @@ func (h *Hub) onBrowserClientClose(c *conn) {
 // passed by.
 func (h *Hub) onBrowserDaemonMessage(d *conn, machine, t string, msg map[string]any, raw map[string]json.RawMessage) {
 	if t == "browser.frame" {
-		h.browserFrame(d, machine, raw)
+		h.relayFrame(d, machine, h.views, "browser", browserFrameFields, raw)
 		return
 	}
 	id, _ := str(get(msg, "view"))
@@ -509,9 +514,20 @@ func (h *Hub) onBrowserDaemonMessage(d *conn, machine, t string, msg map[string]
 	}
 }
 
-// browserFrame passes a frame on to the app that opened the view, its image as it came. One that cannot be is refused
-// (gasho-daemon would wait for the app to say it came).
-func (h *Hub) browserFrame(d *conn, machine string, raw map[string]json.RawMessage) {
+var (
+	frameMime   = among("image/jpeg", "image/webp", "image/png")
+	frameSide   = whole(1, maxFrameSide)
+	frameExtent = between(1, maxCoordinate)
+
+	// browserFrameFields are the fields of browser.frame besides the view, the marks and the image.
+	browserFrameFields = []browserField{need("tab", browserID), need("seq", whole(0, 1<<53-1)), need("mime", frameMime),
+		need("width", frameSide), need("height", frameSide), need("cssWidth", frameExtent), need("cssHeight", frameExtent)}
+)
+
+// relayFrame passes a frame of one of the views on to the app that opened it, its image as it came: a browser.frame or
+// an html.frame, as path says, with those fields. One that cannot be is refused (gasho-daemon would wait for the app
+// to say it came).
+func (h *Hub) relayFrame(d *conn, machine string, views map[string]*browserView, path string, fields []browserField, raw map[string]json.RawMessage) {
 	// A field but the image and the marks: none is long.
 	field := func(key string) any {
 		if v, ok := raw[key]; ok && len(v) <= 1000 {
@@ -520,13 +536,13 @@ func (h *Hub) browserFrame(d *conn, machine string, raw map[string]json.RawMessa
 		return undefined
 	}
 	id, _ := str(field("view"))
-	view := h.views[id]
+	view := views[id]
 	if view == nil || view.machine != machine || !view.opened {
 		return
 	}
 	seq, numbered := safeInteger(field("seq"))
 	refuse := func(e string) {
-		msg := map[string]any{"type": "browser.refused", "view": id, "message": "browser.frame", "error": e}
+		msg := map[string]any{"type": path + ".refused", "view": id, "message": path + ".frame", "error": e}
 		if numbered {
 			msg["seq"] = seq
 		}
@@ -538,18 +554,15 @@ func (h *Hub) browserFrame(d *conn, machine string, raw map[string]json.RawMessa
 		refuse(browserLargeFrame)
 		return
 	}
-	side := whole(1, maxFrameSide)
-	extent := between(1, maxCoordinate)
-	pairs := []any{"type", "browser.frame", "view", id}
-	for _, f := range []browserField{need("tab", browserID), need("seq", whole(0, 1<<53-1)), need("mime", among("image/jpeg", "image/webp", "image/png")),
-		need("width", side), need("height", side), need("cssWidth", extent), need("cssHeight", extent)} {
+	pairs := []any{"type", path + ".frame", "view", id}
+	for _, f := range fields {
 		if _, ok := f.read(field(f.name)); !ok {
 			refuse(browserWrongFrame)
 			return
 		}
 		pairs = append(pairs, f.name, raw[f.name])
 	}
-	if marks != nil {
+	if marks != nil && path == "browser" {
 		if marks[0] != '[' || len(marks) > maxFrameMarks {
 			refuse(browserWrongFrame)
 			return
@@ -565,7 +578,7 @@ func (h *Hub) browserFrame(d *conn, machine string, raw map[string]json.RawMessa
 
 // onBrowserDaemonClose: a working server is gone (why); the views of its browsers end, and those not open yet fail.
 func (h *Hub) onBrowserDaemonClose(machine, why string) {
-	for _, view := range h.viewsSorted(func(v *browserView) bool { return v.machine == machine }) {
+	for _, view := range viewsSorted(h.views, func(v *browserView) bool { return v.machine == machine }) {
 		h.forgetView(view)
 		if view.opened {
 			h.send(view.client, map[string]any{"type": "browser.closed", "view": view.id, "error": why})
@@ -576,9 +589,9 @@ func (h *Hub) onBrowserDaemonClose(machine, why string) {
 }
 
 // viewsSorted is the views that match, in a fixed order (by id), for what is sent about them to be.
-func (h *Hub) viewsSorted(match func(*browserView) bool) []*browserView {
+func viewsSorted(views map[string]*browserView, match func(*browserView) bool) []*browserView {
 	var out []*browserView
-	for _, v := range h.views {
+	for _, v := range views {
 		if match(v) {
 			out = append(out, v)
 		}
