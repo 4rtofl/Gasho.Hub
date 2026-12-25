@@ -59,6 +59,10 @@ const (
 
 	wasmOld  = "この working server の gasho-daemon は古いため、wasm のプラグインを動かせません。gasho-daemon を更新してください。"
 	tooLarge = "%sが大きすぎます（%dKB まで）。"
+
+	// What the person did in a view was sent, and the working server or gasho-plugin-host was gone before it answered.
+	eventLostDaemon = "working server との接続が切れたので、結果が分かりません。"
+	eventLostHub    = "プラグインが止まったので、結果が分かりません。"
 )
 
 // view is a view a page shows, of a plugin's component on a working server.
@@ -616,7 +620,8 @@ func invalidateOf(v *view) map[string]any {
 }
 
 // onViewDaemonClose: a working server is gone (machine "": gasho-plugin-host); the requests of views under way on it
-// fail, saying why. Its views stay, to be drawn again once it is back (onViewDaemonReady).
+// fail, saying why; what the person did (plugin.view.result), that how it went is not known, as it may have been done.
+// Its views stay, to be drawn again once it is back (onViewDaemonReady).
 func (h *Hub) onViewDaemonClose(machine, why string) {
 	var gone []*viewCall
 	for id, call := range h.plugins.viewCalls {
@@ -626,8 +631,16 @@ func (h *Hub) onViewDaemonClose(machine, why string) {
 		}
 	}
 	slices.SortFunc(gone, func(a, b *viewCall) int { return compareSeq(a.seq, b.seq) })
+	lost := eventLostDaemon
+	if machine == "" {
+		lost = eventLostHub
+	}
 	for _, call := range gone {
-		h.send(call.client, map[string]any{"type": call.answer, "requestId": call.clientRequestID, "error": why})
+		e := why
+		if call.answer == "plugin.view.result" {
+			e = lost
+		}
+		h.send(call.client, map[string]any{"type": call.answer, "requestId": call.clientRequestID, "error": e})
 	}
 }
 
