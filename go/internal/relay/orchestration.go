@@ -35,8 +35,12 @@ const (
 	maxOrchestrationCandidates = 30
 )
 
-// orchestrationEfforts are OrchestrationEffort: "recommended" leaves the level to the session that gives the work.
-var orchestrationEfforts = []string{"recommended", "none", "low", "medium", "high", "xhigh", "max"}
+var (
+	// orchestrationLevels are OrchestrationLevel, the levels of effort.
+	orchestrationLevels = []string{"none", "low", "medium", "high", "xhigh", "max"}
+	// orchestrationEfforts are OrchestrationEffort: "recommended" leaves the level to the session that gives the work.
+	orchestrationEfforts = append([]string{"recommended"}, orchestrationLevels...)
+)
 
 // hasOnly is whether an object has no field but these.
 func hasOnly(v any, fields ...string) bool {
@@ -132,7 +136,7 @@ func orchestrationModelKey(v any) [3]string {
 
 // orchestrationSettingsError checks the settings a browser sets: why they cannot be kept, or "". A field this Gasho
 // server does not know is refused rather than left out: left out, the browser would be told that it was kept, and
-// settings of nothing else would take away those kept. gasho-daemon does not read settings with one at all.
+// settings of nothing else would take away those kept.
 func orchestrationSettingsError(v any) string {
 	const unknown = "オーケストレーションの設定に、この Gasho サーバーの知らない項目があります。gasho-hub を更新してください。"
 	if !isObject(v) {
@@ -268,9 +272,22 @@ func orchestrationDefaultsOf(v any) any {
 				candidates = append(candidates, obj("agent", get(c, "agent"), "account", get(c, "account"), "model", get(c, "model")))
 			}
 		}
-		keptRoles = append(keptRoles, map[string]any{"name": name, "candidates": candidates})
+		keptRoles = append(keptRoles, obj("name", name, "recommended", recommendedEffortOf(get(r, "recommended")), "candidates", candidates))
 	}
 	return map[string]any{"models": keptModels, "roles": keptRoles}
+}
+
+// recommendedEffortOf is the effort a gasho-daemon recommends for a role: its level and, when it says one, the level
+// for hard work; undefined for what has no level.
+func recommendedEffortOf(v any) any {
+	effort, hard := get(v, "effort"), get(v, "hard")
+	if !oneOf(effort, orchestrationLevels) {
+		return undefined
+	}
+	if !oneOf(hard, orchestrationLevels) {
+		hard = undefined
+	}
+	return obj("effort", effort, "hard", hard)
 }
 
 // orchestrationSettings is the settings kept, {} for none. Those another version of the Gasho server kept, which this

@@ -16,6 +16,7 @@ SPDX-License-Identifier: MPL-2.0
 
 ```ts
 type OrchestrationEffort = "recommended" | "none" | "low" | "medium" | "high" | "xhigh" | "max";
+type OrchestrationLevel = Exclude<OrchestrationEffort, "recommended">;
 
 /** モデルの指し方。account は、API 接続など、既定でないアカウントで動かすときだけ付ける。 */
 interface OrchestrationModel { agent: AgentKind; account?: string; model: string }
@@ -46,7 +47,12 @@ interface OrchestrationSettings {
 /** gasho-daemon の組込の既定。Effort はすべて recommended。 */
 interface OrchestrationDefaults {
   models: OrchestrationProfile[];
-  roles: { name: string; candidates: OrchestrationModel[] }[];
+  roles: {
+    name: string;
+    /** 推奨の段階。hard は、難しい作業のときの段階。無ければ、司令塔が決め、渡さなければモデルの既定。 */
+    recommended?: { effort: OrchestrationLevel; hard?: OrchestrationLevel };
+    candidates: OrchestrationModel[];
+  }[];
 }
 
 interface ServerInfo {
@@ -60,7 +66,7 @@ interface MachineInfo {
 }
 ```
 
-使う Effort は、候補の `effort`、役割の `effort`、`recommended` の順に、はじめにあるものです。`recommended` は司令塔の指定に任せ、固定の段階は司令塔の指定より優先します（決めるのは gasho-daemon）。
+使う Effort は、候補の `effort`、役割の `effort`、`recommended` の順に、はじめにあるものです。`recommended` は司令塔の指定に任せ、固定の段階は司令塔の指定より優先します。`recommended` で司令塔が指定しないときは、組込の役割の推奨の段階（`orchestrationDefaults` の `recommended`）、それも無ければモデルの既定になります（決めるのは gasho-daemon）。
 
 ## メッセージ
 
@@ -90,7 +96,7 @@ interface MachineInfo {
 | `candidates` | 1 つの役割に 30 個まで。`[]` でもよい |
 
 - 文字の数は UTF-16 で数える
-- 型に無い項目があれば「オーケストレーションの設定に、この Gasho サーバーの知らない項目があります。gasho-hub を更新してください。」で断る。黙って落とすと、画面には保存できたと見え、知らない項目だけの設定は `{}` として今の設定を消してしまうため。そのまま配ると、gasho-daemon は設定の全体を読めない
+- 型に無い項目があれば「オーケストレーションの設定に、この Gasho サーバーの知らない項目があります。gasho-hub を更新してください。」で断る。黙って落とすと、画面には保存できたと見え、知らない項目だけの設定は `{}` として今の設定を消してしまうため
 - 無い項目は、付けずに送る。`null` は断る
 - 組込の役割の名前は gasho-daemon によって違いうるので、gasho-hub は見ない。独自の役割に `candidates` があるか、そのモデルがその working server で使えるかは、画面と gasho-daemon が見る
 - hub.db に書き込めないときは、`{ ok: false, error: "オーケストレーションの設定を保存できませんでした（hub.db に書き込めません：<hub.db のエラー>）。" }` で答える
@@ -115,6 +121,7 @@ gasho-daemon は、`welcome` のたびに、前に受けた設定を忘れます
 
 - `models` か `roles` が配列でなければ、写さない
 - 上の決まりに合わないモデル・役割・候補（gasho-hub の知らないエージェントのものなど）は、それだけを落とし、ほかは写す。型に無い項目も落とす
+- 役割の `recommended` は、`effort` が `OrchestrationLevel` のどれでもなければ、それだけを落とし、役割と候補は写す。`hard` だけが合わなければ、`hard` だけを落とす
 - 同じモデルの特徴と、同じ名前の役割は、はじめのものだけを写す。上の数を超えたものは落とす
 
 ## hub.db
