@@ -737,16 +737,17 @@ func (h *Hub) failScreenRequests(match func(*screenRequest) bool, kind, reason s
 
 // shownSessions is a working server's list of sessions as the browsers are told it: of the sessions of one id, and of
 // the questions of one id in a session, the first one only, so that what a browser shows is what an answer is taken to
-// be to; and the questions with `screen` as the Gasho server makes them (screenQuestion), those it cannot make left
-// out. The rest is as the working server told it. It makes the same of the same list, and of one it made already: a
-// list told again changes nothing for the browsers.
+// be to; the questions with `screen` as the Gasho server makes them (screenQuestion), those it cannot make left out;
+// and what a session tells of the orchestration as orchestrationOf keeps it. The rest is as the working server told
+// it. It makes the same of the same list, and of one it made already: a list told again changes nothing for the
+// browsers.
 func (h *Hub) shownSessions(machine string, list []any) []any {
 	shown := make([]any, 0, len(list))
 	told := make(map[string]bool, len(list))
 	for _, s := range list {
 		if sid := strOr(get(s, "sessionId")); !told[sid] {
 			told[sid] = true
-			shown = append(shown, s)
+			shown = append(shown, orchestrationOf(s))
 		}
 	}
 	for i, s := range shown {

@@ -1170,6 +1170,8 @@ func validateCommand(cmd any) string {
 			return "アカウントの指定が正しくありません。"
 		}
 		return ""
+	case "session.handoff":
+		return handoffError(cmd)
 	case "session.fork":
 		if e := nameError(v("name"), false); e != "" {
 			return e

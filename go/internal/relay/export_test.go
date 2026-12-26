@@ -69,3 +69,13 @@ func (h *Hub) TimePassesForViews(d time.Duration) {
 		h.closeViewsLeft(time.Now().Add(d))
 	})
 }
+
+// CommandsTimeUp is the time of every command waiting for its working server's answer up, as their timers would take
+// it (commandTimeout).
+func (h *Hub) CommandsTimeUp() {
+	h.within(func() {
+		for rid := range h.commands {
+			h.commandTimeUp(rid)
+		}
+	})
+}

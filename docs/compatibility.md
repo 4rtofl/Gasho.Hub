@@ -37,7 +37,7 @@ gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（
 - `canLaunchAgentModel` を言わない working server には、ほかのエージェントのモデル ID の付いた `session.launch` を送らずに断ります
 - そのエージェントの一覧に本当にあるモデルかは、gasho-daemon が確かめます
 - 今までの口の扱いは変えていません。Claude Code の `model` は別名（`opus` など）か Claude Code の一覧のモデルだけを受け、`canLaunchAgentModel` を見ません。ほかのエージェントに別名を付けた `session.launch` は、今までどおり、どの gasho-daemon にもそのまま送ります
-- 役割・モデルの特徴・Effort・既定の司令塔の設定（`ServerInfo` の `orchestration`、`orchestration.set`、`capabilities` の `orchestrationDefaults`）は、[orchestration.md](orchestration.md) にあります
+- 役割・モデルの特徴・Effort・既定の司令塔・残枠の閾値の設定（`ServerInfo` の `orchestration`、`orchestration.set`、`capabilities` の `orchestrationDefaults`）と、振り替えの記録・司令塔の引き継ぎ（`SessionInfo` の `rerouted`・`handoff`、`session.handoff`）は、[orchestration.md](orchestration.md) にあります
 
 ### 口は、使うアプリが残っていないときだけ消す
 
