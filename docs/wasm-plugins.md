@@ -177,4 +177,4 @@ hub の part と daemon の part：
 
 設定：`wasm.settings` は、hub の part の設定です。形は `settings` と同じで、scope は `hub` だけ、名前はトップの `settings` と重ならないこと（`wasm.hub` の無いプラグインには書けない）。値は `PluginInfo.values` に載り、画面の `plugin.setting` で保存します。hub の part の `hub-host.settings` に渡るのは scope `hub` の値だけです。gasho-daemon に送る `plugins` の `settings` には、今までどおり scope `server` の値だけを載せ、scope `hub` の値は載せません。
 
-リリース：gasho-plugin-host は、gasho-hub の tarball（darwin-arm64・linux-x64）に gasho-hub と並んで入ります（README の「リリース」）。
+リリース：gasho-plugin-host は、gasho-hub の tarball（darwin-arm64・linux-x64）に gasho-hub と並んで入ります（[release.md](release.md)）。

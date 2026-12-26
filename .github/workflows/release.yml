@@ -21,7 +21,7 @@
 #
 # darwin-arm64's gasho-hub is signed with Developer ID, with the hardened runtime and Apple's timestamp, and notarized
 # (scripts/sign.ts, from native.ts), with the Actions secrets APPLE_DEVELOPER_ID_P12, APPLE_DEVELOPER_ID_PASSWORD,
-# APPLE_TEAM_ID, APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID (README.md「公開に要る設定」), given to
+# APPLE_TEAM_ID, APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID (docs/release.md「公開に要る設定」), given to
 # that job alone. Without one of them it is released all the same, signed ad hoc as Go's linker signs it, with a
 # warning; with all of them, a signature or a notarization that fails stops the release.
 #
