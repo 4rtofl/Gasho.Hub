@@ -82,7 +82,7 @@ func (h *hubT) serve(src relay.Sources) {
 	}
 	relayCtx, endConnections := context.WithCancel(context.Background())
 	r := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
-	h.handler = serve.Handler(h.app, r, serve.PluginFiles(h.ctx, 7740, src.Plugins))
+	h.handler = serve.Handler(h.app, r, serve.PluginFiles(h.ctx, src.Plugins))
 	s := httptest.NewServer(h.handler)
 	var once sync.Once
 	stop := func() {
@@ -266,9 +266,6 @@ func TestWaitEndsTheRelayOnceWhatIsLeftIsTakenOrGivesUpAsItsContextEnds(t *testi
 	}
 	if _, err := h.hub.Idle(context.Background()); !errors.Is(err, relay.ErrStopped) {
 		t.Fatalf("idle: %v", err)
-	}
-	if _, err := h.hub.DaemonsNotFollowing(context.Background()); !errors.Is(err, relay.ErrStopped) {
-		t.Fatalf("not following: %v", err)
 	}
 	// Stopped: the snapshot is not sent, nor anything after it is taken.
 	browser.send(map[string]any{"type": "ping"})

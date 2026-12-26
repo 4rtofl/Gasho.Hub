@@ -12,9 +12,9 @@
 # that starts the releases of Gasho every 15 minutes.
 #
 # A release has gasho-hub-darwin-arm64.tar.gz and gasho-hub-linux-x64.tar.gz (each with gasho-hub and gasho-plugin-host,
-# which runs the hub parts of plugins and is built from Gasho.Daemon at Gasho.Epic's gitlink of it: the screen is
-# gasho-web's, 4rtofl/Gasho.Web, released apart), manifest.json ("gashoWeb": true, and in "pluginHost" the commit of
-# Gasho.Daemon, which the plan of the next release compares with), and install.sh with the version and
+# which runs the hub parts of plugins and is built from Gasho.Daemon at Gasho.Epic's gitlink of it), manifest.json
+# ("gashoWeb": true, and in "pluginHost" the commit of Gasho.Daemon, which the plan of the next release compares with),
+# and install.sh with the version and
 # the SHA-256 of each tarball written into it (scripts/pack.ts), and the provenance of each tarball (artifact attestations:
 # gh attestation verify <tarball> -R 4rtofl/Gasho.Hub). gasho.4rtofl.org/hub/ (infra/install) serves them. While the
 # Actions variable HUB_PRERELEASE is true, it is a pre-release.

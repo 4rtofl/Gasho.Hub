@@ -146,16 +146,24 @@ export class Screen {
 /** A gasho-daemon, registered with a code and running. */
 export class Daemon {
   readonly machineId: string;
+  /** Its daemon.json. */
+  readonly file: string;
   log = "";
   private readonly proc: ChildProcess;
   private readonly exited: Promise<void>;
 
   constructor(bin: string, env: Record<string, string>, machineId: string) {
     this.machineId = machineId;
+    this.file = env.GASHO_DAEMON_CONFIG;
     this.proc = spawn(bin, ["run"], { env, stdio: ["ignore", "pipe", "pipe"] });
     this.proc.stdout?.on("data", (d) => (this.log += String(d)));
     this.proc.stderr?.on("data", (d) => (this.log += String(d)));
     this.exited = new Promise((r) => this.proc.once("close", () => r()));
+  }
+
+  /** The URL of the Gasho server it keeps. */
+  get server(): string {
+    return (JSON.parse(fs.readFileSync(this.file, "utf8")) as { server: string }).server;
   }
 
   get pid(): number | undefined {
@@ -182,7 +190,8 @@ export class Stage {
   }
 
   static async open(o: { hub: string; daemon: string; env?: Record<string, string> }): Promise<Stage> {
-    const hub = await Hub.create({ bin: o.hub, env: o.env });
+    // gasho-web's port (7740) is left alone unless a test gives another: a Gasho may run on this machine.
+    const hub = await Hub.create({ bin: o.hub, env: { GASHO_WEB_PORT: "0", ...o.env } });
     const stage = new Stage(hub, o.daemon);
     try {
       await hub.start();
@@ -223,8 +232,11 @@ export class Stage {
     return screen;
   }
 
-  /** Registers a gasho-daemon with a code (`gasho-daemon register`) and runs it. `server`: the URL it registers with. */
-  async startDaemon(name: string, server = this.hub.url): Promise<Daemon> {
+  /**
+   * Registers a gasho-daemon with a code (`gasho-daemon register`) and runs it. `server`: the URL it was registered with
+   * and keeps (daemon.json), when that is not the Gasho server's own any more.
+   */
+  async startDaemon(name: string, server?: string): Promise<Daemon> {
     const home = path.join(this.hub.dir, "home");
     // Short: the socket of a session's terminal is in it, and a socket's path has a limit.
     const state = path.join(this.hub.dir, `d${this.daemons.length + 1}`);
@@ -248,9 +260,12 @@ export class Stage {
       GASHO_MOCK_AGENTS_FOLDER: this.work,
       GASHO_MOCK_AGENTS_DELAY_MS: "10",
     };
-    const r = spawnSync(this.daemonBin, ["register", "--server", server, "--code", this.pairingCode("machine"), "--name", name], { env, encoding: "utf8", timeout: 30_000 });
+    const r = spawnSync(this.daemonBin, ["register", "--server", this.hub.url, "--code", this.pairingCode("machine"), "--name", name], { env, encoding: "utf8", timeout: 30_000 });
     if (r.status !== 0) throw new Error(`gasho-daemon register ended with ${r.status}: ${r.stdout}${r.stderr}`);
-    const { machineId } = JSON.parse(fs.readFileSync(path.join(state, "daemon.json"), "utf8")) as { machineId: string };
+    const file = path.join(state, "daemon.json");
+    const kept = JSON.parse(fs.readFileSync(file, "utf8")) as { machineId: string; server: string };
+    const { machineId } = kept;
+    if (server) fs.writeFileSync(file, JSON.stringify({ ...kept, server }));
     const daemon = new Daemon(this.daemonBin, env, machineId);
     this.daemons.push(daemon);
     return daemon;

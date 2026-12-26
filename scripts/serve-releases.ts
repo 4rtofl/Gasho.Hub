@@ -15,8 +15,8 @@
 //                                                                     two redirects of the real one), the file at last
 //   /hub/latest.json, /hub/install.sh                           the --latest version's, else 404 (pre-releases only)
 //
-// With --web WEBDIR, it serves gasho-web's releases too, as gasho.4rtofl.org/web/ is to (Gasho.Hub#29; what
-// scripts/gasho-web.ts builds, <webdir>/<version>/ as for gasho-hub): /web/<version>/<file>, and /web/latest.json and
+// With --web WEBDIR, it serves gasho-web's releases too, as gasho.4rtofl.org/web/ does, for the versions
+// from before 4rtofl/Gasho.Hub#411, which take them (<webdir>/<version>/ as for gasho-hub: scripts/published.ts): /web/<version>/<file>, and /web/latest.json and
 // /web/install.sh of the newest version there (--web-latest says another).
 //
 //   node scripts/serve-releases.ts <dir> [--port N] [--host H] [--latest VERSION] [--web WEBDIR [--web-latest VERSION]]

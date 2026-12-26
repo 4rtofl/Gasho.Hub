@@ -120,14 +120,6 @@ Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release に�
 
 リリースの文には、gitlink を進めた Gasho.Epic のプルリクエスト（わかるとき）と、前のリリースからマージしたプルリクエストを並べます。プルリクエストの本文に「## リリースの文」の節があれば、その中身を「## お知らせ」に写します（上げる人に知らせること：開けるポート、先に通る版など）。
 
-## 画面
-
-1.2.0 から、リリースに画面は入りません。画面は gasho-web（[Gasho.Web](https://github.com/4rtofl/Gasho.Web)）が自分のリリースで配ります（4rtofl/Gasho.Epic#4、Gasho.Hub#29）。install.sh と更新の確かめで入れる gasho-web は、`tests/gasho-web/COMMIT` に書いた Gasho.Web のコミットです。`scripts/gasho-web.ts` が、そのコミットの scripts で、画面の代わりの `index.html` を入れたリリースを `dist/web-releases/<版>/` に作ります。
-
-```sh
-node scripts/gasho-web.ts      # GASHO_WEB_REPO=<clone のパス> で、手元の clone から取れる。go が要る
-```
-
 ## gasho-daemon とつないで確かめる
 
 `tests/daemon/` は、このソースの gasho-hub と、公開済みの gasho-daemon をつないで確かめます（4rtofl/Gasho.Hub#410）。画面の代わりの client が、アプリと同じ `/api/pair` と `/ws/client` でつなぎ、登録、セッションの起動、指示と返事、許可の確認、gasho-hub の起動し直しを試します。ブラウザーは使いません。CI では、`daemon-e2e (linux-x64)` の job が PR ごとに流します。
@@ -140,7 +132,7 @@ node --test tests/daemon/*.test.ts
 
 - gasho-daemon は、`https://gasho.4rtofl.org/daemon/` の最新のリリースから、流すマシンのもの（linux-x64・darwin-arm64）を取ります。大きさと SHA-256 がリリースの言うものと違えば、展開せずに落ちます。Rust のビルドは要りません
 - エージェントは gasho-daemon のモック（`GASHO_MOCK_AGENTS=1`。Gasho.Daemon の `docs/mock-agents.md`）です。AI もログインも要りません
-- 試験ごとに一時フォルダーを作り、空いているポートを使います。そのマシンで動いている gasho-hub・gasho-daemon には触りません
+- 試験ごとに一時フォルダーを作り、空いているポートを使います。そのマシンで動いている gasho-hub・gasho-daemon には触りません。gasho-web が使っていたポートの引き取り（`webport.test.ts`）も、7740 ではなく空いているポートで試します
 - 落ちると、gasho-hub と gasho-daemon の両方のログを出します
 
 | 環境変数 | 意味 | 既定 |
@@ -153,13 +145,16 @@ node --test tests/daemon/*.test.ts
 
 CI（`.github/workflows/ci.yml`）と macOS の確かめ（`.github/workflows/macos.yml`）は、リリースと同じ形で tarball を作り、runner の home に入れて確かめます。
 
-- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。ほかのプログラムが IPv4 だけ（`0.0.0.0`）でポートを持っているときは、常駐の設定だけを書いて「使われている」と言い、空いてから始めると動く。gasho-web のリリースが無いときは、gasho-hub を入れたまま gasho-web の入れ方を出して 1 で終わり、もう一度流すと gasho-web を入れる。入れたあと、gasho-web が 7740 で画面を配って gasho-hub のポートを言い、gasho-hub は 7742 で gasho-web へのリンクを出す
-- `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がブラウザーの代わりをする）。1.1.0（`hub-v1.1.0` の tag から `scripts/next-release.ts --from-ref` で作る。画面は代わりのもの）と、このソースの版（1.2.0 として作る）と、gasho-web のリリースを、`scripts/serve-releases.ts` で `gasho.4rtofl.org/hub/`・`/web/` と同じ形に出す。合わないリリースと、gasho-web が無いときは何も変えない。gasho-web がほかのポートを言うときは、試しの期間に gasho-web を止めて 1.1.0 に戻り、1.1.0 がまた画面を配る。1.2.0 に上がると 7742 に移り、gasho-web が 7740 で画面を配る。起動で失敗する 1.1.0 へは、gasho-web を止めてから移り、1.2.0 に戻って gasho-web を始め直す。「前の版に戻す」では gasho-web を止め、1.1.0 が取り直さずに画面を配る
+- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。ほかのプログラムが IPv4 だけ（`0.0.0.0`）でポートを持っているときは、常駐の設定だけを書いて「使われている」と言い、空いてから始めると動く。入るのは gasho-hub だけで、install.sh は gasho-hub の tarball のほかに何も取りに行かない。入れたあと、gasho-hub が 7742 と 7740 で Gasho サーバーの所と案内のページを答え、7740 では `/api/`・`/ws/` などを答えない
+- `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がアプリの代わりをする）。公開済みの版（`UPDATE_FROM`。今は 1.128.0）を、その install.sh で gasho-web と並べて入れ、このソースの版（1.999.0 として `scripts/next-release.ts` で作る）に上げる。合わないリリースでは何も変えない。起動で失敗する版からは戻る。更新のあいだ、gasho-web は起動し直さず、設定もファイルも変わらない。gasho-web を止めると、gasho-hub が起動し直さずに 7740 を引き取る。最後に「前の版に戻す」で戻り、公開済みの版が gasho-web をまた始める
+- `scripts/check-reinstall.sh`：画面を自分で配る版（`SERVES_SCREEN`。1.1.0）から。画面で更新すると、このソースの版は理由を残して 1.1.0 に戻る。install.sh を流すと、登録を残したまま入れ替わる
+
+公開済みの版は、`scripts/published.ts` が `gasho.4rtofl.org` から取り、大きさと SHA-256 を確かめます。それを `scripts/serve-releases.ts` が、このソースの版と一緒に `gasho.4rtofl.org/hub/`・`/web/` と同じ形で配ります。版は `ci.yml` と `macos.yml` の `env` に書いてあります。gasho-web と並んで動いているマシンが残っているあいだ、`UPDATE_FROM` は、gasho-web を一緒に入れる最後の版のままにします。
 
 macOS の runner は少なく、アカウントのリポジトリ全体で取り合います。PR が空きを待って止まっていたので、macOS の確かめは CI と別の `.github/workflows/macos.yml` に分け、PR では流しません（4rtofl/Gasho.Epic#1549）。流すのは、main への push、手で流したとき（`gh workflow run macos.yml -R 4rtofl/Gasho.Hub --ref <ブランチ>`）、結果の無いコミットをリリースするとき（上の「リリース」）で、どれも同じことを全部確かめます。
 
-- macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流す。Go の vet と試験、scripts の試験、gasho-plugin-host のビルド（同じ Gasho.Daemon のコミットのものがキャッシュにあれば省く）、macOS 用のビルド（その場で作る証明書で、hardened runtime を付けて署名する。README の「署名」）、両方のマシンのリリースの作成と確かめ、`check-install.sh`、`check-update.sh` の順。2 つの確かめは、どれも gasho-hub と gasho-web の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消す（GitHub Actions の macOS の runner でしか動かない）
-- Linux 用の gasho-hub と gasho-web のリリースは、同じ run の Linux の job（`for darwin-arm64 (linux-x64)`）が先に作って渡す
+- macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流す。Go の vet と試験、scripts の試験、gasho-plugin-host のビルド（同じ Gasho.Daemon のコミットのものがキャッシュにあれば省く）、macOS 用のビルド（その場で作る証明書で、hardened runtime を付けて署名する。README の「署名」）、両方のマシンのリリースの作成と確かめ、`check-install.sh`、`check-update.sh`、`check-reinstall.sh` の順。3 つの確かめは、どれも gasho-hub と gasho-web の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消す（GitHub Actions の macOS の runner でしか動かない）
+- Linux 用の gasho-hub は、同じ run の Linux の job（`for darwin-arm64 (linux-x64)`）が先に作って渡す
 - 同じブランチの run は、1 つずつ流す（`concurrency`、`cancel-in-progress: false`）。runner の空きを待つ run も止めない（取り消すと列の最後に並び直し、push が続くあいだ始まらなくなる）。その次に控えるものは、最新のコミットの 1 つだけが残り、間のコミットは結果が無いままになる
 - 手で流すと、gasho-plugin-host は、そのブランチの PR の題の Epic に合わせて、PR の CI と同じ Gasho.Daemon のコミットからビルドする
 - GitHub は、飛ばした job を通ったものとみなす。macOS の job を `ci.yml` に置いて `if` で飛ばすのでなく、PR では始まらない workflow に置くのは、このため。PR で macOS の job が作られないこと、macOS の確かめがどの step も省かないことは、`scripts/ci.test.ts` が確かめる
@@ -168,4 +163,4 @@ Linux の runner にはユーザーの systemd が無いので、`scripts/fake-s
 
 起動で失敗させるのには、`GASHO_HUB_FAIL_ON_START=<版>`（hub.env に書く）を使います。その版は起動するときに失敗します。試しのためのもので、ふだんは使いません。
 
-手元の Linux で流すときは、動いている Gasho に触れないように、`HOME`・`XDG_*` を一時フォルダーに、`GASHO_HUB_PORT`・`GASHO_WEB_PORT` を別のポートに向け（hub.env と web.env に書く）、`XDG_RUNTIME_DIR`・`DBUS_SESSION_BUS_ADDRESS` を外します（本物の `systemctl --user` には届かなくなる）。
+手元の Linux で流すときは、動いている Gasho に触れないように、`HOME`・`XDG_*` を一時フォルダーに、`GASHO_HUB_PORT`・`GASHO_WEB_PORT` を別のポートに向け（hub.env と web.env に書く）、`XDG_RUNTIME_DIR`・`DBUS_SESSION_BUS_ADDRESS` を外します（本物の `systemctl --user` には届かなくなる）。Docker があれば、コンテナの中で流すほうが簡単です（`docker run --rm --init --user node -v "$PWD:/src:ro" -w /src node:24-bookworm sh scripts/check-install.sh dist/release`）。

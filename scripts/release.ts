@@ -48,7 +48,7 @@
 //
 // The steps after plan read the plan from $PLAN. In GitHub Actions, plan and tag write their results to
 // $GITHUB_OUTPUT. The program for each machine is built before pack (scripts/native.ts), from the commit the plan chose
-// (ref), with the version apply wrote. The screen is gasho-web's (4rtofl/Gasho.Web), released apart (Gasho.Hub#29).
+// (ref), with the version apply wrote.
 // With HUB_PRERELEASE=true (the Actions variable), the release is a pre-release. The release says the pull request of
 // Gasho.Epic that moved the gitlink, when it can be told. What a pull request's description says under its heading
 // "## リリースの文" (up to the next heading of that level) goes into the release that has it, under the list of pull

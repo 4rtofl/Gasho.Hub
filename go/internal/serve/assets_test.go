@@ -41,7 +41,7 @@ func TestThePluginsImagesAreForRegisteredBrowsersOfTheOriginsAllowed(t *testing.
 		hub.Stop()
 		_ = hub.Wait(context.Background())
 	})
-	s := httptest.NewServer(Handler(a, &ws.Relay{Permits: policy.Permits}, screen(ctx, hub, PluginFiles(ctx, webPort, nil), policy)))
+	s := httptest.NewServer(Handler(a, &ws.Relay{Permits: policy.Permits}, screen(ctx, hub, PluginFiles(ctx, nil), policy)))
 	t.Cleanup(s.Close)
 	web := "http://127.0.0.1:17740"
 	path := s.URL + "/plugin-assets/m/hello/" + strings.Repeat("0a", 32)
