@@ -61,7 +61,6 @@ func (h *Hub) onClientConnect(c *conn) error {
 		"operations", operations,
 		"sentAt", sentAt,
 		"plugins", plugins,
-		"pluginEvents", h.pluginEvents(),
 		"catalog", h.catalog(),
 		"latest", h.latest(),
 		"server", server,

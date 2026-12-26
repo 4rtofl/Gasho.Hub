@@ -129,7 +129,7 @@ func jsSlice(s string, n int) string {
 	return s
 }
 
-// EntryPath is a path of the archive as a relative path ("./web.js" is "web.js"); "" for the archive's top folder
+// EntryPath is a path of the archive as a relative path ("./hub.wasm" is "hub.wasm"); "" for the archive's top folder
 // itself; false for one that must not be unpacked (absolute, with "..", or otherwise odd).
 func EntryPath(raw string) (string, bool) {
 	p := raw

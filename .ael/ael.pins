@@ -61,12 +61,12 @@
         "go::internal::files::plugins_test::TestAPluginsFilesGoToRegisteredBrowsersOnly": {
           "file": "go/internal/files/plugins_test.go",
           "signature_hash": "36a7c8a618f9f0f4f9bfd20f50e1dd5887884b9443e054a5d226391105a4c257",
-          "body_hash": "6808a8143c0ee4f8716a6014bb86f215c9449b1f79e4a3adc3ab37319b4bb696"
+          "body_hash": "49f5caa1eed8d29abdb130fcfa2e5d6f5ec421b3e86e92654b637ba6bdcb3a14"
         },
         "go::internal::serve::serve_test::TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs": {
           "file": "go/internal/serve/serve_test.go",
           "signature_hash": "d1a1df8195b39ed2f78abec19a78f152db87eadae0a7f492d7245239afa0b7d1",
-          "body_hash": "4178bf41f10c34d467172348a6912395f56de6c940cf0d9b52a6b64aa7622ff3"
+          "body_hash": "634beb5e64adc4c22c803541f7ca3b0052db7a745d38e6e80151c906d5d58b5a"
         }
       }
     },

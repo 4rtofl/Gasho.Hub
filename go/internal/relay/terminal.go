@@ -4,7 +4,7 @@
 
 package relay
 
-// The pty terminals of sessions' folders (4rtofl/Gasho.Epic#84, Gasho.Hub#72): a plugin's web part with the permission
+// The pty terminals of sessions' folders (4rtofl/Gasho.Epic#84, Gasho.Hub#72): a plugin with the permission
 // terminal opens one of a session; gasho-daemon runs the shell of the session's folder (one for each folder) and
 // attaches to it; the relay passes keys and sizes to gasho-daemon, and the output to the browser that opened it, and
 // to no other. The messages are in docs/terminal.md.
@@ -182,7 +182,7 @@ func (h *Hub) terminalOpen(c *conn, msg map[string]any) error {
 func (h *Hub) terminalRefused(id any) (string, error) {
 	entry, ok := h.pluginEntry(id)
 	if !ok || entry.Revision == nil {
-		return noPlugin, nil
+		return whyNoPlugin(entry), nil
 	}
 	name := manifestString(entry.Revision.Manifest, "name")
 	enabled, err := plugins.Enabled(h.ctx, entry.ID)

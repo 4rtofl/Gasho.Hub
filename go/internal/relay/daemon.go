@@ -172,7 +172,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		return h.onPluginDaemonMessage(id, c, msg)
 	case "terminal.opened", "terminal.output", "terminal.exit":
 		h.onTerminalDaemonMessage(id, t, msg, raw)
-	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set", "plugin.hub.call":
+	case "plugin.response", "plugin.shared.set", "plugin.hub.call":
 		return h.onPluginDaemonMessage(id, c, msg)
 	case "plugin.operation":
 		h.onPluginOperation(id, msg)

@@ -77,8 +77,8 @@ func (h *Hub) PluginAsset(machine, plugin, name string, offset, length int64) Me
 			return nil
 		}
 		entry, ok := h.pluginEntry(plugin)
-		if !ok {
-			done <- mediaFailed(http.StatusNotFound, noPlugin)
+		if !ok || entry.Old != nil {
+			done <- mediaFailed(http.StatusNotFound, whyNoPlugin(entry))
 			return nil
 		}
 		enabled, err := plugins.Enabled(h.ctx, entry.ID)

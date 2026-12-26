@@ -134,7 +134,7 @@ func writeFiles(t *testing.T, folder string, files ...string) string {
 	for _, f := range files {
 		file, data := filepath.Join(folder, f), "// "+f
 		if filepath.Base(f) == "gasho-plugin.json" {
-			data = `{"id":"hello","name":"Hello","version":"0.1.0","api":"1.2","web":{"js":"web.js"}}`
+			data = `{"id":"hello","name":"Hello","version":"0.1.0","api":"1.2","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`
 		}
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			t.Fatal(err)
@@ -182,7 +182,7 @@ func onAPluginsFolder(t *testing.T) string {
 }
 
 // source is a plugin with what it is built from: the root and dist can both be added.
-var source = []string{"gasho-plugin.json", "web.js", "src/main.ts", "dist/gasho-plugin.json", "dist/web.js"}
+var source = []string{"gasho-plugin.json", "daemon.wasm", "src/main.ts", "dist/gasho-plugin.json", "dist/daemon.wasm"}
 
 // A folder that `plugin add` would delete, as it is in the one replaced, is refused with nothing changed.
 func TestPluginAddRefusesAFolderItWouldDelete(t *testing.T) {
@@ -272,7 +272,7 @@ func TestPluginAddReplacesFromAFolderElsewhere(t *testing.T) {
 		for _, beside := range []bool{true, false} {
 			t.Run(fmt.Sprintf("link %v, beside %v", link, beside), func(t *testing.T) {
 				dir := onAPluginsFolder(t)
-				target := writeFiles(t, filepath.Join(dir, "hello"), "gasho-plugin.json", "web.js", "old.js")
+				target := writeFiles(t, filepath.Join(dir, "hello"), "gasho-plugin.json", "daemon.wasm", "old.js")
 				from := filepath.Join(t.TempDir(), "hello")
 				if beside {
 					from = filepath.Join(dir, "hello-src")
@@ -314,5 +314,43 @@ func TestPluginAddCopiesThePluginsOwnFolder(t *testing.T) {
 	}
 	if after := filesIn(t, dir); !maps.Equal(before, after) {
 		t.Errorf("changed: %v\nto: %v", before, after)
+	}
+}
+
+// A plugin of the old make (web.js, daemon.js; 4rtofl/Gasho.Hub#408) is not added, copied or linked, and leaves nothing;
+// `plugin list` shows one added before by its name and version, with why it does not run.
+func TestPluginAddRefusesAPluginOfTheOldMakeAndListShowsOneAddedBefore(t *testing.T) {
+	dir := onAPluginsFolder(t)
+	from := writeFiles(t, filepath.Join(t.TempDir(), "hello"), source...)
+	if err := os.WriteFile(filepath.Join(from, "gasho-plugin.json"), []byte(`{"id":"hello","name":"Hello","version":"0.1.0","api":"1.2","web":{"js":"web.js"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"plugin", "add", from}, {"plugin", "add", "--link", from}} {
+		said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer said.Close()
+		stderr := os.Stderr
+		os.Stderr = said
+		status, out := gashoHub(t, args...)
+		os.Stderr = stderr
+		if why, err := os.ReadFile(said.Name()); err != nil || status != 1 || out != "" ||
+			!strings.Contains(string(why), "このプラグインは古い作り（web.js・daemon.js）なので、この Gasho では使えません。") {
+			t.Errorf("%v: %d %q %q %v", args, status, out, why, err)
+		}
+		if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+			t.Errorf("%v: left %v %v", args, left, err)
+		}
+	}
+	if err := os.Symlink(from, filepath.Join(dir, "hello")); err != nil {
+		t.Fatal(err)
+	}
+	if status, out := gashoHub(t, "plugin", "list"); status != 0 || !strings.Contains(out, "Hello 0.1.0") ||
+		!strings.Contains(out, "このプラグインは古い作り（web.js・daemon.js）なので、動かせません。新しいバージョンに更新してください。") {
+		t.Errorf("list: %d %q", status, out)
 	}
 }

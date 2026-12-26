@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -111,7 +112,9 @@ func plugin(args []string) int {
 				shown = "error: the link points nowhere"
 			} else {
 				to = real
-				if read, err := plugins.ReadPluginFolder(real, n); err != nil {
+				if read, err := plugins.ReadPluginFolder(real, n); errors.Is(err, plugins.ErrOldMake) {
+					shown = fmt.Sprintf("%s %s: error: %s", value(read.Manifest, "name"), value(read.Manifest, "version"), plugins.OldMakeNotRun)
+				} else if err != nil {
 					shown = "error: " + err.Error()
 				} else {
 					shown = fmt.Sprintf("%s %s (%s)", value(read.Manifest, "name"), value(read.Manifest, "version"), read.Hash)

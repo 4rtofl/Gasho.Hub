@@ -664,7 +664,7 @@ func (h *Hub) onHubCall(machine string, d *conn, msg map[string]any) error {
 	}
 	entry, ok := h.pluginEntry(get(msg, "plugin"))
 	if !ok || entry.Revision == nil {
-		return reply(noPlugin)
+		return reply(whyNoPlugin(entry))
 	}
 	manifest := entry.Revision.Manifest
 	name := manifestString(manifest, "name")
@@ -1219,7 +1219,7 @@ func (h *Hub) onHubSettingSet(msg map[string]any) error {
 	}
 	entry, ok := h.pluginEntry(get(msg, "plugin"))
 	if !ok || entry.Revision == nil {
-		reply(noPlugin)
+		reply(whyNoPlugin(entry))
 		return nil
 	}
 	if !plugins.HasHubPart(entry.Revision.Manifest) {

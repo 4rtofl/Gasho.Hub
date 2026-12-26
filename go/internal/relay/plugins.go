@@ -6,11 +6,9 @@ package relay
 
 // What the relay does for plugins: plugin-hub.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57), and
 // src/relay/plugins.rs and src/relay/hub_plugins.rs of the Rust one. It tells browsers which plugins are installed and
-// how they stand, tells each gasho-daemon which daemon parts to run (and hands it their code), relays the calls of web
-// parts to daemon parts, and keeps which plugins are enabled, their settings and the values their web parts share
-// between browsers (in hub.db, package plugins). It also adds, updates and removes plugins for browsers, from the
-// catalog (plugins.Manager). The events of daemon parts go on to every browser; the last of each topic that asked for
-// it (retain) is kept for browsers that connect later.
+// how they stand, tells each gasho-daemon which daemon parts to run, relays the calls of screens to daemon parts, and
+// keeps which plugins are enabled, their settings and the values they share between screens (in hub.db, package
+// plugins). It also adds, updates and removes plugins for browsers, from the catalog (plugins.Manager).
 
 import (
 	"context"
@@ -18,7 +16,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"go.laravel.com/db"
@@ -31,16 +28,11 @@ import (
 const (
 	// maxParamsBytes is the arguments of a call, at most (as JSON).
 	maxParamsBytes = 64 * 1024
-	// maxCodeBytes is a daemon part's code that can be handed over the daemon's WebSocket (16 MB) with room to spare.
-	maxCodeBytes = 15 * 1024 * 1024
 	// relayMargin: the Gasho server waits this much longer than the daemon part may take, so that gasho-daemon's own
 	// answer arrives.
 	relayMargin = 3000 * time.Millisecond
-	// maxTopic and maxEventBytes are an event's topic (characters) and data (as JSON, in bytes), at most.
-	maxTopic      = 100
-	maxEventBytes = 256 * 1024
-	// The shared values of a plugin's web part (useSharedState): a key (characters), one value (as JSON, in bytes),
-	// and all of a plugin's keys and values together.
+	// The shared values of a plugin: a key (characters), one value (as JSON, in bytes), and all of a plugin's keys and
+	// values together.
 	maxSharedKey   = 100
 	maxSharedBytes = 64 * 1024
 	maxSharedTotal = 256 * 1024
@@ -49,7 +41,15 @@ const (
 	noPlugin  = "このプラグインはありません。"
 )
 
-// pendingCall is a call of a web part, waiting for the working server's answer; or of a hub part (daemons.call:
+// whyNoPlugin is why entry, which has no version in use (or is none), cannot be used.
+func whyNoPlugin(entry plugins.Entry) string {
+	if entry.Old != nil {
+		return plugins.OldMakeNotRun
+	}
+	return noPlugin
+}
+
+// pendingCall is a call of a screen, waiting for the working server's answer; or of a hub part (daemons.call:
 // host, of the gasho-plugin-host hostGen, whose request id is clientRequestID).
 type pendingCall struct {
 	seq             uint64
@@ -69,8 +69,7 @@ type pluginHub struct {
 	// lastInfos is what browsers were last told of the plugins.
 	lastInfos string
 	// busy is the plugins being added, updated or removed (one thing at a time for each).
-	busy     map[string]bool
-	retained plugins.Retained
+	busy map[string]bool
 	// generation is the registry's last change the relay took in.
 	generation uint64
 	// The views of plugins of plugin API 2 the pages show (views.go): by the relay's instance, and by what names them
@@ -134,8 +133,7 @@ func (h *Hub) pluginDaemonStates(e plugins.Entry, enabled bool) map[string]plugi
 	return out
 }
 
-// pluginDaemonEntries is what the gasho-daemon d is told to run: with the parts of plugin API 2 when it runs them
-// (wasmFor).
+// pluginDaemonEntries is what the gasho-daemon d is told to run: nothing when it runs no component (wasmFor).
 func (h *Hub) pluginDaemonEntries(d *conn) (any, error) {
 	return plugins.DaemonEntries(h.ctx, h.pluginEntries(), h.wasmFor(d))
 }
@@ -161,9 +159,6 @@ func (h *Hub) pluginsToDaemons(wasm bool) error {
 	return nil
 }
 
-// pluginEvents is the kept events of daemon parts (retain), for a browser that connects.
-func (h *Hub) pluginEvents() any { return h.plugins.retained.Events() }
-
 // pluginsToClients tells browsers of the plugins when what they see changed (a daemon part's state, a working server
 // connected or gone).
 func (h *Hub) pluginsToClients() error {
@@ -184,9 +179,6 @@ func (h *Hub) pluginsToClients() error {
 
 // pluginsChanged: a plugin, its files, its state or its settings changed; browsers and gasho-daemons hear of it.
 func (h *Hub) pluginsChanged() error {
-	if err := h.forgetPluginEvents(); err != nil {
-		return err
-	}
 	if err := h.closeTerminalsNotAllowed(); err != nil {
 		return err
 	}
@@ -286,16 +278,15 @@ func (h *Hub) audit(event map[string]any) {
 
 // ---- gasho-daemons ----
 
-// onPluginDaemonMessage is plugin.status, plugin.code.get, plugin.response, plugin.event and plugin.shared.set from a
-// gasho-daemon.
+// onPluginDaemonMessage is plugin.status, plugin.response, plugin.shared.set and plugin.hub.call from a gasho-daemon. One
+// from before asks for the code of a daemon.js (plugin.code.get) and tells its events (plugin.event) too: they are read
+// past, as any message the relay does not know (docs/compatibility.md).
 func (h *Hub) onPluginDaemonMessage(machine string, c *conn, msg map[string]any) error {
 	switch strOr(get(msg, "type")) {
 	case "plugin.hub.call":
 		return h.onHubCall(machine, c, msg)
 	case "plugin.shared.set":
 		return h.onSharedSet(c, msg)
-	case "plugin.event":
-		return h.onPluginEvent(machine, msg)
 	case "plugin.status":
 		status, ok := plugins.ParseStatus(encode(msg))
 		if !ok {
@@ -306,25 +297,6 @@ func (h *Hub) onPluginDaemonMessage(machine string, c *conn, msg map[string]any)
 		err := h.pluginsToClients()
 		h.onViewPartsStatus(machine, was.Plugins, status.Plugins)
 		return err
-	case "plugin.code.get":
-		plugin, ok := str(get(msg, "plugin"))
-		hash, ok2 := str(get(msg, "hash"))
-		if !ok || !ok2 {
-			return nil
-		}
-		var code string
-		found := false
-		if h.src.Plugins != nil {
-			code, found = h.src.Plugins.DaemonCode(plugin, hash)
-		}
-		switch {
-		case !found:
-			h.send(c, map[string]any{"type": "plugin.code", "plugin": plugin, "hash": hash, "error": "このプラグインの版は、Gasho サーバーにもうありません。"})
-		case len(code) > maxCodeBytes:
-			h.send(c, map[string]any{"type": "plugin.code", "plugin": plugin, "hash": hash, "error": "daemon.js が大きすぎます。"})
-		default:
-			h.send(c, map[string]any{"type": "plugin.code", "plugin": plugin, "hash": hash, "code": code})
-		}
 	case "plugin.response":
 		rid, ok := str(get(msg, "requestId"))
 		if !ok {
@@ -350,56 +322,6 @@ func (h *Hub) onPluginDaemonMessage(machine string, c *conn, msg map[string]any)
 		h.send(call.client, obj("type", "plugin.response", "requestId", call.clientRequestID, "result", get(msg, "result")))
 	}
 	return nil
-}
-
-// onPluginEvent: an event of a daemon part is passed on to every browser when the plugin is enabled, and kept when it
-// asks for it (retain). Others are dropped (gasho-daemon checks them already).
-func (h *Hub) onPluginEvent(machine string, msg map[string]any) error {
-	entry, ok := h.pluginEntry(get(msg, "plugin"))
-	if !ok || entry.Revision == nil || !plugins.HasDaemonPart(entry.Revision.Manifest) {
-		return nil
-	}
-	enabled, err := plugins.Enabled(h.ctx, entry.ID)
-	if err != nil || !enabled {
-		return err
-	}
-	topic, ok := str(get(msg, "topic"))
-	if !ok || topic == "" || jsLen(topic) > maxTopic || strings.ContainsFunc(topic, func(r rune) bool { return r < 0x20 }) {
-		return nil
-	}
-	data := get(msg, "data")
-	if !defined(data) {
-		data = nil
-	}
-	if len(encode(data)) > maxEventBytes {
-		return nil
-	}
-	event := map[string]any{"plugin": entry.ID, "machine": machine, "topic": topic, "data": data}
-	h.broadcast(map[string]any{"type": "plugin.event", "event": event})
-	if isTrue(get(msg, "retain")) {
-		h.plugins.retained.Put(entry.ID, machine, topic, encode(event), entry.Revision.Hash)
-	}
-	return nil
-}
-
-// forgetPluginEvents drops kept events that no longer stand: of a plugin removed, disabled, or replaced by a new
-// version (whose daemon part sends its own from start).
-func (h *Hub) forgetPluginEvents() error {
-	var failed error
-	h.plugins.retained.Delete(func(key, hash string) bool {
-		id, _, _ := strings.Cut(key, "\x00")
-		e, ok := h.pluginEntry(id)
-		if !ok || e.Revision == nil || e.Revision.Hash != hash {
-			return true
-		}
-		enabled, err := plugins.Enabled(h.ctx, id)
-		if err != nil {
-			failed = err
-			return false
-		}
-		return !enabled
-	})
-	return failed
 }
 
 // ---- browsers ----
@@ -468,7 +390,7 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 	}
 	entry, ok := h.pluginEntry(get(msg, "plugin"))
 	if !ok || entry.Revision == nil {
-		return reply(noPlugin)
+		return reply(whyNoPlugin(entry))
 	}
 	manifest := entry.Revision.Manifest
 	name := manifestString(manifest, "name")
@@ -517,6 +439,9 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 	}
 	if status.Plugins[entry.ID].State == "off" {
 		return reply("この working server の gasho-daemon は、プラグインを動かさない設定です（GASHO_PLUGINS）。")
+	}
+	if !plugins.WasmSupports(status.WasmAPI, plugins.WasmAPIOf(manifest)) {
+		return reply(wasmOld)
 	}
 	id := newID()
 	seconds := uint64(plugins.DefaultTimeoutSeconds)
@@ -579,10 +504,7 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 	if !ok {
 		return noPlugin, nil
 	}
-	var manifest *plugins.Object
-	if entry.Revision != nil {
-		manifest = entry.Revision.Manifest
-	}
+	manifest := entry.Manifest()
 	name := entry.Name()
 	switch strOr(get(cmd, "type")) {
 	case "plugin.enable":
@@ -625,8 +547,8 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 				return "", err
 			}
 		}
-		// They go to every browser before this answer does: a web part that waits for the answer already has the value.
-		// Not in the operations log: a web part writes them as the person drags. gasho-daemons hear of them while they
+		// They go to every browser before this answer does: a screen that waits for the answer already has the value.
+		// Not in the operations log: a screen writes them as the person drags. gasho-daemons hear of them while they
 		// are told the plugins' components, whose shared interface reads them.
 		if err := h.pluginsToClients(); err != nil {
 			return "", err
@@ -677,7 +599,7 @@ func (h *Hub) saveSetting(entry plugins.Entry, key, value any, by, notIts string
 	return "", nil
 }
 
-// saveShared saves a JSON value of a plugin's web part (useSharedState), or says why it cannot (with the error to log
+// saveShared saves a JSON value a plugin shares between screens, or says why it cannot (with the error to log
 // when hub.db could not keep it); and whether the headings were moved with it (headingsFromPlugin).
 func (h *Hub) saveShared(id string, key, value any) (string, bool, error) {
 	const what = "プラグインの共有の値"

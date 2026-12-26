@@ -30,7 +30,6 @@ const (
 	wasmFeature = "wasm-plugins"
 	// wasmVersion is the least version of gasho-daemon that runs components (what the Beta feature wasm-plugins needed).
 	wasmVersion  = "1.110.0"
-	helloDaemon  = "module.exports = { methods: {} }"
 	helloWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of hello"
 	helloAppWasm = "\x00asm\x01\x00\x00\x00 the app part of hello"
 	otherWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of other"
@@ -42,8 +41,8 @@ func shaOf(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// withWasmPlugins starts the relay with hello (its 1.x part, and its 2.x part: daemon.wasm and app.wasm), other (a
-// daemon.wasm of its own), newer (one of the plugin API 2.1) and plain (1.x alone).
+// withWasmPlugins starts the relay with hello (daemon.wasm and app.wasm, and the web.js and daemon.js it had for a Gasho
+// before), other (a daemon.wasm of its own), newer (one of the plugin API 2.1) and plain (a theme alone).
 func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 	t.Helper()
 	dir := t.TempDir()
@@ -53,7 +52,7 @@ func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 				`"methods":{"meaning":{"kind":"read","timeoutSeconds":60}},` +
 				`"wasm":{"api":"2.0","daemon":"daemon.wasm","app":"app.wasm","permissions":["process"],"commands":["claude"],` +
 				`"contributes":{"answerSelection":[{"id":"meaning","label":"意味を調べる","parts":["app","daemon"]}]}}}`,
-			"web.js": "export default {}", "daemon.js": helloDaemon, "daemon.wasm": helloWasm, "app.wasm": helloAppWasm,
+			"web.js": "export default {}", "daemon.js": "module.exports = {}", "daemon.wasm": helloWasm, "app.wasm": helloAppWasm,
 		},
 		"other": {
 			"gasho-plugin.json": `{"id":"other","name":"Other","version":"1.0.0","api":"1.21","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`,
@@ -65,8 +64,7 @@ func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 			"daemon.wasm": newerWasm,
 		},
 		"plain": {
-			"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.21","web":{"js":"web.js"},"daemon":{"js":"daemon.js"}}`,
-			"web.js":            "export default {}", "daemon.js": "module.exports = {}",
+			"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.21","theme":{"background":"#000"}}`,
 		},
 	} {
 		folder := filepath.Join(dir, "plugins", id)
@@ -179,28 +177,16 @@ func (p *peer) raw(typ string) string {
 
 // A gasho-daemon of the version that runs components is told the components of a plugin (part, SHA-256, size) from its
 // hello, with no Beta feature said (4rtofl/Gasho.Hub#333), and can then have each by its SHA-256 with its token; an
-// older gasho-daemon gets the 1.x part as before (conditions 2, 3 and 7 of 4rtofl/Gasho.Hub#334).
+// older gasho-daemon is told of none (conditions 2, 3 and 7 of 4rtofl/Gasho.Hub#334).
 func TestGashoDaemonsAreToldTheComponentsAndHaveThemByTheirSHA256WhileWasmPluginsIsEnabled(t *testing.T) {
-	h, registry := withWasmPlugins(t)
-	hello, _ := registry.Get("hello")
-	hash := hello.Revision.Hash
-
-	// An older gasho-daemon: as for a plugin of 1.x alone, and no plugin of 2.x alone, though it says it knows
-	// wasm-plugins.
+	h, _ := withWasmPlugins(t)
+	// An older gasho-daemon: no plugin, though it says it knows wasm-plugins.
 	older := h.wasmRegistered("1.109.0")
-	if got := asJSON(entryOf(t, older.told, "hello")); got != `{"hash":"`+hash+`","id":"hello","run":true,"settings":{}}` {
+	if got := asJSON(older.told["plugins"]); got != `[]` {
 		t.Errorf("older: %s", got)
-	}
-	if entryOf(t, older.told, "other") != nil {
-		t.Errorf("other for the older: %v", older.told)
 	}
 	older.daemon.send(map[string]any{"type": "capabilities", "betaFeatures": []any{wasmFeature}})
 	older.daemon.next("beta")
-	// Its daemon.js, as before.
-	older.daemon.send(map[string]any{"type": "plugin.code.get", "plugin": "hello", "hash": hash})
-	if code := older.daemon.next("plugin.code"); code["code"] != helloDaemon || code["error"] != nil {
-		t.Errorf("plugin.code: %v", code)
-	}
 	older.daemon.c.CloseNow()
 
 	w := h.wasmRegistered(wasmVersion)
@@ -213,13 +199,8 @@ func TestGashoDaemonsAreToldTheComponentsAndHaveThemByTheirSHA256WhileWasmPlugin
 	if e := entryOf(t, told, "other"); e == nil || asJSON(e["wasm"]) != `{"api":"2.0","components":[{"part":"daemon","sha256":"`+shaOf(otherWasm)+`","size":`+itoa(len(otherWasm))+`}]}` {
 		t.Errorf("other: %v", e)
 	}
-	if e := entryOf(t, told, "plain"); e == nil || e["wasm"] != nil {
+	if e := entryOf(t, told, "plain"); e != nil {
 		t.Errorf("plain: %v", e)
-	}
-	// daemon.js is still there for it.
-	w.daemon.send(map[string]any{"type": "plugin.code.get", "plugin": "hello", "hash": hash})
-	if code := w.daemon.next("plugin.code"); code["code"] != helloDaemon {
-		t.Errorf("plugin.code on: %v", code)
 	}
 
 	// The components, by their SHA-256: to the gasho-daemon with its token, and to the browser with its cookie.
@@ -245,18 +226,11 @@ func TestGashoDaemonsAreToldTheComponentsAndHaveThemByTheirSHA256WhileWasmPlugin
 	for name, p := range map[string]string{
 		"another plugin's": "/plugins/hello/components/" + shaOf(otherWasm),
 		"one it never had": "/plugins/hello/components/" + shaOf("nothing"),
-		"its 1.x part's":   "/plugins/hello/components/" + shaOf(helloDaemon),
+		"its daemon.js":    "/plugins/hello/components/" + shaOf("module.exports = {}"),
 	} {
 		if code, _ := h.get(p, bearer); code != 404 {
 			t.Errorf("%s: %d", name, code)
 		}
-	}
-	// The files of the web parts stay for the browsers only.
-	if code, _ := h.get("/plugins/hello/"+hash+"/web.js", bearer); code != 401 {
-		t.Errorf("a web part's file for the daemon: %d", code)
-	}
-	if code, body := h.get("/plugins/hello/"+hash+"/web.js", map[string]string{"Cookie": w.cookie}); code != 200 || body != "export default {}" {
-		t.Errorf("a web part's file: %d %q", code, body)
 	}
 
 	// No channel takes them away: an older screen's server.channel.set is not taken.
@@ -689,7 +663,7 @@ func TestAPluginOfPluginAPI21AsksForANewerGashoDaemonAndTheOthersWorkAsBefore(t 
 		`","size":`+itoa(len(newerWasm))+`}],"permissions":["process","files.read","session.ask"]}` {
 		t.Errorf("newer: %s", got)
 	}
-	for _, id := range []string{"hello", "other", "plain"} {
+	for _, id := range []string{"hello", "other"} {
 		if entryOf(t, w.told, id) == nil {
 			t.Errorf("%s is not told: %v", id, w.told)
 		}

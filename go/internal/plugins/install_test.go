@@ -56,8 +56,8 @@ func release(t *testing.T, id, version string, files map[string]string) ([]byte,
 
 func helloRelease(version string) map[string]string {
 	return map[string]string{
-		"gasho-plugin.json": fmt.Sprintf(`{"id":"hello","name":"Hello","version":%q,"api":"1.0","web":{"js":"web.js"}}`, version),
-		"web.js":            "export default {}",
+		"gasho-plugin.json": fmt.Sprintf(`{"id":"hello","name":"Hello","version":%q,"api":"1.0","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`, version),
+		"daemon.wasm":       "\x00asm",
 	}
 }
 
@@ -100,8 +100,8 @@ func TestAReleaseIsInstalledOnlyWhenItIsWhatTheCatalogSays(t *testing.T) {
 		want  string
 	}{
 		{helloRelease("0.9.0"), "中身の版（0.9.0）がカタログ（1.2.0）と違います。"},
-		{map[string]string{"gasho-plugin.json": `{"id":"other","name":"O","version":"1.2.0","api":"1.0","web":{"js":"web.js"}}`, "web.js": ""}, "中身の id（other）がカタログ（hello）と違います。"},
-		{map[string]string{"web.js": ""}, "gasho-plugin.json がありません。"},
+		{map[string]string{"gasho-plugin.json": `{"id":"other","name":"O","version":"1.2.0","api":"1.6","theme":{"background":"#000"}}`}, "中身の id（other）がカタログ（hello）と違います。"},
+		{map[string]string{"daemon.wasm": ""}, "gasho-plugin.json がありません。"},
 	} {
 		data, entry := release(t, "hello", "1.2.0", c.files)
 		if _, err := InstallRelease(dir, entry, data); err == nil || err.Error() != c.want {
@@ -129,13 +129,13 @@ func TestAPluginOfPluginAPI2IsAddedAndUpdatedFromTheCatalog(t *testing.T) {
 	gh, put := fakeGh(t)
 	var entries []catalog.Entry
 	for _, v := range []struct{ version, manifest, api string }{
-		{"1.0.0", `"api":"1.0","web":{"js":"web.js"}`, "1.0"},
+		{"1.0.0", `"api":"1.0","wasm":{"api":"2.0","daemon":"daemon.wasm"}`, "1.0"},
 		{"1.1.0", `"api":"2.2","wasm":{"api":"2.2","daemon":"daemon.wasm"}`, "2.2"},
 		{"1.2.0", `"api":"2.3","wasm":{"api":"2.3","daemon":"daemon.wasm"}`, "2.3"},
 	} {
 		data, e := release(t, "hello", v.version, map[string]string{
 			"gasho-plugin.json": fmt.Sprintf(`{"id":"hello","name":"Hello","version":%q,%s}`, v.version, v.manifest),
-			"web.js":            "export default {}", "daemon.wasm": "\x00asm\x0d\x00\x01\x00",
+			"daemon.wasm":       "\x00asm\x0d\x00\x01\x00",
 		})
 		e.API = v.api
 		put(e.Release+"/"+e.File, data)
@@ -212,7 +212,7 @@ func TestRemovingALinkRemovesOnlyTheLink(t *testing.T) {
 	if got := dirNames(t, dir); len(got) != 0 {
 		t.Errorf("%v", got)
 	}
-	if got := dirNames(t, dev); !slices.Equal(got, []string{"gasho-plugin.json", "web.js"}) {
+	if got := dirNames(t, dev); !slices.Equal(got, []string{"daemon.wasm", "gasho-plugin.json"}) {
 		t.Errorf("the developed folder: %v", got)
 	}
 }
@@ -365,28 +365,10 @@ func TestOneThemeIsEnabledAtATime(t *testing.T) {
 	}
 }
 
-func TestTheEventsKeptOfAPluginOnAWorkingServerAreAtMost32(t *testing.T) {
-	var r Retained
-	for i := range MaxRetained + 3 {
-		r.Put("p", "m1", fmt.Sprint(i), json.RawMessage(fmt.Sprint(i)), "h")
-	}
-	r.Put("p", "m2", "x", json.RawMessage(`"other machine"`), "h")
-	var got []any
-	if err := json.Unmarshal(r.Events(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != MaxRetained+1 || got[0] != 3.0 || got[MaxRetained-1] != float64(MaxRetained+2) || got[MaxRetained] != "other machine" {
-		t.Errorf("%v", got)
-	}
-}
-
-// wasmRelease is a release of a plugin with its 2.x part (4rtofl/Gasho.Epic#1174): its 1.x part, and components.
 func wasmRelease(id, version, daemonWasm, appWasm string) map[string]string {
 	return map[string]string{
-		"gasho-plugin.json": fmt.Sprintf(`{"id":%q,"name":"Hello","version":%q,"api":"1.21","web":{"js":"web.js"},"daemon":{"js":"daemon.js"},`+
+		"gasho-plugin.json": fmt.Sprintf(`{"id":%q,"name":"Hello","version":%q,"api":"1.21",`+
 			`"wasm":{"api":"2.0","daemon":"daemon.wasm","app":"wasm/app.wasm","permissions":["process"],"commands":["claude"]}}`, id, version),
-		"web.js":        "export default {}",
-		"daemon.js":     "module.exports = {}",
 		"daemon.wasm":   daemonWasm,
 		"wasm/app.wasm": appWasm,
 	}

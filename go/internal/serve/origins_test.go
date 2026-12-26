@@ -30,12 +30,12 @@ import (
 const webPort = 17740
 
 // screenOnAnotherPort is gasho-hub as start serves it with gasho-web on webPort and one origin added: the API, the
-// relay, the plugins' files (one plugin, "p") and the media (a stand-in that answers "media").
+// relay, the plugins' components (one plugin, "p") and the media (a stand-in that answers "media").
 func screenOnAnotherPort(t *testing.T) (s *httptest.Server, ctx context.Context) {
 	t.Helper()
 	dir := t.TempDir()
-	plugin := filepath.Join(dir, "plugin", "web.js")
-	for file, body := range map[string]string{plugin: "export default 1"} {
+	plugin := filepath.Join(dir, "plugin", "app.wasm")
+	for file, body := range map[string]string{plugin: "\x00asm"} {
 		_ = os.MkdirAll(filepath.Dir(file), 0o755)
 		if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -54,9 +54,9 @@ func screenOnAnotherPort(t *testing.T) (s *httptest.Server, ctx context.Context)
 	app.AllowOrigins(policy)
 	t.Cleanup(func() { app.AllowOrigins(origins.Policy{}) })
 	f := &files.Files{
-		WebPort:    webPort,
-		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(ctx, r) },
-		PluginFile: func(id, _, rel string) (string, bool) { return plugin, id == "p" && rel == "web.js" },
+		WebPort:         webPort,
+		Registered:      func(r *http.Request) (bool, error) { return registeredBrowser(ctx, r) },
+		PluginComponent: func(id, sha256 string) (string, bool) { return plugin, id == "p" && sha256 == "h" },
 	}
 	screen := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/media/") {
@@ -145,7 +145,7 @@ func TestAScreenOnAnotherPortOfTheSameHostLogsInAndUsesTheAPIAndTheRelay(t *test
 	}
 	conn.Close(websocket.StatusNormalClosure, "")
 
-	for _, path := range []string{"/plugins/p/h/web.js", "/media/s1/a.png"} {
+	for _, path := range []string{"/plugins/p/components/h", "/media/s1/a.png"} {
 		a := ask(t, "GET", s.URL+path, map[string]string{"Origin": webOrigin, "Cookie": cookie})
 		if a.status != 200 || a.headers.Get("Access-Control-Allow-Origin") != webOrigin || a.headers.Get("Access-Control-Allow-Credentials") != "true" {
 			t.Errorf("%s: %+v", path, a)
@@ -168,7 +168,7 @@ func TestAPageOfAnOriginNotAllowedIsRefusedWithCredentials(t *testing.T) {
 		"https://gasho.example:8444", // not the one added
 		"null",
 	} {
-		for _, path := range []string{"/api/me", "/plugins/p/h/web.js", "/media/s1/a.png"} {
+		for _, path := range []string{"/api/me", "/plugins/p/components/h", "/media/s1/a.png"} {
 			a := ask(t, "GET", s.URL+path, map[string]string{"Origin": origin, "Cookie": cookie})
 			if a.status != 403 || a.headers.Get("Access-Control-Allow-Origin") != "" {
 				t.Errorf("%s from %s: %+v", path, origin, a)
@@ -202,7 +202,7 @@ func TestTheScreensServedNowKeepWorking(t *testing.T) {
 	cookie := pairFrom(t, s, ctx, own)
 	vite := map[string]string{"Host": "localhost:5173", "Origin": "http://localhost:5173", "Cookie": cookie}
 	for _, headers := range []map[string]string{{"Origin": own, "Cookie": cookie}, vite} {
-		for _, path := range []string{"/api/me", "/plugins/p/h/web.js"} {
+		for _, path := range []string{"/api/me", "/plugins/p/components/h"} {
 			if a := ask(t, "GET", s.URL+path, headers); a.status != 200 || a.headers.Get("Access-Control-Allow-Origin") != "" {
 				t.Errorf("%s (%v): %+v", path, headers, a)
 			}
