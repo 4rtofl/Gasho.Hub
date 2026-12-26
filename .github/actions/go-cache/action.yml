@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: MPL-2.0
 
 # Go's build cache (GOCACHE) and module cache (GOMODCACHE) of one job of CI, kept apart for each job, as each builds
-# something else (the race detector's tests, a release's build for one machine, gasho-web, ...): setup-go's own cache has
+# something else (the race detector's tests, a release's build for one machine, ...): setup-go's own cache has
 # one key for every job, so it kept whichever job saved first. Use it after setup-go (with cache: false), once with
 # mode: restore before the job builds, and once with mode: save as its last step.
 #
-# The key is the job's, go.sum's (and tests/gasho-web/COMMIT's, what gasho-web builds from) hash, and the run's: a
+# The key is the job's, go.sum's hash, and the run's: a
 # restore takes the newest cache of the job, of the same hashes when there is one. Only a push to main saves; a pull
 # request reads main's caches (a branch can read its base branch's). After saving, the job's older caches of main are
 # deleted (the job needs `actions: write`), so that each job keeps one and they stay well within the 10 GB of a
@@ -33,9 +33,9 @@ runs:
         path: |
           ${{ steps.go.outputs.gocache }}
           ${{ steps.go.outputs.gomodcache }}
-        key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go/go.sum', 'tests/gasho-web/COMMIT') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
-          ${{ steps.go.outputs.prefix }}${{ hashFiles('go/go.sum', 'tests/gasho-web/COMMIT') }}-
+          ${{ steps.go.outputs.prefix }}${{ hashFiles('go/go.sum') }}-
           ${{ steps.go.outputs.prefix }}
     - id: save
       if: inputs.mode == 'save' && github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -44,13 +44,13 @@ runs:
         path: |
           ${{ steps.go.outputs.gocache }}
           ${{ steps.go.outputs.gomodcache }}
-        key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go/go.sum', 'tests/gasho-web/COMMIT') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: ${{ steps.go.outputs.prefix }}${{ hashFiles('go/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
     - if: steps.save.outcome == 'success'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         PREFIX: ${{ steps.go.outputs.prefix }}
-        KEY: ${{ steps.go.outputs.prefix }}${{ hashFiles('go/go.sum', 'tests/gasho-web/COMMIT') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        KEY: ${{ steps.go.outputs.prefix }}${{ hashFiles('go/go.sum') }}-${{ github.run_id }}-${{ github.run_attempt }}
       run: |
         gh cache list -R "$GITHUB_REPOSITORY" --ref refs/heads/main --key "$PREFIX" --limit 100 --json id,key \
           --jq ".[] | select(.key != env.KEY) | .id" |

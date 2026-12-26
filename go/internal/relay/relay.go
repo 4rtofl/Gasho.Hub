@@ -94,7 +94,7 @@ const (
 	homeKindsKey = "home_notification_kinds"
 
 	// unanswerable is why an answer to a question that Claude Code now asks in the terminal is refused.
-	unanswerable = "この質問は Gasho から答えられなくなりました。端末で答えてください。"
+	unanswerable = "この質問は Gasho から答えられなくなりました。ターミナルで答えてください。"
 
 	filesTooOld = "この working server の gasho-daemon は古いため、ファイルを扱えません。gasho-daemon を 0.11.0 以上に更新してください。"
 	// Updating is why commands are held while the Gasho server updates itself.
@@ -234,10 +234,6 @@ type Hub struct {
 	// daemons are the connections of the working servers said hello, by machine id; daemonConns all daemons' open.
 	daemons     map[string]*conn
 	daemonConns map[*conn]bool
-	// followsHub is what each connected gasho-daemon said of canFollowHub in its capabilities (true or false), by
-	// machine id; not there when it has not said it (an older gasho-daemon). Kept apart from the machines: browsers
-	// are not told it (follow.go).
-	followsHub map[string]bool
 	// clients are the browsers' connections, in the order they connected.
 	clients  []*conn
 	pending  map[string]*pendingRequest
@@ -293,7 +289,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		machines: map[string]map[string]any{}, memory: map[string]any{}, usage: map[usageKey]any{},
 		usageReads: map[usageKey]uint64{}, usageAnswered: map[usageKey]int64{}, tellTokenDays: map[string]bool{},
 		leftOutSessions: map[string]int{},
-		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{}, followsHub: map[string]bool{},
+		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
 		plugins:    newPluginHub(src.PluginHost),
@@ -381,12 +377,15 @@ func (h *Hub) DeviceRevoked(id string) {
 	h.enqueue(func() error { return h.disconnectRevoked([]string{id}) })
 }
 
-// DeviceRenamed tells the browsers of a working server renamed.
+// DeviceRenamed tells the browsers, and its own gasho-daemon, of a working server renamed.
 func (h *Hub) DeviceRenamed(id, name string) {
 	h.enqueue(func() error {
 		if m := h.machines[id]; m != nil {
 			m["name"] = name
 			h.broadcastMachine(id)
+			if d := h.daemons[id]; d != nil {
+				h.sendMachineName(d, name)
+			}
 		}
 		h.senjuRenamed(id, name)
 		return nil
@@ -688,13 +687,14 @@ func (h *Hub) serverSource() map[string]any {
 }
 
 // ServerInfo is the Gasho server itself for browsers (ServerSource.info of the Rust gasho-hub): its version, its
-// plugin API, the build of the screen it serves (web: left out when "", as gasho-hub serves none since gasho-web took
+// plugin API, the plugin API 2 it relays the views of (wasmApi), the build of the screen it serves (web: left out when "", as gasho-hub serves none since gasho-web took
 // the screen over) and its update: as one run from a clone
 // here; the Gasho server puts its updater's (package selfupdate) in its place (Sources.Server).
 func ServerInfo(web string) map[string]any {
 	info := map[string]any{
 		"version":   version.Version,
 		"pluginApi": PluginAPI,
+		"wasmApi":   plugins.WasmAPI,
 		"update":    map[string]any{"canUpdate": false, "reason": RepoUpdateReason},
 	}
 	if web != "" {

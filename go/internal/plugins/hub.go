@@ -240,6 +240,15 @@ func ParseStatus(msg json.RawMessage) (DaemonStatus, bool) {
 	return status, true
 }
 
+// Runs says whether the gasho-daemon that said s runs a plugin whose gasho-plugin.json says api: of the plugin API 1 by
+// its own of 1 (Supports), of 2 by the one it runs components of (WasmSupports).
+func (s DaemonStatus) Runs(api string) bool {
+	if major, _, ok := apiPrefix(api); ok && major == WasmAPIMajor {
+		return WasmSupports(s.WasmAPI, api)
+	}
+	return Supports(s.API, api)
+}
+
 // DaemonState is how a plugin's daemon part stands on a working server, as browsers see it.
 type DaemonState struct {
 	State string `json:"state"`
@@ -264,7 +273,7 @@ func DaemonStateOf(e Entry, enabled, connected bool, status *DaemonStatus) Daemo
 			}
 		}
 	}
-	if status == nil || !Supports(status.API, wants) {
+	if status == nil || !status.Runs(wants) {
 		return DaemonState{State: "old"}
 	}
 	if e.Revision != nil && status.WasmAPI != "" && wasmOnly(e.Revision.Manifest) && !WasmSupports(status.WasmAPI, wasmAPIOf(e.Revision.Manifest)) {

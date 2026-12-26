@@ -82,7 +82,7 @@ func (h *hubT) serve(src relay.Sources) {
 	}
 	relayCtx, endConnections := context.WithCancel(context.Background())
 	r := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
-	h.handler = serve.Handler(h.app, r, serve.PluginFiles(h.ctx, 7740, src.Plugins))
+	h.handler = serve.Handler(h.app, r, serve.PluginFiles(h.ctx, src.Plugins))
 	s := httptest.NewServer(h.handler)
 	var once sync.Once
 	stop := func() {
@@ -266,9 +266,6 @@ func TestWaitEndsTheRelayOnceWhatIsLeftIsTakenOrGivesUpAsItsContextEnds(t *testi
 	}
 	if _, err := h.hub.Idle(context.Background()); !errors.Is(err, relay.ErrStopped) {
 		t.Fatalf("idle: %v", err)
-	}
-	if _, err := h.hub.DaemonsNotFollowing(context.Background()); !errors.Is(err, relay.ErrStopped) {
-		t.Fatalf("not following: %v", err)
 	}
 	// Stopped: the snapshot is not sent, nor anything after it is taken.
 	browser.send(map[string]any{"type": "ping"})
@@ -729,7 +726,7 @@ func TestAQuestionThatCanNoLongerBeAnsweredFromGashoIsToldAndItsAnswersAreRefuse
 		id := "b" + strconv.Itoa(i)
 		answer(id, decision)
 		r := browser.next("command.result", "event")
-		if r["type"] != "command.result" || r["requestId"] != id || r["result"].(map[string]any)["error"] != "この質問は Gasho から答えられなくなりました。端末で答えてください。" {
+		if r["type"] != "command.result" || r["requestId"] != id || r["result"].(map[string]any)["error"] != "この質問は Gasho から答えられなくなりました。ターミナルで答えてください。" {
 			t.Fatalf("%s: %v", decision, r)
 		}
 	}
@@ -1067,7 +1064,7 @@ func TestFastIsToldRelayedAndRecordedOnlyForAGashoDaemonThatCan(t *testing.T) {
 	}
 	input["requestId"], input["fast"], input["text"] = "d", false, "/fast on"
 	browser.send(input)
-	if r := browser.next("command.result"); r["requestId"] != "d" || !strings.HasPrefix(r["result"].(map[string]any)["error"].(string), "Fast は、入力欄のツールのボタンで切り替えてください。") {
+	if r := browser.next("command.result"); r["requestId"] != "d" || r["result"].(map[string]any)["error"] != "/fast は Gasho から送れません。入力欄のツールのボタンで切り替えてください。" {
 		t.Fatalf("/fast: %v", r)
 	}
 }

@@ -46,12 +46,21 @@ type PluginHost struct {
 	// HelloWait is how long it may take to say hello once started, before it is taken to hang: killed and started
 	// again. Default: 30 s.
 	HelloWait time.Duration
+	// ActivityHold is how long a change of nothing but the times the sessions were last active waits to be told the hub
+	// parts, since they were last told of the sessions: an agent at work is active many times a second, and a part may draw
+	// all its pages again for it. Default: 10 s.
+	ActivityHold time.Duration
 }
 
 const (
 	// hubDaemonsHold is how long changes of the working servers, sessions and worktrees are gathered before
 	// gasho-plugin-host is told them (up to 1 s, docs/plugin-host.md).
 	hubDaemonsHold = 250 * time.Millisecond
+	// hubActivityHold is PluginHost.ActivityHold's default.
+	hubActivityHold = 10 * time.Second
+	// hubMoreAPI is the plugin API 2 that added to what gasho-plugin-host is told: more of the sessions and the working
+	// servers (daemons), and a part's permissions (plugin.start).
+	hubMoreAPI = "2.2"
 	// hubDrain is how long the calls a gasho-plugin-host took are waited for, at most, before it is stopped.
 	hubDrain      = 130 * time.Second
 	hubRestartMax = 60 * time.Second
@@ -90,9 +99,11 @@ type hubHost struct {
 	status map[string]plugins.PluginStatus
 	// calls are those waiting for its answer, by the relay's request id.
 	calls map[string]*hubCall
-	// daemonsSent is the daemons it was told last; daemonsDue, a change of them waits to go.
-	daemonsSent string
-	daemonsDue  bool
+	// daemonsSent is the daemons it was told last, at daemonsAt, and daemonsKey the same but for when the sessions were
+	// last active (daemonsKeyOf); daemonsDue, a change of them waits to go; activityDue, one of nothing but those times.
+	daemonsSent, daemonsKey string
+	daemonsAt               time.Time
+	daemonsDue, activityDue bool
 }
 
 // hubTold is what a hub part was told.
@@ -241,10 +252,14 @@ func (h *Hub) hubTell(e plugins.Entry) error {
 	if was == nil || was.sha256 != now.sha256 || was.path != now.path || was.version != now.version {
 		w, _ := manifest.Get("wasm")
 		api, _ := child(w, "api")
-		h.hubSend(map[string]any{
+		start := map[string]any{
 			"type": "plugin.start", "plugin": e.ID, "version": now.version, "api": strOr(api), "sha256": sha, "path": path,
 			"dataDir": filepath.Join(host.src.DataDir, e.ID), "settings": json.RawMessage(now.settings), "shared": json.RawMessage(encode(shared)),
-		})
+		}
+		if all := plugins.Permissions(manifest); len(all) > 0 && h.hubTakesMore() {
+			start["permissions"] = all
+		}
+		h.hubSend(start)
 		return nil
 	}
 	if was.settings != now.settings {
@@ -426,7 +441,7 @@ func (h *Hub) onHubEnd(gen uint64, err error) error {
 // onHubGone: the gasho-plugin-host that ran is gone; the calls waiting for it fail with why.
 func (h *Hub) onHubGone(why string) {
 	host := &h.plugins.host
-	host.daemonsSent, host.daemonsDue = "", false
+	host.daemonsSent, host.daemonsKey, host.daemonsDue = "", "", false
 	var gone []*hubCall
 	for id, c := range host.calls {
 		gone = append(gone, c)
@@ -498,10 +513,12 @@ func (h *Hub) onHubLine(gen uint64, line []byte) error {
 			h.hubAnswer(c, get(msg, "result"), "")
 		}
 		h.hubDrained()
-	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.refresh":
+	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.screen", "plugin.view.refresh":
 		return h.onViewDaemonMessage("", t, msg, raw)
 	case "plugin.shared.set":
 		return h.onHubSharedSet(msg)
+	case "plugin.setting.set":
+		return h.onHubSettingSet(msg)
 	case "daemons.call":
 		return h.onDaemonsCall(gen, msg)
 	}
@@ -551,6 +568,15 @@ func methodSpec(manifest *plugins.Object, method any) (timeoutMs uint64, write, 
 	}
 	kind, _ := child(spec, "kind")
 	return seconds * 1000, kind == "write", true
+}
+
+// summaryOf is what a call of a method says it does, for the operations log: the method's name when it says nothing.
+func summaryOf(msg map[string]any, method any) string {
+	s, _ := str(get(msg, "summary"))
+	if s = jsSlice(jsTrim(s), 300); s != "" {
+		return s
+	}
+	return jsString(method)
 }
 
 // hubCallTo sends a call of the method of plugin's hub part to gasho-plugin-host, for c: the relay's request id is
@@ -614,16 +640,9 @@ func (h *Hub) hubMethodCall(c *conn, rid string, entry plugins.Entry, msg map[st
 	}
 	if write {
 		out["write"] = true
-		summary := ""
-		if s, ok := str(get(msg, "summary")); ok {
-			summary = jsSlice(jsTrim(s), 300)
-		}
-		if summary == "" {
-			summary = jsString(method)
-		}
 		h.audit(map[string]any{
 			"machine": "", "sessionId": strOr(out["sessionId"]), "event": "Gasho:plugin.call", "at": now(),
-			"summary": fmt.Sprintf("%s：%s (by %s via %s)", name, summary, c.device, entry.ID),
+			"summary": fmt.Sprintf("%s：%s (by %s via %s)", name, summaryOf(msg, method), c.device, entry.ID),
 		})
 	}
 	h.hubCallTo(&hubCall{plugin: entry.ID, client: c, requestID: rid}, out, timeoutMs)
@@ -697,7 +716,8 @@ func (h *Hub) onHubClientClose(c *conn) {
 // ---- the daemon parts' methods, for the hub parts (daemons.call) ----
 
 // onDaemonsCall is a hub part's call of a method of its plugin's daemon part on a working server: plugin.request to
-// that gasho-daemon, with the caller "hub"; its answer goes back as daemons.result.
+// that gasho-daemon, with the caller "hub"; its answer goes back as daemons.result. It may say (plugin API 2.2) what it
+// does, for the operations log (summary), and to wait for less than the method's time (timeoutMs).
 func (h *Hub) onDaemonsCall(gen uint64, msg map[string]any) error {
 	rid, ok := str(get(msg, "requestId"))
 	if !ok || rid == "" || jsLen(rid) > 100 {
@@ -724,6 +744,9 @@ func (h *Hub) onDaemonsCall(gen uint64, msg map[string]any) error {
 	if !ok {
 		return reply(fmt.Sprintf("%s に %s という処理はありません。", name, jsString(method)))
 	}
+	if ms, ok := safeInteger(get(msg, "timeoutMs")); ok && ms > 0 {
+		timeoutMs = min(timeoutMs, uint64(ms))
+	}
 	params := get(msg, "params")
 	if defined(params) && jsLen(string(encode(params))) > maxParamsBytes {
 		return reply(fmt.Sprintf("引数が大きすぎます（%dKB まで）。", maxParamsBytes/1024))
@@ -745,22 +768,47 @@ func (h *Hub) onDaemonsCall(gen uint64, msg map[string]any) error {
 		return err
 	}
 	if state := h.pluginDaemonStates(entry, enabled)[machine]; state.State != "running" {
-		return reply(name + " は、この working server では動いていません。")
+		return reply(h.whyNotRunning(entry, machine, state))
 	}
 	id := newID()
 	h.plugins.calls[id] = &pendingCall{seq: h.nextSeq(), machine: machine, host: true, hostGen: gen, clientRequestID: rid}
+	h.askedBy(id, asker{machine: machine, plugin: entry.ID, by: "hub"})
 	h.after(time.Duration(timeoutMs)*time.Millisecond+relayMargin, func() { h.onPluginCallTimeout(id) })
 	writeFlag := undefined
 	if write {
 		writeFlag = true
 		h.audit(map[string]any{
 			"machine": machine, "sessionId": "", "event": "Gasho:plugin.call", "at": now(),
-			"summary": fmt.Sprintf("%s：%s (by hub via %s)", name, jsString(method), entry.ID),
+			"summary": fmt.Sprintf("%s：%s (by hub via %s)", name, summaryOf(msg, method), entry.ID),
 		})
 	}
 	h.send(daemon, obj("type", "plugin.request", "requestId", id, "plugin", entry.ID, "method", method, "params", params,
 		"timeoutMs", timeoutMs, "write", writeFlag, "caller", "hub"))
 	return nil
+}
+
+// whyNotRunning is why the daemon part of a plugin does not run on a working server (state), for the person: a hub part
+// shows it as it is.
+func (h *Hub) whyNotRunning(entry plugins.Entry, machine string, state plugins.DaemonState) string {
+	manifest := entry.Revision.Manifest
+	here := manifestString(manifest, "name") + " は、この working server "
+	switch state.State {
+	case "offline":
+		return "この working server はオフラインです。"
+	case "old":
+		return oldDaemonOf(h.plugins.status[machine], manifest)
+	case "off":
+		return here + "では動かしていません。"
+	case "stopped":
+		return here + "ではまだ動いていません。"
+	case "failed":
+		if state.Error != "" {
+			// At most 500 characters (plugins.ParseStatus).
+			return here + "で動かせませんでした：" + state.Error
+		}
+		return here + "で動かせませんでした。"
+	}
+	return here + "では動いていません。"
 }
 
 // daemonsAnswer answers a hub part's daemons.call, made by the gasho-plugin-host gen.
@@ -797,9 +845,24 @@ func (h *Hub) hubSendDaemons() {
 	if !host.ready {
 		return
 	}
-	text := string(encode(h.hubDaemons()))
+	daemons := h.hubDaemons()
+	text := string(encode(daemons))
 	if text == host.daemonsSent {
 		return
+	}
+	if h.hubTakesMore() {
+		key := daemonsKeyOf(daemons)
+		if wait := h.activityHold() - time.Since(host.daemonsAt); key == host.daemonsKey && wait > 0 {
+			if !host.activityDue {
+				host.activityDue = true
+				h.after(wait, func() {
+					host.activityDue = false
+					h.hubDaemonsChanged()
+				})
+			}
+			return
+		}
+		host.daemonsKey, host.daemonsAt = key, time.Now()
 	}
 	host.daemonsSent = text
 	if p := host.proc; p != nil && !h.stopped.Load() {
@@ -807,11 +870,36 @@ func (h *Hub) hubSendDaemons() {
 	}
 }
 
+// hubTakesMore says whether gasho-plugin-host takes what plugin API 2.2 added to daemons and plugin.start.
+func (h *Hub) hubTakesMore() bool { return plugins.WasmSupports(h.plugins.host.api, hubMoreAPI) }
+
+func (h *Hub) activityHold() time.Duration {
+	if d := h.plugins.host.src.ActivityHold; d > 0 {
+		return d
+	}
+	return hubActivityHold
+}
+
+// daemonsKeyOf is a daemons message without when the sessions were last active, nor the orders that go by it.
+func daemonsKeyOf(daemons map[string]any) string {
+	sorted := func(k string) []string {
+		list, _ := daemons[k].([]any)
+		out := make([]string, len(list))
+		for i, v := range list {
+			out[i] = string(encode(without(v, "lastActivityAt")))
+		}
+		slices.Sort(out)
+		return out
+	}
+	return string(encode([]any{daemons["machines"], sorted("sessions"), sorted("worktrees")}))
+}
+
 // hubDaemons is the daemons message: the working servers, the sessions of all of them (the one used last first) and
 // the worktrees the sidebar of plugin API 1 lists (SessionListContext.worktrees of Gasho.Web): those of Gasho's
 // sessions, the one used last first, then the other worktrees of the repositories registered with each working server.
 func (h *Hub) hubDaemons() map[string]any {
 	entries := h.pluginEntries()
+	more := h.hubTakesMore()
 	machines := []any{}
 	type used struct {
 		key  string
@@ -848,10 +936,14 @@ func (h *Hub) hubDaemons() map[string]any {
 				running[e.ID] = manifestString(e.Revision.Manifest, "version")
 			}
 		}
-		machines = append(machines, map[string]any{"id": id, "name": strOr(m["name"]), "online": online, "plugins": running})
+		machine := map[string]any{"id": id, "name": strOr(m["name"]), "online": online, "plugins": running}
+		if more {
+			machine["agents"], machine["profiles"] = hubAgentsOf(m), listOr(get(m, "profiles"))
+		}
+		machines = append(machines, machine)
 		list, _ := array(get(m, "sessions"))
 		for _, s := range list {
-			info := hubSessionOf(id, s)
+			info := hubSessionOf(id, s, more)
 			if info == nil {
 				continue
 			}
@@ -950,8 +1042,66 @@ func (h *Hub) hubDaemons() map[string]any {
 // hubSessionFields are those of SessionInfo a hub part is told (HubPartSession), as they are.
 var hubSessionFields = []string{"sessionId", "agent", "cwd", "name", "managed", "profile", "status", "github", "gitBranch"}
 
-// hubSessionOf is a session of the working server machine as a hub part is told it: nil for one without its id.
-func hubSessionOf(machine string, s any) map[string]any {
+// hubSessionFields22 are those told besides since plugin API 2.2.
+var hubSessionFields22 = []string{"title", "startedAt", "lastActivityAt", "pendingInputs", "previousSessionIds", "model"}
+
+// hubAgentsOf is the agents of a working server (MachineInfo.agents) as a hub part is told them (HubPartAgent).
+func hubAgentsOf(m map[string]any) []any {
+	out := []any{}
+	for _, kind := range agentKinds {
+		a := get(get(m, "agents"), kind)
+		if !isObject(a) {
+			continue
+		}
+		models := []any{}
+		for _, x := range listOr(get(a, "models")) {
+			model := map[string]any{"id": get(x, "id"), "name": get(x, "name"), "efforts": listOr(get(x, "efforts"))}
+			if d, ok := str(get(x, "defaultEffort")); ok {
+				model["defaultEffort"] = d
+			}
+			models = append(models, model)
+		}
+		if kind == "claude" && len(models) == 0 {
+			models = claudeModelsOf(m)
+		}
+		out = append(out, map[string]any{"id": kind, "status": get(a, "status"), "canLaunch": isTrue(get(a, "canLaunch")),
+			"operations": listOr(get(a, "operations")), "models": models})
+	}
+	return out
+}
+
+// claudeModelsOf is Claude Code's models on a working server, as those of an agent: a gasho-daemon tells them apart
+// (MachineInfo.models), and the effort levels of those the default account offers (modelCatalog).
+func claudeModelsOf(m map[string]any) []any {
+	out := []any{}
+	for _, x := range listOr(get(m, "models")) {
+		id := strOr(get(x, "id"))
+		if id == "default" {
+			continue
+		}
+		efforts := []any{}
+		for _, c := range listOr(get(m, "modelCatalog")) {
+			if strOr(get(c, "value")) == id {
+				efforts = listOr(get(c, "effortLevels"))
+				break
+			}
+		}
+		out = append(out, map[string]any{"id": id, "name": get(x, "name"), "efforts": efforts})
+	}
+	return out
+}
+
+// listOr is a list, or an empty one for what is none.
+func listOr(v any) []any {
+	if list, ok := array(v); ok && list != nil {
+		return list
+	}
+	return []any{}
+}
+
+// hubSessionOf is a session of the working server machine as a hub part is told it, with more of it since plugin API 2.2
+// (more): nil for one without its id.
+func hubSessionOf(machine string, s any, more bool) map[string]any {
 	if _, ok := str(get(s, "sessionId")); !ok {
 		return nil
 	}
@@ -959,6 +1109,19 @@ func hubSessionOf(machine string, s any) map[string]any {
 	for _, k := range hubSessionFields {
 		if v := get(s, k); defined(v) && v != nil {
 			out[k] = v
+		}
+	}
+	if more {
+		for _, k := range hubSessionFields22 {
+			if v := get(s, k); defined(v) && v != nil {
+				out[k] = v
+			}
+		}
+		if tasks := listOr(get(s, "background")); len(tasks) > 0 {
+			out["background"] = len(tasks)
+		}
+		if why, ok := str(get(get(s, "awaiting"), "for")); ok {
+			out["awaiting"] = why
 		}
 	}
 	if repos, ok := array(get(s, "repos")); ok {
@@ -1037,7 +1200,41 @@ func (h *Hub) machineOfWorktree(path string) string {
 	return found
 }
 
-// ---- shared values ----
+// ---- settings and shared values ----
+
+// onHubSettingSet is a hub part's plugin.setting.set (hub-host.set-setting, plugin API 2.2): one of its own settings
+// (scope hub) kept as a screen's plugin.setting is, told to the screens and to the part, and answered. The operations log
+// names the plugin.
+func (h *Hub) onHubSettingSet(msg map[string]any) error {
+	rid, ok := str(get(msg, "requestId"))
+	if !ok || rid == "" || jsLen(rid) > 100 {
+		return nil
+	}
+	reply := func(e string) {
+		h.hubSend(obj("type", "plugin.setting.result", "requestId", rid, "error", orUndefined(e)))
+	}
+	if h.holding != "" {
+		reply(h.holding)
+		return nil
+	}
+	entry, ok := h.pluginEntry(get(msg, "plugin"))
+	if !ok || entry.Revision == nil {
+		reply(noPlugin)
+		return nil
+	}
+	if !plugins.HasHubPart(entry.Revision.Manifest) {
+		reply(entry.Name() + hubNoPart)
+		return nil
+	}
+	wrong, err := h.saveSetting(entry, get(msg, "key"), get(msg, "value"), entry.ID, "この設定は、hub の part の設定ではありません。", "hub")
+	if err != nil || wrong != "" {
+		reply(wrong)
+		return err
+	}
+	err = h.pluginsChanged()
+	reply("")
+	return err
+}
 
 // onHubSharedSet is a hub part's plugin.shared.set: kept as a browser's plugin.shared is, and answered.
 func (h *Hub) onHubSharedSet(msg map[string]any) error {

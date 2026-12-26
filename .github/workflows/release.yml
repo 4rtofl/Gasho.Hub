@@ -12,16 +12,16 @@
 # that starts the releases of Gasho every 15 minutes.
 #
 # A release has gasho-hub-darwin-arm64.tar.gz and gasho-hub-linux-x64.tar.gz (each with gasho-hub and gasho-plugin-host,
-# which runs the hub parts of plugins and is built from Gasho.Daemon at Gasho.Epic's gitlink of it: the screen is
-# gasho-web's, 4rtofl/Gasho.Web, released apart), manifest.json ("gashoWeb": true, and in "pluginHost" the commit of
-# Gasho.Daemon, which the plan of the next release compares with), and install.sh with the version and
+# which runs the hub parts of plugins and is built from Gasho.Daemon at Gasho.Epic's gitlink of it), manifest.json
+# ("gashoWeb": true, and in "pluginHost" the commit of Gasho.Daemon, which the plan of the next release compares with),
+# and install.sh with the version and
 # the SHA-256 of each tarball written into it (scripts/pack.ts), and the provenance of each tarball (artifact attestations:
 # gh attestation verify <tarball> -R 4rtofl/Gasho.Hub). gasho.4rtofl.org/hub/ (infra/install) serves them. While the
 # Actions variable HUB_PRERELEASE is true, it is a pre-release.
 #
 # darwin-arm64's gasho-hub is signed with Developer ID, with the hardened runtime and Apple's timestamp, and notarized
 # (scripts/sign.ts, from native.ts), with the Actions secrets APPLE_DEVELOPER_ID_P12, APPLE_DEVELOPER_ID_PASSWORD,
-# APPLE_TEAM_ID, APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID (README.md「公開に要る設定」), given to
+# APPLE_TEAM_ID, APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID (docs/release.md「公開に要る設定」), given to
 # that job alone. Without one of them it is released all the same, signed ad hoc as Go's linker signs it, with a
 # warning; with all of them, a signature or a notarization that fails stops the release.
 #

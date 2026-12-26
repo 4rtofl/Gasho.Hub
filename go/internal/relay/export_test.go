@@ -29,3 +29,43 @@ func (h *Hub) SessionsWriteTimeUp() {
 	case <-h.done:
 	}
 }
+
+// within runs f in the event loop, once the relay has taken all that was given it before, and returns once it is run.
+func (h *Hub) within(f func()) {
+	taken := make(chan struct{})
+	h.enqueue(func() error {
+		defer close(taken)
+		f()
+		return nil
+	})
+	select {
+	case <-taken:
+	case <-h.done:
+	}
+}
+
+// ViewsLeft is how many views are kept of pages that are away.
+func (h *Hub) ViewsLeft() (n int) {
+	h.within(func() {
+		for _, v := range h.plugins.views {
+			if v.client == nil {
+				n++
+			}
+		}
+	})
+	return n
+}
+
+// Pages is how many pages are connected.
+func (h *Hub) Pages() (n int) {
+	h.within(func() { n = len(h.clients) })
+	return n
+}
+
+// TimePassesForViews has the views kept of pages that are away looked at as they are to be once d passed from now.
+func (h *Hub) TimePassesForViews(d time.Duration) {
+	h.within(func() {
+		h.hideViewsLeft(time.Now().Add(d))
+		h.closeViewsLeft(time.Now().Add(d))
+	})
+}

@@ -333,10 +333,10 @@ func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t 
 	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": "nobody", "tree": map[string]any{}})
 	w.browser.notSent("plugin.view.tree")
 
-	// A tree too large is refused (1 MiB of JSON).
+	// A tree too large is refused (4 MiB of JSON).
 	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "big", "plugin": "hello", "machine": w.machine, "instance": "i1", "view": map[string]any{"slot": "answer-selection", "id": "meaning"}})
 	r = w.daemon.next("plugin.view.render")
-	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": r["requestId"], "tree": map[string]any{"nodes": []any{map[string]any{"text": strings.Repeat("x", 1<<20)}}}})
+	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": r["requestId"], "tree": map[string]any{"nodes": []any{map[string]any{"text": strings.Repeat("x", 4<<20)}}}})
 	if got := w.browser.next("plugin.view.tree"); got["requestId"] != "big" || got["tree"] != nil || !strings.Contains(got["error"].(string), "大きすぎ") {
 		t.Errorf("too large: %v", got)
 	}
@@ -374,11 +374,11 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 	hello, _ := registry.Get("hello")
 	w.wasmStatus(t, hello.Revision.Hash)
 	a := w.browser
-	b := h.wasmPage(w.cookie, wasmVersion)
+	b := h.otherDevice()
 	ia := openView(t, w, a, "ra", "i1")
 	ib := openView(t, w, b, "rb", "i1")
 	if ia == ib {
-		t.Fatalf("one instance for two pages: %s", ia)
+		t.Fatalf("one instance for two browsers: %s", ia)
 	}
 
 	event := map[string]any{"action": "press", "key": "retry", "value": map[string]any{"text": "語"}}
@@ -405,7 +405,7 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 		t.Errorf("a view not opened: %v", r)
 	}
 	a.send(map[string]any{"type": "plugin.view.event", "requestId": "e4", "plugin": "hello", "machine": w.machine, "instance": "i1",
-		"event": map[string]any{"action": "submit", "value": strings.Repeat("x", 70*1024)}})
+		"event": map[string]any{"action": "submit", "value": strings.Repeat("x", 260*1024)}})
 	if r := a.next("plugin.view.result"); r["requestId"] != "e4" || !strings.Contains(r["error"].(string), "大きすぎ") {
 		t.Errorf("an event too large: %v", r)
 	}
@@ -459,8 +459,9 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 	}
 	w.daemon.send(map[string]any{"type": "plugin.view.invalidate", "plugin": "hello", "instance": ia})
 	a.notSent("plugin.view.invalidate")
-	// So are the views of a page that is gone.
-	b.c.CloseNow()
+	// So are the views of a page that is gone, 5 minutes after (wasm22_test.go).
+	h.away(b, 1)
+	h.hub.TimePassesForViews(5 * time.Minute)
 	if c := w.daemon.next("plugin.view.close"); c["plugin"] != "hello" || c["instance"] != ib {
 		t.Errorf("plugin.view.close of a page gone: %v", c)
 	}
