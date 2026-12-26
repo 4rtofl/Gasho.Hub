@@ -50,10 +50,7 @@ const (
 
 // Manifest is a release's manifest.json.
 type Manifest struct {
-	Version string
-	// GashoWeb: the release serves no screen and moves to its own port, gasho-web taking 7740 (4rtofl/Gasho.Epic#4);
-	// an update to it from a version that serves the screen first gets gasho-web ready (package webrelease).
-	GashoWeb  bool
+	Version   string
 	Platforms map[string]Asset
 }
 
@@ -117,13 +114,6 @@ func ParseManifest(text, want string) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("manifest.json の版が %s ではなく %s でした。", want, said)
 	}
 	m := Manifest{Version: said, Platforms: map[string]Asset{}}
-	if g, ok := v["gashoWeb"]; ok && g != nil {
-		b, isBool := g.(bool)
-		if !isBool {
-			return Manifest{}, errors.New("manifest.json の gashoWeb の書き方が正しくありません。")
-		}
-		m.GashoWeb = b
-	}
 	platforms, _ := v["platforms"].(map[string]any)
 	names := make([]string, 0, len(platforms))
 	for name := range platforms {

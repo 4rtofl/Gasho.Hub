@@ -6,6 +6,19 @@ SPDX-License-Identifier: MPL-2.0
 
 # 開発とリリース
 
+## 中身
+
+Gasho.Hub は、gasho-hub（Gasho サーバー）と、その protocol を置くリポジトリです。gasho-hub は、マシンごとの gasho-daemon とアプリ（画面）のあいだを WebSocket で中継し、マシンの登録、プラグイン、Web Push、Gasho からの更新などを受け持ちます。画面は、Gasho Canary のアプリ（[4rtofl/Gasho.GPUI](https://github.com/4rtofl/Gasho.GPUI)）です。
+
+| フォルダー | 中身 |
+|---|---|
+| `go/` | Go の gasho-hub（`go/go.mod`）。`cmd/gasho-hub` がコマンド（`start`・`install`・`service`・`version`・`pair`・`devices`・`revoke`・`plugin`・`check-db`）で、`internal/` に中身があります。Laravel Go のアプリ（`app`。`/api/`・hub.db・migration）、WebSocket の中継（`ws`・`relay`。gasho-daemon は `/ws/daemon`、ブラウザーは `/ws/client`）、hub.db の読み書き（`store`・`hubdb`・`migrations`）、マシンの登録（`auth`）、プラグイン（`plugins`・`catalog`・`tgz`・`files`）、Web Push（`push`）、Claude が送ったファイル（`media`）、worktree の見出し（`headings`）、常駐（`service`）、install.sh から流す `install`（`install`・`installer`）、Gasho からの更新（`selfupdate`・`release`・`latest`）、gasho-web が使っていたポートの引き取り（`webport`）など |
+| `infra/install/` | `https://gasho.4rtofl.org/hub/` から gasho-hub のリリース（`install.sh`・`latest.json`・tarball）を返す Cloudflare Worker（[infra/install/README.md](../infra/install/README.md)） |
+| `scripts/` | リリースのファイル（tarball・`manifest.json`・`install.sh`）を作る処理（`native.ts`・`pack.ts`、macOS の署名と公証の `sign.ts` と gasho-plugin-host の entitlement `gasho-plugin-host.entitlements`、Gasho.Daemon から gasho-plugin-host をビルドする `plugin-host.ts`、install.sh のひな形 `install.sh`）と確かめる処理（`check-release.ts`・`check-install.sh`）、更新を確かめる道具（`published.ts`・`next-release.ts`・`serve-releases.ts`・`check-update.sh`・`check-reinstall.sh`・`check-lib.sh`・`hub-client.ts`・`fake-systemd/`）、突き合わせの試験で動かす Go 版を作る処理（`parity-go.ts`）、GitHub Releases への公開の処理（`release.ts`・`version.ts`）と、それらの試験（`*.test.ts`） |
+| `tests/` | 試験に使うもの。`schema/0.28.1.json` は hub.db の版を守る試験で使う TypeScript 版 0.28.1 の表、`parity/` は Go 版の動作を録音と比べる試験で、`parity/recordings/COMMIT` はその録音を作った Go 版のコミット（[docs/development.md](development.md)） |
+| `docs/` | 入れ方（`install.md`）、開発（`development.md`）、リリースと署名（`release.md`）、2026-12-15 に Go 版と C# 版を測った結果（`perf.md`。C# 版へは移さないと決めた材料）、protocol に足したメッセージの説明（`chat.md`・`questions.md`・`sessions.md`・`terminal.md`・`transcripts.md`・`worktree-headings.md`・`sidebar-items.md`・`session-tab-pin.md`・`scheduled-messages.md`・`session-paging.md`・`automations.md`・`clone-palette.md`・`accounts.md`・`senju.md`・`wasm-plugins.md`・`github-ref-cards.md`・`orchestration.md`）、古いアプリとの互換と残す口（`compatibility.md`。Beta 機能の On/Off とリリースのチャネルはやめた）、検証ステージで人が触っているかを返す口（`staging.md`） |
+| `.github/workflows/` | CI（`ci.yml`）、macOS の確かめ（`macos.yml`）、リリース（`release.yml`）、sub PR の自動マージ（`sub-pr-auto-merge.yml`）、Gasho.Epic への Issue の知らせ（`epic-notify.yml`）、PR の競合を解く Chusai（`chusai.yml`） |
+
 ## ビルドと試験
 
 gasho-hub は Laravel Go で作っています（#13。公開した 1.0.0 だけは Laravel Rust で作った版）。コードは `go/` の下にあり（`go/go.mod`、`go.laravel.com` は `v0.2.0` に固定し、`go.sum` もコミットする）、Go は `go/go.mod` の版（1.27）を使います。CI（`ci.yml` の `go` の job）も同じことをします。
@@ -66,6 +79,20 @@ node tests/perf/compare.ts tests/perf/.out/<時刻>.json   # 表を出し直す
 
 `run.ts` は結果を `tests/perf/.out/<時刻>.json`（`--out` で替えられる）に書き、`compare.ts` の表を出します。表は、2 つの中央値と 5 回の幅（いちばん小さい回〜大きい回）を並べ、片方のいちばん悪い回がもう片方のいちばん良い回より良いとき（幅が重ならないとき）だけ、揺れを越える差として印を付けます。比べる値は、ほかの重い処理を止めた同じマシンで測ったものを使います。CI（`perf.yml`）は、手で起動したときと測定を変えるプルリクエストで、linux-x64 と darwin-arm64 の runner で測って表を出しますが、runner は揺れが大きいので落としません。2026-12-15 に Go 版と C# 版を測った結果（C# 版へは移さないと決めた材料）は [perf.md](perf.md) にあります。
 
+### PR を出す前の確かめ
+
+Go は `go/go.mod` の版（1.27）、Node.js は 24 以上を使います。PR を出す前に、[CONTRIBUTING.md](../CONTRIBUTING.md) の次のコマンドを流します（先に `npm ci`）。
+
+```sh
+gofmt -l go                          # 何も出なければよい
+go -C go vet ./...
+go -C go test -count=1 -race ./...
+node --test scripts/*.test.ts scripts/*/*.test.ts
+(cd infra/install && npm test)       # install-worker の job と同じ
+```
+
+CI（`.github/workflows/ci.yml`）は、ほかに、リリースと同じ形で tarball を作って、runner の home に install.sh で入れることと、Gasho からの更新を確かめます。macOS で確かめることは `.github/workflows/macos.yml` の `darwin-arm64` の job にまとめてあり、PR では流さず、main への push と、手で流したときと、結果の無いコミットをリリースするときに流します。tarball に入れる gasho-plugin-host は、Gasho.Daemon からビルドします（[release.md](release.md)）。CI では `gasho-plugin-host (linux-x64)` の job が 1 回ビルドし、`native (linux-x64)`・`update (linux-x64)` の job が受け取ります。macOS のものは `darwin-arm64` の job の中でビルドします。必須のチェックの一覧は [CONTRIBUTING.md](../CONTRIBUTING.md) にあります。
+
 ## 版
 
 gasho-hub の版は `go/internal/version/version.go` の `var Version = "x.y.z"` の行です（`scripts/version.ts` が読み書きする）。1.x で、TS 版（npm の 0.x）の続きです。プルリクエストでは版を変えません。リリースのときに `scripts/release.ts` がビルドの前に書き込み（コミットはしない）、元にしたコミットに `hub-v<版>` の tag を付けます。main には何も push しないので、main のソースの版は古いままです（tag が優先）。
@@ -80,6 +107,8 @@ tag がまだ無いときは、ソースの版で出します（x.y が系列と
 
 ## リリース
 
+配るファイル、署名と公証、公開に要る設定、sub PR の自動マージは [release.md](release.md) にあります。
+
 `.github/workflows/release.yml`（workflow_dispatch で始める。4rtofl/Gasho.Epic の `infra/release-trigger` の Worker が 15 分ごとに起動する）が、main の先頭ではなく、4rtofl/Gasho.Epic の main の submodule `Gasho.Hub` が指すコミット（gitlink）から出します（4rtofl/Gasho.Epic#232）。main にマージしたプルリクエストは、それを取り込む Gasho.Epic のプルリクエストがマージされて gitlink が進んだときに出ます。
 
 gitlink は `https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub` の `.sha` から読みます（`GH_TOKEN` か `GITHUB_TOKEN` があれば付ける）。環境変数 `GASHO_GITLINK_URL` に http(s) の URL か `file:` の URL（中身は 40 桁の sha か `{"sha": "..."}`）を渡すと、そこから読みます（手元で plan を試すとき）。
@@ -90,7 +119,7 @@ gitlink は `https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub` 
 - tag を push したのにリリースを出せなかった版があれば、gitlink より先に、その tag から出す
 
 1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める。変わっていなければ、gasho-plugin-host に入る Gasho.Daemon のソースも見る（下の「Gasho.Daemon だけの変更で出すリリース」）。続けて、出すコミットの macOS の確かめ（`macos.yml` の `darwin-arm64`）の結果を見る（下の「macOS の確かめとリリース」）
-2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64）の runner で gasho-hub を静的に（cgo を使わずに）ビルドする（`scripts/native.ts`）。macOS のものは Developer ID で署名して公証に通し（`scripts/sign.ts`）、tarball にして確かめる（README の「署名」）
+2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64）の runner で gasho-hub を静的に（cgo を使わずに）ビルドする（`scripts/native.ts`）。macOS のものは Developer ID で署名して公証に通し（`scripts/sign.ts`）、tarball にして確かめる（[release.md の「署名」](release.md#署名)）
 3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true` と、gasho-plugin-host を作った Gasho.Daemon のコミットの `"pluginHost"`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、gitlink のコミットに tag を付けて tag だけを push し、artifact attestations を付けて GitHub Releases に出す
 
 Gasho.Daemon だけの変更で出すリリース（4rtofl/Gasho.Hub#398）：gasho-hub の tarball には、Gasho.Daemon からビルドする gasho-plugin-host が入ります。プラグインの囲い（`wasm-host/`）の直しが gasho-daemon にだけ届くことが無いように、Gasho.Hub に変更が無くても、gasho-plugin-host に入るものが変わったら z を上げて出します。
@@ -116,29 +145,45 @@ Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release に�
 要るもの（人が用意する）：
 
 - `HUB_PRERELEASE`（Variables）：最初は `true`。TS 版からの切り替えを確かめたら外す
-- Apple の 6 つの secret（`APPLE_DEVELOPER_ID_P12` など。組織の secret）：macOS の gasho-hub の署名と公証に使う。無ければ ad-hoc 署名のまま出て warning が出る（README の「公開に要る設定」）
+- Apple の 6 つの secret（`APPLE_DEVELOPER_ID_P12` など。組織の secret）：macOS の gasho-hub の署名と公証に使う。無ければ ad-hoc 署名のまま出て warning が出る（[release.md の「公開に要る設定」](release.md#公開に要る設定)）
 
 リリースの文には、gitlink を進めた Gasho.Epic のプルリクエスト（わかるとき）と、前のリリースからマージしたプルリクエストを並べます。プルリクエストの本文に「## リリースの文」の節があれば、その中身を「## お知らせ」に写します（上げる人に知らせること：開けるポート、先に通る版など）。
 
-## 画面
+## gasho-daemon とつないで確かめる
 
-1.2.0 から、リリースに画面は入りません。画面は gasho-web（[Gasho.Web](https://github.com/4rtofl/Gasho.Web)）が自分のリリースで配ります（4rtofl/Gasho.Epic#4、Gasho.Hub#29）。install.sh と更新の確かめで入れる gasho-web は、`tests/gasho-web/COMMIT` に書いた Gasho.Web のコミットです。`scripts/gasho-web.ts` が、そのコミットの scripts で、画面の代わりの `index.html` を入れたリリースを `dist/web-releases/<版>/` に作ります。
+`tests/daemon/` は、このソースの gasho-hub と、公開済みの gasho-daemon をつないで確かめます（4rtofl/Gasho.Hub#410）。画面の代わりの client が、アプリと同じ `/api/pair` と `/ws/client` でつなぎ、登録、セッションの起動、指示と返事、許可の確認、gasho-hub の起動し直しを試します。ブラウザーは使いません。CI では、`daemon-e2e (linux-x64)` の job が PR ごとに流します。
 
 ```sh
-node scripts/gasho-web.ts      # GASHO_WEB_REPO=<clone のパス> で、手元の clone から取れる。go が要る
+npm ci
+go -C go build -o bin/e2e/gasho-hub ./cmd/gasho-hub
+node --test tests/daemon/*.test.ts
 ```
+
+- gasho-daemon は、`https://gasho.4rtofl.org/daemon/` の最新のリリースから、流すマシンのもの（linux-x64・darwin-arm64）を取ります。大きさと SHA-256 がリリースの言うものと違えば、展開せずに落ちます。Rust のビルドは要りません
+- エージェントは gasho-daemon のモック（`GASHO_MOCK_AGENTS=1`。Gasho.Daemon の `docs/mock-agents.md`）です。AI もログインも要りません
+- 試験ごとに一時フォルダーを作り、空いているポートを使います。そのマシンで動いている gasho-hub・gasho-daemon には触りません。gasho-web が使っていたポートの引き取り（`webport.test.ts`）も、7740 ではなく空いているポートで試します
+- 落ちると、gasho-hub と gasho-daemon の両方のログを出します
+
+| 環境変数 | 意味 | 既定 |
+|---|---|---|
+| `GASHO_E2E_HUB_BIN` | 試す gasho-hub | `go/bin/e2e/gasho-hub` |
+| `GASHO_E2E_DAEMON_VERSION` | 取ってくる gasho-daemon の版（`1.128.0` など） | 最新のリリース |
+| `GASHO_E2E_DAEMON_BIN` | 自分でビルドした gasho-daemon を使う（取ってこない） | 無し |
 
 ## 入れ方と更新の確かめ
 
 CI（`.github/workflows/ci.yml`）と macOS の確かめ（`.github/workflows/macos.yml`）は、リリースと同じ形で tarball を作り、runner の home に入れて確かめます。
 
-- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。ほかのプログラムが IPv4 だけ（`0.0.0.0`）でポートを持っているときは、常駐の設定だけを書いて「使われている」と言い、空いてから始めると動く。gasho-web のリリースが無いときは、gasho-hub を入れたまま gasho-web の入れ方を出して 1 で終わり、もう一度流すと gasho-web を入れる。入れたあと、gasho-web が 7740 で画面を配って gasho-hub のポートを言い、gasho-hub は 7742 で gasho-web へのリンクを出す
-- `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がブラウザーの代わりをする）。1.1.0（`hub-v1.1.0` の tag から `scripts/next-release.ts --from-ref` で作る。画面は代わりのもの）と、このソースの版（1.2.0 として作る）と、gasho-web のリリースを、`scripts/serve-releases.ts` で `gasho.4rtofl.org/hub/`・`/web/` と同じ形に出す。合わないリリースと、gasho-web が無いときは何も変えない。gasho-web がほかのポートを言うときは、試しの期間に gasho-web を止めて 1.1.0 に戻り、1.1.0 がまた画面を配る。1.2.0 に上がると 7742 に移り、gasho-web が 7740 で画面を配る。起動で失敗する 1.1.0 へは、gasho-web を止めてから移り、1.2.0 に戻って gasho-web を始め直す。「前の版に戻す」では gasho-web を止め、1.1.0 が取り直さずに画面を配る
+- `scripts/check-install.sh`：install.sh。SHA-256 が合わない tarball では何も変えない。ほかのプログラムが IPv4 だけ（`0.0.0.0`）でポートを持っているときは、常駐の設定だけを書いて「使われている」と言い、空いてから始めると動く。入るのは gasho-hub だけで、install.sh は gasho-hub の tarball のほかに何も取りに行かない。入れたあと、gasho-hub が 7742 と 7740 で Gasho サーバーの所と案内のページを答え、7740 では `/api/`・`/ws/` などを答えない
+- `scripts/check-update.sh`：Gasho からの更新（`hub.update`、`scripts/hub-client.ts` がアプリの代わりをする）。公開済みの版（`UPDATE_FROM`。今は 1.128.0）を、その install.sh で gasho-web と並べて入れ、このソースの版（1.999.0 として `scripts/next-release.ts` で作る）に上げる。合わないリリースでは何も変えない。起動で失敗する版からは戻る。更新のあいだ、gasho-web は起動し直さず、設定もファイルも変わらない。gasho-web を止めると、gasho-hub が起動し直さずに 7740 を引き取る。最後に「前の版に戻す」で戻り、公開済みの版が gasho-web をまた始める
+- `scripts/check-reinstall.sh`：画面を自分で配る版（`SERVES_SCREEN`。1.1.0）から。画面で更新すると、このソースの版は理由を残して 1.1.0 に戻る。install.sh を流すと、登録を残したまま入れ替わる
+
+公開済みの版は、`scripts/published.ts` が `gasho.4rtofl.org` から取り、大きさと SHA-256 を確かめます。それを `scripts/serve-releases.ts` が、このソースの版と一緒に `gasho.4rtofl.org/hub/`・`/web/` と同じ形で配ります。版は `ci.yml` と `macos.yml` の `env` に書いてあります。gasho-web と並んで動いているマシンが残っているあいだ、`UPDATE_FROM` は、gasho-web を一緒に入れる最後の版のままにします。
 
 macOS の runner は少なく、アカウントのリポジトリ全体で取り合います。PR が空きを待って止まっていたので、macOS の確かめは CI と別の `.github/workflows/macos.yml` に分け、PR では流しません（4rtofl/Gasho.Epic#1549）。流すのは、main への push、手で流したとき（`gh workflow run macos.yml -R 4rtofl/Gasho.Hub --ref <ブランチ>`）、結果の無いコミットをリリースするとき（上の「リリース」）で、どれも同じことを全部確かめます。
 
-- macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流す。Go の vet と試験、scripts の試験、gasho-plugin-host のビルド（同じ Gasho.Daemon のコミットのものがキャッシュにあれば省く）、macOS 用のビルド（その場で作る証明書で、hardened runtime を付けて署名する。README の「署名」）、両方のマシンのリリースの作成と確かめ、`check-install.sh`、`check-update.sh` の順。2 つの確かめは、どれも gasho-hub と gasho-web の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消す（GitHub Actions の macOS の runner でしか動かない）
-- Linux 用の gasho-hub と gasho-web のリリースは、同じ run の Linux の job（`for darwin-arm64 (linux-x64)`）が先に作って渡す
+- macOS で確かめることは 1 つの job（`darwin-arm64`）にまとめ、1 台の runner で順に流す。Go の vet と試験、scripts の試験、gasho-plugin-host のビルド（同じ Gasho.Daemon のコミットのものがキャッシュにあれば省く）、macOS 用のビルド（その場で作る証明書で、hardened runtime を付けて署名する。[release.md の「署名」](release.md#署名)）、両方のマシンのリリースの作成と確かめ、`check-install.sh`、`check-update.sh`、`check-reinstall.sh` の順。3 つの確かめは、どれも gasho-hub と gasho-web の無いマシンを求めるので、あいだで `scripts/ci-darwin-reset.sh` が入れたものを消す（GitHub Actions の macOS の runner でしか動かない）
+- Linux 用の gasho-hub は、同じ run の Linux の job（`for darwin-arm64 (linux-x64)`）が先に作って渡す
 - 同じブランチの run は、1 つずつ流す（`concurrency`、`cancel-in-progress: false`）。runner の空きを待つ run も止めない（取り消すと列の最後に並び直し、push が続くあいだ始まらなくなる）。その次に控えるものは、最新のコミットの 1 つだけが残り、間のコミットは結果が無いままになる
 - 手で流すと、gasho-plugin-host は、そのブランチの PR の題の Epic に合わせて、PR の CI と同じ Gasho.Daemon のコミットからビルドする
 - GitHub は、飛ばした job を通ったものとみなす。macOS の job を `ci.yml` に置いて `if` で飛ばすのでなく、PR では始まらない workflow に置くのは、このため。PR で macOS の job が作られないこと、macOS の確かめがどの step も省かないことは、`scripts/ci.test.ts` が確かめる
@@ -147,4 +192,4 @@ Linux の runner にはユーザーの systemd が無いので、`scripts/fake-s
 
 起動で失敗させるのには、`GASHO_HUB_FAIL_ON_START=<版>`（hub.env に書く）を使います。その版は起動するときに失敗します。試しのためのもので、ふだんは使いません。
 
-手元の Linux で流すときは、動いている Gasho に触れないように、`HOME`・`XDG_*` を一時フォルダーに、`GASHO_HUB_PORT`・`GASHO_WEB_PORT` を別のポートに向け（hub.env と web.env に書く）、`XDG_RUNTIME_DIR`・`DBUS_SESSION_BUS_ADDRESS` を外します（本物の `systemctl --user` には届かなくなる）。
+手元の Linux で流すときは、動いている Gasho に触れないように、`HOME`・`XDG_*` を一時フォルダーに、`GASHO_HUB_PORT`・`GASHO_WEB_PORT` を別のポートに向け（hub.env と web.env に書く）、`XDG_RUNTIME_DIR`・`DBUS_SESSION_BUS_ADDRESS` を外します（本物の `systemctl --user` には届かなくなる）。Docker があれば、コンテナの中で流すほうが簡単です（`docker run --rm --init --user node -v "$PWD:/src:ro" -w /src node:24-bookworm sh scripts/check-install.sh dist/release`）。

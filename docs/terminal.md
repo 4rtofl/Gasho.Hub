@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 セッションのフォルダーで動く対話シェル（pty）を、プラグインの画面から使うための経路です（4rtofl/Gasho.Epic#84、#72）。gasho-daemon がシェルを `gasho-terminal-host` で動かし、gasho-hub が、端末の出力とキーを、開いたブラウザーと gasho-daemon のあいだでだけ中継します。全てのブラウザーには送りません。
 
-この文書と gasho-hub の実装（`go/internal/relay/terminal.go`）と試験（`terminal_test.go`）が、端末のメッセージの正です。Gasho.Web の `packages/protocol` と Gasho.Daemon の `protocol/schema/protocol.ts` は、これに合わせて同じ形を足します。
+この文書と gasho-hub の実装（`go/internal/relay/terminal.go`）と試験（`terminal_test.go`）が、端末のメッセージの正です。型の正は Gasho.Daemon の `protocol/schema/protocol.ts` です。
 
 ## 端末の ID
 

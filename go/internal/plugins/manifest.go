@@ -28,8 +28,8 @@ const (
 // 2.WasmAPIMinor (4rtofl/Gasho.Epic#1174).
 const (
 	WasmAPIMajor = 2
-	WasmAPIMinor = 1
-	WasmAPI      = "2.1"
+	WasmAPIMinor = 2
+	WasmAPI      = "2.2"
 )
 
 // WasmParts are the parts of plugin API 2, in the order they are told: daemon.wasm (gasho-daemon), hub.wasm
@@ -42,6 +42,18 @@ var WasmParts = []string{"daemon", "hub", "app"}
 var (
 	wasmPermissions   = []string{"process"}
 	wasmPermissions21 = []string{"github.read", "github.write", "files.read", "session.read", "session.ask"}
+)
+
+// What plugin API 2.2 adds to gasho-plugin.json `wasm.contributes` (4rtofl/Gasho.Epic#1677): the places of the daemon part,
+// each with one item for the whole plugin, and the fields of the items of other places. A plugin built for an older one
+// that writes them is refused; what no plugin API names is taken as before, for the screens to read past.
+var (
+	contributesPlaces22 = []string{"sessionHeader", "worktreeTabs"}
+	contributesFields22 = map[string][]string{
+		"sessionPanel": {"order", "title", "when", "agents", "opens"},
+		"page":         {"layout"},
+		"homeTile":     {"after", "size", "tall"},
+	}
 )
 
 const (
@@ -136,17 +148,28 @@ func isKey(s string) bool {
 	return true
 }
 
-// APIProblem is why this Gasho server cannot run a plugin written for the plugin API api ("" when it can).
+// APIProblem is why this Gasho server cannot run a plugin written for the plugin API api ("" when it can): of 1.x, or of
+// 2.x, which a plugin without parts of 1.x may say (4rtofl/Gasho.Hub#403).
 func APIProblem(api any) string {
 	s, _ := asString(api)
 	major, minor, ok := apiOf(s)
 	if !ok {
 		return "api は 1.0 の形で書いてください。"
 	}
-	if major != APIMajor || minor > APIMinor {
-		return fmt.Sprintf("このプラグインはプラグインの API %s が要りますが、この Gasho は %s までです。", s, API)
+	newest, newestMinor := API, int64(APIMinor)
+	if major >= WasmAPIMajor {
+		newest, newestMinor = WasmAPI, WasmAPIMinor
+	}
+	if major != APIMajor && major != WasmAPIMajor || minor > newestMinor {
+		return fmt.Sprintf("このプラグインはプラグインの API %s が要りますが、この Gasho は %s までです。", s, newest)
 	}
 	return ""
+}
+
+// apiAtLeast says whether a plugin written for the plugin API api has what 1.minor brought: 2.x has all of it.
+func apiAtLeast(api string, minor int64) bool {
+	major, m, ok := apiOf(api)
+	return ok && (major > APIMajor || m >= minor)
 }
 
 // CompareVersions orders two plugin versions ("1.2.0", "1.2.0-beta.1").
@@ -301,7 +324,7 @@ func settingError(where, key string, specV any, scopes ...string) string {
 
 // themeError is what is wrong with a theme (P16) of a plugin written for the plugin API api ("" when nothing is).
 func themeError(themeV any, api string) string {
-	if _, minor, ok := apiOf(api); !ok || minor < themeAPIMinor {
+	if !apiAtLeast(api, themeAPIMinor) {
 		return fmt.Sprintf("theme を使うには、api を 1.%d 以上にしてください。", themeAPIMinor)
 	}
 	theme, ok := asObject(themeV)
@@ -361,6 +384,14 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 		return nil, errors.New(wrong)
 	}
 	api, _ := asString(apiV)
+	major, _, _ := apiOf(api)
+	if major == WasmAPIMajor {
+		for _, part := range []string{"web", "daemon"} {
+			if r.Has(part) {
+				return nil, fmt.Errorf("%s は、プラグインの API 1.x のものです。api を %s にするときは書けません。", part, api)
+			}
+		}
+	}
 	m := NewObject()
 	m.Set("id", id)
 	nameS, _ := asString(name)
@@ -437,6 +468,9 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 		if err != nil {
 			return nil, err
 		}
+		if built, _ := w.Get("api"); major == WasmAPIMajor && built != api {
+			return nil, fmt.Errorf("api（%s）と wasm.api（%v）を同じにしてください。", api, built)
+		}
 		wasm = w
 	}
 	if !m.Has("web") && !m.Has("daemon") && !m.Has("theme") && wasm == nil {
@@ -491,7 +525,7 @@ func CheckManifest(raw any, folder string, files map[string]bool) (*Object, erro
 			return nil, errors.New("permissions に使えるのは session.input、session.launch、session.remove、worktree.remove、session.notification、terminal です。")
 		}
 		if slices.Contains(list, any("terminal")) {
-			if _, minor, ok := apiOf(api); !ok || minor < terminalAPIMinor {
+			if !apiAtLeast(api, terminalAPIMinor) {
 				return nil, fmt.Errorf("permissions の terminal を使うには、api を 1.%d 以上にしてください。", terminalAPIMinor)
 			}
 		}
@@ -606,6 +640,22 @@ func HasPermission(m *Object, p string) bool {
 	list, _ := m.Get("permissions")
 	l, _ := list.([]any)
 	return slices.Contains(l, any(p))
+}
+
+// Permissions is all that a manifest (as CheckManifest made it) asks for: its permissions, then those of wasm.permissions.
+func Permissions(m *Object) []any {
+	list, _ := m.Get("permissions")
+	l, _ := list.([]any)
+	all := slices.Clone(l)
+	w, _ := m.Get("wasm")
+	more, _ := get(w, "permissions")
+	l, _ = more.([]any)
+	for _, p := range l {
+		if !slices.Contains(all, p) {
+			all = append(all, p)
+		}
+	}
+	return all
 }
 
 // WasmAPIProblem is why this Gasho server cannot take the parts of a plugin built for the plugin API 2 api ("" when it
@@ -803,6 +853,12 @@ func contributesError(v any, w *Object) error {
 	if b, err := json.Marshal(contributes); err != nil || len(b) > maxContributesBytes {
 		return fmt.Errorf("wasm.contributes が大きすぎます（%dKB まで）。", maxContributesBytes/1024)
 	}
+	apiV, _ := w.Get("api")
+	api, _ := asString(apiV)
+	_, minor, _ := apiOf(api)
+	newer := func(what string) error {
+		return fmt.Errorf("%s は、プラグインの API 2.2 からです。wasm.api を 2.2 以上にしてください。", what)
+	}
 	for _, place := range contributes.keys {
 		what := "wasm.contributes." + place
 		if !isKey(place) {
@@ -811,6 +867,16 @@ func contributesError(v any, w *Object) error {
 		list, ok := contributes.values[place].([]any)
 		if !ok {
 			return fmt.Errorf("%s は、項目の並びにしてください。", what)
+		}
+		if slices.Contains(contributesPlaces22, place) {
+			switch {
+			case minor < 2:
+				return newer(what)
+			case len(list) > 1:
+				return fmt.Errorf("%s に書けるのは 1 つだけです。", what)
+			case !w.Has("daemon"):
+				return fmt.Errorf("%s を描く daemon の part がありません。", what)
+			}
 		}
 		ids := []string{}
 		for _, item := range list {
@@ -826,6 +892,11 @@ func contributesError(v any, w *Object) error {
 				return fmt.Errorf("%s の id（%s）が重なっています。", what, id)
 			}
 			ids = append(ids, id)
+			for _, field := range contributesFields22[place] {
+				if _, has := get(item, field); has && minor < 2 {
+					return newer(fmt.Sprintf("%s の %s の %s", what, id, field))
+				}
+			}
 			partsV, hasParts := get(item, "parts")
 			if !hasParts {
 				continue

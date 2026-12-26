@@ -10,7 +10,7 @@ PR にレビューが付いた・CI が終わった・コメントが付いた�
 
 画面では、自動処理を「Reactions」（1 件ずつを「Reaction」）と呼びます（4rtofl/Gasho.Epic#823、4rtofl/Gasho.Hub#248）。Reaction は名前と任意の絵文字を持ち、Reaction ごとの会話（gasho-daemon が起動する Claude のセッション）で定義します。画面から作る・名前と絵文字を変える・消す・今すぐ動かす・会話を起動し直すメッセージと、起動の記録が足されたことを知らせるメッセージを足しました（下の「Reactions」）。改めたのは画面の言葉だけで、CLI（`gasho-daemon automation`）・スキル・protocol の型とメッセージの名前（`Automation`・`automation.*`）は変えていません。Beta 機能 `reactions` として足しました（今は On/Off が無い。[compatibility.md](compatibility.md)）。gasho-hub は、下のメッセージをいつも中継します（使わない画面は送りません）。
 
-この文書と gasho-hub の実装（`go/internal/relay/automations.go`・`check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead`・`TestReactionsAreMadeChangedRemovedRunAndTheirRunsTold`、`check_test.go` の `TestCommands`・`TestEmoji`）が、gasho-hub の中継の正です。型は Gasho.Daemon の `protocol/schema/protocol.ts` にあり、Gasho.Web の `packages/protocol` は同じ形を写します。
+この文書と gasho-hub の実装（`go/internal/relay/automations.go`・`check.go`・`client.go`・`daemon.go`）と試験（`relay_test.go` の `TestTheAutomationsOfAWorkingServerAreListedPausedAndTheirRunsRead`・`TestReactionsAreMadeChangedRemovedRunAndTheirRunsTold`、`check_test.go` の `TestCommands`・`TestEmoji`）が、gasho-hub の中継の正です。型の正は Gasho.Daemon の `protocol/schema/protocol.ts` です。
 
 ## 型
 

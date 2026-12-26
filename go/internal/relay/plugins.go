@@ -78,6 +78,8 @@ type pluginHub struct {
 	views     map[string]*view
 	viewKeys  map[viewKey]*view
 	viewCalls map[string]*viewCall
+	// asked is who asked a working server for what its plugins do, by the relay's request id (operations.go).
+	asked map[string]asker
 	// host is gasho-plugin-host, which runs the hub parts (hubparts.go).
 	host hubHost
 }
@@ -85,7 +87,7 @@ type pluginHub struct {
 func newPluginHub(host *PluginHost) pluginHub {
 	return pluginHub{
 		status: map[string]plugins.DaemonStatus{}, calls: map[string]*pendingCall{}, busy: map[string]bool{},
-		views: map[string]*view{}, viewKeys: map[viewKey]*view{}, viewCalls: map[string]*viewCall{},
+		views: map[string]*view{}, viewKeys: map[viewKey]*view{}, viewCalls: map[string]*viewCall{}, asked: map[string]asker{},
 		host: newHubHost(host),
 	}
 }
@@ -449,6 +451,16 @@ func child(v any, key string) (any, bool) {
 	return o.Get(key)
 }
 
+// oldDaemonOf is why a gasho-daemon that said status is too old for the plugin of manifest, for the person: it runs no
+// plugin of its api of 1.x, or not the plugin API 2 it is built for.
+func oldDaemonOf(status plugins.DaemonStatus, manifest *plugins.Object) string {
+	api := manifestString(manifest, "api")
+	if status.API != "" && (plugins.WasmSupports(plugins.WasmAPI, api) || status.Runs(api)) {
+		return wasmOld
+	}
+	return oldDaemon
+}
+
 func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 	reply := func(e string) error {
 		h.send(c, responseError(rid, e))
@@ -500,8 +512,8 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 		return reply("この working server はオフラインです。")
 	}
 	status, ok := h.plugins.status[machine]
-	if !ok || !plugins.Supports(status.API, manifestString(manifest, "api")) {
-		return reply(oldDaemon)
+	if !ok || !status.Runs(manifestString(manifest, "api")) {
+		return reply(oldDaemonOf(status, manifest))
 	}
 	if status.Plugins[entry.ID].State == "off" {
 		return reply("この working server の gasho-daemon は、プラグインを動かさない設定です（GASHO_PLUGINS）。")
@@ -518,6 +530,7 @@ func (h *Hub) pluginCall(c *conn, rid string, msg map[string]any) error {
 	timeoutMs := seconds * 1000
 	h.after(time.Duration(timeoutMs)*time.Millisecond+relayMargin, func() { h.onPluginCallTimeout(id) })
 	h.plugins.calls[id] = &pendingCall{seq: h.nextSeq(), client: c, clientRequestID: rid, machine: machine}
+	h.askedBy(id, asker{machine: machine, plugin: entry.ID, session: strOr(sessionID), by: c.device})
 	kind, _ := child(spec, "kind")
 	write := kind == "write"
 	if write {
@@ -597,37 +610,11 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 			h.audit(e)
 		}
 	case "plugin.setting":
-		key, isKey := str(get(cmd, "key"))
-		var spec any
-		hasSpec := false
-		if isKey {
-			spec, hasSpec = plugins.SettingSpec(manifest, key)
-		}
-		if !hasSpec {
-			return "この設定はありません。", nil
-		}
 		// The Gasho server keeps those of the working servers (server) and of the hub part (hub, wasm.settings).
-		if scope := plugins.ScopeOf(spec); scope != "server" && scope != "hub" {
-			return "この設定は、ブラウザーごとの設定です。", nil
+		wrong, err := h.saveSetting(entry, get(cmd, "key"), get(cmd, "value"), device, "この設定は、ブラウザーごとの設定です。", "server", "hub")
+		if err != nil || wrong != "" {
+			return wrong, err
 		}
-		value := get(cmd, "value")
-		present := defined(value)
-		text := "null"
-		var checked any
-		if present {
-			text = string(encode(value))
-			// As package plugins reads JSON (json.Number, *plugins.Object), to check it against the manifest.
-			checked, _ = plugins.Decode([]byte(text))
-		}
-		if wrong := plugins.SettingProblem(spec, checked, present); wrong != "" {
-			return wrong, nil
-		}
-		if err := plugins.SetSetting(h.ctx, entry.ID, key, text); err != nil {
-			return whyNotSaved("プラグインの設定", err), err
-		}
-		label, _ := child(spec, "label")
-		summary := fmt.Sprintf("%s：%s = %s", name, strOr(label), jsSlice(text, 100))
-		h.audit(plugins.ManageEvent("Gasho:plugin.setting", summary, device))
 	case "plugin.shared":
 		wrong, moved, err := h.saveShared(entry.ID, get(cmd, "key"), get(cmd, "value"))
 		if err != nil || wrong != "" {
@@ -653,6 +640,41 @@ func (h *Hub) pluginCommand(device string, cmd map[string]any) (string, error) {
 		return "不明な命令です。", nil
 	}
 	return "", h.pluginsChanged()
+}
+
+// saveSetting saves the value of a setting of a plugin whose scope is one of scopes, and records that by did it; or says
+// why it cannot (notIts: of another scope), with the error to log when hub.db could not keep it. pluginsChanged tells of
+// it.
+func (h *Hub) saveSetting(entry plugins.Entry, key, value any, by, notIts string, scopes ...string) (string, error) {
+	var spec any
+	hasSpec := false
+	k, isKey := str(key)
+	if isKey && entry.Revision != nil {
+		spec, hasSpec = plugins.SettingSpec(entry.Revision.Manifest, k)
+	}
+	if !hasSpec {
+		return "この設定はありません。", nil
+	}
+	if !slices.Contains(scopes, plugins.ScopeOf(spec)) {
+		return notIts, nil
+	}
+	present := defined(value)
+	text := "null"
+	var checked any
+	if present {
+		text = string(encode(value))
+		// As package plugins reads JSON (json.Number, *plugins.Object), to check it against the manifest.
+		checked, _ = plugins.Decode([]byte(text))
+	}
+	if wrong := plugins.SettingProblem(spec, checked, present); wrong != "" {
+		return wrong, nil
+	}
+	if err := plugins.SetSetting(h.ctx, entry.ID, k, text); err != nil {
+		return whyNotSaved("プラグインの設定", err), err
+	}
+	label, _ := child(spec, "label")
+	h.audit(plugins.ManageEvent("Gasho:plugin.setting", fmt.Sprintf("%s：%s = %s", entry.Name(), strOr(label), jsSlice(text, 100)), by))
+	return "", nil
 }
 
 // saveShared saves a JSON value of a plugin's web part (useSharedState), or says why it cannot (with the error to log

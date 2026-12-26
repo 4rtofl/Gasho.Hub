@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 セッションのタブを右クリック（Gasho.Mobile は長押し）して固定できるようにするため（4rtofl/Gasho.Epic#800、4rtofl/Gasho.Hub#226）、どのセッションを固定したかを gasho-daemon が持ち、セッションの一覧に載せます。gasho-daemon を起動し直しても残り、同じ Gasho を開くすべての画面で同じタブが固定されます。Beta 機能 `session-tab-pin` として足しました（今は On/Off が無い。[compatibility.md](compatibility.md)）。
 
-この文書と gasho-hub の実装（`go/internal/relay/check.go`・`client.go`・`daemon.go`）と試験（`check_test.go` の `TestCommands`、`relay_test.go` の `TestPinningASessionIsRelayed`）が、このメッセージの正です。Gasho.Daemon の `protocol/schema/protocol.ts`、Gasho.Web の `packages/protocol`、Gasho.Mobile の `core/protocol` は、これに合わせて同じ形を足します。
+この文書と gasho-hub の実装（`go/internal/relay/check.go`・`client.go`・`daemon.go`）と試験（`check_test.go` の `TestCommands`、`relay_test.go` の `TestPinningASessionIsRelayed`）が、このメッセージの正です。型の正は Gasho.Daemon の `protocol/schema/protocol.ts` で、Gasho.Mobile の `core/protocol` は、これに合わせて同じ形を足します。
 
 ## 足したもの
 
