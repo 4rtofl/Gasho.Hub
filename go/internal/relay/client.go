@@ -147,6 +147,10 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 		return nil, err
 	}
 	info["agentDefaults"] = agentDefaults
+	// Always there too, {} while no one has changed anything.
+	if info["orchestration"], err = h.orchestrationSettings(); err != nil {
+		return nil, err
+	}
 	if failed := h.writes.info(); failed != nil {
 		info["dbWriteFailed"] = failed
 	}
@@ -613,6 +617,12 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return nil
 		}
 		return h.sidebarItemsSet(c, rid, msg)
+	case "orchestration.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		return h.orchestrationSet(c, rid, msg)
 	case "plugin.catalog.get":
 		// Every browser hears of the catalog read again (plugin.catalog).
 		if h.src.CatalogRead != nil {

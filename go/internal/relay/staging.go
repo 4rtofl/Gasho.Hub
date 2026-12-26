@@ -37,7 +37,7 @@ var humanInputs = map[string]bool{
 	"beta.set": true, "hub.update": true, "server.channel.set": true, "defaultAgent.set": true,
 	"homeNotificationKinds.set": true, "defaultEffort.set": true, "defaultModel.set": true, "agentDefault.set": true,
 	"worktree.name": true, "heading.add": true, "heading.rename": true, "heading.move": true, "heading.remove": true,
-	"worktree.place": true, "sidebarItems.set": true,
+	"worktree.place": true, "sidebarItems.set": true, "orchestration.set": true,
 	// Terminals and plugins.
 	"terminal.open": true, "terminal.input": true, "terminal.close": true, "terminal.end": true,
 	"plugin.enable": true, "plugin.setting": true, "plugin.install": true, "plugin.update": true, "plugin.remove": true,
