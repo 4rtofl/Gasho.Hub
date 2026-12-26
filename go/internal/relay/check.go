@@ -97,6 +97,12 @@ func isModel(v any) bool {
 	return ok && isModelValue(s)
 }
 
+// isOtherAgent is an agent named and not Claude Code, which is launched when none is named.
+func isOtherAgent(v any) bool {
+	agent := strOr(v)
+	return agent != "" && agent != "claude"
+}
+
 // isAlias is one of Claude Code's aliases, which every gasho-daemon takes.
 func isAlias(v any) bool { return oneOf(v, models) }
 
@@ -1025,6 +1031,11 @@ func validateCommand(cmd any) string {
 		if has("tables") && !isBool(v("tables")) {
 			return "返答の表の指定が正しくありません。"
 		}
+		// Whether the session is given the tools that delegate to other agents (4rtofl/Gasho.Epic#1735): relayed only to
+		// a gasho-daemon that says canLaunchOrchestration.
+		if has("orchestration") && !isBool(v("orchestration")) {
+			return "オーケストレーションの指定が正しくありません。"
+		}
 		if has("agent") && !oneOf(v("agent"), agentKinds) {
 			return "エージェントの指定が正しくありません。"
 		}
@@ -1032,9 +1043,16 @@ func validateCommand(cmd any) string {
 		if has("effort") && !isEffort(v("effort")) && !(strOr(v("agent")) == "qwen" && strOr(v("effort")) == "none") {
 			return "Effort の指定が正しくありません。"
 		}
-		// A model of Claude Code's list is Claude Code's: the other agents take an alias, as before.
-		if agent := strOr(v("agent")); has("model") && (!isModel(v("model")) || !isAlias(v("model")) && agent != "" && agent != "claude") {
-			return "モデルの指定が正しくありません。"
+		// Another agent's model is one of its own list (AgentInfo.models), or an alias, as before. Whether the agent has
+		// it is gasho-daemon's to say.
+		if has("model") {
+			valid := isModel
+			if isOtherAgent(v("agent")) {
+				valid = isAgentModel
+			}
+			if !valid(v("model")) {
+				return "モデルの指定が正しくありません。"
+			}
 		}
 		if has("profile") && !oneOf(v("profile"), sessionProfiles) {
 			return "起動の設定の指定が正しくありません。"
