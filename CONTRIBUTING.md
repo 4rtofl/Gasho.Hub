@@ -16,6 +16,7 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 - `install-worker`
 - `scripts (linux-x64)`
 - `native (linux-x64)`
+- `daemon-e2e (linux-x64)`（公開済みの gasho-daemon とつないで確かめる。[docs/development.md](docs/development.md) の「gasho-daemon とつないで確かめる」）
 - `gasho-web`
 - `package`
 - `tarball (linux-x64)`

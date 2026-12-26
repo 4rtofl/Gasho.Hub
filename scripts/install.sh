@@ -26,9 +26,8 @@
 #
 #   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
 #
-# The Gasho server has no release channel any more (4rtofl/Gasho.Hub#333, docs/compatibility.md): GASHO_HUB_CHANNEL,
-# which https://gasho.4rtofl.org/hub/stable/install.sh still puts in after the first line, is not looked at nor passed
-# on, and gasho-web's latest release is installed.
+# The Gasho server has no release channel any more (4rtofl/Gasho.Hub#333, docs/compatibility.md): GASHO_HUB_CHANNEL
+# is not looked at nor passed on, and gasho-web's latest release is installed.
 #
 # Beside what POSIX sh has, it uses curl, tar, uname, mktemp and sha256sum (shasum -a 256 on macOS) only.
 set -eu

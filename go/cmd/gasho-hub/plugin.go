@@ -54,26 +54,31 @@ func plugin(args []string) int {
 		}
 		id, name, version := value(read.Manifest, "id"), value(read.Manifest, "name"), value(read.Manifest, "version")
 		target := filepath.Join(dir, id)
-		real, err := func() (string, error) {
+		real, err := filepath.EvalSymlinks(from)
+		if err != nil {
+			return fail(err.Error())
+		}
+		if deletedByAdd(real, target, link) {
+			return fail(fmt.Sprintf("%s: adding it would delete it, since it is in the folder to be replaced (%s). "+
+				"Nothing was changed. Move it out of the plugins folder (%s), then add it from there.", from, target, dir))
+		}
+		err = func() error {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return "", err
+				return err
 			}
 			// Built aside and then swapped in, so that the Gasho server never reads a half-copied plugin.
 			tmp := filepath.Join(dir, fmt.Sprintf(".%s-%d", id, os.Getpid()))
 			_ = os.RemoveAll(tmp)
-			real, err := filepath.EvalSymlinks(from)
-			if err != nil {
-				return "", err
-			}
+			var err error
 			if link {
 				err = os.Symlink(real, tmp)
 			} else {
 				err = copyFolder(from, tmp)
 			}
 			if err != nil {
-				return "", err
+				return err
 			}
-			return real, plugins.SwapPluginFolder(dir, id, tmp)
+			return plugins.SwapPluginFolder(dir, id, tmp)
 		}()
 		if err != nil {
 			return fail(err.Error())
@@ -138,6 +143,25 @@ func plugin(args []string) int {
 		return 0
 	default:
 		return fail(usage)
+	}
+}
+
+// deletedByAdd tells whether replacing target (the plugin's folder) deletes real (the folder to add, its links
+// followed): it is in target, or it is target and is linked (a copy of it is made before target is removed). When target
+// is a link, only the link is removed. The folders are compared as files, not by their paths: on macOS one folder has
+// paths that differ in upper and lower case.
+func deletedByAdd(real, target string, link bool) bool {
+	replaced, err := os.Lstat(target)
+	if err != nil || !replaced.IsDir() {
+		return false
+	}
+	for folder := real; ; folder = filepath.Dir(folder) {
+		if st, err := os.Stat(folder); err == nil && os.SameFile(st, replaced) {
+			return link || folder != real
+		}
+		if folder == filepath.Dir(folder) {
+			return false
+		}
 	}
 }
 

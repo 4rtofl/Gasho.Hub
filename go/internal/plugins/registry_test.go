@@ -134,7 +134,7 @@ func TestOnlyTheNewestVersionsAreKept(t *testing.T) {
 	var last string
 	for i := range 7 {
 		hash := strings.Repeat(string(rune('0'+i)), 16)
-		if _, err := keep(cache, "hello", hash, []File{{"x.js", []byte{byte(i)}}}); err != nil {
+		if _, _, err := keep(cache, "hello", hash, []File{{"x.js", []byte{byte(i)}}}); err != nil {
 			t.Fatal(err)
 		}
 		old := time.Now().Add(time.Duration(i-10) * time.Minute)
@@ -772,5 +772,311 @@ func TestGashoDaemonsAreToldNoSettingOfScopeHub(t *testing.T) {
 	}
 	if all, err := Values(ctx, "rewind", e.Revision.Manifest); err != nil || text(t, all) != `{"color":"blue","limit":50}` {
 		t.Errorf("the screens': %v, %v", all, err)
+	}
+}
+
+// installed is a registry, not started, that read hello, a plugin (with its 2.x part) that is not a link, and the
+// version in use.
+func installed(t *testing.T) (*Registry, *Revision) {
+	t.Helper()
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	write(t, filepath.Join(dir, "hello"), wasmRelease("hello", "1.1.0", "\x00asm d", "\x00asm a"))
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	// What is read again is what was asked for, not what the system told of.
+	r.noFsnotify = true
+	r.Scan()
+	e, _ := r.Get("hello")
+	if e.Revision == nil || e.Error != "" {
+		t.Fatalf("not read: %+v", e)
+	}
+	return r, e.Revision
+}
+
+// asked is how many of n requests for a file have the folders read again (each is taken before the next).
+func asked(r *Registry, n int, request func()) int {
+	times := 0
+	for range n {
+		request()
+		select {
+		case <-r.again:
+			times++
+		default:
+		}
+	}
+	return times
+}
+
+// The cache may be emptied while gasho-hub runs. A file of the version in use, asked for once, is there again with no
+// start and no change of the plugin; and the change is said, for a gasho-daemon that could not get its part to be told
+// of the plugin again (it asks no more until then) (4rtofl/Gasho.Epic#1605).
+func TestAFileAskedForAfterTheCacheIsEmptiedIsThereAgain(t *testing.T) {
+	t.Parallel()
+	for name, get := range map[string]func(r *Registry, hash string) bool{
+		"FilePath": func(r *Registry, hash string) bool {
+			_, ok := r.FilePath("hello", hash, "web.js")
+			return ok
+		},
+		"ComponentPath": func(r *Registry, _ string) bool {
+			_, ok := r.ComponentPath("hello", sha256Hex("\x00asm a"))
+			return ok
+		},
+		"DaemonCode": func(r *Registry, hash string) bool {
+			code, ok := r.DaemonCode("hello", hash)
+			return ok && code == "module.exports = {}"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r, v := installed(t)
+			start(t, r)
+			changes, stop := r.Subscribe()
+			defer stop()
+			// Emptied twice: the first time, asked for once; then, until it is there, as a page loaded again does.
+			for _, once := range []bool{true, false} {
+				if !get(r, v.Hash) {
+					t.Fatal("not there at first")
+				}
+				if err := os.RemoveAll(r.CacheDir); err != nil {
+					t.Fatal(err)
+				}
+				if get(r, v.Hash) {
+					t.Fatal("there with no cache")
+				}
+				limit := time.Now().Add(10 * time.Second)
+				for there := false; !there; time.Sleep(20 * time.Millisecond) {
+					if once {
+						_, err := os.Stat(filepath.Join(v.Dir, "wasm", "app.wasm"))
+						there = err == nil
+					} else {
+						there = get(r, v.Hash)
+					}
+					if !there && time.Now().After(limit) {
+						t.Fatalf("not there again (asked for once: %v)", once)
+					}
+				}
+				select {
+				case <-changes:
+				case <-time.After(10 * time.Second):
+					t.Fatal("no change is said")
+				}
+			}
+		})
+	}
+}
+
+// A copy that lacks a file of its version, or holds a part of it, is made again when the folders are read.
+func TestACopyThatIsNotWholeIsMadeAgain(t *testing.T) {
+	for name, spoil := range map[string]func(file string) error{
+		"a file is gone":         os.Remove,
+		"a file is cut short":    func(file string) error { return os.Truncate(file, 3) },
+		"a folder of it is gone": func(file string) error { return os.RemoveAll(filepath.Join(filepath.Dir(file), "wasm")) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			before, v := installed(t)
+			if err := spoil(filepath.Join(v.Dir, "web.js")); err != nil {
+				t.Fatal(err)
+			}
+			// As a gasho-hub started again.
+			r := NewRegistry(before.Dir, before.CacheDir)
+			r.Quiet = true
+			r.Scan()
+			if e, _ := r.Get("hello"); e.Error != "" || e.Revision == nil || e.Revision.Dir != v.Dir {
+				t.Fatalf("%+v", e)
+			}
+			for rel, data := range wasmRelease("hello", "1.1.0", "\x00asm d", "\x00asm a") {
+				if got, err := os.ReadFile(filepath.Join(v.Dir, rel)); err != nil || string(got) != data {
+					t.Errorf("%s: %q, %v", rel, got, err)
+				}
+			}
+			// Nothing is left of the copy before it, nor of how it was made.
+			list, err := os.ReadDir(filepath.Dir(v.Dir))
+			if err != nil || len(list) != 1 {
+				t.Errorf("%v, %v", list, err)
+			}
+		})
+	}
+}
+
+// Requests for a file that is not there do not have the folders read over and over: none does for a file the version in
+// use does not have, or of a version before it, and those for a file that is lost are one.
+func TestRequestsForAFileThatIsNotThereAreNotReadsOverAndOver(t *testing.T) {
+	r, first := installed(t)
+	write(t, filepath.Join(r.Dir, "hello"), wasmRelease("hello", "1.2.0", "\x00asm d2", "\x00asm a"))
+	r.Scan()
+	e, _ := r.Get("hello")
+	if e.Revision.Hash == first.Hash {
+		t.Fatal("no new version")
+	}
+	if n := asked(r, 100, func() { r.FilePath("hello", e.Revision.Hash, "nothing.js") }); n != 0 {
+		t.Errorf("a file the version does not have: %d reads", n)
+	}
+	if err := os.RemoveAll(r.CacheDir); err != nil {
+		t.Fatal(err)
+	}
+	if n := asked(r, 100, func() {
+		r.FilePath("hello", first.Hash, "web.js")
+		r.DaemonCode("hello", first.Hash)
+		r.ComponentPath("hello", sha256Hex("\x00asm d"))
+	}); n != 0 {
+		t.Errorf("a version before the one in use: %d reads", n)
+	}
+	if n := asked(r, 100, func() {
+		if _, ok := r.FilePath("hello", e.Revision.Hash, "web.js"); ok {
+			t.Fatal("there with no cache")
+		}
+	}); n != 1 {
+		t.Errorf("a file that is lost: %d reads", n)
+	}
+}
+
+// When the copy cannot be made again, the list says why, as before: the plugin's own files are broken, or the cache
+// cannot be written.
+func TestTheListSaysWhyACopyCannotBeMadeAgain(t *testing.T) {
+	r, v := installed(t)
+	if err := os.RemoveAll(r.CacheDir); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(r.Dir, "hello")
+	write(t, folder, map[string]string{"gasho-plugin.json": "{"})
+	r.Scan()
+	if e, _ := r.Get("hello"); e.Error != "新しい版に問題があります：gasho-plugin.json を JSON として読めません。" || e.Revision == nil || e.Revision.Hash != v.Hash {
+		t.Errorf("broken: %+v", e)
+	}
+	if n := asked(r, 100, func() { r.FilePath("hello", v.Hash, "web.js") }); n > 1 {
+		t.Errorf("broken: %d reads", n)
+	}
+	gen := r.Generation()
+	r.Scan()
+	if r.Generation() != gen {
+		t.Error("broken as before: a change is said")
+	}
+
+	write(t, folder, wasmRelease("hello", "1.1.0", "\x00asm d", "\x00asm a"))
+	// A file in its place: nothing can be written there, even by root.
+	if err := os.WriteFile(r.CacheDir, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.Scan()
+	if e, _ := r.Get("hello"); !strings.HasPrefix(e.Error, "プラグインを用意できません：") {
+		t.Errorf("no cache can be written: %+v", e)
+	}
+	if err := os.Remove(r.CacheDir); err != nil {
+		t.Fatal(err)
+	}
+	r.Scan()
+	if e, _ := r.Get("hello"); e.Error != "" {
+		t.Errorf("it can be again: %+v", e)
+	}
+	if _, ok := r.FilePath("hello", v.Hash, "web.js"); !ok {
+		t.Error("it can be again: not there")
+	}
+}
+
+// A plugin of the plugin API 2.1 (4rtofl/Gasho.Hub#400) is installed with its permissions, which browsers see in its
+// manifest and gasho-daemons are told. A gasho-daemon that runs components of 2.0 alone does not run it: it is said to
+// be old for the plugin, whatever it says of it itself (it finds no daemon.js), unless the plugin has a daemon.js, which
+// it runs as before.
+func TestAPluginOfPluginAPI21IsToldWithItsPermissionsAndAGashoDaemonOf20IsOldForIt(t *testing.T) {
+	ctx := hubDB(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	wasm := `"wasm":{"api":"2.1","daemon":"daemon.wasm","permissions":["process","github.read","github.write","files.read","session.read","session.ask"]}`
+	data, entry := release(t, "newer", "1.0.0", map[string]string{
+		"gasho-plugin.json": `{"id":"newer","name":"Newer","version":"1.0.0","api":"1.21",` + wasm + `}`,
+		"daemon.wasm":       "\x00asm newer",
+	})
+	if _, err := InstallRelease(dir, entry, data); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "both"), map[string]string{
+		"gasho-plugin.json": `{"id":"both","name":"Both","version":"1.0.0","api":"1.21","daemon":{"js":"daemon.js"},` + wasm + `}`,
+		"daemon.js":         "module.exports = {}",
+		"daemon.wasm":       "\x00asm both",
+	})
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	r.Scan()
+
+	asks := `["process","github.read","github.write","files.read","session.read","session.ask"]`
+	told, err := DaemonEntries(ctx, r.Entries(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, told); strings.Count(got, `"permissions":`+asks) != 2 {
+		t.Errorf("gasho-daemons are told: %s", got)
+	}
+
+	infos, err := Infos(ctx, r.Entries(), func(e Entry, enabled bool) map[string]DaemonState {
+		status := func(wasmAPI, state, err string) *DaemonStatus {
+			return &DaemonStatus{API: "1.31", WasmAPI: wasmAPI, Plugins: map[string]PluginStatus{e.ID: {ID: e.ID, State: state, Error: err}}}
+		}
+		return map[string]DaemonState{
+			"of 2.0":       DaemonStateOf(e, enabled, true, status("2.0", "failed", "no daemon.js")),
+			"of 2.0, off":  DaemonStateOf(e, false, true, status("2.0", "off", "")),
+			"of 2.1":       DaemonStateOf(e, enabled, true, status("2.1", "running", "")),
+			"runs no wasm": DaemonStateOf(e, enabled, true, status("", "stopped", "")),
+		}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(infos, &list); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"newer": `{"of 2.0":{"state":"old"},"of 2.0, off":{"state":"old"},"of 2.1":{"state":"running"},"runs no wasm":{"state":"stopped"}}`,
+		"both":  `{"of 2.0":{"error":"no daemon.js","state":"failed"},"of 2.0, off":{"state":"off"},"of 2.1":{"state":"running"},"runs no wasm":{"state":"stopped"}}`,
+	}
+	if len(list) != len(want) {
+		t.Fatalf("%s", infos)
+	}
+	for _, info := range list {
+		id := info["id"].(string)
+		if got := text(t, info["manifest"].(map[string]any)["wasm"].(map[string]any)["permissions"]); got != asks {
+			t.Errorf("%s: browsers see %s", id, got)
+		}
+		if got := text(t, info["daemon"]); got != want[id] {
+			t.Errorf("%s: got  %s\nwant %s", id, got, want[id])
+		}
+	}
+}
+
+// A plugin of the plugin API 2.2 (4rtofl/Gasho.Hub#402) is installed. A newer version of it for a plugin API this Gasho
+// server does not take (2.3) is not: the version installed goes on, and is told to the gasho-daemons as before.
+func TestAVersionOfAPluginForANewerPluginAPI2IsNotInstalledAndTheOneBeforeGoesOn(t *testing.T) {
+	ctx := hubDB(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "plugins")
+	of := func(version, api string) error {
+		data, entry := release(t, "newer", version, map[string]string{
+			"gasho-plugin.json": `{"id":"newer","name":"Newer","version":"` + version + `","api":"1.21","wasm":{"api":"` + api + `","daemon":"daemon.wasm"}}`,
+			"daemon.wasm":       "\x00asm " + version,
+		})
+		_, err := InstallRelease(dir, entry, data)
+		return err
+	}
+	if err := of("1.0.0", "2.2"); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRegistry(dir, filepath.Join(root, "cache"))
+	r.Quiet = true
+	r.Scan()
+	before, err := DaemonEntries(ctx, r.Entries(), true)
+	if err != nil || !strings.Contains(text(t, before), `"api":"2.2"`) {
+		t.Fatalf("%s %v", text(t, before), err)
+	}
+	if err := of("1.1.0", "2.3"); err == nil || !strings.Contains(err.Error(), "プラグインの API 2.3 が要りますが、この Gasho は 2.2 までです") {
+		t.Errorf("2.3: %v", err)
+	}
+	r.Scan()
+	after, err := DaemonEntries(ctx, r.Entries(), true)
+	if err != nil || text(t, after) != text(t, before) {
+		t.Errorf("after: %s %v", text(t, after), err)
+	}
+	if e, ok := r.Get("newer"); !ok || e.Revision == nil || e.Error != "" {
+		t.Errorf("the plugin: %+v", e)
 	}
 }

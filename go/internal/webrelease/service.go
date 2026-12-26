@@ -256,9 +256,9 @@ func Ensure(ctx context.Context, l install.Layout, webPort, hubPort int, log fun
 			log(fmt.Sprintf("gasho-web %s did not take over, the version before runs: %v", prepared.Version, err))
 		}
 	}
-	// Not answering (yet): its service, stopped and disabled as this Gasho server went back to a version that served the
-	// screen, is not started again by an install of the version installed already. `service install` starts it, or
-	// restarts it when it runs already.
+	// Not answering (yet): its service was stopped and disabled when this Gasho server went back to a version that served
+	// the screen, and an install of the version installed already may have left it so (gasho-web before
+	// 4rtofl/Gasho.Web#430). `service install` starts it, or restarts it when it runs already.
 	if !Answers(ctx, webPort, 0) {
 		program, ok := Installed()
 		if !ok {

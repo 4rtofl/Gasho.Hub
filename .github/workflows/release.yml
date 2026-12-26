@@ -5,14 +5,16 @@
 # Publishes gasho-hub to the GitHub Releases of this repository from the commit 4rtofl/Gasho.Epic's main points its
 # submodule Gasho.Hub at (its gitlink, 4rtofl/Gasho.Epic#232), when what goes into it changed from its last release to
 # that commit (scripts/release.ts decides the version, writes it as it builds, tags the gitlink's commit hub-v<version>
-# as it is, pushes the tag alone and makes the release), as Gasho.Daemon's release.yml does for gasho-daemon. Nothing
+# as it is, pushes the tag alone and makes the release), as Gasho.Daemon's release.yml does for gasho-daemon; or when
+# what goes into gasho-plugin-host changed in Gasho.Daemon since that release (4rtofl/Gasho.Hub#398). Nothing
 # is pushed to main: pull requests merged into main are released once the pull request of Gasho.Epic that takes them
 # is merged and moves the gitlink. It runs only when started (workflow_dispatch): by hand, or by the Cloudflare Worker
 # that starts the releases of Gasho every 15 minutes.
 #
 # A release has gasho-hub-darwin-arm64.tar.gz and gasho-hub-linux-x64.tar.gz (each with gasho-hub and gasho-plugin-host,
 # which runs the hub parts of plugins and is built from Gasho.Daemon at Gasho.Epic's gitlink of it: the screen is
-# gasho-web's, 4rtofl/Gasho.Web, released apart), manifest.json ("gashoWeb": true), and install.sh with the version and
+# gasho-web's, 4rtofl/Gasho.Web, released apart), manifest.json ("gashoWeb": true, and in "pluginHost" the commit of
+# Gasho.Daemon, which the plan of the next release compares with), and install.sh with the version and
 # the SHA-256 of each tarball written into it (scripts/pack.ts), and the provenance of each tarball (artifact attestations:
 # gh attestation verify <tarball> -R 4rtofl/Gasho.Hub). gasho.4rtofl.org/hub/ (infra/install) serves them. While the
 # Actions variable HUB_PRERELEASE is true, it is a pre-release.
@@ -32,7 +34,8 @@
 #
 # Only a commit that passed the check of macOS (.github/workflows/macos.yml) is published: pull requests do not run it
 # (4rtofl/Gasho.Epic#1549). The plan job reads its result (scripts/macos-result.ts): one that failed stops the release,
-# one still waiting or running on main leaves it to the next run, and without one the macos job runs the check here.
+# one still waiting or running on main leaves it to the next run, and without one the macos job runs the check here,
+# before anything is built.
 name: Release
 
 on:
@@ -62,6 +65,7 @@ jobs:
       release: ${{ steps.plan.outputs.release }}
       todo: ${{ steps.plan.outputs.todo == 'true' && steps.macos.outputs.macos != 'running' }}
       pending: ${{ steps.plan.outputs.pending }}
+      daemon: ${{ steps.plan.outputs.daemon }}
       macos: ${{ steps.macos.outputs.macos }}
       sha: ${{ steps.macos.outputs.sha }}
     steps:
@@ -87,7 +91,8 @@ jobs:
           REF: ${{ steps.plan.outputs.ref }}
 
   # The check of macOS that main runs, for a commit without its result (cancelled for the next push, or no runner came).
-  # Beside the builds, so that they do not wait for it; the release job does. No secret is given to it.
+  # Before the builds: beside them, those of macOS took runners for nothing whenever none came for the check
+  # (4rtofl/Gasho.Hub#380). No secret is given to it.
   macos:
     needs: plan
     if: needs.plan.outputs.todo == 'true' && needs.plan.outputs.macos == 'missing'
@@ -98,8 +103,8 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.sha }}
 
-  # Leaves that result on the commit, as a status: the next release of it (when this one fails after the check, or the
-  # check failed) does not take a macOS runner for it again. Run again the failed jobs of this run to check it once more.
+  # Leaves that result on the commit, as a status: the next release of it (when a build after the check fails or gets
+  # no runner, or the check failed) does not take a macOS runner for it again. Run again the failed jobs of this run to check it once more.
   # Apart from the check, which runs the code of dependencies and cannot write a status.
   macos-result:
     needs: [plan, macos]
@@ -121,12 +126,15 @@ jobs:
           SHA: ${{ needs.plan.outputs.sha }}
 
   # gasho-plugin-host (4rtofl/Gasho.Hub#335), which runs the hub parts of plugins beside gasho-hub: Gasho.Daemon's, built
-  # with the release's profile from the commit Gasho.Epic's main points Gasho.Daemon at (scripts/plugin-host.ts), and the
-  # tests' hub part, which darwin-arm64's runs once signed. In a job of its own, with none of Apple's secrets: building
-  # Gasho.Daemon runs the code of its crates (build scripts, macros). The native job signs it beside gasho-hub.
+  # with the release's profile from the commit Gasho.Epic's main pointed Gasho.Daemon at when the plan read it (the same
+  # for both machines: scripts/plugin-host.ts), and the tests' hub part, which darwin-arm64's runs once
+  # signed. In a job of its own, with none of Apple's secrets: building Gasho.Daemon runs the code of its crates (build
+  # scripts, macros). The native job signs it beside gasho-hub.
   plugin-host:
-    needs: plan
-    if: needs.plan.outputs.todo == 'true'
+    needs: [plan, macos]
+    # Once macOS passed, on main or in this run. cancelled(), here and in native: without a function of the kind, a job
+    # is skipped when any job before it was, as macos is for a commit that passed on main.
+    if: ${{ !cancelled() && needs.plan.outputs.todo == 'true' && (needs.plan.outputs.macos == 'passed' || needs.macos.result == 'success') }}
     strategy:
       matrix:
         include:
@@ -142,14 +150,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - id: daemon
-        run: node scripts/plugin-host.ts ref
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/checkout@v4
         with:
           repository: 4rtofl/Gasho.Daemon
-          ref: ${{ steps.daemon.outputs.ref }}
+          ref: ${{ needs.plan.outputs.daemon }}
           path: gasho-daemon
       - run: rustup toolchain install
         working-directory: gasho-daemon
@@ -168,7 +172,7 @@ jobs:
 
   native:
     needs: [plan, plugin-host]
-    if: needs.plan.outputs.todo == 'true'
+    if: ${{ !cancelled() && needs.plan.outputs.todo == 'true' && needs['plugin-host'].result == 'success' }}
     strategy:
       matrix:
         include:

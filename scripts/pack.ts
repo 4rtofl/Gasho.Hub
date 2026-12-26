@@ -12,18 +12,22 @@
 //   manifest.json                        the version, the file, SHA-256 and size of each tarball, and "gashoWeb": true
 //                                        (the release serves no screen: Gasho.Hub#29). The update of gasho-hub checks
 //                                        what it downloads with it, and the version before moves to gasho-web by it.
+//                                        "pluginHost" is the commit of Gasho.Daemon gasho-plugin-host was built from,
+//                                        and the crates of it that went in: the plan of the next release compares with
+//                                        it (release.ts, 4rtofl/Gasho.Hub#398).
 //   install.sh                           scripts/install.sh with the version and the SHA-256 of each tarball written
 //                                        into it (installScript): it checks what it downloads with them.
 //
 // The version is the one in the source (version.ts), the one gasho-hub says to `version`. With GASHO_NATIVE_REQUIRED=1
-// (the release and CI), a program missing for one of RELEASE_TARGETS (gasho-hub or gasho-plugin-host) fails the build;
+// (the release and CI), a program missing for one of RELEASE_TARGETS (gasho-hub or gasho-plugin-host, with what it was
+// built from) fails the build;
 // without it (by hand), a machine built without gasho-plugin-host has gasho-hub alone.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { BINARY, NATIVE_DIR, RELEASE_TARGETS, ROOT, SOURCE_FILE, sourceHash } from "./native.ts";
-import { PLUGIN_HOST } from "./plugin-host.ts";
+import { HOST_SOURCE_FILE, type HostSource, parseHostSource, PLUGIN_HOST } from "./plugin-host.ts";
 import { hubVersion as versionIn } from "./version.ts";
 export const OUT = path.join(ROOT, "dist/release");
 export const MANIFEST = "manifest.json";
@@ -42,10 +46,26 @@ export function programsOf(dir: string, platform: string, required: boolean): st
   return there;
 }
 
+/** What the gasho-plugin-host in each of dirs (native/<platform>) was built from, the same in all; required needs it. */
+export function hostSourceOf(dirs: string[], required: boolean): HostSource | undefined {
+  const sources = dirs.map((dir) => {
+    const file = path.join(dir, HOST_SOURCE_FILE);
+    const source = fs.existsSync(file) ? parseHostSource(JSON.parse(fs.readFileSync(file, "utf8"))) : undefined;
+    if (!source && required) throw new Error(`no ${HOST_SOURCE_FILE} in native/${path.basename(dir)}: what its ${PLUGIN_HOST} was built from is not known`);
+    return source;
+  });
+  const there = sources.filter((s) => s !== undefined);
+  if (new Set(there.map((s) => s.commit)).size > 1) throw new Error(`${PLUGIN_HOST} was not built from the same commit of Gasho.Daemon for every machine: ${there.map((s) => s.commit).join(", ")}`);
+  if (there.length === 0) return undefined;
+  return { commit: there[0].commit, crates: [...new Set(there.flatMap((s) => s.crates))].sort() };
+}
+
 export interface Manifest {
   version: string;
   /** The release serves no screen: gasho-web serves it (Gasho.Hub#29). */
   gashoWeb?: boolean;
+  /** What gasho-plugin-host was built from; none in a release from before it was recorded (Gasho.Hub#398). */
+  pluginHost?: HostSource;
   platforms: Record<string, { file: string; sha256: string; size: number }>;
 }
 
@@ -110,7 +130,8 @@ export function pack(): Manifest {
   const missing = Object.keys(RELEASE_TARGETS).filter((p) => !platforms.includes(p));
   if (process.env.GASHO_NATIVE_REQUIRED === "1" && missing.length > 0) throw new Error(`no gasho-hub built for ${missing.join(", ")} in native/`);
 
-  const manifest: Manifest = { version, gashoWeb: true, platforms: {} };
+  const pluginHost = hostSourceOf(platforms.map((p) => path.join(NATIVE_DIR, p)), process.env.GASHO_NATIVE_REQUIRED === "1");
+  const manifest: Manifest = { version, gashoWeb: true, ...(pluginHost ? { pluginHost } : {}), platforms: {} };
   const stage = path.join(OUT, ".stage");
   for (const platform of platforms) {
     const stamp = path.join(NATIVE_DIR, platform, SOURCE_FILE);

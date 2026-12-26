@@ -89,16 +89,24 @@ gitlink は `https://api.github.com/repos/4rtofl/Gasho.Epic/contents/Gasho.Hub` 
 - gitlink のコミットがこの決まりより前（その `scripts/release.ts` が `GASHO_GITLINK_URL` を読まない）：plan のあとの job はそのコミットの scripts を動かし、古い scripts は版を main に push するので、何も出さずに成功で終わる
 - tag を push したのにリリースを出せなかった版があれば、gitlink より先に、その tag から出す
 
-1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める。続けて、出すコミットの macOS の確かめ（`macos.yml` の `darwin-arm64`）の結果を見る（下の「macOS の確かめとリリース」）
+1. plan：gitlink と系列（上の「版」）を読み、前の tag から gitlink のコミットまでにリリースに入るもの（`go/go.mod`・`go/go.sum`・`go/cmd`・`go/internal`・リリースの scripts）が変わったかを見て、版を決める。変わっていなければ、gasho-plugin-host に入る Gasho.Daemon のソースも見る（下の「Gasho.Daemon だけの変更で出すリリース」）。続けて、出すコミットの macOS の確かめ（`macos.yml` の `darwin-arm64`）の結果を見る（下の「macOS の確かめとリリース」）
 2. native：版を書いて、macOS（Apple シリコン）と Linux（x86_64）の runner で gasho-hub を静的に（cgo を使わずに）ビルドする（`scripts/native.ts`）。macOS のものは Developer ID で署名して公証に通し（`scripts/sign.ts`）、tarball にして確かめる（README の「署名」）
-3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、gitlink のコミットに tag を付けて tag だけを push し、artifact attestations を付けて GitHub Releases に出す
+3. release：版を書いて Go の試験を流し、tarball・`manifest.json`（`"gashoWeb": true` と、gasho-plugin-host を作った Gasho.Daemon のコミットの `"pluginHost"`）・`install.sh` を作り（`scripts/pack.ts`）、確かめて（`scripts/check-release.ts`）、gitlink のコミットに tag を付けて tag だけを push し、artifact attestations を付けて GitHub Releases に出す
+
+Gasho.Daemon だけの変更で出すリリース（4rtofl/Gasho.Hub#398）：gasho-hub の tarball には、Gasho.Daemon からビルドする gasho-plugin-host が入ります。プラグインの囲い（`wasm-host/`）の直しが gasho-daemon にだけ届くことが無いように、Gasho.Hub に変更が無くても、gasho-plugin-host に入るものが変わったら z を上げて出します。
+
+- 記録：`scripts/plugin-host.ts build` が、ビルドした Gasho.Daemon のコミットと、入った crate（`cargo metadata` で `path` の依存をたどったもの。試験だけの依存は除く）を `gasho-plugin-host.json` に書き、`pack.ts` が `manifest.json` の `pluginHost` に入れる。2 つのマシンのコミットが違うと、リリースは止まる。`curl -fsSL https://gasho.4rtofl.org/hub/latest.json` でも読める
+- 判定：plan が、前のリリースの `manifest.json` のコミットと、Gasho.Epic の main の submodule `Gasho.Daemon` が指すコミットを、GitHub の compare API で比べる。記録した crate のフォルダー（`tests/`・`benches/`・`examples/`・`probe/`・`schema/` と、直下の `.md`・`.sh` は除く）、`Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`・`.cargo/` のどれかが変わっていれば出す。Gasho.Hub に変更があるときは、どのみち出すので比べない
+- `Cargo.lock` は、gasho-daemon だけの依存が変わったときも出す。変わることが少なく、直しが届かないより、余計に出るほうがよいため
+- 分からないときは出す：コミットのどちらかが無い、前のコミットの続きでない、変わったファイルが多くて一覧が切れている（300 個以上）、前のリリースに記録が無い。記録の無いリリースからは一度だけ出て、次からは、そのリリースの記録と比べる。gitlink のコミットの `pack.ts` が記録を書かないときは、出しても記録が付かず毎回出てしまうので、記録が無いことを理由には出さない
+- GitHub が答えないとき（404 のほかの失敗）は、plan が止まり、次の起動でまた見る
 
 macOS の確かめとリリース（4rtofl/Gasho.Epic#1549）：PR では macOS を確かめないので、macOS の確かめが通ったコミットだけを公開します。plan の job の `scripts/macos-result.ts read` が、出すコミットの `macos.yml` の run と、コミットのステータス `macos (release)` を読みます。
 
 - 通っている：そのまま進む
 - 落ちている：plan が止まり、何も出さない。main の run の落ちた job を流し直して通るか、gitlink が直したコミットに進むと、次の起動で出る
 - 空きを待っている・動いている：この回は何も出さずに成功で終わり、次の起動でまた見る
-- 結果が無い（次の push に譲って取り消された、runner が付かなかった）：リリースの macos の job が、`macos.yml` をそのコミットに流す。ビルドと並べて流し、通るまで release の job は始まらない。結果は、macos-result の job がコミットのステータス `macos (release)` に残し、15 分ごとの起動が同じコミットを確かめ直さないようにする。落ちたものを確かめ直すときは、その run の落ちた job を流し直す
+- 結果が無い（次の push に譲って取り消された、runner が付かなかった）：リリースの macos の job が、`macos.yml` をそのコミットに流す。通るまでビルド（plugin-host と native）を始めないので、確かめに runner が付かない回に、macOS のビルドをして捨てることが無い。結果は、macos-result の job がコミットのステータス `macos (release)` に残し、15 分ごとの起動が同じコミットを確かめ直さないようにする。確かめが通ったあとのビルドに runner が付かなかったときも、次の起動はビルドから始まる。落ちたものを確かめ直すときは、その run の落ちた job を流し直す
 - 結果が読めない：plan が止まり、何も出さない
 
 依存のコードが動く macos の job には、Apple の secret も、ステータスを書く権限も渡しません。
@@ -119,6 +127,27 @@ Actions の変数 `HUB_PRERELEASE` が `true` のあいだは、pre-release に�
 ```sh
 node scripts/gasho-web.ts      # GASHO_WEB_REPO=<clone のパス> で、手元の clone から取れる。go が要る
 ```
+
+## gasho-daemon とつないで確かめる
+
+`tests/daemon/` は、このソースの gasho-hub と、公開済みの gasho-daemon をつないで確かめます（4rtofl/Gasho.Hub#410）。画面の代わりの client が、アプリと同じ `/api/pair` と `/ws/client` でつなぎ、登録、セッションの起動、指示と返事、許可の確認、gasho-hub の起動し直しを試します。ブラウザーは使いません。CI では、`daemon-e2e (linux-x64)` の job が PR ごとに流します。
+
+```sh
+npm ci
+go -C go build -o bin/e2e/gasho-hub ./cmd/gasho-hub
+node --test tests/daemon/*.test.ts
+```
+
+- gasho-daemon は、`https://gasho.4rtofl.org/daemon/` の最新のリリースから、流すマシンのもの（linux-x64・darwin-arm64）を取ります。大きさと SHA-256 がリリースの言うものと違えば、展開せずに落ちます。Rust のビルドは要りません
+- エージェントは gasho-daemon のモック（`GASHO_MOCK_AGENTS=1`。Gasho.Daemon の `docs/mock-agents.md`）です。AI もログインも要りません
+- 試験ごとに一時フォルダーを作り、空いているポートを使います。そのマシンで動いている gasho-hub・gasho-daemon には触りません
+- 落ちると、gasho-hub と gasho-daemon の両方のログを出します
+
+| 環境変数 | 意味 | 既定 |
+|---|---|---|
+| `GASHO_E2E_HUB_BIN` | 試す gasho-hub | `go/bin/e2e/gasho-hub` |
+| `GASHO_E2E_DAEMON_VERSION` | 取ってくる gasho-daemon の版（`1.128.0` など） | 最新のリリース |
+| `GASHO_E2E_DAEMON_BIN` | 自分でビルドした gasho-daemon を使う（取ってこない） | 無し |
 
 ## 入れ方と更新の確かめ
 

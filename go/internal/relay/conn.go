@@ -61,6 +61,8 @@ type conn struct {
 	// says them, as a newer one never does. betaSent is the beta it was sent last (compat.go).
 	betaFeatures []string
 	betaSent     []byte
+	// refused are the parts of plugins that did not run as the browser asked for what they show (views.go).
+	refused map[viewPart]*refusedPart
 
 	mu      sync.Mutex
 	queue   []out
@@ -75,22 +77,25 @@ type conn struct {
 	behind atomic.Bool
 	cut    atomic.Bool
 
-	// terminalQueued is the bytes of terminal output handed to the writer and not written yet (terminal.go): over
-	// maxTerminalQueued, more is dropped. drainWanted asks the writer to call drained once they are down to
-	// terminalLowWater, for the terminals whose output was dropped to be drawn again.
+	// terminalQueued is the bytes of terminal output handed to the writer and not written yet (terminal.go), and
+	// outputQueued those of them that are not of a screen drawn: over maxScreenQueued and maxTerminalQueued, more is
+	// dropped. drainWanted asks the writer to call drained once terminalQueued is down to terminalLowWater, for the
+	// terminals whose output was dropped to be drawn again.
 	terminalQueued atomic.Int64
+	outputQueued   atomic.Int64
 	drainWanted    atomic.Bool
 	drained        func()
 }
 
 // out is a message to send, or the close to send (code set); written is closed once it is written (or dropped).
-// terminal is set for terminal output (terminal.go): its bytes are counted in terminalQueued until written, and the
-// event loop does not wait for it.
+// terminal is set for terminal output (terminal.go): its bytes are counted in terminalQueued until written (and in
+// outputQueued, unless screen is set: it is of a screen drawn), and the event loop does not wait for it.
 type out struct {
 	text     []byte
 	code     websocket.StatusCode
 	reason   string
 	terminal bool
+	screen   bool
 	written  chan struct{}
 }
 
@@ -185,7 +190,7 @@ func (c *conn) write(ctx context.Context) {
 			c.unwritten(int64(len(o.text)))
 			o.done()
 			if o.terminal {
-				c.terminalWritten(int64(len(o.text)))
+				c.terminalWritten(o)
 			}
 		}
 		if stopped {
@@ -201,7 +206,11 @@ func (c *conn) write(ctx context.Context) {
 
 // terminalWritten counts terminal output written; once what is left is down to terminalLowWater, the drain asked for
 // is told.
-func (c *conn) terminalWritten(n int64) {
+func (c *conn) terminalWritten(o out) {
+	n := int64(len(o.text))
+	if !o.screen {
+		c.outputQueued.Add(-n)
+	}
 	if c.terminalQueued.Add(-n) <= terminalLowWater && c.drainWanted.CompareAndSwap(true, false) && c.drained != nil {
 		c.drained()
 	}

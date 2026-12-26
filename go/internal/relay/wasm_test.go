@@ -9,10 +9,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +34,7 @@ const (
 	helloWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of hello"
 	helloAppWasm = "\x00asm\x01\x00\x00\x00 the app part of hello"
 	otherWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of other"
+	newerWasm    = "\x00asm\x01\x00\x00\x00 the daemon part of newer, of the plugin API 2.1"
 )
 
 func shaOf(s string) string {
@@ -40,7 +43,7 @@ func shaOf(s string) string {
 }
 
 // withWasmPlugins starts the relay with hello (its 1.x part, and its 2.x part: daemon.wasm and app.wasm), other (a
-// daemon.wasm of its own) and plain (1.x alone).
+// daemon.wasm of its own), newer (one of the plugin API 2.1) and plain (1.x alone).
 func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 	t.Helper()
 	dir := t.TempDir()
@@ -55,6 +58,11 @@ func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 		"other": {
 			"gasho-plugin.json": `{"id":"other","name":"Other","version":"1.0.0","api":"1.21","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`,
 			"daemon.wasm":       otherWasm,
+		},
+		"newer": {
+			"gasho-plugin.json": `{"id":"newer","name":"Newer","version":"1.0.0","api":"1.21",` +
+				`"wasm":{"api":"2.1","daemon":"daemon.wasm","permissions":["process","files.read","session.ask"]}}`,
+			"daemon.wasm": newerWasm,
 		},
 		"plain": {
 			"gasho-plugin.json": `{"id":"plain","name":"Plain","version":"1.0.0","api":"1.21","web":{"js":"web.js"},"daemon":{"js":"daemon.js"}}`,
@@ -74,7 +82,7 @@ func withWasmPlugins(t *testing.T) (*hubT, *plugins.Registry) {
 	registry := plugins.NewRegistry(filepath.Join(dir, "plugins"), filepath.Join(dir, "cache"))
 	registry.Quiet = true
 	registry.Scan()
-	for _, id := range []string{"hello", "other", "plain"} {
+	for _, id := range []string{"hello", "other", "newer", "plain"} {
 		if e, ok := registry.Get(id); !ok || e.Revision == nil {
 			t.Fatalf("plugin %s: %+v", id, e)
 		}
@@ -263,11 +271,17 @@ func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
 // gasho-daemon is told.
 func openView(t *testing.T, w wasmPeers, page *peer, rid, instance string) string {
 	t.Helper()
-	page.send(map[string]any{"type": "plugin.view.render", "requestId": rid, "plugin": "hello", "machine": w.machine, "instance": instance,
+	return openViewOf(t, w, page, "hello", rid, instance)
+}
+
+// openViewOf is openView, of plugin.
+func openViewOf(t *testing.T, w wasmPeers, page *peer, plugin, rid, instance string) string {
+	t.Helper()
+	page.send(map[string]any{"type": "plugin.view.render", "requestId": rid, "plugin": plugin, "machine": w.machine, "instance": instance,
 		"view": map[string]any{"slot": "answer-selection", "id": "meaning", "selectedText": "語"}})
 	r := w.daemon.next("plugin.view.render")
 	id, _ := r["instance"].(string)
-	if id == "" || r["plugin"] != "hello" || asJSON(r["view"]) != `{"id":"meaning","selectedText":"語","slot":"answer-selection"}` {
+	if id == "" || r["plugin"] != plugin || asJSON(r["view"]) != `{"id":"meaning","selectedText":"語","slot":"answer-selection"}` {
 		t.Fatalf("plugin.view.render: %v", r)
 	}
 	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": r["requestId"], "tree": map[string]any{"nodes": []any{}}})
@@ -319,10 +333,10 @@ func TestTheTreeOfAViewGoesFromGashoDaemonToTheScreenAsItIsAndNotWhenTooLarge(t 
 	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": "nobody", "tree": map[string]any{}})
 	w.browser.notSent("plugin.view.tree")
 
-	// A tree too large is refused (1 MiB of JSON).
+	// A tree too large is refused (4 MiB of JSON).
 	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "big", "plugin": "hello", "machine": w.machine, "instance": "i1", "view": map[string]any{"slot": "answer-selection", "id": "meaning"}})
 	r = w.daemon.next("plugin.view.render")
-	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": r["requestId"], "tree": map[string]any{"nodes": []any{map[string]any{"text": strings.Repeat("x", 1<<20)}}}})
+	w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": r["requestId"], "tree": map[string]any{"nodes": []any{map[string]any{"text": strings.Repeat("x", 4<<20)}}}})
 	if got := w.browser.next("plugin.view.tree"); got["requestId"] != "big" || got["tree"] != nil || !strings.Contains(got["error"].(string), "大きすぎ") {
 		t.Errorf("too large: %v", got)
 	}
@@ -360,11 +374,11 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 	hello, _ := registry.Get("hello")
 	w.wasmStatus(t, hello.Revision.Hash)
 	a := w.browser
-	b := h.wasmPage(w.cookie, wasmVersion)
+	b := h.otherDevice()
 	ia := openView(t, w, a, "ra", "i1")
 	ib := openView(t, w, b, "rb", "i1")
 	if ia == ib {
-		t.Fatalf("one instance for two pages: %s", ia)
+		t.Fatalf("one instance for two browsers: %s", ia)
 	}
 
 	event := map[string]any{"action": "press", "key": "retry", "value": map[string]any{"text": "語"}}
@@ -391,7 +405,7 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 		t.Errorf("a view not opened: %v", r)
 	}
 	a.send(map[string]any{"type": "plugin.view.event", "requestId": "e4", "plugin": "hello", "machine": w.machine, "instance": "i1",
-		"event": map[string]any{"action": "submit", "value": strings.Repeat("x", 70*1024)}})
+		"event": map[string]any{"action": "submit", "value": strings.Repeat("x", 260*1024)}})
 	if r := a.next("plugin.view.result"); r["requestId"] != "e4" || !strings.Contains(r["error"].(string), "大きすぎ") {
 		t.Errorf("an event too large: %v", r)
 	}
@@ -445,10 +459,159 @@ func TestTheEventsOfAViewReachGashoDaemonAndItsWordToDrawAgainTheScreenThatOpene
 	}
 	w.daemon.send(map[string]any{"type": "plugin.view.invalidate", "plugin": "hello", "instance": ia})
 	a.notSent("plugin.view.invalidate")
-	// So are the views of a page that is gone.
-	b.c.CloseNow()
+	// So are the views of a page that is gone, 5 minutes after (wasm22_test.go).
+	h.away(b, 1)
+	h.hub.TimePassesForViews(5 * time.Minute)
 	if c := w.daemon.next("plugin.view.close"); c["plugin"] != "hello" || c["instance"] != ib {
 		t.Errorf("plugin.view.close of a page gone: %v", c)
+	}
+}
+
+// partsSaid has the gasho-daemon say how the component of hello stands, that of other running.
+func (w wasmPeers) partsSaid(helloState string) {
+	w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+		map[string]any{"id": "hello", "state": helloState, "sha256": shaOf(helloWasm)},
+		map[string]any{"id": "other", "state": "running", "sha256": shaOf(otherWasm)},
+	}})
+}
+
+// redrawn is the views page is told to draw again (plugin.view.invalidate), up to the plugin.view.refresh that say
+// sends after all the relay is to take first.
+func redrawn(t *testing.T, page *peer, plugin string, say func(any)) string {
+	t.Helper()
+	say(map[string]any{"type": "plugin.view.refresh", "plugin": plugin})
+	views := []string{}
+	for {
+		m := page.next("plugin.view.invalidate", "plugin.view.refresh")
+		if m["type"] == "plugin.view.refresh" {
+			slices.Sort(views)
+			return strings.Join(views, ", ")
+		}
+		views = append(views, fmt.Sprintf("%v/%v/%v", m["plugin"], m["machine"], m["instance"]))
+	}
+}
+
+// A component that stopped and runs again on a working server has none of the views it drew: the pages that show them
+// are told to draw them again, and those of another plugin or of another working server are not (conditions 2 and 4 of
+// 4rtofl/Gasho.Hub#390).
+func TestTheViewsOfADaemonPartThatRunsAgainAreDrawnAgainAndNoOther(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w, elsewhere := h.wasmRegistered(wasmVersion), h.wasmRegistered(wasmVersion)
+	page := w.browser
+	for _, on := range []wasmPeers{w, elsewhere} {
+		on.partsSaid("running")
+		redrawn(t, page, "hello", on.daemon.send)
+	}
+	openView(t, w, page, "r1", "here")
+	openViewOf(t, w, page, "other", "r2", "other-plugin")
+	openView(t, elsewhere, page, "r3", "elsewhere")
+
+	for _, state := range []string{"failed", "stopped"} {
+		w.partsSaid(state)
+		if got := redrawn(t, page, "hello", w.daemon.send); got != "" {
+			t.Errorf("%s: drawn again: %s", state, got)
+		}
+	}
+	w.partsSaid("running")
+	if got, want := redrawn(t, page, "hello", w.daemon.send), "hello/"+w.machine+"/here"; got != want {
+		t.Errorf("running again: drawn again: %q, not %q", got, want)
+	}
+	// Said again as it stands: nothing to draw.
+	w.partsSaid("running")
+	if got := redrawn(t, page, "hello", w.daemon.send); got != "" {
+		t.Errorf("the same plugin.status: drawn again: %s", got)
+	}
+}
+
+// A view whose render ends its component is told to be drawn again once, and not each time the component runs again:
+// gasho-daemon gives up on a component that ended 5 times in 10 minutes, for every screen. It is told again once it
+// was drawn, once it asked while the component did not run, and for another version of it.
+func TestAViewWhoseRenderEndsItsPartIsNotDrawnOverAndOver(t *testing.T) {
+	h, _ := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	page := w.browser
+	asks := 0
+	fails := func() {
+		t.Helper()
+		asks++
+		page.send(map[string]any{"type": "plugin.view.render", "requestId": fmt.Sprint("fails-", asks), "plugin": "hello",
+			"machine": w.machine, "instance": "i1", "view": map[string]any{"slot": "answer-selection", "id": "meaning"}})
+		w.daemon.send(map[string]any{"type": "plugin.view.tree", "requestId": w.daemon.next("plugin.view.render")["requestId"], "error": "trap"})
+		page.next("plugin.view.tree")
+	}
+	runsAgain := func(what, sha256, want string) {
+		t.Helper()
+		got := []string{}
+		for _, state := range []string{"failed", "stopped", "running"} {
+			w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+				map[string]any{"id": "hello", "state": state, "sha256": sha256},
+			}})
+			if v := redrawn(t, page, "hello", w.daemon.send); v != "" {
+				got = append(got, v)
+			}
+		}
+		if s := strings.Join(got, ", "); s != want {
+			t.Errorf("%s: drawn again: %q, not %q", what, s, want)
+		}
+	}
+	w.partsSaid("running")
+	redrawn(t, page, "hello", w.daemon.send)
+	view := "hello/" + w.machine + "/i1"
+
+	fails()
+	runsAgain("its first render ended it", shaOf(helloWasm), view)
+	fails()
+	runsAgain("so did the one it was told to make", shaOf(helloWasm), "")
+	openView(t, w, page, "drawn", "i1")
+	runsAgain("drawn since", shaOf(helloWasm), view)
+	w.partsSaid("failed")
+	redrawn(t, page, "hello", w.daemon.send)
+	fails()
+	runsAgain("asked while it did not run", shaOf(helloWasm), view)
+	fails()
+	runsAgain("another version", shaOf("another version"), view)
+}
+
+// A gasho-daemon that connects again has its views drawn again as it says hello, before its components are said to
+// run: that is refused, so they are drawn again once they run (condition 3 of 4rtofl/Gasho.Hub#390).
+func TestTheViewsOfADaemonPartAreDrawnAgainOnceItRunsAfterGashoDaemonConnectsAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		// replaced: the connection before is still there.
+		replaced bool
+		states   []string
+	}{
+		"the same gasho-daemon":                       {states: []string{"running"}},
+		"a gasho-daemon started again":                {states: []string{"stopped", "running"}},
+		"one started again, before the other is gone": {replaced: true, states: []string{"stopped", "running"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := withWasmPlugins(t)
+			w := h.wasmRegistered(wasmVersion)
+			w.partsSaid("running")
+			redrawn(t, w.browser, "hello", w.daemon.send)
+			openView(t, w, w.browser, "r1", "i1")
+			view := "hello/" + w.machine + "/i1"
+			if !c.replaced {
+				w.daemon.c.CloseNow()
+				for w.browser.next("machine")["machine"].(map[string]any)["connected"] == true {
+				}
+			}
+			w.daemon, _ = h.dial("/ws/daemon", nil)
+			w.daemon.send(map[string]any{"type": "hello", "machineId": w.machine, "token": w.token, "daemonVersion": wasmVersion})
+			if got := redrawn(t, w.browser, "hello", w.daemon.send); got != view {
+				t.Errorf("hello: drawn again: %q, not %q", got, view)
+			}
+			for _, state := range c.states {
+				want := ""
+				if state == "running" {
+					want = view
+				}
+				w.partsSaid(state)
+				if got := redrawn(t, w.browser, "hello", w.daemon.send); got != want {
+					t.Errorf("%s: drawn again: %q, not %q", state, got, want)
+				}
+			}
+		})
 	}
 }
 
@@ -513,4 +676,48 @@ func TestAValueOfAComponentThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 	if r := w.daemon.next("plugin.shared.result"); r["requestId"] != "s1" || r["error"] != nil {
 		t.Errorf("kept: %v", r)
 	}
+}
+
+// A gasho-daemon that runs components of the plugin API 2.0 alone is told a plugin of 2.1 with the others, its
+// permissions too (it reads past the names it does not know), and the others work as before. What asks for a view of
+// that plugin is told to update gasho-daemon, and its card says that the gasho-daemon is old (condition 4 of
+// 4rtofl/Gasho.Hub#400).
+func TestAPluginOfPluginAPI21AsksForANewerGashoDaemonAndTheOthersWorkAsBefore(t *testing.T) {
+	h, registry := withWasmPlugins(t)
+	w := h.wasmRegistered(wasmVersion)
+	if got := asJSON(entryOf(t, w.told, "newer")["wasm"]); got != `{"api":"2.1","components":[{"part":"daemon","sha256":"`+shaOf(newerWasm)+
+		`","size":`+itoa(len(newerWasm))+`}],"permissions":["process","files.read","session.ask"]}` {
+		t.Errorf("newer: %s", got)
+	}
+	for _, id := range []string{"hello", "other", "plain"} {
+		if entryOf(t, w.told, id) == nil {
+			t.Errorf("%s is not told: %v", id, w.told)
+		}
+	}
+
+	hello, _ := registry.Get("hello")
+	w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+		map[string]any{"id": "hello", "state": "running", "hash": hello.Revision.Hash, "sha256": shaOf(helloWasm)},
+		map[string]any{"id": "newer", "state": "failed", "error": "no daemon.js"},
+	}})
+	// The first said after its plugin.status: before it, the gasho-daemon is old for every plugin.
+	states := map[string]string{"hello": `{"state":"old"}`}
+	for states["hello"] == `{"state":"old"}` {
+		for _, p := range w.browser.next("plugins")["plugins"].([]any) {
+			info := p.(map[string]any)
+			if d, ok := info["daemon"].(map[string]any); ok {
+				states[info["id"].(string)] = asJSON(d[w.machine])
+			}
+		}
+	}
+	if states["newer"] != `{"state":"old"}` || states["hello"] != `{"state":"running","wasm":true}` {
+		t.Errorf("the cards: %v", states)
+	}
+
+	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "r1", "plugin": "newer", "machine": w.machine, "instance": "i1",
+		"view": map[string]any{"slot": "session-panel", "id": "panel"}})
+	if r := w.browser.next("plugin.view.tree"); r["requestId"] != "r1" || !strings.Contains(asJSON(r["error"]), "gasho-daemon を更新してください。") {
+		t.Errorf("newer's view: %v", r)
+	}
+	openView(t, w, w.browser, "r2", "i2")
 }

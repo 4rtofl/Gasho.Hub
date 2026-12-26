@@ -50,6 +50,9 @@ const (
 
 	// maxPermissionID is the longest id of a question an answer can name.
 	maxPermissionID = 100
+
+	// inputTooLong is why an input longer than maxInput is refused (gasho-daemon's TOO_LONG).
+	inputTooLong = "入力が長すぎます。20,000 文字までにしてください。"
 )
 
 var (
@@ -1076,7 +1079,7 @@ func validateCommand(cmd any) string {
 			return "入力が空です。"
 		}
 		if jsLen(text) > maxInput {
-			return fmt.Sprintf("入力が長すぎます（%d 文字まで）。", maxInput)
+			return inputTooLong
 		}
 		return sendAtError(v("sendAt"))
 	case "schedule.edit":
@@ -1265,7 +1268,7 @@ func validateInput(cmd any) string {
 		return "入力が空です。"
 	}
 	if jsLen(text) > maxInput {
-		return fmt.Sprintf("入力が長すぎます（%d 文字まで）。", maxInput)
+		return inputTooLong
 	}
 	if has("model") && !isModel(v("model")) {
 		return "モデルの指定が正しくありません。"
@@ -1293,16 +1296,19 @@ func validateInput(cmd any) string {
 			return "送ったプラグインの指定が正しくありません。"
 		}
 	}
+	// /model and /effort would change Claude Code's defaults for every new session, not only this one; /effort ultracode
+	// on|off is for this session only, and is sent. The words are gasho-daemon's (refused_command): what happened and what
+	// to do next, in two sentences at most, and nothing of how Claude Code works (4rtofl/Gasho.Epic#1749).
 	if startsWithCommand(text, "model") {
-		return "モデルは、入力欄のモデルの選択で切り替えてください。/model で切り替えると、これから始めるすべてのセッションの既定のモデルも変わります。"
+		return "/model は Gasho から送れません。入力欄のモデルの選択で切り替えてください。"
 	}
 	if startsWithCommand(text, "effort") && !isEffortUltracode(text) {
-		return "Effort は、入力欄の Effort のボタンで切り替えてください。/effort で切り替えると、これから始めるすべてのセッションの既定の Effort も変わります（/effort ultracode on と off は、このセッションだけなので送れます）。"
+		return "/effort は Gasho から送れません。入力欄の Effort のボタンで切り替えてください。"
 	}
 	// /fast is refused with or without on|off: Fast is switched by the tools button of the prompt input, for this session
 	// only, and told when it could not be (as gasho-daemon's refused_command does, 4rtofl/Gasho.Epic#780).
 	if startsWithCommand(text, "fast") {
-		return "Fast は、入力欄のツールのボタンで切り替えてください。ツールのボタンなら、このセッションだけに効き、切り替えられなかったときも知らせます。"
+		return "/fast は Gasho から送れません。入力欄のツールのボタンで切り替えてください。"
 	}
 	if rest, ok := strings.CutPrefix(jsTrimStart(text), "!"); ok {
 		if jsTrim(rest) == "" {

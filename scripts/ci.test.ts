@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { CONTEXT, macosResult } from "./macos-result.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const WORKFLOWS = path.join(ROOT, ".github/workflows");
@@ -88,6 +89,7 @@ test("a pull request runs no job of macOS in CI, not even a skipped one, and the
   assert.equal(on(CI), "  pull_request:\n  push:\n    branches: [main]");
   const names = jobs(CI).map((key) => field(CI, key, "name"));
   assert.deepEqual(names.sort(), [
+    "daemon-e2e (linux-x64)",
     "gasho-plugin-host (linux-x64)",
     "gasho-web",
     "go",
@@ -111,6 +113,16 @@ test("a pull request runs no job of macOS in CI, not even a skipped one, and the
     const text = read(file);
     if (/^  pull_request/m.test(on(text)) && file !== "perf.yml") assert.ok(!/macos-\d/.test(text), `${file} has no macOS runner`);
   }
+});
+
+// 4rtofl/Gasho.Hub#410: tests/daemon shows what both said when it fails (stage.test.ts).
+test("daemon-e2e runs the gasho-hub that CI built with a published gasho-daemon", () => {
+  assert.equal(field(CI, "daemon-e2e", "needs"), "[native]");
+  const text = steps(CI, "daemon-e2e").map((s) => s.text).join("\n");
+  assert.match(text, /name: native-linux-x64\n\s+path: native\n/);
+  assert.match(text, /run: node --test tests\/daemon\/\*\.test\.ts\n\s+env:\n\s+GASHO_E2E_HUB_BIN: native\/linux-x64\/gasho-hub/);
+  // The latest one, as its release has it: neither built here nor given.
+  assert.ok(!/GASHO_E2E_DAEMON|cargo|Gasho\.Daemon/.test(text));
 });
 
 test("CI keeps a result for every commit of main, and only a pull request's newer push cancels its older run", () => {
@@ -308,6 +320,64 @@ test("a release publishes only when macOS passed, on main or in the release, whi
   assert.equal(publishes("running", "skipped"), false);
   assert.equal(publishes("", "skipped"), false);
   assert.equal(publishes("passed", "skipped", "failure"), false);
+});
+
+/**
+ * The jobs of release.yml that a run makes, with what the plan said of macOS and how each job ends when it runs (success
+ * unless said). As GitHub decides it: a job whose `if` has no status function is skipped unless every job before it, also
+ * the ones its needs need, succeeded; a skipped one is not a success.
+ */
+function released(plan: { todo?: string; macos: string }, ends: Record<string, string> = {}): string[] {
+  const results: Record<string, string> = {};
+  const outputs = { todo: "true", ...plan };
+  const needsOf = (key: string) => (/^\[?([^\]]*)\]?$/.exec(field(RELEASE, key, "needs"))?.[1] ?? "").split(",").map((n) => n.trim()).filter(Boolean);
+  const before = (key: string): string[] => needsOf(key).flatMap((n) => [n, ...before(n)]);
+  for (const key of jobs(RELEASE)) {
+    const condition = field(RELEASE, key, "if");
+    const needs = Object.fromEntries(needsOf(key).map((n) => {
+      assert.ok(n in results, `${key} is after ${n}, which it needs`);
+      return [n, { result: results[n], outputs: n === "plan" ? outputs : {} }];
+    }));
+    const succeeded = before(key).every((n) => results[n] === "success");
+    const runs = (/\b(cancelled|always|failure|success)\(\)/.test(condition) || succeeded) && (condition === "" || evaluate(condition, { cancelled: () => false, needs }) === true);
+    results[key] = runs ? (ends[key] ?? "success") : "skipped";
+  }
+  return Object.keys(results).filter((key) => results[key] !== "skipped");
+}
+
+// macOS runners often do not come: beside the check, the builds of macOS were made and thrown away (4rtofl/Gasho.Hub#380).
+test("without a result, a release builds nothing until its check of macOS passed", () => {
+  assert.deepEqual(released({ macos: "missing" }), ["plan", "macos", "macos-result", "plugin-host", "native", "release"]);
+  // Failed, or no runner came (cancelled): no build, and nothing is published.
+  for (const end of ["failure", "cancelled"]) assert.deepEqual(released({ macos: "missing" }, { macos: end }), ["plan", "macos", "macos-result"], end);
+  // The builds are after the check, and not only in the end.
+  assert.match(field(RELEASE, "plugin-host", "needs"), /\bmacos\b/);
+});
+
+test("with a result that passed, a release builds and publishes without the check, and with none to make it does nothing", () => {
+  assert.deepEqual(released({ macos: "passed" }), ["plan", "plugin-host", "native", "release"]);
+  assert.deepEqual(released({ macos: "passed" }, { "plugin-host": "cancelled" }), ["plan", "plugin-host"]);
+  assert.deepEqual(released({ macos: "passed" }, { native: "failure" }), ["plan", "plugin-host", "native"]);
+  // Nothing to release, or main's check still waits or runs.
+  assert.deepEqual(released({ todo: "false", macos: "" }), ["plan"]);
+  assert.deepEqual(released({ todo: "false", macos: "running" }), ["plan"]);
+  // The plan stopped, as when macOS failed.
+  assert.deepEqual(released({ todo: "", macos: "failed" }, { plan: "failure" }), ["plan"]);
+});
+
+test("a build that got no runner after the check passed is made again by the next release, without the check", () => {
+  // The check's result is left on the commit whatever becomes of the builds: it waits for the check alone.
+  for (const build of ["plugin-host", "native"]) {
+    const run = released({ macos: "missing" }, { [build]: "cancelled" });
+    assert.ok(run.includes("macos-result"), build);
+    assert.ok(!run.includes("release"), build);
+  }
+  assert.equal(field(RELEASE, "macos-result", "needs"), "[plan, macos]");
+  // The next run reads that status, and finds the commit passed.
+  const status = { context: CONTEXT, state: "success", updated_at: "2026-12-23T10:00:00Z", target_url: null };
+  const macos = macosResult([], [status]).result;
+  assert.equal(macos, "passed");
+  assert.deepEqual(released({ macos }), ["plan", "plugin-host", "native", "release"]);
 });
 
 test("a draft measures (perf.yml) on linux-x64 alone, and any other run on darwin-arm64 too", () => {

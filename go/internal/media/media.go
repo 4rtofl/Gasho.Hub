@@ -48,21 +48,28 @@ func (m *Media) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.Next.ServeHTTP(w, r)
 		return
 	}
+	if registered(m.Ctx, w, r) {
+		m.serve(w, r, pathname)
+	}
+}
+
+// registered is whether a request is of a registered browser, by its cookie; it is answered when it is not.
+func registered(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
 	var device *store.Device
 	var err error
 	if id, token, ok := auth.ParseDeviceCookie(r.Header.Get("Cookie")); ok {
-		device, err = store.VerifyDevice(m.Ctx, id, token, store.Browser)
+		device, err = store.VerifyDevice(ctx, id, token, store.Browser)
 	}
 	if err != nil {
 		hublog.Logf("cannot check the cookie: %v", err)
 		files.Text(w, http.StatusInternalServerError, "internal error")
-		return
+		return false
 	}
 	if device == nil {
 		files.Text(w, http.StatusUnauthorized, "this browser is not registered")
-		return
+		return false
 	}
-	m.serve(w, r, pathname)
+	return true
 }
 
 func fail(w http.ResponseWriter, status int, e string) {
@@ -167,7 +174,9 @@ func (m *Media) serve(w http.ResponseWriter, r *http.Request, pathname string) {
 	if head || end < start {
 		return
 	}
-	m.send(w, machine, sessionID, file, start, end, size, mtime)
+	send(w, start, end, func(offset, length int64) relay.MediaAnswer {
+		return m.Read(machine, sessionID, file, offset, length)
+	}, func(a relay.MediaAnswer) bool { return a.Size == size && a.Mtime == mtime })
 }
 
 // shown is whether a file of the type is shown in the browser (an image or a video); any other is saved. The type is
@@ -176,19 +185,20 @@ func shown(mime string) bool {
 	return strings.HasPrefix(mime, "image/") || strings.HasPrefix(mime, "video/")
 }
 
-// send writes the parts of the file, each asked for while the one before is written. The response is cut off (the
-// connection is closed) when the file changed or went meanwhile: the browser must not get parts of two versions.
-func (m *Media) send(w http.ResponseWriter, machine, sessionID, file string, start, end, size, mtime int64) {
+// send writes the parts of a file from start to end (included), each asked for while the one before is written. The
+// response is cut off (the connection is closed) when the file changed (same says it did not) or went meanwhile: the
+// browser must not get parts of two versions.
+func send(w http.ResponseWriter, start, end int64, read func(offset, length int64) relay.MediaAnswer, same func(relay.MediaAnswer) bool) {
 	ask := func(offset int64) <-chan relay.MediaAnswer {
 		answer := make(chan relay.MediaAnswer, 1)
-		go func() { answer <- m.Read(machine, sessionID, file, offset, min(relay.MaxMediaPart, end+1-offset)) }()
+		go func() { answer <- read(offset, min(relay.MaxMediaPart, end+1-offset)) }()
 		return answer
 	}
 	next := ask(start)
 	for offset := start; offset <= end; {
 		want := min(relay.MaxMediaPart, end+1-offset)
 		got := <-next
-		if got.Failed() || got.Size != size || got.Mtime != mtime || int64(len(got.Bytes)) != want {
+		if got.Failed() || !same(got) || int64(len(got.Bytes)) != want {
 			panic(http.ErrAbortHandler)
 		}
 		offset += want

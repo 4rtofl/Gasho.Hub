@@ -21,7 +21,7 @@ curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
   curl -fsSL https://gasho.4rtofl.org/hub/install.sh | GASHO_HUB_VERSION=1.1.0 sh
   ```
 - 取り先は `GASHO_HUB_RELEASES` で変えられます（既定は `https://gasho.4rtofl.org/hub`）。tarball は `<取り先>/<版>/<ファイル>` です
-- Gasho サーバーには、リリースのチャネル（Beta・Stable）がありません。いつも `/hub/install.sh`（最新）で入れます。`/hub/stable/install.sh` は 4rtofl/Gasho.Epic#1017 まで残りますが、`stable.json` の古い版が入ります（[compatibility.md](compatibility.md#配信の-hubstable)）
+- Gasho サーバーには、リリースのチャネル（Beta・Stable）がありません。いつも `/hub/install.sh`（最新）で入れます。前にあった `/hub/stable/install.sh` でも、同じ最新の版が入ります（[compatibility.md](compatibility.md#配信の-hubstable)）
 - gasho-web の取り先は `GASHO_WEB_RELEASES` で変えられます（既定は `https://gasho.4rtofl.org/web`。gasho-web の install.sh と同じ）
 - 1.0.x・TS 版（npm の `@4rtofl/gasho-hub`、0.x）のマシンでは、先に 1.1.0 を入れます（[1.0.x・TS 版から](#10xts-版から)）
 
@@ -44,13 +44,15 @@ tarball には `gasho-hub` だけが入っています。ブラウザーが gash
 | コマンド | `~/.local/bin/gasho-hub` → `…/current/gasho-hub`。`~/.local/bin` が PATH に無ければ、ログインシェルの設定ファイルに 1 行足す |
 | 常駐の設定 | Linux は systemd のユーザーのサービス（`~/.config/systemd/user/gasho-hub.service`）、Mac は launchd のエージェント（`~/Library/LaunchAgents/local.gasho.hub.plist`）。名前は TS 版と同じ。前のファイルは `.bak` に残す |
 
+初めて入れるときに常駐を始められなければ（Linux で `systemctl --user` が systemd につながらないときなど）、`current` と常駐の設定を流す前の形に戻し、理由を出して 1 で終わります。原因を直してもう一度流すと、常駐が始まります。それまで、`~/.local/bin/gasho-hub` のリンクの先はありません。
+
 常駐の設定は `/bin/sh` を起動し、`current/gasho-hub` があればそれを、無ければ TS 版の `launcher.mjs`（`~/.local/share/gasho/hub/launcher.mjs`）を Node.js で起動します。そのため、`current` を TS 版に戻しても同じファイルで起動します。
 
 `GASHO_HUB_PORT`（既定 7742）などの設定は、常駐の設定ではなく `~/.config/gasho/hub.env`（`GASHO_HUB_ENV` で変えられる。1 行に `名前=値`）に書きます。TS 版と同じファイルです。データベース（`~/.local/share/gasho/hub.db`）もそのまま使います。gasho-web の設定は `~/.config/gasho/web.env` です（gasho-hub は読むだけで、書きません）。gasho-hub を 7742 以外で動かすときは、web.env に `GASHO_HUB_URL=http://<ホスト名>:<ポート>` を書きます。
 
 ### 画面（gasho-web）のオリジン
 
-gasho-web が配る画面は、gasho-hub の `/api/`・`/ws/client`・`/plugins/`・`/media/` を使います（4rtofl/Gasho.Epic#4）。許すのは、次のオリジン（画面を開いた URL の `scheme://ホスト名:ポート`）のページです。
+gasho-web が配る画面は、gasho-hub の `/api/`・`/ws/client`・`/plugins/`・`/plugin-assets/`・`/media/` を使います（4rtofl/Gasho.Epic#4）。許すのは、次のオリジン（画面を開いた URL の `scheme://ホスト名:ポート`）のページです。
 
 - gasho-hub 自身のオリジン
 - gasho-hub を開いたのと同じホスト名で、ポートが `GASHO_WEB_PORT`（既定 7740）のもの。http・https のどちらも
@@ -125,7 +127,7 @@ gasho-hub pair --kind senju     # Senju（gasho-senju）
 
 違う種類の登録に使うと断られますが、コードは使ったことにならず、正しい種類の登録に使えます。端末を取り消すと、その端末の画面で出した未使用のコードも使えなくなります。
 
-ポート（既定 7742）を、ほかのプログラムが使っているときは、常駐の設定だけを書いて始めません。そのプログラムを止めてから、出てきたコマンド（`systemctl --user start gasho-hub` など）で始めます。
+ポート（既定 7742）を、ほかのプログラムが使っているときは、常駐の設定だけを書いて始めません。そのプログラムを止めてから、出てきたコマンド（`systemctl --user start gasho-hub` など）か、もう一度 install.sh を流して始めます。
 
 gasho-web は自分の常駐（ログインやマシンの起動で始まる）で動きます。gasho-hub は、起動したときに gasho-web が 7740 で答えなければ、ログにそう出すだけで、起こしません（利用者が止めた gasho-web はそのまま）。gasho-hub が gasho-web の常駐を始めるのは、画面を gasho-web に分ける版への試しの期間と、画面を配る版がうまく起動せずに戻ってきたときだけです（[画面を gasho-web に分ける版への更新](#画面を-gasho-web-に分ける版への更新)）。
 
@@ -158,7 +160,8 @@ gasho-web は自分の常駐（ログインやマシンの起動で始まる）�
 | `gasho-hub <版> is not confirmed yet; …`：待つあいだに結果が出なかった。うまく起動しなければ、あとで自分で TS 版に戻る。ログを見る（Linux は `journalctl --user -u gasho-hub -n 100`、Mac は `~/Library/Logs/gasho-hub.log`） | 2 |
 
 - 登録したブラウザーとマシンは、そのまま使えます（同じ hub.db を使う）
-- 同じ版が入っているときは、常駐の設定とリンクだけを直します（`gasho-hub <版> is installed already`）
+- 切り替えの途中で終わったとき（Ctrl-C や SSH の切断など）は、もう一度流すと、切り替えからやり直します
+- 同じ版が入っていて常駐が動いているときは、常駐の設定とリンクだけを直します（`gasho-hub <版> is installed already`）。常駐が止まっていれば始めます。ポートをほかのプログラムが使っていれば、始めずに、新しく入れるときと同じ案内を出します
 - 1.1.0 から 1.2.0 からの版へは、install.sh ではなく「更新」で上げます。install.sh では gasho-web が用意されないので、上の 1.0.x・TS 版と同じく前の版に戻ります
 
 前の版は `versions/` に残ります。確定したあとも、Gasho の画面の「前の版に戻す」で戻せます。
@@ -177,6 +180,7 @@ gasho-hub が自分で `<取り先>/` から新しい版を取って入れ替え
 6. 実行中のコマンドが終わるのを待つ（最長 2 分）。待つあいだ、新しいコマンドとプラグインの変更は断る。終わらなければ、更新をやめて受け付けを戻す
 7. `trial.json` を書いて `current` を切り替え、75 で終わる。常駐の設定が起動し直す
 8. 新しい版は、試しの期間（60 秒）のあいだ `/api/health` に答え、gasho-web が答えていれば確定する（1.2.0 より前の版は、画面があれば。`update.json` を書き、`trial.json` を消す）。使わなくなった版を片付ける（前の版は残す）。`hub.db.before-*` は、確定したときにだけ片付ける（確定した版と、最後に戻した版の写しは残す）
+   - `update.json` を書けないとき（ディスクがいっぱいなど）は、確定しない。その版のまま動き、`trial.json`・前の版・`hub.db.before-*` を残す。前の版に戻す理由にはせず、次に起動したときの試しの期間で確定する。もう一度 install.sh を流しても、起動し直して確定をやり直す
 
 ### 画面を gasho-web に分ける版への更新
 

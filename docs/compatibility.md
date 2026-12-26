@@ -106,8 +106,8 @@ interface BetaFeature {
 
 ### 配信の `/hub/stable/`
 
-- `https://gasho.4rtofl.org/hub/stable/install.sh`・`/hub/stable/latest.json`（`infra/install` の Worker）と、Gasho.Daemon の Worker の `/daemon/stable/` は、4rtofl/Gasho.Epic#1017 で消すまで残します（4rtofl/Gasho.Epic の `stable.json` を Worker が読むため）
-- `/hub/stable/install.sh` は、`stable.json` の版の install.sh に `GASHO_HUB_CHANNEL=stable` を差し込んで返します。今の版の install.sh と `gasho-hub install` は `GASHO_HUB_CHANNEL` を見ず、渡しもしません。gasho-web は、いつも最新（`/web/install.sh`）を入れます
+- `https://gasho.4rtofl.org/hub/stable/install.sh`・`/hub/stable/latest.json`（`infra/install` の Worker）は、前に Stable チャネルで入れたものが読むので残し、`/hub/install.sh`・`/hub/latest.json` と同じ、最新のリリースの答えを返します（4rtofl/Gasho.Hub#362）。`stable.json` は読みません
+- 今の版の install.sh と `gasho-hub install` は `GASHO_HUB_CHANNEL` を見ず、渡しもしません。gasho-web は、いつも最新（`/web/install.sh`）を入れます
 - gasho-hub の更新の確かめ（`latest`）は、`/hub/stable/`・`/daemon/stable/` を読みません
 
 ## 受けても答えない口

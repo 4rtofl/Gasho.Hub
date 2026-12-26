@@ -148,6 +148,31 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # gasho-hub of this source with a published gasho-daemon (tests/daemon, 4rtofl/Gasho.Hub#410): the latest release for
+  # linux-x64, its SHA-256 checked, runs its mock agents (no AI, no login), and a client that connects as an app does
+  # drives them. When a test fails, the log has what gasho-hub and gasho-daemon said.
+  daemon-e2e:
+    name: daemon-e2e (linux-x64)
+    needs: [native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-linux-x64
+          path: native
+      # An artifact keeps no mode of its files.
+      - run: chmod +x native/linux-x64/gasho-hub native/linux-x64/gasho-plugin-host
+      - run: node --test tests/daemon/*.test.ts
+        env:
+          GASHO_E2E_HUB_BIN: native/linux-x64/gasho-hub
+
   # gasho-web's release for both machines, as gasho.4rtofl.org/web/ gives it, which install.sh and the update install
   # (scripts/gasho-web.ts: 4rtofl/Gasho.Web at tests/gasho-web/COMMIT, with a stand-in for its screen).
   gasho-web:

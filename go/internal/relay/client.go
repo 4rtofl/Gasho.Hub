@@ -1329,14 +1329,14 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		tool := strOr(get(r, "toolName"))
 		if tool == "AskUserQuestion" {
 			if !truthy(get(r, "questions")) {
-				return old("Gasho からは質問に答えられません。端末か公式アプリで答えてください。")
+				return "この質問は Gasho から答えられません。ターミナルか公式アプリで答えてください。"
 			}
 			if answers, ok := array(get(cmd, "answers")); !ok || len(answers) == 0 {
-				return "質問には、選んだ答えを添えて答えてください。画面を読み込み直すと、答えを選べます。"
+				return "答えが選ばれていません。画面を読み込み直してから、もう一度答えてください。"
 			}
 		}
 		if tool == "ExitPlanMode" && !defined(get(r, "plan")) {
-			return old("Gasho からは計画を承認できません。端末か公式アプリで答えてください。")
+			return "この確認は Gasho から答えられません。ターミナルか公式アプリで答えてください。"
 		}
 		return ""
 	case "session.rename", "session.fork", "session.remove":
@@ -1470,6 +1470,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.onPluginClientClose(c)
 			h.onTerminalClientClose(c)
 		}
+		h.onViewDeviceRevoked(id)
 		delete(h.memory, id)
 		h.forgetUsage(id)
 		delete(h.tellTokenDays, id)

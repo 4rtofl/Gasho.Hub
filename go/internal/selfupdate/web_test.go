@@ -376,6 +376,41 @@ func TestGoingBackToAVersionThatServesTheScreenStopsGashoWebFirst(t *testing.T) 
 	equal(t, CurrentVersion(s.layout), "1.1.0")
 }
 
+func TestGoingBackToAVersionBeforeThatServesNoScreenAsksForNoScreen(t *testing.T) {
+	s, r := screenless(t)
+	releaseIn(t, install.VersionDir(s.layout, "1.2.1"), "1.2.1", false, false)
+	must(t, SwitchTo(s.layout, "1.2.1"))
+	must(t, os.WriteFile(s.layout.UpdateFile, []byte(`{"from":"1.2.0","to":"1.2.1","at":1}`), 0o644))
+	r.u.o.Version = "1.2.1"
+	r.u.Load()
+	equal(t, r.u.Info()["previous"], "1.2.0")
+	r.u.Start("1.2.0")
+	code := r.settled(t)
+	equal(t, r.u.Info()["failed"], nil)
+	equal(t, code, UpdateExitCode)
+	equal(t, CurrentVersion(s.layout), "1.2.0")
+	trial, _ := ReadTrial(s.layout.TrialFile)
+	equal(t, []string{trial.From, trial.To}, []string{"1.2.1", "1.2.0"})
+	// gasho-web goes on serving the screen.
+	equal(t, r.web.calls(), []string{})
+}
+
+func TestGoingBackToAVersionThatServesTheScreenNeedsItsFiles(t *testing.T) {
+	for _, file := range []string{"web/index.html", "web/build.json"} {
+		t.Run(file, func(t *testing.T) {
+			s, r := screenless(t)
+			must(t, os.Remove(filepath.Join(install.VersionDir(s.layout, "1.1.0"), file)))
+			r.u.Load()
+			r.u.Start("1.1.0")
+			equal(t, r.settled(t), -1)
+			e := r.u.Info()["failed"].(map[string]any)["error"].(string)
+			equal(t, e, "入れた Gasho サーバー 1.1.0 に "+file+" がありません。")
+			equal(t, r.web.calls(), []string{})
+			equal(t, CurrentVersion(s.layout), "1.2.0")
+		})
+	}
+}
+
 func TestGoingBackStopsWhenGashoWebDoesNotStop(t *testing.T) {
 	s, r := screenless(t)
 	r.web.failing["stop"] = errors.New("launchctl disable: failed")
