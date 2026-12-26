@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # gasho-hub-install
 
-`https://gasho.4rtofl.org/hub/` から gasho-hub のリリースを返す Cloudflare Worker（#4）。4rtofl/Gasho.Daemon の `infra/install`（`/daemon/` を返す `gasho-daemon-install`）と同じ形で、リリースの置き場を持つこのリポジトリが、自分の Worker を持つ。ファイルの本体は、このリポジトリの GitHub Releases（tag は `hub-v<版>`。#4 の「公開と更新（gasho-daemon と同じ形）」）に置き、この Worker が返す。install.sh・gasho-hub の更新と最新版の確認には、この URL だけを教える。置き場を変えるときは、この Worker（`wrangler.jsonc` の `vars.RELEASES` と `src/install.ts`）だけを直し、出した gasho-hub は作り直さない。
+`https://gasho.4rtofl.org/hub/` から gasho-hub のリリースを返す Cloudflare Worker（#4）。4rtofl/Gasho.Daemon の `infra/install`（`/daemon/` を返す `gasho-daemon-install`）と同じ形で、リリースの置き場を持つこのリポジトリが、自分の Worker を持つ。ファイルの本体は、このリポジトリの GitHub Releases（tag は `hub-v<版>`。#4 の「公開と更新（gasho-daemon と同じ形）」）に置き、この Worker が返す。install.sh・gasho-hub の更新と最新版の確認には、この URL だけを教える。置き場を変えるときは、この Worker（`cloudflare.config.ts` の `env.RELEASES` と `src/install.ts`）だけを直し、出した gasho-hub は作り直さない。
 
 | パス | 返すもの |
 |---|---|
@@ -35,7 +35,7 @@ SPDX-License-Identifier: MPL-2.0
 
 ## デプロイの手順
 
-4rtofl.org の Cloudflare に入れる人が流す。Cloudflare には `npx wrangler login` でログインしておく。
+4rtofl.org の Cloudflare に入れる人が流す。Cloudflare には `npx cf auth login` でログインしておく（wrangler のログインは引き継がれない）。
 
 ### 1. DNS のレコード
 
@@ -46,12 +46,14 @@ SPDX-License-Identifier: MPL-2.0
 ```sh
 cd infra/install
 npm install
-npx wrangler deploy
+npx cf deploy
 ```
 
-route（`gasho.4rtofl.org/hub/*`、zone `4rtofl.org`）は `wrangler.jsonc` の `routes` に書いてあるので、deploy で付く。`/daemon/*` の route（`gasho-daemon-install`）とは重ならないので、そちらは触らない。`workers.dev` には出さない（`workers_dev: false`）。
+`package.json` の `devDependencies` に wrangler を残すのは、`cf deploy` の中の `cf build` が wrangler を呼ぶため。
 
-`npx wrangler tail` を開いておくと、要求と、GitHub が 404 のほかを返したときのログが見られる。
+route（`gasho.4rtofl.org/hub/*`、zone `4rtofl.org`）は `cloudflare.config.ts` の `triggers` に書いてあるので、deploy で付く。`/daemon/*` の route（`gasho-daemon-install`）とは重ならないので、そちらは触らない。`workers.dev` には出さない（`workersDev: false`）。
+
+`npx cf observability tail --worker gasho-hub-install` を開いておくと、要求と、GitHub が 404 のほかを返したときのログが見られる。
 
 ### 3. 確かめる
 
@@ -70,10 +72,10 @@ curl -fsSL https://gasho.4rtofl.org/hub/stable/install.sh | grep '^VERSION='   #
 
 ```sh
 npm install
-npx wrangler dev        # http://localhost:8787/hub/1.0.0/manifest.json などで、本物の GitHub から取って返す
+npx cf dev        # http://localhost:8787/hub/1.0.0/manifest.json などで、本物の GitHub から取って返す
 ```
 
-`wrangler dev` は Cloudflare へのログインが要らない（手元の workerd で動く）。キャッシュは `.wrangler/` に置かれる。
+`cf dev` は Cloudflare へのログインが要らない（手元の workerd で動く）。キャッシュは `.cloudflare/` に置かれる。
 
 ## テスト
 

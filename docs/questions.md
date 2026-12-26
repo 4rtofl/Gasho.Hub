@@ -48,7 +48,7 @@ export interface SessionInfo {
 ## gasho-hub のすること
 
 - `unanswerable` と `terminal` は、ほかの項目と同じく手を加えずに `machine` と `machine.sessions` で流し、hub.db の写しにも残す
-- `permission.answer` の相手の要求（`sessionId` と `permissionId` で、gasho-daemon が最後に送った一覧から探す）に `unanswerable` があれば、`decision` が `deny` でも gasho-daemon へ送らずに「この質問は Gasho から答えられなくなりました。端末で答えてください。」で断る（`command.result` の `ok: false` と `error`）。gasho-hub の知らない理由でも、空でない文字列なら断る。断った答えは操作の記録に残さない
+- `permission.answer` の相手の要求（`sessionId` と `permissionId` で、gasho-daemon が最後に送った一覧から探す）に `unanswerable` があれば、`decision` が `deny` でも gasho-daemon へ送らずに「この質問は Gasho から答えられなくなりました。ターミナルで答えてください。」で断る（`command.result` の `ok: false` と `error`）。gasho-hub の知らない理由でも、空でない文字列なら断る。断った答えは操作の記録に残さない
 
 ## 互換
 
