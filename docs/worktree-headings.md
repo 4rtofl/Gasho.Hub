@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 サイドバーの worktree の一覧の分け方「手で決めた状態」の、見出し（進行中・レビュー待ちなど）と、worktree を入れた見出しを、gasho-hub が hub.db に持ち、すべての画面に配ります（4rtofl/Gasho.Epic#221、4rtofl/Gasho.Hub#99）。プラグイン Worktree Status（`worktree-status` 1.0.0）を本体に取り込んだもので、見出しの ID・並び・「その他」の意味はプラグインと同じです。
 
-この文書と gasho-hub の実装（`go/internal/headings`・`go/internal/relay/headings.go`）と試験（`headings_test.go`）が、このメッセージの正です。Gasho.Web の `packages/protocol` と Gasho.Daemon の `protocol/schema/protocol.ts` は、これに合わせて同じ形を足します。
+この文書と gasho-hub の実装（`go/internal/headings`・`go/internal/relay/headings.go`）と試験（`headings_test.go`）が、このメッセージの正です。型の正は Gasho.Daemon の `protocol/schema/protocol.ts` です。
 
 ## 型
 

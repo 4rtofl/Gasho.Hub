@@ -6,20 +6,16 @@
 // and the WebSocket relay: the installed plugins' files (/plugins/), to registered browsers only, with the part a Range
 // asks for (http.ServeContent), gzipped to a browser that accepts it where they are text (web.js, web.css). It served
 // the screen too, as server.ts of the TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57) and src/web.rs of the Rust one
-// did, until gasho-web took it over (4rtofl/Gasho.Epic#4): a browser that opens gasho-hub now is shown where gasho-web
-// is. This package does not depend on Laravel Go.
+// did, until gasho-web took it over (4rtofl/Gasho.Epic#4), and then the app (4rtofl/Gasho.Epic#1020): a browser that
+// opens gasho-hub now is shown how to get it (Guide). This package does not depend on Laravel Go.
 package files
 
 import (
 	"bytes"
 	"compress/gzip"
-	"html"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -30,10 +26,10 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 )
 
-// Files serves the plugins' files, and shows the way to gasho-web.
+// Files serves the plugins' files, and shows how to get the app (Guide).
 type Files struct {
-	// WebPort is gasho-web's port, on the host name the browser opened gasho-hub with.
-	WebPort int
+	// HubURL is the Gasho server's URL, by the Host of a request.
+	HubURL func(host string) string
 	// Registered says whether a request comes from a registered browser (its cookie): the installed plugins' files are
 	// for those only. Nil: none is.
 	Registered func(r *http.Request) (bool, error)
@@ -87,55 +83,7 @@ func (f *Files) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Text(w, http.StatusNotFound, "not found")
 		return
 	}
-	f.moved(w, r)
-}
-
-// moved is what a browser that opens gasho-hub is shown: a page with a link to gasho-web, on the host name it opened
-// gasho-hub with. Not a redirect: while gasho-web is stopped, a browser would go back and forth. A path of a file
-// (with an extension: the screen's assets, asked for by a page of before) is 404.
-func (f *Files) moved(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		Text(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if strings.Contains(path.Base(r.URL.Path), ".") {
-		Text(w, http.StatusNotFound, "not found")
-		return
-	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	link := (&url.URL{Scheme: scheme, Host: net.JoinHostPort(strings.Trim(host, "[]"), strconv.Itoa(f.WebPort)), Path: "/"}).String()
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	if r.Method == http.MethodHead {
-		return
-	}
-	_, _ = io.WriteString(w, MovedPage(link))
-}
-
-// MovedPage is the page that shows the way to gasho-web at link.
-func MovedPage(link string) string {
-	l := html.EscapeString(link)
-	return `<!doctype html>
-<html lang="ja">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gasho</title>
-<body style="font-family: system-ui, sans-serif; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; line-height: 1.7">
-<h1 style="font-size: 1.3rem">Gasho の画面は gasho-web に移りました</h1>
-<p>ここは Gasho サーバー（gasho-hub）です。画面は gasho-web が配っています。</p>
-<p><a href="` + l + `">` + l + `</a></p>
-<p style="color: #666; font-size: .9rem">開けないときは、Gasho サーバーのマシンで gasho-web が動いているかを確かめてください。</p>
-</body>
-</html>
-`
+	Guide(f.HubURL).ServeHTTP(w, r)
 }
 
 // componentsPath is the part of the path of a plugin's component after its id: /plugins/<id>/components/<sha256>.

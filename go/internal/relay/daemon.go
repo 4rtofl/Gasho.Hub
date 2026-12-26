@@ -139,8 +139,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		delete(h.pending, rid)
 		h.send(req.client, obj("type", "git.graph", "machine", id, "sessionId", get(msg, "sessionId"), "repo", req.repo,
 			"graph", get(msg, "graph"), "error", get(msg, "error")))
-	case "media":
-		h.onMedia(id, msg)
+	case "media", "plugin.asset":
+		h.onMedia(id, t, msg)
 	case "dir", "file":
 		rid, _ := str(get(msg, "requestId"))
 		req := h.pending[rid]
@@ -174,7 +174,9 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		h.onTerminalDaemonMessage(id, t, msg, raw)
 	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set", "plugin.hub.call":
 		return h.onPluginDaemonMessage(id, c, msg)
-	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.refresh":
+	case "plugin.operation":
+		h.onPluginOperation(id, msg)
+	case "plugin.view.tree", "plugin.view.result", "plugin.view.invalidate", "plugin.view.screen", "plugin.view.refresh":
 		return h.onViewDaemonMessage(id, t, msg, raw)
 	case "worktree.name":
 		rid, ok := str(get(msg, "requestId"))
@@ -215,8 +217,6 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	h.daemons[device.ID] = c
 	// What was recorded of the person's leave for the screens of Senjus lasts while one connection does.
 	h.forgetScreenMachine(device.ID)
-	// Said again by its capabilities.
-	delete(h.followsHub, device.ID)
 	m := h.machines[device.ID]
 	if m == nil {
 		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}, "sessionsSeq": int64(0)}
@@ -238,6 +238,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// the whole list, as before. docs/sessions.md.
 	// plugin.hub: it relays the daemon parts' hub.call to the hub parts (plugin.hub.call, hubparts.go).
 	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed", "plugin.hub"}})
+	h.sendMachineName(c, device.Name)
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
 	if err != nil {
@@ -295,6 +296,12 @@ func (h *Hub) sessionsTaken(c *conn, id string, m map[string]any, sessions []any
 	return nil
 }
 
+// sendMachineName tells a gasho-daemon the name its working server has in Gasho (machine.name), which its plugins are
+// told (host.machine): it knows only its host name. One that does not know the message passes it by.
+func (h *Hub) sendMachineName(c *conn, name string) {
+	h.send(c, map[string]any{"type": "machine.name", "name": name})
+}
+
 // askSessions asks a gasho-daemon for its whole list of sessions (sessions.get), once until it tells it: what changed
 // that it tells before is not applied, being of a list the whole one tells anew.
 func (h *Hub) askSessions(c *conn) {
@@ -314,7 +321,6 @@ func stringOrUndefined(v any) any {
 
 // capabilities keeps what a working server's gasho-daemon says it can do.
 func (h *Hub) capabilities(m, msg map[string]any) {
-	h.followsHubSaid(m, msg)
 	set(m, "canLaunch", get(msg, "canLaunch"))
 	set(m, "folders", get(msg, "folders"))
 	folderRepos := undefined
@@ -533,7 +539,6 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		return nil
 	}
 	delete(h.daemons, id)
-	delete(h.followsHub, id)
 	h.forgetScreenMachine(id)
 	if m := h.machines[id]; m != nil {
 		m["connected"] = false

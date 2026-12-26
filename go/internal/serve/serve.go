@@ -48,6 +48,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/timers"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+	"github.com/4rtofl/Gasho.Hub/go/internal/webport"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
 )
 
@@ -126,17 +127,9 @@ func newUpdater(cfg config.Config, setup selfupdate.Setup, w *wiring) *selfupdat
 				hub.ServerChanged()
 			}
 		},
-		NotFollowing: func(ctx context.Context) ([]relay.NotFollowing, error) {
-			_, hub := w.get()
-			if hub == nil {
-				return nil, errors.New("the relay is not up yet")
-			}
-			return hub.DaemonsNotFollowing(ctx)
-		},
-		HubPort: cfg.Port,
-		Exit:    os.Exit,
-		Drain:   selfupdate.Drain,
-		Poll:    selfupdate.DrainPoll,
+		Exit:  os.Exit,
+		Drain: selfupdate.Drain,
+		Poll:  selfupdate.DrainPoll,
 	})
 }
 
@@ -150,7 +143,7 @@ func failOnStart() error {
 }
 
 // selfCheck is how a version on trial checks itself before it is confirmed: it answers (any answer counts: a narrow
-// GASHO_ALLOW_NETS answers 403 to the loopback). gasho-web, which serves the screen, has answered before.
+// GASHO_ALLOW_NETS answers 403 to the loopback).
 func selfCheck(cfg config.Config) error {
 	host := cfg.Host
 	switch host {
@@ -196,9 +189,8 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	if err != nil {
 		return err
 	}
-	// Taking over from a version that serves the screen itself, with no gasho-web to serve it: back at once, its port
-	// left as it is.
-	if err := u.NotReadyForWeb(); err != nil {
+	// Updated to from a version that serves the screen itself: back at once, its port left as it is.
+	if err := u.CannotTakeOver(); err != nil {
 		return err
 	}
 	// Before the database: another Gasho server on the port is not a failure of this version.
@@ -207,34 +199,6 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 		return err
 	}
 	defer listener.Close()
-	// gasho-web serves the screen: started once this Gasho server has its port (the version before, which served it on
-	// gasho-web's port, has ended), on trial or after a version that serves the screen went back to this one
-	// (StartsWeb). On trial, this version is confirmed only once gasho-web answers.
-	webReady := make(chan error, 1)
-	switch {
-	case u.ManagesWeb() && !u.StartsWeb():
-		// gasho-web starts by itself, as a service: said only, when it does not answer.
-		webReady <- nil
-		go func() {
-			if !u.WebAnswers(context.Background()) {
-				hublog.Logf("gasho-web does not answer on its port; start it with: gasho-web service install")
-			}
-		}()
-	case u.ManagesWeb():
-		go func() {
-			// Not ended by a stop of this version: a stop on trial is not a failure.
-			err := u.EnsureWeb(context.Background())
-			if err != nil {
-				hublog.Logf("gasho-web: %v", err)
-				if u.OnTrial() {
-					os.Exit(1)
-				}
-			}
-			webReady <- err
-		}()
-	default:
-		webReady <- nil
-	}
 	application, err := app.New(cfg.DBFile)
 	if err != nil {
 		return err
@@ -279,9 +243,11 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	f.start(relayCtx, appCtx, hub)
 	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
 	app.AllowOrigins(cfg.Origins)
+	web := webport.Read(os.Getenv, hublog.Log)
+	hubURL := func(host string) string { return web.HubURL(host, cfg.Port) }
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx, Permits: cfg.Origins.Permits}
 	server := &http.Server{
-		Handler:           Allow(allow, Staging(cfg.Staging, hub, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, cfg.Origins.WebPort), cfg.Origins)))),
+		Handler:           Allow(allow, webport.WellKnown(hubURL, Staging(cfg.Staging, hub, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, hubURL), cfg.Origins))))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger := hublog.Slog()
@@ -314,9 +280,6 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 		trialMs := selfupdate.TrialMsFromEnv()
 		hublog.Logf("on trial: confirmed in %d s if all is well", trialMs/1000)
 		trial := time.AfterFunc(time.Duration(trialMs)*time.Millisecond, func() {
-			if err := <-webReady; err != nil {
-				return
-			}
 			if err := selfCheck(cfg); err != nil {
 				hublog.Logf("stopped: %v", err)
 				u.RecordFailure(err.Error())
@@ -328,6 +291,17 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	} else {
 		u.Prune()
 	}
+	// gasho-web's port, once it is free, for as long as this Gasho server serves.
+	takerCtx, stopTaker := context.WithCancel(ctx)
+	taken := make(chan struct{})
+	go func() {
+		defer close(taken)
+		takeWebPort(takerCtx, cfg, web.Port, OnWebPort(allow, hubURL))
+	}()
+	defer func() {
+		stopTaker()
+		<-taken
+	}()
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
 	select {
@@ -342,19 +316,41 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	}, relay, hub.Wait, running)
 }
 
-// screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/, read through the relay),
-// and the rest (next).
-func screen(appCtx context.Context, hub *relay.Hub, next *files.Files, allowed origins.Policy) http.Handler {
-	return Shared(&media.Media{Ctx: appCtx, Read: hub.Media, Next: next}, allowed)
+// takeWebPort has gasho-web's port taken once it is free (webport.Taker), and serves handler there until ctx ends; not
+// when it is told not to (GASHO_WEB_PORT=0), or the port is this Gasho server's own. Nor in the staging stage
+// (GASHO_STAGING=1), which starts gasho-web there after this Gasho server; this condition goes with the stage
+// (4rtofl/Gasho.Epic#1021).
+func takeWebPort(ctx context.Context, cfg config.Config, port int, handler http.Handler) {
+	if port == 0 || port == cfg.Port || cfg.Staging {
+		return
+	}
+	wait := time.Duration(0)
+	if webport.Installed(os.Getenv) {
+		wait = webport.FreeFor
+	}
+	webport.Taker{Host: cfg.Host, Port: port, Wait: wait, Every: webport.Every, Handler: handler, Log: hublog.Log}.Run(ctx)
 }
 
-// Shared gives the media (/media/) and the plugins' files (/plugins/) to the pages of the origins allowed too
+// OnWebPort is what gasho-hub answers on gasho-web's port, to the addresses allowed: where the Gasho server is
+// (webport.WellKnown) and how to get the app (files.Guide), and nothing else.
+func OnWebPort(allow *netallow.AllowList, hubURL func(host string) string) http.Handler {
+	return Allow(allow, webport.WellKnown(hubURL, webport.Only(files.Guide(hubURL))))
+}
+
+// screen serves any path but /api/ and the WebSocket relay: the media of sessions (/media/) and the images plugins show
+// (/plugin-assets/), both read through the relay, and the rest (next).
+func screen(appCtx context.Context, hub *relay.Hub, next *files.Files, allowed origins.Policy) http.Handler {
+	assets := &media.Assets{Ctx: appCtx, Read: hub.PluginAsset, Next: next}
+	return Shared(&media.Media{Ctx: appCtx, Read: hub.Media, Next: assets}, allowed)
+}
+
+// Shared gives the media (/media/) and the plugins' files (/plugins/) and images (/plugin-assets/) to the pages of the origins allowed too
 // (gasho-web's, on another port), with the CORS headers (origins.Policy.Files); the screen's own files are left as
 // they are.
 func Shared(screen http.Handler, allowed origins.Policy) http.Handler {
 	shared := allowed.Files(screen)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if p := r.URL.EscapedPath(); strings.HasPrefix(p, "/media/") || strings.HasPrefix(p, "/plugins/") {
+		if p := r.URL.EscapedPath(); strings.HasPrefix(p, "/media/") || strings.HasPrefix(p, "/plugins/") || strings.HasPrefix(p, "/plugin-assets/") {
 			shared.ServeHTTP(w, r)
 			return
 		}
@@ -362,18 +358,18 @@ func Shared(screen http.Handler, allowed origins.Policy) http.Handler {
 	})
 }
 
-// files serves the installed plugins' files to registered browsers, and tells a browser that opens this Gasho server
-// that gasho-web serves the screen, on webPort.
-func (f *features) files(appCtx context.Context, webPort int) *files.Files {
-	return PluginFiles(appCtx, webPort, f.registry)
+// files serves the installed plugins' files to registered browsers, and shows a browser that opens this Gasho server,
+// at hubURL, how to get the app.
+func (f *features) files(appCtx context.Context, hubURL func(host string) string) *files.Files {
+	served := PluginFiles(appCtx, f.registry)
+	served.HubURL = hubURL
+	return served
 }
 
 // PluginFiles serves the files of the plugins of registry (nil: none) to registered browsers, and their components
-// (plugin API 2) to registered gasho-daemons too; and tells a browser that opens this Gasho server that gasho-web
-// serves the screen, on webPort.
-func PluginFiles(appCtx context.Context, webPort int, registry *plugins.Registry) *files.Files {
+// (plugin API 2) to registered gasho-daemons too.
+func PluginFiles(appCtx context.Context, registry *plugins.Registry) *files.Files {
 	f := &files.Files{
-		WebPort:    webPort,
 		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(appCtx, r) },
 		Machine:    func(r *http.Request) (bool, error) { return registeredMachine(appCtx, r) },
 	}

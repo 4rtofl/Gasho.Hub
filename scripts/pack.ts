@@ -7,11 +7,10 @@
 //
 //   gasho-hub-<platform>-<arch>.tar.gz   for each machine built in native/<platform>-<arch>/ (native.ts): gasho-hub, and
 //                                        gasho-plugin-host beside it (plugin-host.ts, 4rtofl/Gasho.Hub#335), at the top
-//                                        of the tarball (no folder above them). The screen is gasho-web's
-//                                        (4rtofl/Gasho.Web, Gasho.Epic#4), not packed here.
+//                                        of the tarball (no folder above them).
 //   manifest.json                        the version, the file, SHA-256 and size of each tarball, and "gashoWeb": true
-//                                        (the release serves no screen: Gasho.Hub#29). The update of gasho-hub checks
-//                                        what it downloads with it, and the version before moves to gasho-web by it.
+//                                        (for the versions before that read it: Manifest). The update of gasho-hub
+//                                        checks what it downloads with it.
 //                                        "pluginHost" is the commit of Gasho.Daemon gasho-plugin-host was built from,
 //                                        and the crates of it that went in: the plan of the next release compares with
 //                                        it (release.ts, 4rtofl/Gasho.Hub#398).
@@ -62,7 +61,11 @@ export function hostSourceOf(dirs: string[], required: boolean): HostSource | un
 
 export interface Manifest {
   version: string;
-  /** The release serves no screen: gasho-web serves it (Gasho.Hub#29). */
+  /**
+   * Always true, for the published gasho-hub 1.1.0 to 1.128.0: they read it as they update to this release, and take one
+   * without it for a version that serves the screen itself, which they refuse for having none. This source does not read
+   * it (docs/compatibility.md says when it can go).
+   */
   gashoWeb?: boolean;
   /** What gasho-plugin-host was built from; none in a release from before it was recorded (Gasho.Hub#398). */
   pluginHost?: HostSource;

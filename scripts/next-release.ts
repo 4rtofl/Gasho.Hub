@@ -6,13 +6,10 @@
 // a trial Gasho: a copy of the source with its version changed (version.ts) (nothing here is changed or committed) is
 // built for this machine (native.ts) and packed (pack.ts) into <out>/<version>/, the form serve-releases.ts serves.
 //
-//   node scripts/next-release.ts [VERSION] [--out DIR] [--platform PLATFORM] [--from-ref REF]
+//   node scripts/next-release.ts [VERSION] [--out DIR] [--platform PLATFORM]
 //
 // VERSION is the source's version with z + 1 by default; DIR is dist/releases. With PLATFORM (one of RELEASE_TARGETS),
-// it is built for that machine instead of this one. With REF (a commit or tag of this repository, such as hub-v1.1.0),
-// the source is that commit's (git archive), with its own scripts: a version from before the screen moved to gasho-web
-// is packed with a stand-in for the screen (stubScreen) beside it. The copy is in
-// target/next-release.
+// it is built for that machine instead of this one. The copy is in target/next-release.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -22,13 +19,6 @@ import { writeVersion } from "./version.ts";
 
 const VERSION_ARG_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
 const COPIED = ["go", "scripts"];
-
-/** A stand-in for the screen in web/ (its index.html is titled Gasho), with the build it says it is. */
-function stubScreen(web: string, build: string): void {
-  fs.mkdirSync(web, { recursive: true });
-  fs.writeFileSync(path.join(web, "index.html"), "<!doctype html><title>Gasho</title>\n");
-  fs.writeFileSync(path.join(web, "build.json"), `${JSON.stringify({ build })}\n`);
-}
 
 /** The version after `v`: z + 1. */
 export function nextVersion(v: string): string {
@@ -44,31 +34,20 @@ function main(): void {
   };
   const out = path.resolve(opt("--out") ?? path.join(ROOT, "dist/releases"));
   const platform = opt("--platform");
-  const ref = opt("--from-ref");
   const version = args[0] ?? nextVersion(hubVersion());
   if (args.length > 1 || !VERSION_ARG_RE.test(version)) {
-    console.error("usage: node scripts/next-release.ts [VERSION] [--out DIR] [--platform PLATFORM] [--from-ref REF]");
+    console.error("usage: node scripts/next-release.ts [VERSION] [--out DIR] [--platform PLATFORM]");
     process.exit(2);
   }
   const copy = path.join(ROOT, "target", "next-release");
   fs.rmSync(copy, { recursive: true, force: true });
   // What the build and pack.ts read: the Go source and the scripts.
-  if (ref) {
-    fs.mkdirSync(copy, { recursive: true });
-    const archive = execFileSync("git", ["archive", "--format=tar", ref, ...COPIED], { cwd: ROOT, maxBuffer: 1 << 30 });
-    execFileSync("tar", ["-xf", "-", "-C", copy], { input: archive });
-  } else {
-    for (const f of COPIED) {
-      fs.cpSync(path.join(ROOT, f), path.join(copy, f), { recursive: true, filter: (from) => !/[/\\](target|node_modules)$/.test(from) && !/[/\\]go[/\\]bin$/.test(from) });
-    }
+  for (const f of COPIED) {
+    fs.cpSync(path.join(ROOT, f), path.join(copy, f), { recursive: true, filter: (from) => !/[/\\](target|node_modules)$/.test(from) && !/[/\\]go[/\\]bin$/.test(from) });
   }
   writeVersion(copy, version);
-  // Its screen, read by the pack.ts of a version that has one (GASHO_WEB_DIR); left alone by the others.
-  const web = path.join(copy, "stub-web");
-  stubScreen(web, `hub-${version}`);
-  const env = { ...process.env, GASHO_WEB_DIR: web };
-  execFileSync(process.execPath, ["scripts/native.ts", ...(platform ? [platform] : [])], { cwd: copy, stdio: "inherit", env });
-  execFileSync(process.execPath, ["scripts/pack.ts"], { cwd: copy, stdio: "inherit", env });
+  execFileSync(process.execPath, ["scripts/native.ts", ...(platform ? [platform] : [])], { cwd: copy, stdio: "inherit" });
+  execFileSync(process.execPath, ["scripts/pack.ts"], { cwd: copy, stdio: "inherit" });
   const to = path.join(out, version);
   fs.rmSync(to, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });

@@ -65,6 +65,9 @@ import { ioStallUs, machineBusyMs, Proc, SUPPORTED } from "./proc.ts";
 import { sessions } from "./sessions.ts";
 import type { Job } from "./worker.ts";
 
+/** gasho-web's port (7740) is not taken: two gasho-hubs are measured, and a Gasho may run on this machine. */
+const LEAVES_7740 = { GASHO_WEB_PORT: "0" };
+
 const RTT_WARM = 300;
 const RTT_COUNT = 3000;
 const BROWSERS = 10;
@@ -270,7 +273,7 @@ async function measure(bin: string, sizes: Pick<Measures, "binaryKb" | "tarballK
   const clients: Client[] = [];
   let proc: Proc | undefined;
   try {
-    const hub = await Hub.create({ bin });
+    const hub = await Hub.create({ bin, env: LEAVES_7740 });
     scene.hubs.push(hub);
     await hub.start(5);
     if (!hub.pid) throw new Error("no process");
@@ -421,7 +424,7 @@ if (import.meta.main) {
   const sizes = sides.map((s) => sizesOf(s.bin));
   // Each is started once before the runs, so that the first run is not the one that reads it from the disk.
   for (const s of sides) {
-    const hub = await Hub.create({ bin: s.bin });
+    const hub = await Hub.create({ bin: s.bin, env: LEAVES_7740 });
     try {
       await hub.start();
     } finally {

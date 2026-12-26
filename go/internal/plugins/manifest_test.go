@@ -185,7 +185,8 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	}
 	says(bad(`{"id":"Hello"}`, "hello", all), "id")
 	says(bad(`{}`, "other", all), "フォルダーの名前")
-	says(bad(`{"api":"2.0"}`, "hello", all), "API 2.0")
+	// 2.x is of a plugin without parts of 1.x (TestAPluginWithoutPartsOf1xMaySayThePluginAPI2AsItsAPI).
+	says(bad(`{"api":"2.0"}`, "hello", all), "api を 2.0 にするときは書けません")
 	// 1.23 brought the chats and the conversation parts of the web part (4rtofl/Gasho.Epic#176).
 	if said := bad(`{"api":"1.23"}`, "hello", all); said != "" {
 		t.Errorf("api 1.23: %s", said)
@@ -266,6 +267,78 @@ func TestCheckManifestTakesAGoodManifestAndSaysWhatIsWrongWithABadOne(t *testing
 	says(badTheme(`{"theme":{"background":"red; color: blue"}}`), "theme.background")
 	says(badTheme(`{"theme":{"background":"#000 } body { display: none"}}`), "theme.background")
 	says(badTheme(`{"theme":{"background":"`+strings.Repeat("x", 65)+`"}}`), "theme.background")
+}
+
+// 12 (4rtofl/Gasho.Hub#403). A plugin without parts of 1.x may say the plugin API 2 as its api, up to the one its parts
+// may be built for, so that a Gasho without it does not take the plugin.
+func TestAPluginWithoutPartsOf1xMaySayThePluginAPI2AsItsAPI(t *testing.T) {
+	all := files("gasho-plugin.json", "web.js", "daemon.js", "daemon.wasm", "hub.wasm")
+	const (
+		wasm  = `{"id":"hello","name":"Hello","version":"1.0.0","api":"2.2","wasm":{"api":"2.2","daemon":"daemon.wasm","hub":"hub.wasm"}}`
+		theme = `{"id":"hello","name":"Hello","version":"1.0.0","api":"2.2","theme":{"background":"#10141c"}}`
+	)
+	for _, c := range []struct{ base, extra, says string }{
+		{wasm, `{}`, ""},
+		{wasm, `{"api":"2.0","wasm":{"api":"2.0","daemon":"daemon.wasm"}}`, ""},
+		{wasm, `{"theme":{"background":"#10141c"}}`, ""},
+		{wasm, `{"methods":{"list":{"kind":"read"}},"settings":{"n":{"type":"number","scope":"server","label":"n"}}}`, ""},
+		{theme, `{}`, ""},
+		{theme, `{"api":"2.0"}`, ""},
+		{wasm, `{"api":"2.3"}`, "このプラグインはプラグインの API 2.3 が要りますが、この Gasho は 2.2 までです。"},
+		{theme, `{"api":"2.3"}`, "このプラグインはプラグインの API 2.3 が要りますが、この Gasho は 2.2 までです。"},
+		{theme, `{"api":"3.0"}`, "このプラグインはプラグインの API 3.0 が要りますが、この Gasho は 2.2 までです。"},
+		{theme, `{"api":"0.9"}`, "API 0.9"},
+		{theme, `{"api":"2"}`, "api は 1.0 の形で書いてください。"},
+		{wasm, `{"api":"2.1"}`, "api（2.1）と wasm.api（2.2）を同じにしてください。"},
+		{wasm, `{"wasm":{"api":"2.1","daemon":"daemon.wasm"}}`, "api（2.2）と wasm.api（2.1）を同じにしてください。"},
+		{wasm, `{"web":{"js":"web.js"}}`, "web は、プラグインの API 1.x のものです。"},
+		{wasm, `{"daemon":{"js":"daemon.js"}}`, "daemon は、プラグインの API 1.x のものです。"},
+		{theme, `{"web":{"js":"web.js"}}`, "web は、プラグインの API 1.x のものです。"},
+		// Its permissions of 1.x are where they were, all of them (terminal is of 1.22), and nowhere else.
+		{wasm, `{"permissions":["session.input","session.launch","session.remove","worktree.remove","session.notification","terminal"]}`, ""},
+		{wasm, `{"permissions":["process"]}`, "permissions に使えるのは"},
+		{wasm, `{"wasm":{"api":"2.2","daemon":"daemon.wasm","permissions":["session.input"]}}`, "wasm.permissions に使えるのは"},
+		// Of 1.x, wasm.api is any there is, as before.
+		{wasm, `{"api":"1.21","web":{"js":"web.js"}}`, ""},
+	} {
+		m, err := CheckManifest(with(t, c.base, c.extra), "hello", all)
+		switch {
+		case c.says == "" && err != nil:
+			t.Errorf("%s %s: %v", c.base, c.extra, err)
+		case c.says != "" && (err == nil || !strings.Contains(err.Error(), c.says)):
+			t.Errorf("%s %s: %v, not %q", c.base, c.extra, err, c.says)
+		case c.says == "" && m == nil:
+			t.Errorf("%s %s: no manifest", c.base, c.extra)
+		}
+	}
+	m, err := CheckManifest(with(t, wasm, `{"permissions":["terminal"],"wasm":{"api":"2.2","daemon":"daemon.wasm","permissions":["github.read"]}}`), "hello", all)
+	if err != nil || !HasPermission(m, "terminal") || text(t, Permissions(m)) != `["terminal","github.read"]` {
+		t.Errorf("its permissions: %v %v", m, err)
+	}
+	// Whether a gasho-daemon runs it is by its plugin API 2, not by that of 1.x.
+	state := func(extra string, status DaemonStatus) string {
+		t.Helper()
+		m, err := CheckManifest(with(t, wasm, extra), "hello", all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		status.Plugins = map[string]PluginStatus{"hello": {State: "running"}}
+		return DaemonStateOf(Entry{ID: "hello", Revision: &Revision{Manifest: m}}, true, true, &status).State
+	}
+	for _, c := range []struct {
+		status DaemonStatus
+		want   string
+	}{
+		{DaemonStatus{API: "1.31", WasmAPI: "2.2"}, "running"},
+		{DaemonStatus{API: "1.31", WasmAPI: "2.3"}, "running"},
+		{DaemonStatus{API: "1.31", WasmAPI: "2.1"}, "old"},
+		{DaemonStatus{API: "1.31"}, "old"},
+		{DaemonStatus{API: "2.2"}, "old"},
+	} {
+		if got := state(`{}`, c.status); got != c.want {
+			t.Errorf("%+v: %s, not %s", c.status, got, c.want)
+		}
+	}
 }
 
 func TestDaemonsRunPluginsOfTheirAPI(t *testing.T) {
@@ -369,8 +442,8 @@ func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T
 	says(bad(`{"wasm":{"api":"2.0","hub":"../hub.wasm"}}`, all), "hub.wasm のファイルの指定")
 	says(bad(`{"wasm":{"api":"2.0"}}`, all), "wasm に daemon・hub・app のどれか")
 	says(bad(`{"wasm":"daemon.wasm"}`, all), "wasm が正しくありません")
-	// Up to the plugin API 2.1.
-	says(bad(`{"wasm":{"api":"2.2","daemon":"daemon.wasm"}}`, all), "プラグインの API 2.2 が要りますが、この Gasho は 2.1 までです")
+	// Up to the plugin API 2.2.
+	says(bad(`{"wasm":{"api":"2.3","daemon":"daemon.wasm"}}`, all), "プラグインの API 2.3 が要りますが、この Gasho は 2.2 までです")
 	says(bad(`{"wasm":{"api":"3.0","daemon":"daemon.wasm"}}`, all), "API 3.0")
 	says(bad(`{"wasm":{"api":"1.21","daemon":"daemon.wasm"}}`, all), "wasm.api は 2.0 の形")
 	says(bad(`{"wasm":{"daemon":"daemon.wasm"}}`, all), "wasm.api は 2.0 の形")
@@ -451,6 +524,57 @@ func TestThePermissionsOfPluginAPI21AreTakenOfAPluginBuiltForItAlone(t *testing.
 	}
 	refused(`{"api":"2.1","daemon":"daemon.wasm","permissions":["github.admin"]}`, "wasm.permissions に使えるのは", "process", "session.ask")
 	refused(`{"api":"2.1","daemon":"daemon.wasm","permissions":["terminal"]}`, "wasm.permissions に使えるのは")
+}
+
+// What the plugin API 2.2 adds to wasm.contributes (4rtofl/Gasho.Hub#402) is taken of a plugin built for 2.2 or newer, as
+// it was written; one of 2.1 that has it is told to be of 2.2. What no plugin API names is still taken of any.
+func TestWhatPluginAPI22AddsToContributesIsTakenOfAPluginBuiltForItAlone(t *testing.T) {
+	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "hub.wasm", "app.wasm")
+	check := func(api, part, contributes string) (string, string) {
+		m, err := CheckManifest(with(t, wasmManifest, `{"wasm":{"api":"`+api+`","`+part+`":"`+part+`.wasm","contributes":`+contributes+`}}`), "hello", all)
+		if err != nil {
+			return "", err.Error()
+		}
+		w, _ := m.Get("wasm")
+		c, _ := get(w, "contributes")
+		return text(t, c), ""
+	}
+	for _, c := range []struct{ contributes, names string }{
+		{`{"sessionHeader":[{"id":"session-header"}]}`, "wasm.contributes.sessionHeader"},
+		{`{"worktreeTabs":[{"id":"worktree-tabs"}]}`, "wasm.contributes.worktreeTabs"},
+		{`{"sessionPanel":[{"id":"a"},{"id":"b","order":10}]}`, "wasm.contributes.sessionPanel の b の order"},
+		{`{"sessionPanel":[{"id":"a","title":"説明"}]}`, "wasm.contributes.sessionPanel の a の title"},
+		{`{"sessionPanel":[{"id":"a","when":"github"}]}`, "wasm.contributes.sessionPanel の a の when"},
+		{`{"sessionPanel":[{"id":"a","opens":"b"}]}`, "wasm.contributes.sessionPanel の a の opens"},
+		{`{"sessionPanel":[{"id":"a","agents":["claude","codex","antigravity"]}]}`, "wasm.contributes.sessionPanel の a の agents"},
+		{`{"page":[{"id":"main","layout":"full"}]}`, "wasm.contributes.page の main の layout"},
+		{`{"homeTile":[{"id":"t","after":"sessions"}]}`, "wasm.contributes.homeTile の t の after"},
+		{`{"homeTile":[{"id":"t","size":"small"}]}`, "wasm.contributes.homeTile の t の size"},
+		{`{"homeTile":[{"id":"t","tall":true}]}`, "wasm.contributes.homeTile の t の tall"},
+	} {
+		if kept, wrong := check("2.2", "daemon", c.contributes); wrong != "" || kept != c.contributes {
+			t.Errorf("%s of 2.2: %s %s", c.contributes, kept, wrong)
+		}
+		for _, api := range []string{"2.0", "2.1"} {
+			if _, wrong := check(api, "daemon", c.contributes); !strings.HasPrefix(wrong, c.names+" は、プラグインの API 2.2 からです。") || !strings.Contains(wrong, "wasm.api を 2.2 以上にしてください") {
+				t.Errorf("%s of %s: %q", c.contributes, api, wrong)
+			}
+		}
+	}
+	// One of the daemon part's, for the whole plugin.
+	for _, place := range []string{"sessionHeader", "worktreeTabs"} {
+		if _, wrong := check("2.2", "daemon", `{"`+place+`":[{"id":"a"},{"id":"b"}]}`); !strings.Contains(wrong, "wasm.contributes."+place+" に書けるのは 1 つだけです") {
+			t.Errorf("two of %s: %q", place, wrong)
+		}
+		if _, wrong := check("2.2", "hub", `{"`+place+`":[{"id":"a"}]}`); !strings.Contains(wrong, "daemon の part がありません") {
+			t.Errorf("%s without a daemon part: %q", place, wrong)
+		}
+	}
+	// The same names elsewhere, and names of none.
+	other := `{"answerSelection":[{"id":"a","order":1,"title":"x","size":"y"}],"someday":[{"id":"a","x":1}],"page":[{"id":"main","label":"x","y":2}]}`
+	if kept, wrong := check("2.0", "daemon", other); wrong != "" || kept != other {
+		t.Errorf("names of no plugin API: %s %s", kept, wrong)
+	}
 }
 
 // The settings of a hub part (4rtofl/Gasho.Hub#335): in wasm.settings, of the scope hub alone, with keys of their own,

@@ -211,7 +211,7 @@ var where = []struct {
 	kind store.Kind
 	line string
 }{
-	{store.Browser, "- browser: open the screen (gasho-web, http://<this server>:7740) and enter the code"},
+	{store.Browser, "- app: open Gasho Canary, and enter http://<this server>:7742 and the code"},
 	{store.Machine, "- working server: curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh -s -- --server http://<this server>:7742 --code <code>"},
 	{store.Senju, "- Senju: gasho-senju register --server http://<this server>:7742 --code <code>"},
 }

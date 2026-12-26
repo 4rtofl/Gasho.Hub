@@ -5,12 +5,12 @@
         "go::internal::selfupdate::selfupdate_test::TestAStartCountsOnceOnTrialAndGoesBackAfterThat": {
           "file": "go/internal/selfupdate/selfupdate_test.go",
           "signature_hash": "6fb2071a58e945ba728556398a1f330376a44082169807548919497f3d1f86b0",
-          "body_hash": "42c3459459289c7d0aad0ce6aef7aec4448cf4137bb8569f7ce4ef391db970d5"
+          "body_hash": "a3056fd7345654fff335a89b26424038c815b189c0e3cfffc96834d7ae10209c"
         },
         "go::internal::selfupdate::selfupdate_test::TestAVersionOnTrialThatEndedGoesBackToTheTypeScriptOneWithWhy": {
           "file": "go/internal/selfupdate/selfupdate_test.go",
           "signature_hash": "40b398eb9a5360843fb61b2379f1e0e89cfd1974a56f02f00518b3b03afe5d25",
-          "body_hash": "4a42f85cea762d94026f5317460d422a9ec85a4cc38b74d1a125e153d12cb218"
+          "body_hash": "7ce34a19fc52b78bd68be13c4e75fa32108a32f8f052c78837ba525bb5194122"
         }
       }
     },
@@ -63,10 +63,10 @@
           "signature_hash": "36a7c8a618f9f0f4f9bfd20f50e1dd5887884b9443e054a5d226391105a4c257",
           "body_hash": "6808a8143c0ee4f8716a6014bb86f215c9449b1f79e4a3adc3ab37319b4bb696"
         },
-        "go::internal::serve::serve_test::TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs": {
+        "go::internal::serve::serve_test::TestABrowserThatOpensTheGashoServerIsShownHowToGetTheApp": {
           "file": "go/internal/serve/serve_test.go",
-          "signature_hash": "d1a1df8195b39ed2f78abec19a78f152db87eadae0a7f492d7245239afa0b7d1",
-          "body_hash": "4178bf41f10c34d467172348a6912395f56de6c940cf0d9b52a6b64aa7622ff3"
+          "signature_hash": "1c59f2c805ff6a01edddd9761ac3e13ad1960f32bfb88dae9df25b625a42a9da",
+          "body_hash": "6500ee9776e919cd293bdf10f68ba6782ffe7ea52e4a5694e3e09533380e79d9"
         }
       }
     },
@@ -85,21 +85,7 @@
         "go::internal::selfupdate::selfupdate_test::TestCurrentIsNeverSwitchedToAVersionThatIsNotWhole": {
           "file": "go/internal/selfupdate/selfupdate_test.go",
           "signature_hash": "7b862ddbd7c6bb40a12564806fc8a99f99985b14d19232ffd8a44168b54383e2",
-          "body_hash": "560f57b56d909447613c780047c4a0bf7f1575ac5acf532c36e75f94e1f8fd71"
-        }
-      }
-    },
-    "invariant.self_mark_is_never_told": {
-      "verifier_symbols": {
-        "go::internal::hubself::hubself_test::TestTheMarkIsRandomAndAskedWithOnly": {
-          "file": "go/internal/hubself/hubself_test.go",
-          "signature_hash": "c423909488bcb924fea97a55275744c3b861c4df6a959bcae1aa5c30c7508919",
-          "body_hash": "dfa4bf008afd1b9330e5f0aebe0e18dabfe774fdb25b477f93749cce8d561742"
-        },
-        "go::internal::serve::allow_test::TestThisGashoServerIsToldItIsItselfOnlyWithItsMark": {
-          "file": "go/internal/serve/allow_test.go",
-          "signature_hash": "ec54b006282bd3b13d6744d378e4fffa9c1896e4232ee630c6cfdb21992926d1",
-          "body_hash": "e1cd0b5d96e6a0b1ac7952d210dcd73ffb0c1ad4a8020b6fb739ac47f0008c5c"
+          "body_hash": "7363dfe342336904e3b38e7f20edf76b5dcbfff84e102cdfcd3499b70e6bf34f"
         }
       }
     },
