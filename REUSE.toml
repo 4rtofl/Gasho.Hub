@@ -23,3 +23,10 @@ SPDX-License-Identifier = "MPL-2.0"
 path = [".claude/skills/ael-*/SKILL.md", ".agents/skills/ael-*/SKILL.md"]
 SPDX-FileCopyrightText = "2026 The AEL authors <https://github.com/0xff-ai/ael>"
 SPDX-License-Identifier = "Apache-2.0"
+
+# The logo of the READMEs: Twemoji's 🙏, changed.
+[[annotations]]
+path = "assets/readme/logo.svg"
+precedence = "override"
+SPDX-FileCopyrightText = "2019 Twitter, Inc and other contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
