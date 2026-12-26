@@ -60,7 +60,7 @@ var (
 	// Claude Code's list (modelCatalog), taken by a gasho-daemon that tells such a list.
 	models      = []string{"default", "opus", "fable", "sonnet", "haiku"}
 	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
-	features    = []string{"model", "effort", "ultracode", "fast", "files"}
+	features    = []string{"model", "effort", "ultracode", "fast", "simplify", "files"}
 	notifyKinds = []string{"done", "permission", "idle", "error"}
 	// agentKinds are the agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79),
 	// qwen is Qwen Code (`qwen --acp`, 4rtofl/Gasho.Epic#793).
@@ -71,7 +71,7 @@ var (
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	// agentOperations are what an agent can do (AgentInfo.operations); "chat" says gasho-daemon launches the agent as a
 	// chat (session.launch's profile "chat"), as it does Antigravity (4rtofl/Gasho.Epic#649).
-	agentOperations = []string{"model", "effort", "ultracode", "fast", "files", "fork", "background", "skills", "shell", "chat"}
+	agentOperations = []string{"model", "effort", "ultracode", "fast", "simplify", "files", "fork", "background", "skills", "shell", "chat"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
 	// agentNames are the names, for people, of the agents a session is launched with only on a gasho-daemon that says it
 	// can (AgentInfo.canLaunch): one that does not know the agent would launch Claude Code in its place.
@@ -1025,6 +1025,11 @@ func validateCommand(cmd any) string {
 		if has("tables") && !isBool(v("tables")) {
 			return "返答の表の指定が正しくありません。"
 		}
+		// Whether the agent is given the tools of G2RUSL (4rtofl/Gasho.Daemon#410): as tables, sent only to a
+		// gasho-daemon that says canLaunchG2rusl.
+		if has("g2rusl") && !isBool(v("g2rusl")) {
+			return "G2RUSL の指定が正しくありません。"
+		}
 		if has("agent") && !oneOf(v("agent"), agentKinds) {
 			return "エージェントの指定が正しくありません。"
 		}
@@ -1276,6 +1281,9 @@ func validateInput(cmd any) string {
 	}
 	if has("fast") && !isBool(v("fast")) {
 		return "Fast の指定が正しくありません。"
+	}
+	if has("simplify") && !isBool(v("simplify")) {
+		return "回答を簡略化の指定が正しくありません。"
 	}
 	if has("agentModel") && !isAgentModel(v("agentModel")) {
 		return "モデルの指定が正しくありません。"
