@@ -94,3 +94,20 @@ test("gasho-hub starts while another program has the port, takes it once it is f
     await stop();
   });
 });
+
+// The staging stage is gone (4rtofl/Gasho.Epic#1021): its GASHO_STAGING changes nothing, and its GET /staging/idle is a
+// path like any other.
+test("GASHO_STAGING=1 changes nothing: gasho-web's port is taken, and /staging/idle is a path like any other", async () => {
+  const webPort = await freePort();
+  const at = `http://127.0.0.1:${webPort}`;
+  const hub = await Hub.create({ bin: e2e.hub, env: { GASHO_WEB_PORT: String(webPort), GASHO_STAGING: "1" } });
+  await onStage({ logs: () => hub.log, dispose: () => hub.dispose() }, async () => {
+    await hub.start();
+    await untilAnswers("gasho-hub on the port", `${at}/.well-known/gasho-hub`, (a) => a.status === 200 && a.body.trim() === JSON.stringify({ hub: hub.url }));
+    for (const url of [hub.url, at]) {
+      const other = await ask(`${url}/sessions/x`);
+      assert.match(other.body, /Gasho Canary/);
+      assert.deepEqual(await ask(`${url}/staging/idle`), other, url);
+    }
+  });
+});
