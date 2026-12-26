@@ -41,7 +41,7 @@ gasho-daemon は、`refs` をまとめて 1 回の `gh api graphql` で読み、
 
 - `refs` は 1〜20 件。`owner` は GitHub のユーザー・組織の名前の文字（英数字と `-`、1〜39 文字、`-` で始まらない）、`repo` はリポジトリの名前の文字（英数字と `-`・`_`・`.`、1〜100 文字、`.` と `..` でない）、`number` は 1 から 2147483647（GraphQL の `Int`）の整数。どれかが違えば、gasho-daemon へ送らずに断る（「Issue・PR の指定が正しくありません。」）
 - そのマシンの `canReadGitHubRefs` が無ければ、gasho-daemon へ送らずに断る（「この working server の gasho-daemon は古いため、GitHub の Issue・PR を読めません。gasho-daemon を更新してください。」）。古い gasho-daemon は知らない命令に答えないため
-- 読むだけなので、`repo.cloneable` と同じく、操作の記録に残さず、更新を待つあいだも通す。検証ステージの「人が触った」にも数えない（[staging.md](staging.md)）
+- 読むだけなので、`repo.cloneable` と同じく、操作の記録に残さず、更新を待つあいだも通す
 - 答えは、ほかの命令と同じく 15 秒まで待つ
 - 答えの `githubRefs`・`githubError` は、そのまま画面に渡す
 - `capabilities` の `canReadGitHubRefs` は、`true` のときだけ `MachineInfo` へ写す

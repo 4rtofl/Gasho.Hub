@@ -131,8 +131,6 @@ gasho-web の提供は終わりました（4rtofl/Gasho.Epic#1020）。gasho-web
 - `beta.set`（Beta 機能の On/Off）
 - `server.channel.set`（チャネルの切り替え）
 
-検証ステージで人が触っているか（[staging.md](staging.md)）は、これらも人の操作として数えます。
-
 ## 消した口
 
 4rtofl/Gasho.Hub#333 で消しました。どれも、無いときの古いアプリの扱いが「Beta（最新）」なので、古いアプリはそのまま最新の版を見ます。

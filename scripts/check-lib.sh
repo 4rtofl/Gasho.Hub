@@ -97,7 +97,7 @@ hub_on_web_port() {
   hub=$(curl -fs "$web_url/.well-known/gasho-hub") || return 1
   [ "$hub" = "{\"hub\":\"$url\"}" ] || fail "port $web_port says the Gasho server is $hub, not $url"
   curl -fs "$web_url/" | grep -q "Gasho Canary" || fail "port $web_port does not show how to get the app: $(curl -s "$web_url/" | head -c 300)"
-  for p in api/health ws/daemon plugins/x staging/idle; do
+  for p in api/health ws/daemon plugins/x; do
     [ "$(curl -s -o /dev/null -w '%{http_code}' "$web_url/$p")" = 404 ] || fail "port $web_port answers /$p of the Gasho server"
   done
 }
