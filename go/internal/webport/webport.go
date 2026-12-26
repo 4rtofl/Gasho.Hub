@@ -189,7 +189,7 @@ func WellKnown(hubURL func(host string) string, next http.Handler) http.Handler 
 }
 
 // ofTheHub are the paths the Gasho server answers on its own port alone.
-var ofTheHub = []string{"/api/", "/ws/", "/media/", "/plugins/", "/staging/"}
+var ofTheHub = []string{"/api/", "/ws/", "/media/", "/plugins/"}
 
 // Only answers 404 to a request for what the Gasho server has on its own port alone (its API, its WebSockets, its
 // files), so that on gasho-web's port there is next only.

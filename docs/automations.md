@@ -172,7 +172,7 @@ gasho-daemon は、知らない `id` を断ります。
 - `name` が正しくなければ「名前は 1〜80 文字で入れてください。」。名前が working server の中で重なるかは、gasho-daemon が見る
 - `emoji` は、文字列で 1〜32 文字（UTF-16）、空白と制御文字を含まず、1 つの絵文字のまとまり（国旗の 2 文字、キーキャップ、または ZWJ でつないだ絵文字。それぞれに異体字セレクター・肌の色・タグが付いてよい。もとの字は ©・®・‼・⁉・U+2100〜U+2BFF・〰・〽・㊗・㊙・U+1F000〜U+1FAFF のもの。ゼロ幅の空白などの見えない字は断る）であること。正しくなければ「絵文字の指定が正しくありません。」。`automation.create` では `null` も `""` も断る（絵文字なしは、`emoji` を付けない）。`automation.edit` では `null` で外し、`""` は断る
 - `automation.create`・`automation.run`・`automation.chat` はセッションを起動するので、答えを 45 秒（`session.launch` と同じ）、`automation.remove` はセッションを終了するので 30 秒（`session.remove` と同じ）、`automation.edit` は 15 秒待つ
-- どれも人の操作で、gasho-hub の更新を待つあいだは断る（[staging.md](staging.md) の人の操作にも数える）
+- どれも人の操作で、gasho-hub の更新を待つあいだは断る
 
 #### gasho-daemon → gasho-hub → 画面
 

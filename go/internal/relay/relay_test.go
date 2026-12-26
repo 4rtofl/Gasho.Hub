@@ -264,9 +264,6 @@ func TestWaitEndsTheRelayOnceWhatIsLeftIsTakenOrGivesUpAsItsContextEnds(t *testi
 	if got := h.hub.Media(machine, "s1", "/tmp/a.png", 0, 0); got.Status != 503 || got.Error != relay.ErrStopped.Error() {
 		t.Fatalf("media: %+v", got)
 	}
-	if _, err := h.hub.Idle(context.Background()); !errors.Is(err, relay.ErrStopped) {
-		t.Fatalf("idle: %v", err)
-	}
 	// Stopped: the snapshot is not sent, nor anything after it is taken.
 	browser.send(map[string]any{"type": "ping"})
 	for _, p := range []*peer{page, browser} {
