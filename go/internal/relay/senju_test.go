@@ -332,12 +332,9 @@ func TestOnlyWhatThePersonAllowedReachesTheSenju(t *testing.T) {
 	machine, daemon, browser, _ := h.senjuDaemon()
 	id, token := h.pairSenju("desktop")
 	senju := h.connectSenju(id, token, daemon)
-	ask := func(pid, level string, holder bool) map[string]any {
-		screen := map[string]any{"device": id, "deviceName": "desktop", "level": level}
-		if holder {
-			screen["holder"] = map[string]any{"machine": "m", "sessionId": "s2"}
-		}
-		return map[string]any{"id": pid, "toolName": "mcp__gasho__screen", "input": "{}", "at": 1, "screen": screen}
+	ask := func(pid, level string) map[string]any {
+		return map[string]any{"id": pid, "toolName": "mcp__gasho__screen", "input": "{}", "at": 1,
+			"screen": map[string]any{"device": id, "deviceName": "desktop", "level": level}}
 	}
 	sessions := func(s1Asks ...any) {
 		daemon.send(map[string]any{"type": "sessions", "sessions": []any{
@@ -353,7 +350,7 @@ func TestOnlyWhatThePersonAllowedReachesTheSenju(t *testing.T) {
 			t.Fatalf("answer relayed: %v", got)
 		}
 	}
-	sessions(ask("p1", "view", false))
+	sessions(ask("p1", "view"))
 	daemon.send(screenRequest("r1", "s1", id, screenshot, ""))
 	if kind := refusedOf(t, daemon, "r1"); kind != "notAllowed" {
 		t.Fatalf("gasho-daemon's grant: %s", kind)
@@ -373,7 +370,7 @@ func TestOnlyWhatThePersonAllowedReachesTheSenju(t *testing.T) {
 	}
 
 	// "always" to operate: s1 operates for the rest of the session, and is the operator.
-	sessions(ask("p2", "operate", false))
+	sessions(ask("p2", "operate"))
 	browser.send(map[string]any{"type": "permission.answer", "requestId": "b", "machine": machine, "sessionId": "s1", "permissionId": "p2", "decision": "always"})
 	if s := senjuOf(t, browser.next("senju"), id); !reflect.DeepEqual(s["operator"], map[string]any{"machine": machine, "sessionId": "s1"}) {
 		t.Fatalf("operator: %v", s)
@@ -388,7 +385,8 @@ func TestOnlyWhatThePersonAllowedReachesTheSenju(t *testing.T) {
 		passes(t, daemon, senju, rid)
 	}
 
-	// screen.grant moves operating to s2; s1 keeps viewing.
+	// screen.grant moves operating to s2; s1 keeps viewing. p3 was told while no other session operated.
+	sessions(ask("p3", "operate"))
 	browser.send(map[string]any{"type": "screen.grant", "requestId": "c", "machine": machine, "sessionId": "s2", "device": id, "level": "operate"})
 	if s := senjuOf(t, browser.next("senju"), id); field(s["operator"], "sessionId") != "s2" {
 		t.Fatalf("moved: %v", s)
@@ -404,14 +402,14 @@ func TestOnlyWhatThePersonAllowedReachesTheSenju(t *testing.T) {
 	passes(t, daemon, senju, "r9")
 
 	// Operating once while s2 operates: held.
-	sessions(ask("p3", "operate", false))
 	answer("d", "s1", "p3", "allow")
 	daemon.send(screenRequest("r10", "s1", id, click, "p3"))
 	if kind := refusedOf(t, daemon, "r10"); kind != "held" {
 		t.Fatalf("operating once while held: %s", kind)
 	}
-	// With a holder, "allow" is not offered: one answered anyway lets nothing go.
-	sessions(ask("p4", "operate", true))
+	// With a holder (told by the Gasho server, whether gasho-daemon says it or not), "allow" is not offered: one
+	// answered anyway lets nothing go.
+	sessions(ask("p4", "operate"))
 	answer("e", "s1", "p4", "allow")
 	daemon.send(screenRequest("r11", "s1", id, click, "p4"))
 	if kind := refusedOf(t, daemon, "r11"); kind != "notAllowed" {

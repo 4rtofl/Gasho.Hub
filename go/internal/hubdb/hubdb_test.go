@@ -222,8 +222,16 @@ func TestAnEmptyDatabaseGetsTheTablesOfSchema7(t *testing.T) {
 	}
 	_, ts := releaseSchema(t, filepath.Join(root(t), "tests/schema/0.28.1.json"))
 	for table, columns := range ts {
-		if !reflect.DeepEqual(g.schema[table], columns) {
-			t.Errorf("table %s as the TypeScript gasho-hub 0.28.1 makes it: got %v, want %v", table, g.schema[table], columns)
+		got := g.schema[table]
+		if len(got) < len(columns) || !reflect.DeepEqual(got[:len(columns)], columns) {
+			t.Errorf("table %s as the TypeScript gasho-hub 0.28.1 makes it: got %v, want %v", table, got, columns)
+			continue
+		}
+		// A column added after them may be empty: the rows an earlier gasho-hub writes do not have it.
+		for _, c := range got[len(columns):] {
+			if c.NotNull || c.PK > 0 {
+				t.Errorf("column %s.%s, added to a table of the TypeScript gasho-hub, may not be empty", table, c.Name)
+			}
 		}
 	}
 }

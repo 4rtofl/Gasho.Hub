@@ -16,15 +16,29 @@ main のルールセットは、PR に次のチェックを求めます。すべ
 - `install-worker`
 - `scripts (linux-x64)`
 - `native (linux-x64)`
-- `gasho-web`
+- `daemon-e2e (linux-x64)`（公開済みの gasho-daemon とつないで確かめる。[docs/development.md](docs/development.md) の「gasho-daemon とつないで確かめる」）
 - `package`
 - `tarball (linux-x64)`
 - `install.sh (linux-x64)`
 - `update (linux-x64)`
-- `darwin-arm64`（macOS で確かめることを 1 つの job にまとめたもの。gasho-hub やリリースの scripts に触れない PR では飛ばし、飛ばした job は通ったものとみなされます。main への push では、Go の vet と試験、scripts の試験と Go のキャッシュの保存だけを流し、macOS 用のリリースのビルド・tarball・install.sh・更新の確かめは PR だけで流します。[docs/development.md](docs/development.md)）
 - `epic-approved`（下の「Epic の PR の承認を待つ（`epic-approved`）」）
 
 必須のチェックや、下の「手元で確かめる」のコマンドを変えたときは、このファイルを同じ PR で直します。[Gasho.Epic の CONTRIBUTING.md](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md) の必須のチェックの表も、同じ親の Issue の中で直します（[この決まりを変えるとき](https://github.com/4rtofl/Gasho.Epic/blob/main/CONTRIBUTING.md#この決まりを変えるとき)）。
+
+### macOS の確かめ（`macos.yml`）
+
+macOS の runner は少なく、PR が空きを待って止まっていたので、macOS の確かめ（`darwin-arm64` の job）は PR では流さず、必須のチェックにも入れていません（4rtofl/Gasho.Epic#1549）。`.github/workflows/macos.yml` が、次のときに、いつも全部を流します。
+
+- main への push。動いている run と runner の空きを待つ run は止めず、その次に控えるものは最新のコミットの 1 つだけにします
+- 手で流したとき。launchd・署名・install.sh・更新など、macOS で動きが変わりうるところを直す PR では、マージの前にブランチを選んで流します
+
+  ```sh
+  gh workflow run macos.yml -R 4rtofl/Gasho.Hub --ref <ブランチ>
+  ```
+
+- リリースするコミットに、macOS の確かめの結果が無いとき（リリースの中で流します）
+
+macOS の確かめに落ちたコミットは、リリースされません。main で落ちたら、直す PR を出すか、試験の揺れなら、その run の落ちた job を流し直します。くわしくは [docs/development.md](docs/development.md) の「入れ方と更新の確かめ」と「リリース」にあります。
 
 ### Epic の PR の承認を待つ（`epic-approved`）
 
@@ -75,7 +89,7 @@ node --test scripts/*.test.ts scripts/*/*.test.ts
 `.github/workflows/ael.yml` の `ael` の job です。main のルールセットの必須のチェックには入れていません（2 週の様子見のあと、別の Issue で決めます）。
 
 - 0xff-ai/ael のリリースから `ael-x86_64-unknown-linux-gnu.tar.gz` を落とし、同じリリースの `SHA256SUMS` と合うときだけ使います。合わない、または `SHA256SUMS` にその行が無いと、job は落ちます。版は、workflow の `AEL_VERSION` の 1 か所にあります。上げるときは、そこだけを変えます
-- PR では、`ael check --allow-spec-edit --incremental --base origin/<base> --strict` と `ael diff --base origin/<base> --fail-on-breaking HEAD` を流します。`--allow-spec-edit` は、`.ael/` の変更をコードと合わせて確かめるためで、変更を受け入れることではありません。受け入れるかは、Epic の PR の人のレビューで決めます。base にまだ `.ael/` が無い PR（`.ael/` を初めて入れる PR）では、すべてが「足した」に、kcl.mod の `ignore` の各パターンが breaking に数えられるので、`ael diff` は表示だけにし、`--fail-on-breaking` を付けません
+- PR では、`ael check --allow-spec-edit --incremental --base <比べる相手> --strict` と `ael diff --base <比べる相手> --fail-on-breaking HEAD` を流します。比べる相手は、checkout したマージのコミットの 1 つめの親（`HEAD^1`）で、そのマージを作ったときの base です。base のブランチの今の先端ではないので、CI を待つあいだに base が進んでも、それだけでは落ちません（4rtofl/Gasho.Epic#1456）。`--allow-spec-edit` は、`.ael/` の変更をコードと合わせて確かめるためで、変更を受け入れることではありません。受け入れるかは、Epic の PR の人のレビューで決めます。base にまだ `.ael/` が無い PR（`.ael/` を初めて入れる PR）では、すべてが「足した」に、kcl.mod の `ignore` の各パターンが breaking に数えられるので、`ael diff` は表示だけにし、`--fail-on-breaking` を付けません
 - main への push では、`ael check --strict` を流します
 - 落ちたら、`gh run view <run> --log-failed` で読んで直します
 

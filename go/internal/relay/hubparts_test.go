@@ -17,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"go.laravel.com/db"
+
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 )
@@ -128,9 +130,15 @@ func (h *hostT) source(dir string) *relay.PluginHost {
 // started is the next gasho-plugin-host gasho-hub starts, said hello by it.
 func (h *hostT) started() *hostConn {
 	h.t.Helper()
+	return h.startedOf("2.0")
+}
+
+// startedOf is started, by a gasho-plugin-host that serves the plugin API 2 api.
+func (h *hostT) startedOf(api string) *hostConn {
+	h.t.Helper()
 	select {
 	case c := <-h.conns:
-		c.send(map[string]any{"type": "hello", "version": "1.120.0", "api": "2.0"})
+		c.send(map[string]any{"type": "hello", "version": "1.120.0", "api": api})
 		return c
 	case <-time.After(10 * time.Second):
 		h.t.Fatal("gasho-plugin-host was not started")
@@ -210,13 +218,19 @@ const (
 // (1.x alone), gasho-plugin-host played by host.
 func withHubParts(t *testing.T, tune ...func(*relay.PluginHost)) (*hubT, *hostT, *plugins.Registry) {
 	t.Helper()
+	return withHubPartsOf(t, "2.0", tune...)
+}
+
+// withHubPartsOf is withHubParts, with rewind built for the plugin API 2 api.
+func withHubPartsOf(t *testing.T, api string, tune ...func(*relay.PluginHost)) (*hubT, *hostT, *plugins.Registry) {
+	t.Helper()
 	dir := t.TempDir()
 	for id, files := range map[string]map[string]string{
 		"rewind": {
-			"gasho-plugin.json": `{"id":"rewind","name":"Rewind","version":"1.2.0","api":"1.21","web":{"js":"web.js"},` +
+			"gasho-plugin.json": `{"id":"rewind","name":"Rewind","version":"1.2.0","api":"1.22","web":{"js":"web.js"},"permissions":["terminal","session.input"],` +
 				`"methods":{"list":{"kind":"read","timeoutSeconds":5},"move":{"kind":"write"},"wait":{"kind":"read","timeoutSeconds":1}},` +
 				`"settings":{"color":{"label":"色","scope":"server","type":"string","default":"blue"}},` +
-				`"wasm":{"api":"2.0","hub":"hub.wasm","daemon":"daemon.wasm","settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20}},` +
+				`"wasm":{"api":"` + api + `","hub":"hub.wasm","daemon":"daemon.wasm","permissions":["process"],"settings":{"limit":{"label":"件数","scope":"hub","type":"number","default":20}},` +
 				`"contributes":{"page":[{"id":"main","label":"巻き戻し"}],"sessionCategories":[{"id":"sessions","hideSessionTabs":true}]}}}`,
 			"web.js": "export default {}", "hub.wasm": rewindHub, "daemon.wasm": rewindDaemon,
 		},
@@ -301,7 +315,13 @@ func infoOf(t *testing.T, msg map[string]any, plugin string) map[string]any {
 // host, and its plugin.start.
 func hubRunning(t *testing.T, h *hubT, host *hostT, browser *peer) (*hostConn, map[string]any) {
 	t.Helper()
-	c := host.started()
+	return hubRunningOf(t, h, host, browser, "2.0")
+}
+
+// hubRunningOf is hubRunning, in a gasho-plugin-host that serves the plugin API 2 api.
+func hubRunningOf(t *testing.T, h *hubT, host *hostT, browser *peer, api string) (*hostConn, map[string]any) {
+	t.Helper()
+	c := host.startedOf(api)
 	c.next("daemons")
 	start := c.next("plugin.start")
 	c.running(start)
@@ -618,6 +638,41 @@ func TestAScreenCallsAHubPartsMethodAndHasItsPagesTree(t *testing.T) {
 	}
 }
 
+// A hub part that ended and runs again in the same gasho-plugin-host, or another version of it that takes its place,
+// has none of the views the one before drew: the pages that show them are told to draw them again, once (conditions 1
+// and 4 of 4rtofl/Gasho.Hub#390).
+func TestTheViewsOfAHubPartThatRunsAgainAreDrawnAgain(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, start := hubRunning(t, h, host, w.browser)
+	w.browser.send(map[string]any{"type": "plugin.view.render", "requestId": "v1", "plugin": "rewind", "instance": "page-1",
+		"view": map[string]any{"slot": "page", "id": "main"}})
+	c.next("plugin.view.render")
+	// A view of its daemon part, which goes on running.
+	w.daemon.send(map[string]any{"type": "plugin.status", "api": "1.31", "wasmApi": "2.0", "plugins": []any{
+		map[string]any{"id": "rewind", "state": "running", "sha256": shaOf(rewindDaemon)},
+	}})
+	redrawn(t, w.browser, "rewind", w.daemon.send)
+	openViewOf(t, w, w.browser, "rewind", "v2", "page-2")
+
+	const view = "rewind/<nil>/page-1"
+	for _, s := range []struct{ what, state, sha256, redrawn string }{
+		{"the same plugin.status", "running", start["sha256"].(string), ""},
+		{"it ended", "failed", start["sha256"].(string), ""},
+		{"it starts", "stopped", start["sha256"].(string), ""},
+		{"it runs again", "running", start["sha256"].(string), view},
+		{"the same plugin.status after", "running", start["sha256"].(string), ""},
+		{"another version in its place", "running", shaOf("another version"), view},
+	} {
+		c.send(map[string]any{"type": "plugin.status", "plugins": []any{
+			map[string]any{"id": "rewind", "state": s.state, "sha256": s.sha256},
+		}})
+		if got := redrawn(t, w.browser, "rewind", c.send); got != s.redrawn {
+			t.Errorf("%s: drawn again: %q, not %q", s.what, got, s.redrawn)
+		}
+	}
+}
+
 // 4. The hub part's daemons.call reaches the daemon part on the working server it names, and its answer comes back; a
 // working server not connected fails, and one whose gasho-daemon does not take the caller (canTakePluginCaller).
 func TestAHubPartCallsADaemonPartThroughDaemonsCall(t *testing.T) {
@@ -832,5 +887,108 @@ func TestASettingOfScopeHubGoesToTheHubPart(t *testing.T) {
 		if asJSON(info["shared"]) == `{"last":7,"order":["b","a"]}` {
 			break
 		}
+	}
+}
+
+// A value a hub part sets that hub.db cannot keep is answered with why, not as kept (4rtofl/Gasho.Epic#1481).
+func TestAValueOfAHubPartThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	c, _ := hubRunning(t, h, host, w.browser)
+	set := map[string]any{"type": "plugin.shared.set", "requestId": "x1", "plugin": "rewind", "key": "last", "value": 7}
+	for _, fail := range []bool{true, false} {
+		h.failWritesOf(fail, "plugin_shared")
+		c.send(set)
+		r := c.next("plugin.shared.result")
+		if r["requestId"] != "x1" || isNotSaved(r["error"], "プラグインの共有の値") != fail || (r["error"] != nil) != fail {
+			t.Fatalf("hub.db fails: %v: %v", fail, r)
+		}
+		want := `{"last":7}`
+		if fail {
+			want = `{}`
+		}
+		if got := infoOf(t, h.browserOfSnapshot(w.cookie), "rewind")["shared"]; asJSON(got) != want {
+			t.Fatalf("hub.db fails: %v: kept %v", fail, got)
+		}
+	}
+}
+
+// A browser's change of a plugin that hub.db cannot keep is answered with why, not left unanswered (the screen told of a
+// time-out; 4rtofl/Gasho.Epic#1481): nothing of it is kept, and no one is told of a change.
+func TestAChangeOfAPluginThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
+	h, host, _ := withHubParts(t)
+	w := h.wasmRegistered(wasmVersion)
+	hubRunning(t, h, host, w.browser)
+	tables := []string{"plugins", "plugin_settings", "plugin_shared"}
+	changes := []struct {
+		what string
+		msg  map[string]any
+	}{
+		{"プラグインの設定", map[string]any{"type": "plugin.setting", "key": "limit", "value": 50}},
+		{"プラグインの共有の値", map[string]any{"type": "plugin.shared", "key": "order", "value": []any{"b", "a"}}},
+		{"プラグインの有効・無効", map[string]any{"type": "plugin.enable", "enabled": false}},
+	}
+	h.failWritesOf(true, tables...)
+	for _, ch := range changes {
+		rid := ch.msg["type"].(string)
+		ch.msg["requestId"], ch.msg["plugin"] = rid, "rewind"
+		w.browser.send(ch.msg)
+		r := w.browser.next("plugin.result", "plugins", "event")
+		if r["type"] != "plugin.result" || r["requestId"] != rid {
+			t.Fatalf("%s: %v", rid, r)
+		}
+		if got := r["result"].(map[string]any); got["ok"] != false || !isNotSaved(got["error"], ch.what) {
+			t.Fatalf("%s: %v", rid, got)
+		}
+	}
+	info := infoOf(t, h.browserOfSnapshot(w.cookie), "rewind")
+	if info["enabled"] != true || asJSON(info["values"]) != `{"color":"blue","limit":20}` || asJSON(info["shared"]) != `{}` {
+		t.Fatalf("kept: %v", info)
+	}
+
+	// Once hub.db is written again, the same are kept.
+	h.failWritesOf(false, tables...)
+	for _, ch := range changes {
+		command(t, w.browser, ch.msg)
+	}
+	info = infoOf(t, h.browserOfSnapshot(w.cookie), "rewind")
+	if info["enabled"] != false || asJSON(info["values"]) != `{"color":"blue","limit":50}` || asJSON(info["shared"]) != `{"order":["b","a"]}` {
+		t.Fatalf("kept, again: %v", info)
+	}
+}
+
+// A change of a plugin that takes more than one write is kept whole or not at all: a theme enabled with the one it takes
+// the place of still enabled, or a value of Worktree Status whose headings were not moved, would not be what the browser
+// is answered with.
+func TestAChangeOfAPluginThatHubDbCannotKeepWholeIsNotKept(t *testing.T) {
+	theme := func(id string) string {
+		return `{"id":"` + id + `","name":"` + id + `","version":"1.0.0","api":"1.6","theme":{"background":"#000"}}`
+	}
+	h := withManifests(t, map[string]string{"worktree-status": worktreeStatus, "ayu": theme("ayu"), "light": theme("light")})
+	_, _, browser, cookie := h.registered("1.24.0")
+	enable(t, browser, "light", false)
+	refused := func(what string, msg map[string]any) {
+		t.Helper()
+		msg["requestId"] = "r"
+		browser.send(msg)
+		r := browser.next("plugin.result", "plugins", "event", "server")
+		if got, _ := r["result"].(map[string]any); r["type"] != "plugin.result" || got["ok"] != false || !isNotSaved(got["error"], what) {
+			t.Fatalf("%v: %v", msg, r)
+		}
+	}
+
+	if _, err := db.Unprepared(h.ctx, "CREATE TRIGGER fail_ayu BEFORE INSERT ON plugins WHEN NEW.id = 'ayu' BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END"); err != nil {
+		t.Fatal(err)
+	}
+	refused("プラグインの有効・無効", map[string]any{"type": "plugin.enable", "plugin": "light", "enabled": true})
+	h.failWritesOf(true, "headings")
+	refused("プラグインの共有の値", map[string]any{"type": "plugin.shared", "plugin": "worktree-status", "key": "headings", "value": []any{heading("h-x", "完了")}})
+
+	snapshot := h.browserOfSnapshot(cookie)
+	if infoOf(t, snapshot, "light")["enabled"] != false || infoOf(t, snapshot, "ayu")["enabled"] != true {
+		t.Errorf("the themes: %v", snapshot["plugins"])
+	}
+	if got := infoOf(t, snapshot, "worktree-status")["shared"]; asJSON(got) != `{}` {
+		t.Errorf("the plugin's values: %v", got)
 	}
 }

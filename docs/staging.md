@@ -8,13 +8,17 @@ SPDX-License-Identifier: MPL-2.0
 
 Epic の PR を CF の検証ステージに上げ、人が触って確かめられるようにするため（4rtofl/Gasho.Epic#614、4rtofl/Gasho.Hub#175）、gasho-hub は、検証ステージのときだけ、人が最後に触った時刻と、エージェントが作業しているセッションの数を返します。受付の Durable Object（Gasho.Epic の `infra/staging/`）が、これを見て枠を休ませるかを決めます。休ませるかの判断は、gasho-hub ではしません。
 
-この文書と gasho-hub の実装（`go/internal/relay/staging.go`・`go/internal/serve/staging.go`）と試験（`go/internal/relay/staging_test.go`・`go/internal/serve/staging_test.go`）が正です。
+この文書と gasho-hub の実装（`go/internal/relay/staging.go`・`go/internal/serve/staging.go`）と試験（`go/internal/relay/staging_test.go`・`go/internal/serve/staging_test.go`・`go/internal/serve/webport_test.go`）が正です。
 
 ## 有効にする
 
 環境変数 `GASHO_STAGING=1` で有効になります（`1` のほかの値は無効）。検証ステージでは、コンテナの中の gasho-hub・gasho-web・gasho-daemon に `GASHO_STAGING=1` と `GASHO_STAGING_PR=<PR の番号>` を渡します。gasho-hub が読むのは `GASHO_STAGING` だけです。
 
-`GASHO_STAGING` が無いときは、`/staging/idle` は 404 です。ほかの動きは変わりません。
+`GASHO_STAGING` が無いときは、`/staging/idle` は 404 です。
+
+検証ステージでは、gasho-hub は gasho-web のポート（7740）を引き取りません（[install.md](install.md#gasho-web-が使っていたポート7740)）。gasho-hub のあとに gasho-web を 7740 で起動するからです。検証ステージを消すとき（4rtofl/Gasho.Epic#1021）に、この条件（`go/internal/serve/serve.go` の `takeWebPort`）も消せます。
+
+ほかの動きは、`GASHO_STAGING` があっても無くても同じです。
 
 ## GET /staging/idle
 
@@ -38,11 +42,11 @@ interface StagingIdle {
 
 ブラウザーが送るメッセージのうち、人が画面で何かをしたときに送るものだけを数えます。拒まれたもの（中身が正しくない、working server がオフライン）も、人が送ったので数えます。
 
-- セッションの操作：`session.launch`・`session.input`・`session.cancelInput`・`session.interrupt`・`session.stopTask`・`session.rename`・`session.fork`・`session.remove`・`session.resume`・`session.wake`・`session.end`
+- セッションの操作：`session.launch`・`session.input`・`session.cancelInput`・`session.interrupt`・`session.stopTask`・`session.rename`・`session.fork`・`session.handoff`・`session.remove`・`session.resume`・`session.wake`・`session.end`
 - 許可への答え：`permission.answer`
 - フォルダー・リポジトリ・ファイル：`folder.create`・`repo.clone`・`repo.register`・`repo.unregister`・`file.write`・`worktree.remove`・`worktree.name`・`worktree.place`、見出しの `heading.add`・`heading.rename`・`heading.move`・`heading.remove`
 - アカウント・自動処理・更新：`account.login.start`・`account.login.code`・`account.login.cancel`・`account.logout`・`account.default.set`・`account.api.add`・`account.cvp.set`・`automation.set`・`automation.create`・`automation.edit`・`automation.remove`・`automation.run`・`automation.chat`・`daemon.update`・`hub.update`・`server.channel.set`
-- 設定：`beta.set`・`defaultAgent.set`・`homeNotificationKinds.set`・`defaultEffort.set`・`defaultModel.set`・`agentDefault.set`
+- 設定：`beta.set`・`defaultAgent.set`・`homeNotificationKinds.set`・`defaultEffort.set`・`defaultModel.set`・`agentDefault.set`・`orchestration.set`
 - 端末：`terminal.open`・`terminal.input`・`terminal.close`・`terminal.end`
 - プラグインの管理：`plugin.enable`・`plugin.setting`・`plugin.install`・`plugin.update`・`plugin.remove`
 

@@ -7,12 +7,17 @@
 // layout (versions/<version>/, flat, as the tarball has it), links ~/.local/bin/gasho-hub to `current`'s, writes the
 // service's file (systemd, launchd) and, by what it finds installed:
 //
-//   - another version (the TypeScript gasho-hub 0.x, or a 1.x): takes over from it as an update does. It checks the
+//   - another version, of 1.2.0 or after: takes over from it as an update does. It checks the
 //     release on a copy of the database, keeps the database as it was (hub.db.before-<version>), writes trial.json
 //     (from that version, to this one), switches `current`, has the service manager start this version, and waits
 //     until its trial ends: confirmed (0), gone back to the version before by itself (1), or still not settled (2)
-//   - this version: sets the service's file and the links right
-//   - nothing: switches `current` to it and starts the service
+//   - this version: sets the service's file and the links right, and starts the service when it does not run, unless
+//     the port is in use; one that runs is left alone, or restarted when its file changed. A switch to this version
+//     that was cut off before this version started is done again, as above
+//   - nothing: switches `current` to it and starts the service; both are as they were when it cannot be started
+//   - a version from before 1.2.0 (the TypeScript gasho-hub 0.x too), which serves the screen itself: this one is put in
+//     its place as when there is nothing, with no trial and no way back by itself (4rtofl/Gasho.Epic#1020); the
+//     database is kept as it was
 //
 // Also here: `service install`, `service use` and `service print`.
 package installer
@@ -21,9 +26,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -36,7 +41,6 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
-	"github.com/4rtofl/Gasho.Hub/go/internal/webrelease"
 )
 
 const (
@@ -114,8 +118,7 @@ func PlaceRelease(l install.Layout, v, from string) (string, error) {
 	if err := os.Mkdir(staged, 0o755); err != nil {
 		return "", fmt.Errorf("%s: %v", staged, errText(err))
 	}
-	// The release is gasho-hub, and gasho-plugin-host beside it from 4rtofl/Gasho.Hub#335 on (one before has none);
-	// gasho-web serves the screen (4rtofl/Gasho.Epic#4).
+	// The release is gasho-hub, and gasho-plugin-host beside it from 4rtofl/Gasho.Hub#335 on (one before has none).
 	for _, name := range []string{install.Program, install.PluginHost} {
 		if name != install.Program && !install.IsFile(filepath.Join(from, name)) {
 			continue
@@ -171,6 +174,29 @@ func OnPath(dir, path string) bool {
 	return false
 }
 
+// bashLoginFiles are the files a login bash looks for, in its order. It reads the first one there, and none of the
+// others.
+var bashLoginFiles = []string{".bash_profile", ".bash_login", ".profile"}
+
+// bashLoginFile is the one of bashLoginFiles for the line: the one that has it already, else the one bash reads.
+// ~/.bash_profile is made only when none is there: beside the others, it would keep bash from reading them.
+func bashLoginFile(home string) string {
+	reads := ""
+	for _, name := range bashLoginFiles {
+		file := filepath.Join(home, name)
+		if data, _ := os.ReadFile(file); hasLine(string(data)) {
+			return file
+		}
+		if _, err := os.Stat(file); err == nil && reads == "" {
+			reads = file
+		}
+	}
+	if reads == "" {
+		return filepath.Join(home, bashLoginFiles[0])
+	}
+	return reads
+}
+
 // RCFor is the shell's file that puts ~/.local/bin on PATH, and the line for it: by the name of the login shell
 // ($SHELL).
 func RCFor(home, shell, zdotdir string, macos bool) (string, string) {
@@ -183,9 +209,9 @@ func RCFor(home, shell, zdotdir string, macos bool) (string, string) {
 		}
 		return filepath.Join(dir, ".zshrc"), export
 	case "bash":
-		// Terminal on macOS starts a login shell, which reads .bash_profile but not .bashrc.
+		// Terminal on macOS starts a login shell, which does not read .bashrc.
 		if macos {
-			return filepath.Join(home, ".bash_profile"), export
+			return bashLoginFile(home), export
 		}
 		return filepath.Join(home, ".bashrc"), export
 	case "fish":
@@ -197,11 +223,13 @@ func RCFor(home, shell, zdotdir string, macos bool) (string, string) {
 // RCMark marks the line `gasho-hub install` adds, so that it is added once.
 const RCMark = "# added by gasho-hub install"
 
+func hasLine(text string) bool { return strings.Contains(text, RCMark) }
+
 // AddLine adds line (with RCMark) at the end of file, unless it has it, and says whether it added it.
 func AddLine(file, line string) (bool, error) {
 	data, _ := os.ReadFile(file)
 	text := string(data)
-	if strings.Contains(text, RCMark) {
+	if hasLine(text) {
 		return false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -266,11 +294,13 @@ func TrialWait(trialMs int64) time.Duration {
 	return time.Duration(max(trialMs, 0))*time.Millisecond + 120*time.Second
 }
 
-// Found is what is installed, as `gasho-hub install` finds it: nothing (""), this version (This), or another version
-// (Other), which `current` links to and which is there to go back to.
+// Found is what is installed, as `gasho-hub install` finds it: nothing (its zero value), this version (This), another
+// version (Other), which `current` links to and which is there to go back to, or one that serves the screen itself
+// (ServedScreen), which is not gone back to.
 type Found struct {
-	This  bool
-	Other string
+	This         bool
+	Other        string
+	ServedScreen string
 }
 
 // FoundIn is what is installed in l, for version.
@@ -279,6 +309,9 @@ func FoundIn(l install.Layout, v string) Found {
 	case c == v:
 		return Found{This: true}
 	case c != "" && install.ProgramIn(install.VersionDir(l, c), "node") != nil:
+		if selfupdate.ServesScreen(c) {
+			return Found{ServedScreen: c}
+		}
 		return Found{Other: c}
 	}
 	return Found{}
@@ -408,8 +441,36 @@ func keepDB(ctx context.Context, dbFile, v string, copyDB selfupdate.CopyDB) err
 	return nil
 }
 
+// putBack makes the service's file what it was, as read before it was written: gone when it was not there.
+func putBack(file string, old []byte, oldErr error) {
+	switch {
+	case oldErr == nil:
+		_ = os.WriteFile(file, old, 0o644)
+	case errors.Is(oldErr, fs.ErrNotExist):
+		_ = os.Remove(file)
+	}
+}
+
+// unfinishedSwitch is the version that v, which `current` links to, was switched to from, when that switch is to be done
+// again: v is on trial, and it was not started since (an install was cut off; the version before may run still), or it
+// does not run (active) any more.
+func unfinishedSwitch(l install.Layout, v string, active bool) (from string, ok bool) {
+	t, onTrial := selfupdate.ReadTrial(l.TrialFile)
+	if !onTrial || t.To != v || (active && t.Starts > 0) || !selfupdate.Startable(l, t.From) {
+		return "", false
+	}
+	return t.From, true
+}
+
+// sayPortInUse says that the service is set up but not started, and how to start it.
+func sayPortInUse(cfg config.Config, file string, uid int) {
+	fmt.Printf("port %d is in use (the Gasho server running now?): the service is set up but not started.\n", cfg.Port)
+	fmt.Printf("stop that Gasho server, then: %s\n", service.StartLater(file, uid))
+}
+
 // Install is `install` (see the package's doc): run from what install.sh unpacked. It returns how it ends; an error
-// when the release cannot be put in place or checked, or the service cannot be set up (nothing is switched then).
+// when the release cannot be put in place or checked, or the service cannot be set up (`current` and the service's file
+// are as they were then, so that the next install starts the service).
 func Install(args []string, l install.Layout) (int, error) {
 	if len(args) > 0 {
 		return 0, fmt.Errorf("unknown argument: %s\nusage: gasho-hub install", args[0])
@@ -451,29 +512,61 @@ func Install(args []string, l install.Layout) (int, error) {
 	}
 	uid := service.UID()
 	code := 0
+	// Of the service of this version, when it is installed already: whether it runs, and may be started.
+	active, start := false, false
+	again := false
+	if found.This {
+		active = service.Active()
+		start = active || !service.PortInUse(cfg.Host, cfg.Port)
+		if from, ok := unfinishedSwitch(l, v, active); ok && start {
+			if selfupdate.ServesScreen(from) {
+				found = Found{ServedScreen: from}
+			} else {
+				found, again = Found{Other: from}, true
+			}
+		}
+	}
 	switch {
 	case found.This:
+		old, oldErr := os.ReadFile(file)
 		changed, err := service.WriteFile(file, text)
 		if err != nil {
 			return 0, err
 		}
-		switch {
-		case changed:
-			if err := service.RunSteps(service.ActivateCommands(file, uid, true)); err != nil {
-				return 0, err
+		if active && !changed {
+			fmt.Printf("gasho-hub %s is installed already\n", v)
+			break
+		}
+		if err := service.RunSteps(service.ActivateCommands(file, uid, start)); err != nil {
+			if !changed {
+				return 0, fmt.Errorf("could not start the service; run the install again once it can start: %v", err)
 			}
+			putBack(file, old, oldErr)
+			if oldErr == nil {
+				// It may have been stopped to be started again.
+				_ = service.RunSteps(service.ActivateCommands(file, uid, start))
+			}
+			return 0, fmt.Errorf("could not restart the service, so its file is as it was; run the install again once it can start: %v", err)
+		}
+		switch {
+		case active:
 			fmt.Printf("gasho-hub %s was installed already; restarted it with the service's file written again\n", v)
+		case start:
+			fmt.Printf("gasho-hub %s was installed already, but did not run; started it\n", v)
+			if waitListening(cfg, 15*time.Second) {
+				fmt.Printf("it answers on port %d\n", cfg.Port)
+			}
 		default:
 			fmt.Printf("gasho-hub %s is installed already\n", v)
+			sayPortInUse(cfg, file, uid)
 		}
 	case found.Other != "":
 		before := found.Other
-		if err := keepDB(ctx, cfg.DBFile, v, copyDB); err != nil {
-			return 0, err
-		}
-		// The version before starts again through the script if it is a TypeScript one.
-		if err := selfupdate.EnsureLauncher(l, install.VersionDir(l, before)); err != nil {
-			return 0, err
+		// Again, it was kept before the switch; this version may have migrated the database since.
+		if !again {
+			if err := keepDB(ctx, cfg.DBFile, v, copyDB); err != nil {
+				return 0, err
+			}
 		}
 		old, oldErr := os.ReadFile(file)
 		if _, err := service.WriteFile(file, text); err != nil {
@@ -520,15 +613,34 @@ func Install(args []string, l install.Layout) (int, error) {
 		if err := keepDB(ctx, cfg.DBFile, v, copyDB); err != nil {
 			return 0, err
 		}
+		old, oldErr := os.ReadFile(file)
+		target, targetErr := os.Readlink(l.Current)
 		if _, err := service.WriteFile(file, text); err != nil {
 			return 0, err
 		}
 		if err := selfupdate.SwitchTo(l, v); err != nil {
+			putBack(file, old, oldErr)
 			return 0, fmt.Errorf("%s: %v", l.Current, errText(err))
 		}
 		start := !service.PortInUse(cfg.Host, cfg.Port)
+		if found.ServedScreen != "" {
+			// Its service may be what has the port: started again, it runs this version.
+			start = start || service.Active()
+			// Of its own update to this version: this one would go back to it.
+			_ = os.Remove(l.TrialFile)
+			fmt.Printf("replacing gasho-hub %s, which serves the screen itself, with %s (it is not gone back to)\n", found.ServedScreen, v)
+		}
 		if err := service.RunSteps(service.ActivateCommands(file, uid, start)); err != nil {
-			return 0, err
+			putBack(file, old, oldErr)
+			_ = os.Remove(l.Current)
+			if targetErr == nil {
+				_ = os.Symlink(target, l.Current)
+			}
+			if found.ServedScreen != "" {
+				// It may have been stopped to be started again.
+				_ = service.RunSteps(service.ActivateCommands(file, uid, start))
+			}
+			return 0, fmt.Errorf("could not start the service, so gasho-hub %s is not installed; run the install again once it can start: %v", v, err)
 		}
 		if start {
 			fmt.Printf("gasho-hub %s runs as a service\n", v)
@@ -536,19 +648,11 @@ func Install(args []string, l install.Layout) (int, error) {
 				fmt.Printf("it answers on port %d\n", cfg.Port)
 			}
 		} else {
-			fmt.Printf("port %d is in use (the Gasho server running now?): the service is set up but not started.\n", cfg.Port)
-			fmt.Printf("stop that Gasho server, then: %s\n", service.StartLater(file, uid))
+			sayPortInUse(cfg, file, uid)
 		}
 	}
 	service.LingerHint()
 	return code, nil
-}
-
-func systemdActive() bool {
-	if runtime.GOOS != "linux" {
-		return false
-	}
-	return exec.Command("systemctl", "--user", "is-active", "--quiet", "gasho-hub").Run() == nil
 }
 
 // ServiceInstall is `service install`: it writes the service's file again for the version installed (`current`, as
@@ -578,7 +682,7 @@ func ServiceInstall(i install.Install, l install.Layout) error {
 		return err
 	}
 	uid := service.UID()
-	start := systemdActive() || !service.PortInUse(cfg.Host, cfg.Port)
+	start := service.Active() || !service.PortInUse(cfg.Host, cfg.Port)
 	if err := service.RunSteps(service.ActivateCommands(file, uid, start)); err != nil {
 		return err
 	}
@@ -589,8 +693,7 @@ func ServiceInstall(i install.Install, l install.Layout) error {
 	if start {
 		fmt.Println(what)
 	} else {
-		fmt.Printf("port %d is in use (the Gasho server running now?): the service is set up but not started.\n", cfg.Port)
-		fmt.Printf("stop that Gasho server, then: %s\n", service.StartLater(file, uid))
+		sayPortInUse(cfg, file, uid)
 	}
 	service.LingerHint()
 	return nil
@@ -602,8 +705,8 @@ func ServicePrint(i install.Install, l install.Layout) (string, error) {
 }
 
 // ServiceUse is `service use <version>`: from a shell, it switches to another version (installing a 1.x when it is not
-// there), on trial as an update is, and restarts the service. The way back when the screen cannot be opened. To a version
-// that serves the screen itself (before 1.2.0), gasho-web is stopped first, as the update does.
+// there), on trial as an update is, and restarts the service. The way back when the screen cannot be opened. Not to a
+// version from before 1.2.0, which serves the screen itself.
 func ServiceUse(args []string, l install.Layout) error {
 	v := ""
 	if len(args) > 0 {
@@ -611,6 +714,9 @@ func ServiceUse(args []string, l install.Layout) error {
 	}
 	if !install.IsVersion(v) {
 		return errors.New("usage: gasho-hub service use <x.y.z>")
+	}
+	if selfupdate.ServesScreen(v) {
+		return selfupdate.NotGoneBackTo(v)
 	}
 	from := selfupdate.CurrentVersion(l)
 	if from == "" {
@@ -653,15 +759,6 @@ func ServiceUse(args []string, l install.Layout) error {
 			_ = os.RemoveAll(dir)
 		}
 		return checked
-	}
-	if err := selfupdate.EnsureLauncher(l, dir); err != nil {
-		return err
-	}
-	// A version that serves the screen itself, on gasho-web's port: gasho-web gives it up first.
-	if selfupdate.ServesScreen(dir) {
-		if err := webrelease.Stop(ctx); err != nil {
-			return fmt.Errorf("could not stop gasho-web, so %s stays: %v", from, err)
-		}
 	}
 	if _, err := os.Stat(cfg.DBFile); err == nil {
 		copy := selfupdate.DBCopyBefore(cfg.DBFile, v)

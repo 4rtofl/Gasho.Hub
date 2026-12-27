@@ -11,7 +11,8 @@
 // its files as the plugin's version: what passed the checks is copied to a folder of that version in the cache
 // (GASHO_PLUGIN_CACHE), and served from there (FilePath), so that browsers never get a build that is half written,
 // and a version they loaded keeps its files. The folders are watched: a change shows up as a new version (hot
-// reload), or, when the new files fail the checks, as an error while the version before stays in use.
+// reload), or, when the new files fail the checks, as an error while the version before stays in use. The copy of the
+// version in use is made again from the plugin's folder when it is gone from the cache, or lacks files.
 //
 // What browsers see of them is Infos (with Enabled, Values and Shared from hub.db, and DaemonStateOf for the relay to
 // say how each daemon part stands); what gasho-daemons are told to run is DaemonEntries. What browsers change of them

@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 gasho-daemon は、セッションのどれかが変わるたびに、一覧を丸ごと送ります（`sessions`）。Claude が作業しているあいだは、変化のほとんどがトークンの数です。gasho-hub は前の一覧と比べ、差分を受けると伝えた画面には、変わったセッションだけを送ります（4rtofl/Gasho.Epic#42）。差分を受けると gasho-hub が伝えた gasho-daemon は、変わったセッションだけを送ります（`sessions.changed`。下の「gasho-daemon からの差分」、4rtofl/Gasho.Epic#927）。
 
-この文書と gasho-hub の実装（`go/internal/relay/sessions.go`）と試験（`relay_test.go`・`sessions_test.go`）が、このメッセージの正です。Gasho.Web の `packages/protocol` と Gasho.Daemon の `protocol/schema/protocol.ts` は、これに合わせて同じ形を足します。
+この文書と gasho-hub の実装（`go/internal/relay/sessions.go`）と試験（`relay_test.go`・`sessions_test.go`）が、このメッセージの正です。型の正は Gasho.Daemon の `protocol/schema/protocol.ts` です。
 
 ## メッセージ
 
@@ -28,6 +28,8 @@ gasho-daemon は、セッションのどれかが変わるたびに、一覧を�
 | `machine.sessions` | `machine`・`seq`・`ids`・`sessions` | `ids` は一覧の全てのセッションの ID を一覧の順に、`sessions` は追加か変更があったセッションだけ。`ids` に無いセッションは消えた |
 
 `MachineInfo` に `sessionsSeq`（その一覧の通し番号）を足しました。`snapshot` と `machine` に載ります。
+
+同じ `sessionId` のセッションと、1 つのセッションの中の同じ `id` の問い（`permissionRequests`）は、最初の 1 つだけを送ります。`screen` のある問いは、gasho-hub が組み立てて送ります（[senju.md](senju.md#画面の操作の問い)）。
 
 ## 通し番号
 

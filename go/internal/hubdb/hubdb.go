@@ -25,8 +25,8 @@ import (
 
 // SchemaVersion is the schema this gasho-hub writes (PRAGMA user_version). The TypeScript gasho-hub's was 7; 8 adds the
 // column event of events, and its index; 9, the headings of the worktrees; 10, the On/Off of the Beta features; 11, the
-// arrangement of the sidebar's items; 12, the policies of the Senjus (migrations).
-const SchemaVersion = 12
+// arrangement of the sidebar's items; 12, the policies of the Senjus; 13, the kinds of the pairing codes (migrations).
+const SchemaVersion = 13
 
 // CheckMinSchema refuses a database that only a newer gasho-hub may open, as the TypeScript gasho-hub does, with its
 // message.

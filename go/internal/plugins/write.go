@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"go.laravel.com/db"
@@ -137,30 +136,14 @@ func DaemonEntries(ctx context.Context, entries []Entry, wasm bool) ([]any, erro
 			return nil, err
 		}
 		entry := map[string]any{"id": e.ID, "hash": e.Revision.Hash, "run": run, "settings": settings}
-		var perms []any
-		if permissions, ok := m.Get("permissions"); ok {
-			if list, ok := permissions.([]any); ok {
-				perms = list
-				for _, p := range list {
-					if p == "session.notification" {
-						entry["sessionStop"] = true
-					}
-				}
-			}
+		if HasPermission(m, "session.notification") {
+			entry["sessionStop"] = true
 		}
 		if component {
 			w, _ := m.Get("wasm")
 			api, _ := get(w, "api")
 			told := map[string]any{"api": api, "components": e.Revision.Components}
-			all := slices.Clone(perms)
-			if more, ok := get(w, "permissions"); ok {
-				for _, p := range more.([]any) {
-					if !slices.Contains(all, p) {
-						all = append(all, p)
-					}
-				}
-			}
-			if len(all) > 0 {
+			if all := Permissions(m); len(all) > 0 {
 				told["permissions"] = all
 			}
 			if commands, ok := get(w, "commands"); ok {

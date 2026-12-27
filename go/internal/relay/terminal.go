@@ -12,7 +12,9 @@ package relay
 // Each open is a terminal of its own, with an id of the relay's: two browsers that open the same folder have two,
 // which gasho-daemon attaches to the same shell. Output is not waited for as it is written (flush), and a browser
 // that falls behind loses it: once what it has still to write is under terminalLowWater again, gasho-daemon is asked
-// to draw the terminal again from its screen (terminal.redraw), and the output up to that is dropped.
+// to draw the terminal again from its screen (terminal.redraw), and the output up to that is dropped. The screen itself
+// may be some MB (1,000 lines of many colors), and has more room than the output after it: dropped for its size, it
+// would be asked for again and again, and never reach a slow browser whole (4rtofl/Gasho.Epic#1607).
 
 import (
 	"bytes"
@@ -20,13 +22,21 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 )
 
 const (
-	// maxTerminalQueued is the terminal output a browser's connection may have still to write; more is dropped.
+	// maxTerminalQueued is the terminal output a browser's connection may have still to write, the screens drawn
+	// (reset) aside; more is dropped.
 	maxTerminalQueued = 1 << 20
+	// maxScreenQueued is the terminal output it may have still to write, with a screen drawn; more of the screen is
+	// dropped.
+	maxScreenQueued = 8 << 20
+	// terminalPiece is the data gasho-daemon sends in one terminal.output at most: a screen larger than that comes in
+	// pieces of it (less the bytes of a character that did not fit), and a shorter last one.
+	terminalPiece = 64 << 10
 	// terminalLowWater is what it must be down to before the terminals whose output was dropped are drawn again.
 	terminalLowWater = 256 << 10
 	// maxTerminalsPerPage is the terminals one page (connection) may have open.
@@ -56,6 +66,8 @@ type terminal struct {
 	// was asked to.
 	behind      bool
 	redrawAsked bool
+	// drawing: what comes next is still of the screen that began with the last reset.
+	drawing bool
 }
 
 // ---- browsers ----
@@ -285,7 +297,16 @@ func (h *Hub) terminalOutput(machine string, raw map[string]json.RawMessage) {
 	}
 	text := object(pairs...)
 	c := term.client
-	if c.terminalQueued.Load()+int64(len(text)) > maxTerminalQueued {
+	size := int64(len(text))
+	screen := reset || term.drawing
+	// Its data is not decoded, and as JSON is never shorter than it is: a last piece may be taken for a whole one, and
+	// the output after it for the screen's until a shorter one comes, but never a whole one for the last.
+	term.drawing = screen && len(data)-len(`""`) > terminalPiece-utf8.UTFMax
+	full := c.outputQueued.Load()+size > maxTerminalQueued
+	if screen {
+		full = c.terminalQueued.Load()+size > maxScreenQueued
+	}
+	if full {
 		term.behind = true
 		term.redrawAsked = false
 		h.wantDrain(c)
@@ -293,8 +314,11 @@ func (h *Hub) terminalOutput(machine string, raw map[string]json.RawMessage) {
 	}
 	term.behind = false
 	term.redrawAsked = false
-	c.terminalQueued.Add(int64(len(text)))
-	h.outbox = append(h.outbox, outgoing{c, out{text: text, terminal: true}})
+	c.terminalQueued.Add(size)
+	if !screen {
+		c.outputQueued.Add(size)
+	}
+	h.outbox = append(h.outbox, outgoing{c, out{text: text, terminal: true, screen: screen}})
 }
 
 // wantDrain asks to hear when the browser's connection has written its terminal output down to terminalLowWater.

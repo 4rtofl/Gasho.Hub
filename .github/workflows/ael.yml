@@ -56,30 +56,29 @@ jobs:
           echo "$dir" >>"$GITHUB_PATH"
       - run: ael --version
 
-      # A pull request is checked as it would merge, against the tip of its base. --allow-spec-edit lets the check
-      # read a changed .ael/ with the code: whether that change is accepted is for the people who review the Epic's
-      # pull request (4rtofl/Gasho.Epic#1200), not for this job.
+      # A pull request is checked as it would merge, against the first parent of the merge commit checked out: the base
+      # that merge was made from, even when the base branch has moved on since (4rtofl/Gasho.Epic#1456).
+      # --allow-spec-edit lets the check read a changed .ael/ with the code: whether that change is accepted is for the
+      # people who review the Epic's pull request (4rtofl/Gasho.Epic#1200), not for this job.
       - name: Check the spec against the base (pull request)
         if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.base_ref }}
         run: |
-          git fetch --no-tags origin "refs/heads/$BASE:refs/remotes/origin/$BASE"
-          git merge-base --is-ancestor "origin/$BASE" HEAD
-          ael check --allow-spec-edit --incremental --base "origin/$BASE" --strict </dev/null
+          base=$(git rev-parse --verify 'HEAD^1')
+          echo "HEAD $(git rev-parse HEAD), base (HEAD^1) $base"
+          ael check --allow-spec-edit --incremental --base "$base" --strict </dev/null
       # Where the base has no spec yet (the pull request that brings .ael/ in), everything in it counts as added, and
       # each ignore pattern of kcl.mod as a breaking change: the diff is then only shown, and the people who review the
       # Epic's pull request read the first spec as a whole.
       - name: Diff the spec against the base (pull request)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE: ${{ github.base_ref }}
         run: |
-          if git cat-file -e "origin/$BASE:.ael/kcl.mod" 2>/dev/null; then
-            ael diff --base "origin/$BASE" --fail-on-breaking HEAD </dev/null
+          base=$(git rev-parse --verify 'HEAD^1')
+          echo "HEAD $(git rev-parse HEAD), base (HEAD^1) $base"
+          if git cat-file -e "$base:.ael/kcl.mod" 2>/dev/null; then
+            ael diff --base "$base" --fail-on-breaking HEAD </dev/null
           else
-            echo "::notice::origin/$BASE has no .ael/ yet: the diff is shown, not used as a gate"
-            ael diff --base "origin/$BASE" HEAD </dev/null
+            echo "::notice::$base has no .ael/ yet: the diff is shown, not used as a gate"
+            ael diff --base "$base" HEAD </dev/null
           fi
       - name: Check the spec (main)
         if: github.event_name == 'push'

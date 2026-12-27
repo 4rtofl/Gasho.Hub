@@ -47,6 +47,12 @@ const (
 	maxCatalogName      = 60
 	maxCatalogDescribed = 300
 	maxCatalog          = 50
+
+	// maxPermissionID is the longest id of a question an answer can name.
+	maxPermissionID = 100
+
+	// inputTooLong is why an input longer than maxInput is refused (gasho-daemon's TOO_LONG).
+	inputTooLong = "入力が長すぎます。20,000 文字までにしてください。"
 )
 
 var (
@@ -89,6 +95,12 @@ func oneOf(v any, list []string) bool {
 func isModel(v any) bool {
 	s, ok := str(v)
 	return ok && isModelValue(s)
+}
+
+// isOtherAgent is an agent named and not Claude Code, which is launched when none is named.
+func isOtherAgent(v any) bool {
+	agent := strOr(v)
+	return agent != "" && agent != "claude"
 }
 
 // isAlias is one of Claude Code's aliases, which every gasho-daemon takes.
@@ -1019,6 +1031,11 @@ func validateCommand(cmd any) string {
 		if has("tables") && !isBool(v("tables")) {
 			return "返答の表の指定が正しくありません。"
 		}
+		// Whether the session is given the tools that delegate to other agents (4rtofl/Gasho.Epic#1735): relayed only to
+		// a gasho-daemon that says canLaunchOrchestration.
+		if has("orchestration") && !isBool(v("orchestration")) {
+			return "オーケストレーションの指定が正しくありません。"
+		}
 		if has("agent") && !oneOf(v("agent"), agentKinds) {
 			return "エージェントの指定が正しくありません。"
 		}
@@ -1026,9 +1043,16 @@ func validateCommand(cmd any) string {
 		if has("effort") && !isEffort(v("effort")) && !(strOr(v("agent")) == "qwen" && strOr(v("effort")) == "none") {
 			return "Effort の指定が正しくありません。"
 		}
-		// A model of Claude Code's list is Claude Code's: the other agents take an alias, as before.
-		if agent := strOr(v("agent")); has("model") && (!isModel(v("model")) || !isAlias(v("model")) && agent != "" && agent != "claude") {
-			return "モデルの指定が正しくありません。"
+		// Another agent's model is one of its own list (AgentInfo.models), or an alias, as before. Whether the agent has
+		// it is gasho-daemon's to say.
+		if has("model") {
+			valid := isModel
+			if isOtherAgent(v("agent")) {
+				valid = isAgentModel
+			}
+			if !valid(v("model")) {
+				return "モデルの指定が正しくありません。"
+			}
 		}
 		if has("profile") && !oneOf(v("profile"), sessionProfiles) {
 			return "起動の設定の指定が正しくありません。"
@@ -1068,7 +1092,7 @@ func validateCommand(cmd any) string {
 			return "入力が空です。"
 		}
 		if jsLen(text) > maxInput {
-			return fmt.Sprintf("入力が長すぎます（%d 文字まで）。", maxInput)
+			return inputTooLong
 		}
 		return sendAtError(v("sendAt"))
 	case "schedule.edit":
@@ -1146,13 +1170,15 @@ func validateCommand(cmd any) string {
 			return "アカウントの指定が正しくありません。"
 		}
 		return ""
+	case "session.handoff":
+		return handoffError(cmd)
 	case "session.fork":
 		if e := nameError(v("name"), false); e != "" {
 			return e
 		}
 		return sessionAccountError(cmd)
 	case "permission.answer":
-		if p, ok := str(v("permissionId")); !ok || p == "" || jsLen(p) > 100 {
+		if p, ok := str(v("permissionId")); !ok || p == "" || jsLen(p) > maxPermissionID {
 			return "確認の指定が正しくありません。"
 		}
 		if !oneOf(v("decision"), []string{"allow", "always", "deny"}) {
@@ -1257,7 +1283,7 @@ func validateInput(cmd any) string {
 		return "入力が空です。"
 	}
 	if jsLen(text) > maxInput {
-		return fmt.Sprintf("入力が長すぎます（%d 文字まで）。", maxInput)
+		return inputTooLong
 	}
 	if has("model") && !isModel(v("model")) {
 		return "モデルの指定が正しくありません。"
@@ -1282,16 +1308,19 @@ func validateInput(cmd any) string {
 			return "送ったプラグインの指定が正しくありません。"
 		}
 	}
+	// /model and /effort would change Claude Code's defaults for every new session, not only this one; /effort ultracode
+	// on|off is for this session only, and is sent. The words are gasho-daemon's (refused_command): what happened and what
+	// to do next, in two sentences at most, and nothing of how Claude Code works (4rtofl/Gasho.Epic#1749).
 	if startsWithCommand(text, "model") {
-		return "モデルは、入力欄のモデルの選択で切り替えてください。/model で切り替えると、これから始めるすべてのセッションの既定のモデルも変わります。"
+		return "/model は Gasho から送れません。入力欄のモデルの選択で切り替えてください。"
 	}
 	if startsWithCommand(text, "effort") && !isEffortUltracode(text) {
-		return "Effort は、入力欄の Effort のボタンで切り替えてください。/effort で切り替えると、これから始めるすべてのセッションの既定の Effort も変わります（/effort ultracode on と off は、このセッションだけなので送れます）。"
+		return "/effort は Gasho から送れません。入力欄の Effort のボタンで切り替えてください。"
 	}
 	// /fast is refused with or without on|off: Fast is switched by the tools button of the prompt input, for this session
 	// only, and told when it could not be (as gasho-daemon's refused_command does, 4rtofl/Gasho.Epic#780).
 	if startsWithCommand(text, "fast") {
-		return "Fast は、入力欄のツールのボタンで切り替えてください。ツールのボタンなら、このセッションだけに効き、切り替えられなかったときも知らせます。"
+		return "/fast は Gasho から送れません。入力欄のツールのボタンで切り替えてください。"
 	}
 	if rest, ok := strings.CutPrefix(jsTrimStart(text), "!"); ok {
 		if jsTrim(rest) == "" {
