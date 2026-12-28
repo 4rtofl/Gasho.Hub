@@ -25,10 +25,12 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
 	"github.com/4rtofl/Gasho.Hub/go/internal/files"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/timers"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
+	"github.com/4rtofl/Gasho.Hub/go/internal/webport"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
 )
 
@@ -73,7 +75,7 @@ func TestAPortHeldForIPv4AloneCountsAsInUse(t *testing.T) {
 	}
 }
 
-// server is the handler of `start` on a temporary hub.db, with gasho-web on 7740 and the relay's Serve given.
+// server is the handler of `start` on a temporary hub.db, with the relay's Serve given.
 func server(t *testing.T, serve ws.Serve) (*httptest.Server, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -86,7 +88,7 @@ func server(t *testing.T, serve ws.Serve) (*httptest.Server, string) {
 		t.Fatal(err)
 	}
 	relay := &ws.Relay{Serve: serve}
-	s := httptest.NewServer(Handler(a, relay, &files.Files{WebPort: 7740}))
+	s := httptest.NewServer(Handler(a, relay, &files.Files{HubURL: func(host string) string { return (webport.Settings{}).HubURL(host, 7742) }}))
 	t.Cleanup(s.Close)
 	return s, dir
 }
@@ -142,20 +144,19 @@ func TestTheAPIAnswersHealthWithItsVersionAndNotFoundForTheRest(t *testing.T) {
 	}
 }
 
-// gasho-web serves the screen (4rtofl/Gasho.Epic#4): a browser that opens the Gasho server is shown a link to it, on
-// the host name it opened the Gasho server with; it is not redirected. A file of the screen asked for by a page of
-// before is not found.
-func TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs(t *testing.T) {
+// The screen is the app's (4rtofl/Gasho.Epic#1020): a browser that opens the Gasho server is shown how to get it, with
+// the Gasho server's URL on the host name it opened it with. A file of the screen asked for by a page of before is not
+// found.
+func TestABrowserThatOpensTheGashoServerIsShownHowToGetTheApp(t *testing.T) {
 	s, _ := server(t, nil)
-	for _, c := range []struct{ path, host, link string }{
-		{"/", "", "http://127.0.0.1:7740/"},
-		{"/sessions/x", "gasho.example:7742", "http://gasho.example:7740/"},
-		{"/", "gasho.example", "http://gasho.example:7740/"},
-		{"/ws/client", "[::1]:7742", "http://[::1]:7740/"},
+	for _, c := range []struct{ path, host, hub string }{
+		{"/", "", "http://127.0.0.1:7742"},
+		{"/sessions/x", "gasho.example:7742", "http://gasho.example:7742"},
+		{"/ws/client", "[::1]:7742", "http://[::1]:7742"},
 	} {
 		a := ask(t, "GET", s.URL+c.path, map[string]string{"Host": c.host})
 		if a.status != 200 || a.headers.Get("Content-Type") != "text/html; charset=utf-8" || a.headers.Get("Cache-Control") != "no-store" ||
-			!strings.Contains(a.body, `<a href="`+c.link+`">`) || !strings.Contains(a.body, "gasho-web に移りました") {
+			!strings.Contains(a.body, "<code>"+c.hub+"</code>") || !strings.Contains(a.body, "Gasho Canary") {
 			t.Errorf("%s (%s): %+v", c.path, c.host, a)
 		}
 	}
@@ -173,6 +174,39 @@ func TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs(t *testing.T) {
 	// A plugin's files are for registered browsers only.
 	if a := ask(t, "GET", s.URL+"/plugins/x/0123456789abcdef/web.js", nil); a.status != 401 || a.body != "this browser is not registered" {
 		t.Errorf("a plugin's file: %+v", a)
+	}
+}
+
+// What gasho-hub answers on gasho-web's port, once it has it: where the Gasho server is and the guide, to the networks
+// allowed alone.
+func TestOnGashoWebsPortThereAreOnlyTheWellKnownPathAndTheGuide(t *testing.T) {
+	hubURL := func(host string) string { return (webport.Settings{}).HubURL(host, 7742) }
+	allowed := func(nets string) string {
+		list, err := netallow.New(netallow.ParseNets(nets))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := httptest.NewServer(OnWebPort(list, hubURL))
+		t.Cleanup(s.Close)
+		return s.URL
+	}
+	url := allowed("127.0.0.0/8")
+	if a := ask(t, "GET", url+webport.WellKnownPath, map[string]string{"Host": "gasho.example:7740"}); a.status != 200 || strings.TrimSpace(a.body) != `{"hub":"http://gasho.example:7742"}` {
+		t.Errorf("%+v", a)
+	}
+	if a := ask(t, "GET", url+"/", nil); a.status != 200 || !strings.Contains(a.body, "Gasho Canary") {
+		t.Errorf("%+v", a)
+	}
+	for _, path := range []string{"/api/health", "/ws/daemon", "/plugins/x/0123456789abcdef/web.js"} {
+		if a := ask(t, "GET", url+path, nil); a.status != 404 {
+			t.Errorf("%s: %+v", path, a)
+		}
+	}
+	refused := allowed("10.0.0.0/8")
+	for _, path := range []string{"/", webport.WellKnownPath} {
+		if a := ask(t, "GET", refused+path, nil); a.status != 403 || a.body != "forbidden" {
+			t.Errorf("%s from a network not allowed: %+v", path, a)
+		}
 	}
 }
 
@@ -305,7 +339,7 @@ func TestWhatTheRelayWritesAsItsConnectionsEndIsKeptWhenTheServerStops(t *testin
 	relayCtx, stopRelay := context.WithCancel(context.Background())
 	defer stopRelay()
 	r := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
-	server := &http.Server{Handler: Handler(application, r, &files.Files{WebPort: 7740})}
+	server := &http.Server{Handler: Handler(application, r, &files.Files{HubURL: func(host string) string { return (webport.Settings{}).HubURL(host, 7742) }})}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

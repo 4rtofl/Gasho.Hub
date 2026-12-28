@@ -147,6 +147,10 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 		return nil, err
 	}
 	info["agentDefaults"] = agentDefaults
+	// Always there too, {} while no one has changed anything.
+	if info["orchestration"], err = h.orchestrationSettings(); err != nil {
+		return nil, err
+	}
 	if failed := h.writes.info(); failed != nil {
 		info["dbWriteFailed"] = failed
 	}
@@ -338,7 +342,7 @@ func succeeded() map[string]any { return map[string]any{"ok": true} }
 // commandTypes are the commands relayed to working servers.
 var commandTypes = []string{
 	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
-	"session.switchAccount",
+	"session.switchAccount", "session.handoff",
 	"schedule.create", "schedule.edit", "schedule.cancel",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "file.write",
@@ -613,6 +617,12 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 			return nil
 		}
 		return h.sidebarItemsSet(c, rid, msg)
+	case "orchestration.set":
+		rid, ok := requestID()
+		if !ok {
+			return nil
+		}
+		return h.orchestrationSet(c, rid, msg)
 	case "plugin.catalog.get":
 		// Every browser hears of the catalog read again (plugin.catalog).
 		if h.src.CatalogRead != nil {
@@ -759,7 +769,8 @@ func commandTimeout(t string) time.Duration {
 		return stopTimeout
 	case "session.rename":
 		return renameTimeout
-	case "session.fork":
+	// A handoff starts a session too, once gasho-daemon has put together what it goes on with.
+	case "session.fork", "session.handoff":
 		return forkTimeout
 	case "session.remove", "session.end":
 		return removeTimeout
@@ -788,10 +799,11 @@ func (h *Hub) cannotTakeModel(machine string, cmd map[string]any) string {
 	if t != "session.launch" && t != "session.input" || !defined(model) || isAlias(model) {
 		return ""
 	}
-	if t == "session.input" {
-		if agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent")); agent != "" && agent != "claude" {
-			return "モデルの指定が正しくありません。"
-		}
+	if t == "session.launch" && isOtherAgent(cmd["agent"]) {
+		return "" // A model of that agent's own list (unsupported).
+	}
+	if t == "session.input" && isOtherAgent(get(h.session(machine, cmd["sessionId"]), "agent")) {
+		return "モデルの指定が正しくありません。"
 	}
 	if !h.knowsCatalog(machine) {
 		return "この working server の gasho-daemon は古いため、Claude Code の一覧のモデルを扱えません。gasho-daemon を更新してください。"
@@ -861,7 +873,10 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	}
 	h.recordScreenOperation(daemon, machineID, cmd)
 	rid := newID()
-	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t}
+	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t, late: noAnswer}
+	if t == "session.handoff" && defined(get(cmd, "to")) {
+		pc.late = handoffLate(strOr(get(h.machines[machineID], "name")))
+	}
 	out := clone(cmd)
 	if t == "account.api.add" {
 		// The key goes to gasho-daemon and nowhere else: it is kept only while the answer is awaited, to take it out of
@@ -870,16 +885,21 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 		pc.secret = strOr(cmd["key"])
 	}
 	h.commands[rid] = pc
-	h.after(commandTimeout(t), func() {
-		if h.commands[rid] == pc {
-			delete(h.commands, rid)
-			h.send(pc.client, obj("type", "command.result", "requestId", nullUndefined(pc.clientRequestID),
-				"machine", nullUndefined(pc.machine), "result", failed(noAnswer)))
-		}
-	})
+	h.after(commandTimeout(t), func() { h.commandTimeUp(rid) })
 	out["requestId"] = rid
 	h.send(daemon, out)
 	return nil
+}
+
+// commandTimeUp answers a command still not answered by its working server, whose own answer is passed by from then on.
+func (h *Hub) commandTimeUp(rid string) {
+	pc := h.commands[rid]
+	if pc == nil {
+		return
+	}
+	delete(h.commands, rid)
+	h.send(pc.client, obj("type", "command.result", "requestId", nullUndefined(pc.clientRequestID),
+		"machine", nullUndefined(pc.machine), "result", failed(pc.late)))
 }
 
 // nullUndefined is undefined for null: what the browser did not send is left out of the answer.
@@ -1039,6 +1059,18 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			name = pick(session, "title")
 		}
 		return join(name, h.sessionAccountSummary(machine, "claude", cmd))
+	case "session.handoff":
+		session := h.session(machine, v("sessionId"))
+		name := pick(session, "name")
+		if name == "" {
+			name = pick(session, "title")
+		}
+		to, ok := v("to").(map[string]any)
+		if !ok {
+			return join(name, "[stay]")
+		}
+		agent := strOr(to["agent"])
+		return join(name, "→", agent, strOr(to["model"]), h.sessionAccountSummary(machine, agent, to))
 	case "session.remove":
 		session := h.session(machine, v("sessionId"))
 		name := ""
@@ -1228,6 +1260,14 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 				}
 				return "この working server では " + name + " を使えません。" + agentInstallHints[agent]
 			}
+			// An alias goes to any gasho-daemon, as before.
+			if model := get(cmd, "model"); defined(model) && !isAlias(model) && !truthy(mf("canLaunchAgentModel")) {
+				return old(name + " のモデルを指定してセッションを起動できません。gasho-daemon を更新してください。")
+			}
+		}
+		// A gasho-daemon that does not know the field drops the whole launch, without an answer.
+		if known && defined(get(cmd, "orchestration")) && !truthy(mf("canLaunchOrchestration")) {
+			return old("オーケストレーションを指定してセッションを起動できません。gasho-daemon を更新してください。")
 		}
 	case "file.write":
 		if !known || versionAtLeast(daemonVersion, filesSince[0], filesSince[1]) {
@@ -1259,6 +1299,12 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("セッションのアカウントを切り替えられません。gasho-daemon を更新してください。")
+	case "session.handoff":
+		// One not as expected was left out of the session (handoffOf): it is on no screen.
+		if known && !defined(get(h.session(machine, cmd["sessionId"]), "handoff")) {
+			return "このセッションに、引き継ぎの確認はありません。"
+		}
+		return ""
 	case "schedule.create", "schedule.edit", "schedule.cancel":
 		if !known || truthy(mf("canScheduleMessages")) {
 			return ""
@@ -1338,14 +1384,14 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		tool := strOr(get(r, "toolName"))
 		if tool == "AskUserQuestion" {
 			if !truthy(get(r, "questions")) {
-				return old("Gasho からは質問に答えられません。端末か公式アプリで答えてください。")
+				return "この質問は Gasho から答えられません。ターミナルか公式アプリで答えてください。"
 			}
 			if answers, ok := array(get(cmd, "answers")); !ok || len(answers) == 0 {
-				return "質問には、選んだ答えを添えて答えてください。画面を読み込み直すと、答えを選べます。"
+				return "答えが選ばれていません。画面を読み込み直してから、もう一度答えてください。"
 			}
 		}
 		if tool == "ExitPlanMode" && !defined(get(r, "plan")) {
-			return old("Gasho からは計画を承認できません。端末か公式アプリで答えてください。")
+			return "この確認は Gasho から答えられません。ターミナルか公式アプリで答えてください。"
 		}
 		return ""
 	case "session.rename", "session.fork", "session.remove":
@@ -1456,7 +1502,6 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 		h.senjuRevoked(id)
 		if d := h.daemons[id]; d != nil {
 			delete(h.daemons, id)
-			delete(h.followsHub, id)
 			h.forgetScreenMachine(id)
 			if h.daemonConns[d] {
 				h.close(d, CloseInvalidCredentials, "registration revoked")
@@ -1476,6 +1521,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.onTerminalClientClose(c)
 			h.onBrowserClientClose(c)
 		}
+		h.onViewDeviceRevoked(id)
 		delete(h.memory, id)
 		h.forgetUsage(id)
 		delete(h.tellTokenDays, id)

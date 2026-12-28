@@ -89,8 +89,8 @@ test("a pull request runs no job of macOS in CI, not even a skipped one, and the
   assert.equal(on(CI), "  pull_request:\n  push:\n    branches: [main]");
   const names = jobs(CI).map((key) => field(CI, key, "name"));
   assert.deepEqual(names.sort(), [
+    "daemon-e2e (linux-x64)",
     "gasho-plugin-host (linux-x64)",
-    "gasho-web",
     "go",
     "install-worker",
     "install.sh (linux-x64)",
@@ -112,6 +112,16 @@ test("a pull request runs no job of macOS in CI, not even a skipped one, and the
     const text = read(file);
     if (/^  pull_request/m.test(on(text)) && file !== "perf.yml") assert.ok(!/macos-\d/.test(text), `${file} has no macOS runner`);
   }
+});
+
+// 4rtofl/Gasho.Hub#410: tests/daemon shows what both said when it fails (stage.test.ts).
+test("daemon-e2e runs the gasho-hub that CI built with a published gasho-daemon", () => {
+  assert.equal(field(CI, "daemon-e2e", "needs"), "[native]");
+  const text = steps(CI, "daemon-e2e").map((s) => s.text).join("\n");
+  assert.match(text, /name: native-linux-x64\n\s+path: native\n/);
+  assert.match(text, /run: node --test tests\/daemon\/\*\.test\.ts\n\s+env:\n\s+GASHO_E2E_HUB_BIN: native\/linux-x64\/gasho-hub/);
+  // The latest one, as its release has it: neither built here nor given.
+  assert.ok(!/GASHO_E2E_DAEMON|cargo|Gasho\.Daemon/.test(text));
 });
 
 test("CI keeps a result for every commit of main, and only a pull request's newer push cancels its older run", () => {
@@ -164,8 +174,11 @@ test("darwin-arm64 runs everything on every event: Go, the scripts, the signed b
     "tarball",
     "install.sh",
     "a machine without gasho-hub again",
-    "1.1.0 and this source",
+    "the published versions",
+    "this source",
     "update",
+    "a machine without gasho-hub once more",
+    "a version that serves the screen itself",
   ];
   const labels = darwin().map((s) => s.label);
   assert.deepEqual(labels.filter((l) => order.includes(l)), order);
@@ -182,21 +195,38 @@ test("darwin-arm64 runs everything on every event: Go, the scripts, the signed b
   assert.match(named("native").text, /run: node scripts\/native\.ts darwin-arm64\n\s+env:\n\s+GASHO_SIGNING: trial/);
   assert.match(named("package").text, /run: node scripts\/pack\.ts\n\s+env:\n\s+GASHO_NATIVE_REQUIRED: "1"/);
   assert.match(named("tarball").text, /run: node scripts\/check-release\.ts\n[\s\S]*GASHO_SIGNING_REQUIRED: trial/);
-  assert.match(named("install.sh").text, /run: sh scripts\/check-install\.sh dist\/release dist\/web-releases/);
-  assert.match(named("update").text, /run: sh scripts\/check-update\.sh dist\/releases 1\.1\.0 1\.2\.0 dist\/web-releases/);
+  assert.match(named("install.sh").text, /run: sh scripts\/check-install\.sh dist\/release$/m);
   const cache = darwin().filter((s) => s.label === "./.github/actions/go-cache");
   assert.deepEqual(cache.map((s) => /mode: (\w+)/.exec(s.text)?.[1]), ["restore", "save"]);
 });
 
-test("darwin-arm64 packs Linux's gasho-hub and gasho-web's release, which a job of Linux builds in the same run", () => {
+// 4rtofl/Gasho.Hub#411: the update starts from what the machines have, and not from a build of this repository.
+test("the update starts from published versions of gasho-hub and gasho-web, and nothing builds or installs gasho-web", () => {
+  const env = (workflow: string) => /^env:\n((?:  .*\n)+)/m.exec(workflow)?.[1];
+  assert.match(env(CI) ?? "", /^  UPDATE_FROM: 1\.\d+\.\d+\n  SERVES_SCREEN: 1\.1\.0\n$/);
+  assert.equal(env(MACOS), env(CI));
+  for (const [workflow, key] of [[CI, "update"], [MACOS, "darwin"]] as const) {
+    const text = steps(workflow, key).map((s) => s.text).join("\n");
+    assert.deepEqual([...text.matchAll(/node scripts\/published\.ts (.*)/g)].map((m) => m[1]), [
+      'gasho-hub "$UPDATE_FROM" dist/releases',
+      'gasho-hub "$SERVES_SCREEN" dist/releases',
+      'gasho-web "$UPDATE_FROM" dist/web-releases',
+    ]);
+    assert.match(text, /node scripts\/next-release\.ts 1\.999\.0 --platform/);
+    assert.match(text, /sh scripts\/check-update\.sh dist\/releases "\$UPDATE_FROM" 1\.999\.0 dist\/web-releases/);
+    assert.match(text, /sh scripts\/check-reinstall\.sh dist\/releases "\$SERVES_SCREEN" 1\.999\.0 dist\/web-releases/);
+  }
+  assert.ok(!/scripts\/gasho-web\.ts|Gasho\.Web/.test(CI + MACOS));
+});
+
+test("darwin-arm64 packs Linux's gasho-hub, which a job of Linux builds in the same run", () => {
   assert.equal(field(MACOS, "darwin", "needs"), "[linux]");
   assert.equal(field(MACOS, "linux", "runs-on"), "ubuntu-latest");
   const linux = steps(MACOS, "linux");
   const text = linux.map((s) => s.text).join("\n");
   assert.match(text, /run: node scripts\/native\.ts linux-x64\n\s+env:\n\s+GASHO_PLUGIN_HOST: /);
-  assert.match(text, /run: node scripts\/gasho-web\.ts --platform linux-x64 --platform darwin-arm64/);
   const upload = linux.find((s) => s.label === "actions/upload-artifact@v4")!.text;
-  assert.match(upload, /path: \|\n\s+native\/\n\s+dist\/web-releases\//);
+  assert.match(upload, /path: native\/\n/);
   // A release has artifacts of its own in the same run, which its last job takes by the pattern native-*.
   const name = /name: (\S+)/.exec(upload)?.[1] ?? "";
   assert.match(name, /^macos-/);
@@ -239,7 +269,7 @@ test("gasho-plugin-host is built from Gasho.Daemon for each machine, and runs th
   const check = named("the signed gasho-plugin-host runs a hub part").text;
   assert.match(check, /codesign -d --entitlements - native\/darwin-arm64\/gasho-plugin-host/);
   assert.match(check, /native\/darwin-arm64\/gasho-plugin-host check dist\/plugin-host\/hub-probe\.wasm/);
-  assert.match(named("1.1.0 and this source").text, /GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
+  assert.match(named("this source").text, /GASHO_PLUGIN_HOST: \$\{\{ github\.workspace \}\}\/dist\/plugin-host\/gasho-plugin-host/);
 });
 
 // Every pull request's native and update wait for gasho-plugin-host (linux-x64): one built for a commit of Gasho.Daemon

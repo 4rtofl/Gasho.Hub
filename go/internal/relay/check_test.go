@@ -76,7 +76,7 @@ func TestCommands(t *testing.T) {
 	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"","text":"x"}`)); got != "セッションの指定が正しくありません。" {
 		t.Error(got)
 	}
-	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"s","text":" /model opus"}`)); !strings.HasPrefix(got, "モデルは") {
+	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"s","text":" /model opus"}`)); got != modelRefused {
 		t.Error(got)
 	}
 	if got := validateCommand(js(t, `{"type":"session.input","sessionId":"s","text":"/effort ultracode on"}`)); got != "" {
@@ -84,7 +84,6 @@ func TestCommands(t *testing.T) {
 	}
 	// Fast is switched by the tools button (4rtofl/Gasho.Epic#780): a boolean is passed, /fast is refused with or
 	// without on|off, as gasho-daemon does, and a word that only starts with fast is not.
-	const fastRefused = "Fast は、入力欄のツールのボタンで切り替えてください。ツールのボタンなら、このセッションだけに効き、切り替えられなかったときも知らせます。"
 	for text, want := range map[string]string{
 		`{"type":"session.input","sessionId":"s","text":"x","fast":true}`:  "",
 		`{"type":"session.input","sessionId":"s","text":"x","fast":false}`: "",

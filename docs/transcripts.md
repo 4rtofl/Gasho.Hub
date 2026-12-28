@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 gasho-daemon は、追っているセッションの会話のファイルに増えた分を `transcript.append` で送ります。gasho-hub はそれを、その会話を表示している画面（ブラウザーのページと Mobile のアプリ）にだけ送ります（4rtofl/Gasho.Epic#43、#56）。表示していない会話の追記を、全部の画面に送らないためです。
 
-この文書と gasho-hub の実装（`go/internal/relay/watch.go`）と試験（`relay_test.go` の `TestTranscriptAppendsGoToThePagesThatShowTheConversation`）が、このメッセージの正です。Gasho.Web の `packages/protocol` と Gasho.Mobile の `core/protocol` は、これに合わせて同じ形を足します。
+この文書と gasho-hub の実装（`go/internal/relay/watch.go`）と試験（`relay_test.go` の `TestTranscriptAppendsGoToThePagesThatShowTheConversation`）が、このメッセージの正です。型の正は Gasho.Daemon の `protocol/schema/protocol.ts` で、Gasho.Mobile の `core/protocol` は、これに合わせて同じ形を足します。
 
 ## メッセージ
 

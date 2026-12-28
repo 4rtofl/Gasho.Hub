@@ -43,7 +43,6 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/release"
-	"github.com/4rtofl/Gasho.Hub/go/internal/webrelease"
 )
 
 const (
@@ -435,12 +434,6 @@ func StartOnTrial(l install.Layout, version string, log func(string), now int64)
 		log(fmt.Sprintf("%s did not start well, but could not go back to %s: %v", to, from, err))
 		return ""
 	}
-	// The version before serves the screen itself, on gasho-web's port.
-	if ServesScreen(install.VersionDir(l, from)) {
-		if err := webrelease.Stop(context.Background()); err != nil {
-			log(fmt.Sprintf("could not stop gasho-web for %s: %v", from, err))
-		}
-	}
 	back := object{{"from", to}, {"to", from}, {"error", why}, {"at", now}}
 	if err := WriteJSON(l.RollbackFile, back); err != nil {
 		log(fmt.Sprintf("could not write %s: %v", l.RollbackFile, err))
@@ -489,35 +482,30 @@ func StagingDir(l install.Layout, version string) string {
 	return filepath.Join(l.Versions, fmt.Sprintf(".%s-%d-%s", version, os.Getpid(), base36(NowMs())))
 }
 
-// WholeRelease says whether dir holds a whole release: gasho-hub that may be run. Since 1.2.0 a release has no screen:
-// gasho-web serves it (4rtofl/Gasho.Epic#4).
+// WholeRelease says whether dir holds a whole release: gasho-hub that may be run.
 func WholeRelease(dir string) bool {
 	return install.Executable(install.BinaryIn(dir))
 }
 
-// gashoWebSince is the first version that serves no screen (its manifest is the first to say gashoWeb).
-const gashoWebSince = "1.2.0"
+// screenUntil is the first version that serves no screen (4rtofl/Gasho.Epic#4). The ones before serve it themselves, on
+// 7740 (the TypeScript ones too), and their screen is no longer Gasho's (4rtofl/Gasho.Epic#1020): this version neither
+// goes back to one nor takes over from one on trial.
+const screenUntil = "1.2.0"
 
-// ServesScreen says whether the version in dir serves the screen itself, on 7740 (the versions before 1.2.0, the
-// TypeScript ones too): going back to it, gasho-web is stopped to free its port.
-func ServesScreen(dir string) bool {
-	return install.IsFile(filepath.Join(dir, install.Web, "index.html")) || install.IsFile(install.CLIIn(dir))
+// ServesScreen says whether version serves the screen itself.
+func ServesScreen(version string) bool { return CompareVersions(version, screenUntil) < 0 }
+
+// NotGoneBackTo is why version, which serves the screen itself, is not switched to, in words for the screen.
+func NotGoneBackTo(version string) error {
+	return fmt.Errorf("Gasho サーバー %s は、%s より前の版（画面を自分で配る版）なので、この版からは切り替えられません。", version, screenUntil)
 }
 
 // FinishVersion renames a release put together in staged (a hidden folder of `versions`) into versions/<version>,
 // replacing a folder there that is not a whole install.
 func FinishVersion(l install.Layout, version, staged string) (string, error) {
-	return finishVersion(l, version, staged, false)
-}
-
-// finishVersion is FinishVersion of a release that must have its screen (screen: a version before 1.2.0), or not.
-func finishVersion(l install.Layout, version, staged string, screen bool) (string, error) {
 	dir := install.VersionDir(l, version)
 	if !WholeRelease(staged) {
 		return "", fmt.Errorf("Gasho サーバー %s の tarball に gasho-hub がありません。", version)
-	}
-	if screen && !ServesScreen(staged) {
-		return "", fmt.Errorf("Gasho サーバー %s の tarball に、gasho-hub と web/index.html がそろっていません。", version)
 	}
 	_ = os.RemoveAll(dir)
 	if err := os.Rename(staged, dir); err != nil {
@@ -537,31 +525,20 @@ func errText(err error) string {
 }
 
 // InstallVersion installs version in its folder of `versions` from the releases at releases, unless it is there (then
-// it is used as it is, the TypeScript one too). It returns its folder and whether it was installed now. The tarball is
+// it is used as it is). It returns its folder and whether it was installed now. The tarball is
 // downloaded and unpacked beside the versions in hidden places (removed whatever happens), checked, and renamed into
 // place, so that a folder of `versions` is always a whole install.
 func InstallVersion(ctx context.Context, l install.Layout, version, node, releases string) (string, bool, error) {
-	return InstallVersionOf(ctx, l, version, node, releases, nil)
-}
-
-// InstallVersionOf is InstallVersion with the release's manifest, when it was fetched already (nil: fetched here).
-func InstallVersionOf(ctx context.Context, l install.Layout, version, node, releases string, manifest *release.Manifest) (string, bool, error) {
 	dir := install.VersionDir(l, version)
 	if install.ProgramIn(dir, node) != nil {
 		return dir, false, nil
 	}
 	if major, _, _ := strings.Cut(version, "."); major != "1" {
-		if strings.HasPrefix(version, "0.") {
-			return "", false, fmt.Errorf("Gasho サーバー %s は TS 版（npm の 0.x）で、このマシンに入っていないので、Gasho からは入れられません。TS 版へは、入っている版（前の版）にだけ戻せます。", version)
-		}
 		return "", false, fmt.Errorf("Gasho サーバー %s は 1.x ではないので、この版からは更新できません。", version)
 	}
-	if manifest == nil {
-		m, err := release.FetchManifest(ctx, releases, version)
-		if err != nil {
-			return "", false, err
-		}
-		manifest = &m
+	manifest, err := release.FetchManifest(ctx, releases, version)
+	if err != nil {
+		return "", false, err
 	}
 	machine := install.Machine()
 	asset, ok := manifest.Platforms[machine]
@@ -584,7 +561,7 @@ func InstallVersionOf(ctx context.Context, l install.Layout, version, node, rele
 	if err := release.Unpack(tarball, staged); err != nil {
 		return "", false, err
 	}
-	dir, err := finishVersion(l, version, staged, !manifest.GashoWeb)
+	dir, err = FinishVersion(l, version, staged)
 	if err != nil {
 		return "", false, err
 	}
@@ -626,16 +603,9 @@ type CopyDB func(ctx context.Context, to string) error
 // NoDB is the copy of a database that is not there: nothing.
 func NoDB(context.Context, string) error { return nil }
 
-// CheckVersion checks an installed version before anything changes: it runs and says it is version (and a TypeScript
-// version's launcher loads); and it opens (migrating) a copy of the database, when there is one. The error says why it
-// does not pass, in words for the screen.
+// CheckVersion checks an installed version before anything changes: it runs and says it is version; and it opens
+// (migrating) a copy of the database, when there is one. The error says why it does not pass, in words for the screen.
 func CheckVersion(ctx context.Context, dir, version, node, dbFile, scratch string, copyDB CopyDB) error {
-	return CheckVersionOf(ctx, dir, version, node, dbFile, scratch, copyDB, false)
-}
-
-// CheckVersionOf is CheckVersion of a version that must serve its screen (screen: one before 1.2.0, which an update
-// goes back to), or of one that leaves it to gasho-web, whose screen is not looked for.
-func CheckVersionOf(ctx context.Context, dir, version, node, dbFile, scratch string, copyDB CopyDB, screen bool) error {
 	argv := install.ProgramIn(dir, node)
 	if argv == nil {
 		argv = []string{install.BinaryIn(dir)}
@@ -652,30 +622,6 @@ func CheckVersionOf(ctx context.Context, dir, version, node, dbFile, scratch str
 			said = "不明な版"
 		}
 		return fmt.Errorf("入れた Gasho サーバーが %s ではなく %s でした。", version, said)
-	}
-	ts := !install.Executable(install.BinaryIn(dir))
-	web := install.WebIn(dir)
-	needed := []string{}
-	if screen {
-		needed = append(needed, filepath.Join(web, "index.html"), filepath.Join(web, "build.json"))
-	}
-	if ts {
-		needed = append(needed, install.TSLauncherIn(dir))
-	}
-	for _, file := range needed {
-		if _, err := os.Stat(file); err != nil {
-			shown := file
-			if rel, err := filepath.Rel(dir, file); err == nil && !strings.HasPrefix(rel, "..") {
-				shown = rel
-			}
-			return fmt.Errorf("入れた Gasho サーバー %s に %s がありません。", version, shown)
-		}
-	}
-	if ts {
-		launcher := []string{node, install.TSLauncherIn(dir), "--check"}
-		if _, err := run(ctx, launcher, dir, checkTimeout); err != nil {
-			return fmt.Errorf("入れた Gasho サーバー %s の launcher が動きませんでした：%v", version, err)
-		}
 	}
 	if _, err := os.Stat(dbFile); err != nil {
 		return nil
@@ -703,23 +649,3 @@ func RemoveDB(file string) {
 
 // DBCopyBefore is the copy of the database kept before an update to version (to go back by hand if ever needed).
 func DBCopyBefore(dbFile, version string) string { return dbFile + ".before-" + version }
-
-// EnsureLauncher puts the TypeScript launcher beside `current`, for a TypeScript version, from that version when it is
-// not there (the service's script runs it; the TypeScript gasho-hub puts its own there once confirmed).
-func EnsureLauncher(l install.Layout, dir string) error {
-	if !install.IsFile(install.CLIIn(dir)) || install.IsFile(l.Launcher) {
-		return nil
-	}
-	tmp := fmt.Sprintf("%s.%d.tmp", l.Launcher, os.Getpid())
-	data, err := os.ReadFile(install.TSLauncherIn(dir))
-	if err == nil {
-		err = os.WriteFile(tmp, data, 0o644)
-	}
-	if err == nil {
-		err = os.Rename(tmp, l.Launcher)
-	}
-	if err != nil {
-		return fmt.Errorf("%s: %v", l.Launcher, errText(err))
-	}
-	return nil
-}

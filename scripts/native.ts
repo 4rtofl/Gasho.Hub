@@ -8,7 +8,8 @@
 // darwin, it is then signed as GASHO_SIGNING says (sign.ts): with Developer ID and notarized when the Actions secrets
 // of Apple are given (the release), with a certificate made for the run (trial: CI), or left as the linker signed it
 // (ad hoc), with a warning when the secrets are missing. With GASHO_PLUGIN_HOST (the file of a gasho-plugin-host built
-// for the machine: plugin-host.ts), it is put beside gasho-hub first, and signed with it (4rtofl/Gasho.Hub#335).
+// for the machine: plugin-host.ts), it is put beside gasho-hub first, and signed with it (4rtofl/Gasho.Hub#335); what it
+// was built from (HOST_SOURCE_FILE beside it) comes with it, for pack.ts.
 //
 //   node scripts/native.ts                       for this machine
 //   node scripts/native.ts <platform>-<arch>     for one of RELEASE_TARGETS (the release builds each on a runner of its
@@ -17,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { PLUGIN_HOST } from "./plugin-host.ts";
+import { HOST_SOURCE_FILE, PLUGIN_HOST } from "./plugin-host.ts";
 import { signRelease } from "./sign.ts";
 import { hubVersion } from "./version.ts";
 
@@ -70,10 +71,14 @@ export function build(platform: string, root = ROOT): void {
   fs.chmodSync(path.join(dir, BINARY), 0o755);
   // gasho-plugin-host, built from Gasho.Daemon apart: what was built before is not left behind.
   const host = path.join(dir, PLUGIN_HOST);
-  fs.rmSync(host, { force: true });
+  const hostSource = path.join(dir, HOST_SOURCE_FILE);
+  for (const f of [host, hostSource]) fs.rmSync(f, { force: true });
   if (process.env.GASHO_PLUGIN_HOST) {
-    fs.copyFileSync(path.resolve(process.env.GASHO_PLUGIN_HOST), host);
+    const from = path.resolve(process.env.GASHO_PLUGIN_HOST);
+    fs.copyFileSync(from, host);
     fs.chmodSync(host, 0o755);
+    const source = path.join(path.dirname(from), HOST_SOURCE_FILE);
+    if (fs.existsSync(source)) fs.copyFileSync(source, hostSource);
   }
   // Signed before it is run: what is checked is what is released (with the hardened runtime).
   if (target[0] === "darwin") signRelease(dir);

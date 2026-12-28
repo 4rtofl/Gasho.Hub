@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	// MaxLine is a line gasho-plugin-host may send, at most: a view's tree is at most 1 MiB of JSON, with room.
+	// MaxLine is a line gasho-plugin-host may send, at most: a view's tree is at most 4 MiB of JSON, with room.
 	MaxLine = 8 << 20
 	// Stop is how long it may take to end once its socket is closed (its parts' lifecycle.stop take up to 5 s), before
 	// it is killed.

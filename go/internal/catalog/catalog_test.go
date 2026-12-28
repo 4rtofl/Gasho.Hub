@@ -239,6 +239,8 @@ func TestParseCatalogKeepsThePluginAPIPermissionsAndCommandsOfAPluginsWasmPart(t
 	g := good()
 	p := parse(t, map[string]any{"plugins": []any{
 		with(g, map[string]any{"wasm": map[string]any{"api": "2.0", "permissions": []any{"process", "process", 1}, "commands": []any{"claude", "git", "claude", ""}}}),
+		with(g, map[string]any{"id": "newer", "release": "newer-v1.0.0", "file": "newer-1.0.0.tgz", "wasm": map[string]any{"api": "2.1",
+			"permissions": []any{"github.read", "github.write", "files.read", "session.read", "session.ask"}}}),
 		with(g, map[string]any{"id": "bare", "release": "bare-v1.0.0", "file": "bare-1.0.0.tgz", "wasm": map[string]any{"api": "2.0"}}),
 		with(g, map[string]any{"id": "odd", "release": "odd-v1.0.0", "file": "odd-1.0.0.tgz", "wasm": map[string]any{"api": "two"}}),
 		with(g, map[string]any{"id": "plain", "release": "plain-v1.0.0", "file": "plain-1.0.0.tgz"}),
@@ -253,6 +255,7 @@ func TestParseCatalogKeepsThePluginAPIPermissionsAndCommandsOfAPluginsWasmPart(t
 	}
 	want := map[string]string{
 		"hello": `{"api":"2.0","commands":["claude","git"],"permissions":["process"]}`,
+		"newer": `{"api":"2.1","permissions":["github.read","github.write","files.read","session.read","session.ask"]}`,
 		"bare":  `{"api":"2.0"}`,
 		"odd":   "null",
 		"plain": "null",

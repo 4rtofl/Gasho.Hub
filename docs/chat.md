@@ -37,13 +37,12 @@ export type SessionProfile = "chat";
 
 ## protocol の置き場と反映の手順
 
-protocol の型の正は、今も Gasho.Daemon の `protocol/schema/protocol.ts` です（4rtofl/Gasho.Hub#2 で Gasho.Hub に移すまでの仮の置き場）。形を足すときは、次の 3 つに同じ変更を入れます。
+protocol の型の正は、今も Gasho.Daemon の `protocol/schema/protocol.ts` です（4rtofl/Gasho.Hub#2 で Gasho.Hub に移すまでの仮の置き場）。形を足すときは、次の 2 つに同じ変更を入れます。
 
 1. **Gasho.Daemon の `protocol/schema/protocol.ts`**：型を足し（整数のフィールドには `Int`）、`protocol/generate.sh` で JSON Schema（`protocol.schema.json`）と Rust の型（`protocol/src/generated.rs`）を作り直して commit する（Gasho.Daemon の `protocol/README.md`）
-2. **Gasho.Web の `packages/protocol/src/index.ts`**：画面と plugin-sdk が読む写し。1 と同じ名前と形を足す（`Int` は `number`）
-3. **Gasho.Hub**：gasho-hub は型を持たず、受けたメッセージを JSON のまま扱う。素通しの項目は変えなくても届くが、検証（`check.go` の `validateCommand`）・起動の可否（`client.go` の `unsupported`）・capabilities の写し（`daemon.go` の `capabilities`）に関わる項目は gasho-hub にも足し、この `docs/` に中継の決まりを書いて試験で確かめる
+2. **Gasho.Hub**：gasho-hub は型を持たず、受けたメッセージを JSON のまま扱う。素通しの項目は変えなくても届くが、検証（`check.go` の `validateCommand`）・起動の可否（`client.go` の `unsupported`）・capabilities の写し（`daemon.go` の `capabilities`）に関わる項目は gasho-hub にも足し、この `docs/` に中継の決まりを書いて試験で確かめる
 
-3 つのリポジトリで同じ名前と形にし、形を変えるときは Gasho.Epic の Issue で決めてから入れます。
+アプリも、1 の型に合わせます。形を変えるときは Gasho.Epic の Issue で決めてから入れます。
 
 ## プラグインからの再開と起こし（プラグイン API 1.24）
 

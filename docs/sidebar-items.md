@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 サイドバーの上の項目（ホーム・プラグインが足した項目・端末・プラグイン・自動処理・Beta 機能）を設定 › サイドバーで並べ替え、プラグインが足した項目を「その他のツール」にしまえるようにするため（4rtofl/Gasho.Epic#768、4rtofl/Gasho.Hub#198）、並びと隠した項目を gasho-hub が hub.db に持ち、すべての画面（Web・GPUI）に配ります。どのブラウザ・どの画面でも、同じ並びになります。
 
-この文書と gasho-hub の実装（`go/internal/sidebaritems`・`go/internal/relay/sidebaritems.go`）と試験（`sidebaritems_test.go`）が、このメッセージの正です。Gasho.Web の `packages/protocol` は、これに合わせて同じ形を足します。
+この文書と gasho-hub の実装（`go/internal/sidebaritems`・`go/internal/relay/sidebaritems.go`）と試験（`sidebaritems_test.go`）が、このメッセージの正です。型の正は Gasho.Daemon の `protocol/schema/protocol.ts` です。
 
 Beta 機能 `sidebar-items` として足しました（今は On/Off が無い。[compatibility.md](compatibility.md)）。gasho-hub は、いつも並びを保存して配り、`sidebarItems.set` を受けます。並べ替えを使わない画面は、`sidebarItems.set` を送らず、`sidebarItems` を読まずに、今までのサイドバーを出します。
 
