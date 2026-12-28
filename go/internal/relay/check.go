@@ -1036,6 +1036,10 @@ func validateCommand(cmd any) string {
 		if has("g2rusl") && !isBool(v("g2rusl")) {
 			return "G2RUSL の指定が正しくありません。"
 		}
+		// Whether the agent is given the tools of the browser (docs/browser.md).
+		if has("browser") && !isBool(v("browser")) {
+			return "ブラウザーの道具の指定が正しくありません。"
+		}
 		// Whether the session is given the tools that delegate to other agents (4rtofl/Gasho.Epic#1735): relayed only to
 		// a gasho-daemon that says canLaunchOrchestration.
 		if has("orchestration") && !isBool(v("orchestration")) {
