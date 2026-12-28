@@ -82,7 +82,7 @@ func (h *hubT) serve(src relay.Sources) {
 	}
 	relayCtx, endConnections := context.WithCancel(context.Background())
 	r := &ws.Relay{Serve: hub.Serve, Context: relayCtx}
-	h.handler = serve.Handler(h.app, r, serve.PluginFiles(h.ctx, 7740, src.Plugins))
+	h.handler = serve.Handler(h.app, r, serve.PluginFiles(h.ctx, src.Plugins))
 	s := httptest.NewServer(h.handler)
 	var once sync.Once
 	stop := func() {
@@ -266,9 +266,6 @@ func TestWaitEndsTheRelayOnceWhatIsLeftIsTakenOrGivesUpAsItsContextEnds(t *testi
 	}
 	if _, err := h.hub.Idle(context.Background()); !errors.Is(err, relay.ErrStopped) {
 		t.Fatalf("idle: %v", err)
-	}
-	if _, err := h.hub.DaemonsNotFollowing(context.Background()); !errors.Is(err, relay.ErrStopped) {
-		t.Fatalf("not following: %v", err)
 	}
 	// Stopped: the snapshot is not sent, nor anything after it is taken.
 	browser.send(map[string]any{"type": "ping"})
@@ -1568,6 +1565,7 @@ func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 		{"エージェントの既定", map[string]any{"type": "agentDefault.set", "agent": "codex", "field": "model", "value": "gpt-5.6-luna"}},
 		{"ホームの通知の種類", map[string]any{"type": "homeNotificationKinds.set", "kinds": []any{"error"}}},
 		{"サイドバーの項目", map[string]any{"type": "sidebarItems.set", "order": []any{"devices"}, "hidden": []any{}}},
+		{"オーケストレーションの設定", map[string]any{"type": "orchestration.set", "settings": map[string]any{"commander": map[string]any{"agent": "codex"}}}},
 	} {
 		rid := c.msg["type"].(string)
 		c.msg["requestId"] = rid
@@ -1585,7 +1583,7 @@ func TestAChoiceThatHubDbCannotKeepIsAnsweredWithWhy(t *testing.T) {
 	// Nothing was kept: a browser that connects is told the defaults.
 	s := h.browserOfSnapshot(cookie)["server"].(map[string]any)
 	if s["defaultAgent"] != "claude" || s["defaultEffort"] != nil || s["defaultModel"] != nil || asJSON(s["agentDefaults"]) != "{}" ||
-		s["sidebarItems"] != nil {
+		s["sidebarItems"] != nil || asJSON(s["orchestration"]) != "{}" {
 		t.Fatalf("kept: %v", s)
 	}
 	if got := s["homeNotificationKinds"]; !slices.Equal(got.([]any), []any{"done", "permission", "idle", "error"}) {

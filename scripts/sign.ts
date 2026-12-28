@@ -59,7 +59,7 @@ export function entitlementsOf(file: string): string {
   if (r.status !== 0) throw new Error(`codesign -d --entitlements ${file}: ${r.stderr.trim()}`);
   return r.stdout;
 }
-/** The Actions secrets of Developer ID and of Apple's notary service (README.md「公開に要る設定」), as Gasho.Daemon and
+/** The Actions secrets of Developer ID and of Apple's notary service (docs/release.md「公開に要る設定」), as Gasho.Daemon and
  * Gasho.Senju name them. */
 export const APPLE_SECRETS = [
   "APPLE_DEVELOPER_ID_P12",
@@ -121,7 +121,7 @@ export function signingOf(env: NodeJS.ProcessEnv = process.env): Signing {
 /** The warning of a release left signed ad hoc (a workflow command: GitHub Actions shows it on the run). It names the
  * secrets missing, never a value. */
 export function unsignedWarning(missing: string[]): string {
-  return `::warning title=gasho-hub is not signed with Developer ID::The Actions secrets ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not set, so darwin-arm64's gasho-hub is released signed ad hoc and not notarized: Gatekeeper stops it when a browser downloaded it (README.md, 署名).`;
+  return `::warning title=gasho-hub is not signed with Developer ID::The Actions secrets ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not set, so darwin-arm64's gasho-hub is released signed ad hoc and not notarized: Gatekeeper stops it when a browser downloaded it (docs/release.md, 署名).`;
 }
 
 /** The designated requirement of a program signed with Developer ID by team, with the identifier. */

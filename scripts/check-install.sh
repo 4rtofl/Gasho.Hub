@@ -5,104 +5,52 @@
 # SPDX-License-Identifier: MPL-2.0
 
 # Runs the install.sh of a release that pack.ts built (dist/release) as a machine would, from a folder laid out as
-# gasho.4rtofl.org/hub/ is (<version>/<tarball>, GASHO_HUB_RELEASES=file://…), with gasho-web's releases laid out as
-# gasho.4rtofl.org/web/ is (GASHO_WEB_RELEASES=file://…, from what scripts/gasho-web.ts builds), and checks what it did.
-# CI runs it on a runner of each machine (.github/workflows/ci.yml), in the runner's own home:
+# gasho.4rtofl.org/hub/ is (<version>/<tarball>, GASHO_HUB_RELEASES=file://…), and checks what it did. CI runs it on a
+# runner of each machine (.github/workflows/ci.yml, macos.yml), in the runner's own home:
 #
 #   - a tarball whose SHA-256 does not match: install.sh stops, and nothing is installed
 #   - a database is there already (a Gasho server run by hand); install.sh keeps a copy of it. The port is held by
-#     another program, on 0.0.0.0 for IPv4 alone (macOS would let gasho-hub open [::] beside it), and gasho-web has no
-#     release yet: install.sh puts the release in place and sets the service up, says the port is in use, does not
-#     start it, and ends with 1, saying how to install the screen (gasho-web); once the port is free, the service starts
-#   - the release: versions/<version>/ (gasho-hub, and gasho-plugin-host when the release has it), `current`, ~/.local/bin/gasho-hub, the service's file
-#     (/bin/sh, which starts current's gasho-hub)
-#   - install.sh again: gasho-hub is installed already, and gasho-web is installed (0); gasho-web serves the screen on
-#     7740 and says where the Gasho server is (7742), and the Gasho server shows the way to it; the service that runs is
-#     not restarted; one stopped and disabled is started; `gasho-hub service install` restarts it
+#     another program, on 0.0.0.0 for IPv4 alone (macOS would let gasho-hub open [::] beside it): install.sh puts the
+#     release in place and sets the service up, says the port is in use, and does not start it; once the port is free,
+#     the service starts
+#   - the release: versions/<version>/ (gasho-hub, and gasho-plugin-host when the release has it), `current`,
+#     ~/.local/bin/gasho-hub, the service's file (/bin/sh, which starts current's gasho-hub)
+#   - gasho-hub alone: no gasho-web is installed, and nothing is asked of where its releases are; gasho-hub answers on
+#     gasho-web's port (7740) where the Gasho server is (7742), and shows how to get the app on both
+#   - install.sh again: gasho-hub is installed already, and the service that runs is not restarted; one stopped and
+#     disabled is started; `gasho-hub service install` restarts it
 #
-#   sh scripts/check-install.sh [dist/release] [dist/web-releases]
+#   sh scripts/check-install.sh [dist/release]
 #
-# On Linux the services are run by a stand-in for systemctl (scripts/fake-systemd/), not the user's systemd; on macOS
-# by launchd. The Gasho server listens on 7742 and gasho-web on 7740; with GASHO_HUB_PORT (and GASHO_WEB_PORT), hub.env
-# and web.env keep them where they say instead. Run it only where no Gasho server nor gasho-web is installed: a runner,
-# or (on Linux) with HOME and XDG_* pointed at a temporary folder and other ports.
+# Where it may be run, and on which ports: scripts/check-lib.sh.
 set -eu
 
 dist=${1:-dist/release}
-web_releases=${2:-dist/web-releases}
 here=$(cd "$(dirname "$0")" && pwd)
-if [ -n "${GASHO_HUB_PORT:-}" ]; then
-  port=$GASHO_HUB_PORT web_port=${GASHO_WEB_PORT:?GASHO_WEB_PORT is needed with GASHO_HUB_PORT}
-else
-  port=7742 web_port=7740
-fi
-url=http://127.0.0.1:$port
-web_url=http://127.0.0.1:$web_port
-config_dir=${XDG_CONFIG_HOME:-$HOME/.config}/gasho
-data_dir=${XDG_DATA_HOME:-$HOME/.local/share}/gasho
-root=${GASHO_HUB_HOME:-$data_dir/hub}
-db=${GASHO_HUB_DB:-$data_dir/hub.db}
-bin=$HOME/.local/bin/gasho-hub
-case $(uname -s) in
-  Darwin)
-    service="$HOME/Library/LaunchAgents/local.gasho.hub.plist"
-    log="$HOME/Library/Logs/gasho-hub.log"
-    web_log="$HOME/Library/Logs/gasho-web.log"
-    ;;
-  *)
-    service="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/gasho-hub.service"
-    export FAKE_SYSTEMD_DIR=${FAKE_SYSTEMD_DIR:-$(mktemp -d)}
-    PATH="$here/fake-systemd:$PATH"
-    log="$FAKE_SYSTEMD_DIR/gasho-hub.log"
-    web_log="$FAKE_SYSTEMD_DIR/gasho-web.log"
-    ;;
-esac
-
-fail() {
-  printf '✗ %s\n' "$*" >&2
-  [ ! -f "$log" ] || tail -n 60 "$log" >&2
-  [ ! -f "$web_log" ] || { echo "--- gasho-web" >&2 && tail -n 30 "$web_log" >&2; }
-  exit 1
-}
+. "$here/check-lib.sh"
 
 version=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$dist/install.sh")
 [ -n "$version" ] || fail "$dist/install.sh has no version"
-[ ! -e "$root" ] || fail "$root is there already: run this on a machine without gasho-hub"
-[ ! -e "$service" ] || fail "$service is there already: run this on a machine without gasho-hub"
-[ ! -e "$data_dir/web" ] || fail "$data_dir/web is there already: run this on a machine without gasho-web"
-web_version=$(ls "$web_releases" | sort -t . -k1,1n -k2,2n -k3,3n | tail -n 1)
-[ -f "$web_releases/$web_version/install.sh" ] || fail "no release of gasho-web in $web_releases"
 
-work=$(mktemp -d)
-holder=
-# It ends with the status the check ended with: macOS's sh would end a check that failed with the last command's here.
-cleanup() {
-  code=$?
-  [ -z "$holder" ] || kill "$holder" 2>/dev/null || true
-  if [ "$(uname -s)" != Darwin ]; then
-    systemctl --user stop gasho-hub || true
-    systemctl --user stop gasho-web || true
-  fi
-  rm -rf "$work"
-  exit "$code"
-}
-trap cleanup EXIT
-mkdir -p "$work/good/$version" "$work/bad/$version" "$work/web" "$work/no-web"
+mkdir -p "$work/good/$version" "$work/bad/$version" "$work/bin"
 for f in "$dist"/*.tar.gz; do
   cp "$f" "$work/good/$version/"
   cp "$f" "$work/bad/$version/"
   printf x >>"$work/bad/$version/$(basename "$f")"
 done
-# gasho-web's latest release, as gasho.4rtofl.org/web/ gives it: install.sh at the top.
-cp -R "$web_releases/$web_version" "$work/web/"
-cp "$web_releases/$web_version/install.sh" "$work/web/install.sh"
-export GASHO_WEB_RELEASES="file://$work/web"
+# curl says what it is asked for.
+curl=$(command -v curl)
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\nexec "%s" "$@"\n' "$work/curl.log" "$curl" >"$work/bin/curl"
+chmod +x "$work/bin/curl"
+export GASHO_WEB_RELEASES="file://$work/no-web"
+run_install() {
+  PATH="$work/bin:$PATH" GASHO_HUB_RELEASES="file://$work/$1" sh <"$dist/install.sh"
+}
 
 mkdir -p "$config_dir"
 printf 'GASHO_HUB_PROBATION_MS=5000\n' >>"$config_dir/hub.env"
 if [ -n "${GASHO_HUB_PORT:-}" ]; then
-  printf 'GASHO_HUB_PORT=%s\n' "$port" >>"$config_dir/hub.env"
-  printf 'GASHO_WEB_PORT=%s\nGASHO_HUB_URL=http://127.0.0.1:%s\n' "$web_port" "$port" >"$config_dir/web.env"
+  printf 'GASHO_HUB_PORT=%s\nGASHO_WEB_PORT=%s\n' "$port" "$web_port" >>"$config_dir/hub.env"
 fi
 
 # Until the Gasho server on $1 answers, and says `want` ($2, a version) when given one.
@@ -132,27 +80,23 @@ started_after() {
 }
 
 echo "--- a tarball that does not match"
-if GASHO_HUB_RELEASES="file://$work/bad" sh <"$dist/install.sh"; then
+if run_install bad; then
   fail "install.sh went on with a tarball that does not match"
 fi
 [ ! -e "$root/versions/$version" ] || fail "install.sh installed $version with a tarball that does not match"
 [ ! -e "$bin" ] || fail "install.sh linked ~/.local/bin/gasho-hub with a tarball that does not match"
-[ ! -e "$data_dir/web" ] || fail "install.sh installed gasho-web with a tarball that does not match"
 
 cookie=
-echo "--- the release, with a database there already, the port held and no gasho-web"
+echo "--- the release, with a database there already, and the port held"
 # A Gasho server run before by hand: the release's own gasho-hub makes its database (and registers a browser).
 mkdir "$work/unpacked"
-case $(uname -s) in
-  Darwin) mine=darwin-arm64 ;;
-  *) mine=linux-x64 ;;
-esac
 tar -xzf "$work/good/$version/gasho-hub-$mine.tar.gz" -C "$work/unpacked"
 "$work/unpacked/gasho-hub" pair >/dev/null || fail "could not make a database"
 [ -f "$db" ] || fail "no database in $db"
 # The port held by another program, on 0.0.0.0 for IPv4 alone.
 node -e 'const s = require("node:net").createServer(); s.listen(Number(process.argv[1]), "0.0.0.0", () => console.log("held"));' "$port" >"$work/holder.log" 2>&1 &
 holder=$!
+pids="$pids $holder"
 i=0
 until grep -q held "$work/holder.log"; do
   i=$((i + 1))
@@ -160,27 +104,23 @@ until grep -q held "$work/holder.log"; do
   sleep 0.1
 done
 set +e
-GASHO_HUB_RELEASES="file://$work/good" GASHO_WEB_RELEASES="file://$work/no-web" sh <"$dist/install.sh" >"$work/held.log" 2>&1
+run_install good >"$work/held.log" 2>&1
 code=$?
 set -e
 cat "$work/held.log"
-[ "$code" -eq 1 ] || fail "install.sh without gasho-web ended with $code, not 1"
+[ "$code" -eq 0 ] || fail "install.sh with the port held ended with $code"
 grep -q "port $port is in use" "$work/held.log" || fail "install.sh did not say the port is in use"
-grep -q "gasho-hub $version は入りましたが、画面はまだ入っていません。curl -fsSL file://$work/no-web/install.sh | sh で入れてください。" "$work/held.log" ||
-  fail "install.sh did not say how to install gasho-web"
 [ -f "$db.before-$version" ] || fail "the database there before ($db.before-$version) is not kept"
 [ "$(readlink "$root/current")" = "versions/$version" ] || fail "current links to $(readlink "$root/current"), not versions/$version"
 [ -e "$service" ] || fail "$service was not written"
-[ ! -e "$data_dir/web" ] || fail "gasho-web was installed"
 kill "$holder"
 wait "$holder" 2>/dev/null || true
-holder=
 case $(uname -s) in
   Darwin) launchctl bootstrap "gui/$(id -u)" "$service" || fail "launchctl bootstrap failed" ;;
   *) systemctl --user start gasho-hub || fail "systemctl --user start gasho-hub failed" ;;
 esac
 answers "$url"
-echo "✓ set up while the port was held, said how to install gasho-web, and started once the port was free"
+echo "✓ set up while the port was held, and started once the port was free"
 
 [ "$(readlink "$root/current")" = "versions/$version" ] || fail "current links to $(readlink "$root/current"), not versions/$version"
 [ -x "$root/versions/$version/gasho-hub" ] || fail "versions/$version/gasho-hub is not there"
@@ -198,31 +138,32 @@ grep -q "/bin/sh" "$service" || fail "$service does not run /bin/sh"
 grep -q "$root" "$service" || fail "$service does not run $root"
 echo "✓ installed gasho-hub $version; $service runs $root/current"
 
-echo "--- install.sh again: gasho-web"
+echo "--- install.sh again"
 before=$(starts)
-GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" | tee "$work/again.log" || fail "install.sh again failed"
+run_install good >"$work/again.log" 2>&1 || fail "install.sh again failed: $(cat "$work/again.log")"
+cat "$work/again.log"
 grep -q "installed already" "$work/again.log" || fail "install.sh again did not say gasho-hub is installed already"
 [ "$(starts)" -eq "$before" ] || fail "install.sh again restarted the service that runs"
-[ -x "$data_dir/web/current/gasho-web" ] || fail "gasho-web is not installed"
-i=0
-until curl -fs -o /dev/null "$web_url/web/config.json"; do
-  i=$((i + 1))
-  [ "$i" -lt 60 ] || fail "gasho-web does not answer on $web_port"
-  sleep 1
+
+echo "--- gasho-hub alone, on gasho-web's port too"
+until_ok 60 "gasho-hub does not answer on $web_port" hub_on_web_port
+for f in "$data_dir/web" "$web_service" "$HOME/.local/bin/gasho-web"; do
+  [ ! -e "$f" ] || fail "$f is there: gasho-web was installed"
 done
-hub=$(curl -fs "$web_url/.well-known/gasho-hub") || fail "gasho-web does not say where the Gasho server is"
-echo "$hub" | grep -q ":$port\"" || fail "gasho-web says the Gasho server is $hub, not on $port"
-curl -fs "$web_url/" | grep -q "<title>gasho-web</title>" || fail "gasho-web does not serve the screen (scripts/gasho-web.ts puts a stand-in): $(curl -s "$web_url/" | head -c 300)"
-echo "✓ gasho-web $web_version serves the screen on $web_port ($hub)"
+grep -q "file://$work/good/$version/gasho-hub-$mine.tar.gz" "$work/curl.log" || fail "curl was not asked for the release: $(cat "$work/curl.log")"
+if grep -v "file://$work/\(good\|bad\)/$version/gasho-hub-$mine.tar.gz" "$work/curl.log"; then
+  fail "install.sh asked for something else than gasho-hub's release"
+fi
+echo "✓ gasho-hub $version is installed without gasho-web, and answers on $web_port where the Gasho server is"
 
 echo "--- the service"
 cookie=$(GASHO_HUB_BIN="$bin" node "$here/hub-client.ts" pair "$url") || fail "could not register a browser"
 answers "$url" "$version"
 info=$(node "$here/hub-client.ts" server "$url" "$cookie")
 echo "$info" | grep -q '"canUpdate":true' || fail "the service's Gasho server cannot be updated: $info"
-curl -fs "$url/" | grep -q "<a href=\"http://127.0.0.1:$web_port/\">" || fail "the Gasho server does not show the way to gasho-web: $(curl -s "$url/" | head -c 400)"
+curl -fs "$url/" | grep -q "Gasho Canary" || fail "the Gasho server does not show how to get the app: $(curl -s "$url/" | head -c 400)"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/build.json")" = 404 ] || fail "the Gasho server serves a file of the screen"
-echo "✓ the service runs gasho-hub $version on $port and shows the way to gasho-web"
+echo "✓ the service runs gasho-hub $version on $port and shows how to get the app"
 
 echo "--- install.sh again, with the service stopped and disabled"
 case $(uname -s) in
@@ -244,7 +185,8 @@ case $(uname -s) in
     ;;
 esac
 before=$(starts)
-GASHO_HUB_RELEASES="file://$work/good" sh <"$dist/install.sh" | tee "$work/stopped.log" || fail "install.sh with the service stopped failed"
+run_install good >"$work/stopped.log" 2>&1 || fail "install.sh with the service stopped failed: $(cat "$work/stopped.log")"
+cat "$work/stopped.log"
 grep -q "gasho-hub $version was installed already, but did not run; started it" "$work/stopped.log" || fail "install.sh did not say it started the service"
 started_after "$before"
 echo "✓ install.sh again started the service that was stopped"

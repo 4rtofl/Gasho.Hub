@@ -10,32 +10,18 @@
 // GASHO_E2E_DAEMON_VERSION picks another version of gasho-daemon than the latest, and GASHO_E2E_DAEMON_BIN a
 // gasho-daemon of one's own.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { after, before, test } from "node:test";
-import { daemonRelease } from "./release.ts";
+import { type E2E, prepare } from "./programs.ts";
 import { onStage, Stage, until } from "./stage.ts";
 
-const ROOT = path.resolve(import.meta.dirname, "../..");
-const HUB = path.resolve(process.env.GASHO_E2E_HUB_BIN || path.join(ROOT, "go/bin/e2e/gasho-hub"));
-/** Where the release is unpacked: a folder of this run's own, as another run would replace a program that runs. */
-const unpacked = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-daemon-"));
-let daemon = "";
-let version = "";
-
+let e2e: E2E;
 before(async () => {
-  const own = process.env.GASHO_E2E_DAEMON_BIN;
-  daemon = own ? path.resolve(own) : (await daemonRelease({ dir: unpacked, version: process.env.GASHO_E2E_DAEMON_VERSION || undefined })).bin;
-  version = execFileSync(daemon, ["version"], { encoding: "utf8" }).trim();
-  console.log(`gasho-daemon ${version} (${daemon})`);
+  e2e = await prepare();
 });
-
-after(() => fs.rmSync(unpacked, { recursive: true, force: true }));
+after(() => e2e?.dispose());
 
 const withStage = async (body: (stage: Stage) => Promise<void>) => {
-  const stage = await Stage.open({ hub: HUB, daemon });
+  const stage = await Stage.open({ hub: e2e.hub, daemon: e2e.daemon });
   await onStage(stage, () => body(stage));
 };
 
@@ -54,7 +40,7 @@ test("a gasho-daemon and a client register with codes, and the client sees the w
     const m = screen.machines.get(machine);
     assert.equal(m?.name, "e2e-machine");
     assert.equal(m?.connected, true);
-    assert.equal(m?.daemonVersion, version);
+    assert.equal(m?.daemonVersion, e2e.version);
     // A code is used once: another client does not get in with one that is used.
     const code = stage.pairingCode("browser");
     const pair = () =>

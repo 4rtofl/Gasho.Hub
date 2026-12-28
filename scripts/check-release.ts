@@ -4,7 +4,7 @@
 
 // Checks the files of a release that pack.ts built (or that were downloaded from one), as what reads them will:
 //
-//   - manifest.json has the version in the source, "gashoWeb": true (the screen is gasho-web's: Gasho.Hub#29), and a
+//   - manifest.json has the version in the source, "gashoWeb": true (for the versions before that read it: pack.ts), and a
 //     SHA-256 and size that match each tarball; with GASHO_NATIVE_REQUIRED=1, a tarball for each of RELEASE_TARGETS, and
 //     what gasho-plugin-host was built from ("pluginHost": Gasho.Hub#398)
 //   - each tarball has gasho-hub and gasho-plugin-host at its top, and nothing else (gasho-hub alone for one built by

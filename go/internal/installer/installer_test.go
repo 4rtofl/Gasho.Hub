@@ -32,9 +32,7 @@ func must(t *testing.T, err error) {
 
 func release(t *testing.T, dir, says string) {
 	t.Helper()
-	must(t, os.MkdirAll(filepath.Join(dir, "web"), 0o755))
-	must(t, os.WriteFile(filepath.Join(dir, "web/index.html"), []byte("<!doctype html>"), 0o644))
-	must(t, os.WriteFile(filepath.Join(dir, "web/build.json"), []byte(`{"build":"x"}`), 0o644))
+	must(t, os.MkdirAll(dir, 0o755))
 	must(t, os.WriteFile(filepath.Join(dir, "gasho-hub"), []byte("#!/bin/sh\necho "+says+"\n"), 0o755))
 }
 
@@ -109,9 +107,17 @@ func TestWhatIsInstalledAndHowATrialEnds(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Dir(ts), 0o755))
 	must(t, os.WriteFile(ts, nil, 0o644))
 	must(t, selfupdate.SwitchTo(l, "0.28.1"))
-	if got := FoundIn(l, "1.0.0"); got != (Found{Other: "0.28.1"}) {
+	if got := FoundIn(l, "1.0.0"); got != (Found{ServedScreen: "0.28.1"}) {
 		t.Error(got)
 	}
+	for v, want := range map[string]Found{"1.1.0": {ServedScreen: "1.1.0"}, "1.2.0": {Other: "1.2.0"}} {
+		release(t, install.VersionDir(l, v), v)
+		must(t, selfupdate.SwitchTo(l, v))
+		if got := FoundIn(l, "1.3.0"); got != want {
+			t.Error(v, got)
+		}
+	}
+	must(t, selfupdate.SwitchTo(l, "0.28.1"))
 	release(t, install.VersionDir(l, "1.0.0"), "1.0.0")
 	must(t, selfupdate.BeginTrial(l, "0.28.1", "1.0.0", 100))
 	if got := FoundIn(l, "1.0.0"); got != (Found{This: true}) {
@@ -481,7 +487,7 @@ func TestAnInstallOfTheVersionInstalledAlreadyRestartsItOnlyForAnotherServicesFi
 	set(t, m.runs, true)
 	for _, trial := range []bool{true, false} {
 		if trial {
-			m.switchedFrom(t, "0.9.0", 1)
+			m.switchedFrom(t, "1.2.0", 1)
 		} else {
 			must(t, os.Remove(m.l.TrialFile))
 		}
@@ -558,7 +564,7 @@ func TestAnInstallCutOffAfterTheSwitchIsDoneByTheNextOne(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := newMachine(t)
 			m.installed(t)
-			m.switchedFrom(t, "0.9.0", c.starts)
+			m.switchedFrom(t, "1.2.0", c.starts)
 			set(t, m.runs, c.runs)
 			if c.runs {
 				m.hold(t)
@@ -579,7 +585,7 @@ func TestAnInstallCutOffAfterTheSwitchIsDoneByTheNextOne(t *testing.T) {
 			if len(m.starts()) != 1 || !m.serviceRuns() {
 				t.Fatalf("started %d times; it said:\n%s", len(m.starts()), said)
 			}
-			if trial := <-started; trial.From != "0.9.0" || trial.To != version.Version || trial.Starts != 0 {
+			if trial := <-started; trial.From != "1.2.0" || trial.To != version.Version || trial.Starts != 0 {
 				t.Errorf("started on the trial %+v", trial)
 			}
 			if !strings.Contains(said, version.Version+" runs and is confirmed") {
@@ -592,6 +598,66 @@ func TestAnInstallCutOffAfterTheSwitchIsDoneByTheNextOne(t *testing.T) {
 				t.Errorf("the copy of the database from before the switch is now %q", kept)
 			}
 		})
+	}
+}
+
+// A version from before 1.2.0 serves the screen itself, and this one has none to take over from it with, on trial: an
+// install puts this one in its place, with no way back by itself (4rtofl/Gasho.Epic#1020). The database is kept as it was.
+func TestAnInstallOverAVersionThatServesTheScreenItselfIsNotATrialOfIt(t *testing.T) {
+	for name, before := range map[string]func(t *testing.T, m machine){
+		"it runs, on the port of this one": func(t *testing.T, m machine) {
+			release(t, install.VersionDir(m.l, "1.1.0"), "1.1.0")
+			must(t, selfupdate.SwitchTo(m.l, "1.1.0"))
+			must(t, os.WriteFile(m.service, []byte("the service of 1.1.0\n"), 0o644))
+			set(t, m.runs, true)
+			m.hold(t)
+		},
+		"an update to this one, from the screen, was cut off": func(t *testing.T, m machine) {
+			m.installed(t)
+			m.switchedFrom(t, "1.1.0", 1)
+			set(t, m.runs, false)
+			m.answerOnceStarted(t)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			before(t, m)
+			db := os.Getenv("GASHO_DB")
+			must(t, os.WriteFile(db, nil, 0o644))
+			var code int
+			var err error
+			said := printed(t, func() { code, err = Install(nil, m.l) })
+			if err != nil || code != 0 {
+				t.Fatal(code, err)
+			}
+			if len(m.starts()) != 1 || !m.serviceRuns() {
+				t.Fatalf("started %d times; it said:\n%s", len(m.starts()), said)
+			}
+			if _, onTrial := selfupdate.ReadTrial(m.l.TrialFile); onTrial {
+				t.Error("it is on trial")
+			}
+			text, err := ServiceText(install.Managed(version.Version), m.l)
+			must(t, err)
+			if got := m.stands(t); got != [2]string{"versions/" + version.Version, text} {
+				t.Errorf("installed: %q", got)
+			}
+			if _, err := os.Stat(selfupdate.DBCopyBefore(db, version.Version)); err != nil {
+				t.Error("the database is not kept as it was")
+			}
+		})
+	}
+}
+
+func TestServiceUseRefusesAVersionThatServesTheScreenItself(t *testing.T) {
+	m := newMachine(t)
+	m.installed(t)
+	release(t, install.VersionDir(m.l, "1.1.0"), "1.1.0")
+	was := m.stands(t)
+	if err := ServiceUse([]string{"1.1.0"}, m.l); err == nil || !strings.Contains(err.Error(), "1.2.0 より前") {
+		t.Fatal(err)
+	}
+	if got := m.stands(t); got != was || len(m.changes()) != 0 {
+		t.Errorf("changed: %q %q", got, m.changes())
 	}
 }
 

@@ -25,7 +25,7 @@ import (
 var humanInputs = map[string]bool{
 	// Commands relayed to a working server, but the listings.
 	"session.launch": true, "session.input": true, "session.cancelInput": true, "session.interrupt": true,
-	"session.stopTask": true, "session.rename": true, "session.fork": true, "session.remove": true,
+	"session.stopTask": true, "session.rename": true, "session.fork": true, "session.handoff": true, "session.remove": true,
 	"session.resume": true, "session.wake": true, "session.end": true, "permission.answer": true,
 	"folder.create": true, "repo.clone": true, "repo.register": true, "repo.unregister": true, "file.write": true,
 	"worktree.remove": true, "daemon.update": true, "account.login.start": true, "account.login.code": true,
@@ -37,7 +37,7 @@ var humanInputs = map[string]bool{
 	"beta.set": true, "hub.update": true, "server.channel.set": true, "defaultAgent.set": true,
 	"homeNotificationKinds.set": true, "defaultEffort.set": true, "defaultModel.set": true, "agentDefault.set": true,
 	"worktree.name": true, "heading.add": true, "heading.rename": true, "heading.move": true, "heading.remove": true,
-	"worktree.place": true, "sidebarItems.set": true,
+	"worktree.place": true, "sidebarItems.set": true, "orchestration.set": true,
 	// Terminals and plugins.
 	"terminal.open": true, "terminal.input": true, "terminal.close": true, "terminal.end": true,
 	"plugin.enable": true, "plugin.setting": true, "plugin.install": true, "plugin.update": true, "plugin.remove": true,

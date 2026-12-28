@@ -217,8 +217,6 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	h.daemons[device.ID] = c
 	// What was recorded of the person's leave for the screens of Senjus lasts while one connection does.
 	h.forgetScreenMachine(device.ID)
-	// Said again by its capabilities.
-	delete(h.followsHub, device.ID)
 	m := h.machines[device.ID]
 	if m == nil {
 		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}, "sessionsSeq": int64(0)}
@@ -264,6 +262,13 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	}
 	if len(agentDefaults) > 0 {
 		h.send(c, map[string]any{"type": "agent.defaults", "defaults": agentDefaults})
+	}
+	orchestration, err := h.orchestrationSettings()
+	if err != nil {
+		return err
+	}
+	if len(orchestration) > 0 {
+		h.send(c, orchestrationMessage(orchestration))
 	}
 	h.broadcastMachine(device.ID)
 	// What the connection it replaces told: this gasho-daemon may be one that does not tell it.
@@ -316,7 +321,6 @@ func stringOrUndefined(v any) any {
 
 // capabilities keeps what a working server's gasho-daemon says it can do.
 func (h *Hub) capabilities(m, msg map[string]any) {
-	h.followsHubSaid(m, msg)
 	set(m, "canLaunch", get(msg, "canLaunch"))
 	set(m, "folders", get(msg, "folders"))
 	folderRepos := undefined
@@ -349,7 +353,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canReadGitHubRefs", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -359,6 +363,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	set(m, "agents", agentsOf(get(msg, "agents")))
 	set(m, "accounts", machineAccountsOf(get(msg, "accounts")))
 	set(m, "profiles", profilesOf(get(msg, "profiles")))
+	set(m, "orchestrationDefaults", orchestrationDefaultsOf(get(msg, "orchestrationDefaults")))
 	set(m, "update", updateInfoFor(strOr(m["daemonVersion"]), get(msg, "update")))
 }
 
@@ -534,7 +539,6 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		return nil
 	}
 	delete(h.daemons, id)
-	delete(h.followsHub, id)
 	h.forgetScreenMachine(id)
 	if m := h.machines[id]; m != nil {
 		m["connected"] = false

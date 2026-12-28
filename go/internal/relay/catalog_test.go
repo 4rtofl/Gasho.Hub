@@ -39,12 +39,21 @@ func TestASessionsModelIsAnAliasOrAValueOfClaudeCodesList(t *testing.T) {
 			}
 		}
 	}
-	// The aliases are Claude Code's: the other agents take a model as before.
-	if got := validateCommand(map[string]any{"type": "session.launch", "cwd": "/home/rg", "agent": "codex", "model": "claude-mythos-5-2"}); got != "モデルの指定が正しくありません。" {
-		t.Errorf("codex: %q", got)
+	// The other agents take an alias, as before, and a model of their own lists (4rtofl/Gasho.Epic#1735), whose form is
+	// that of AgentInfo.models: whatever the screens are told of can be asked for.
+	for _, m := range []string{"opus", "gpt-5.6-luna", "gemini-pro-orchestrator", "openai/gpt-5.6-luna", "qwen3-coder(openai)", strings.Repeat("a", 100)} {
+		for _, agent := range []string{"codex", "antigravity", "qwen"} {
+			if got := validateCommand(map[string]any{"type": "session.launch", "cwd": "/home/rg", "agent": agent, "model": m}); got != "" {
+				t.Errorf("%s with %q: %s", agent, m, got)
+			}
+		}
 	}
-	if got := validateCommand(map[string]any{"type": "session.launch", "cwd": "/home/rg", "agent": "codex", "model": "opus"}); got != "" {
-		t.Errorf("codex with an alias: %q", got)
+	for _, m := range []any{"", "gpt 5", "-x", "/x", "モデル", "a\n", strings.Repeat("a", 101), 5, true, nil} {
+		for _, agent := range []string{"codex", "antigravity", "qwen"} {
+			if got := validateCommand(map[string]any{"type": "session.launch", "cwd": "/home/rg", "agent": agent, "model": m}); got != "モデルの指定が正しくありません。" {
+				t.Errorf("%s with %#v: %q", agent, m, got)
+			}
+		}
 	}
 }
 

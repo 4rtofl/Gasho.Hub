@@ -54,7 +54,7 @@ func screenOnAnotherPort(t *testing.T) (s *httptest.Server, ctx context.Context)
 	app.AllowOrigins(policy)
 	t.Cleanup(func() { app.AllowOrigins(origins.Policy{}) })
 	f := &files.Files{
-		WebPort:    webPort,
+		HubURL:     func(string) string { return "http://hub.example:7742" },
 		Registered: func(r *http.Request) (bool, error) { return registeredBrowser(ctx, r) },
 		PluginFile: func(id, _, rel string) (string, bool) { return plugin, id == "p" && rel == "web.js" },
 	}

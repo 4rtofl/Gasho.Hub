@@ -25,10 +25,10 @@ on:
 permissions:
   contents: read
 
-# The version the update starts from (scripts/check-update.sh): the last that serves the screen itself, and gets gasho-web
-# ready as it updates (Gasho.Hub#29).
+# The published versions the update starts from, as ci.yml's.
 env:
-  BEFORE_GASHO_WEB: hub-v1.1.0
+  UPDATE_FROM: 1.128.0
+  SERVES_SCREEN: 1.1.0
 
 # One run of a branch at a time, which the next push does not stop, also while it waits for a runner (it would go to the
 # end of the queue again). Of those that wait behind it, only the newest commit's is kept. A release's is its own.
@@ -38,9 +38,8 @@ concurrency:
 
 jobs:
   # What the darwin job takes from Linux, on a runner that is not scarce: gasho-hub for Linux with gasho-plugin-host
-  # beside it (the release packed on macOS has both machines'), and gasho-web's release for both machines, with a stand-in
-  # for its screen (scripts/gasho-web.ts), as ci.yml's jobs build them. Also the commit of Gasho.Daemon that
-  # gasho-plugin-host is built from on both.
+  # beside it (the release packed on macOS has both machines'), as ci.yml's jobs build them. Also the commit of
+  # Gasho.Daemon that gasho-plugin-host is built from on both.
   linux:
     name: for darwin-arm64 (linux-x64)
     permissions:
@@ -114,7 +113,6 @@ jobs:
       - run: node scripts/native.ts linux-x64
         env:
           GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
-      - run: node scripts/gasho-web.ts --platform linux-x64 --platform darwin-arm64
       - uses: ./.github/actions/go-cache
         with:
           mode: save
@@ -122,9 +120,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: macos-linux-parts
-          path: |
-            native/
-            dist/web-releases/
+          path: native/
           if-no-files-found: error
           retention-days: 3
 
@@ -132,7 +128,7 @@ jobs:
   # the scripts' tests with macOS's sh, gasho-plugin-host, gasho-hub built for it (scripts/native.ts) and signed with the
   # hardened runtime as the release signs it, with a certificate made for the run (scripts/sign.ts), the release of
   # both machines packed as the release packs it and checked (scripts/check-release.ts), then install.sh and the update
-  # from Gasho, as ci.yml's Linux jobs check them, with launchd. Those two each want a machine without gasho-hub, so what
+  # from Gasho, as ci.yml's Linux jobs check them, with launchd. Those three each want a machine without gasho-hub, so what
   # the first installed is taken away before the next (the service, ~/.local/share/gasho, ~/.config/gasho, the service's
   # file and log, ~/.local/bin/gasho-hub: all in the runner's home).
   # scripts/macos-result.ts reads its result by its name.
@@ -219,11 +215,11 @@ jobs:
           codesign -d --entitlements - native/darwin-arm64/gasho-plugin-host
           native/darwin-arm64/gasho-plugin-host --version
           native/darwin-arm64/gasho-plugin-host check dist/plugin-host/hub-probe.wasm
-      # native/linux-x64 and dist/web-releases.
+      # native/linux-x64.
       - uses: actions/download-artifact@v4
         with:
           name: macos-linux-parts
-          path: .
+          path: native
       - name: package
         run: node scripts/pack.ts
         env:
@@ -234,20 +230,26 @@ jobs:
           GASHO_NATIVE_REQUIRED: "1"
           GASHO_SIGNING_REQUIRED: trial
       - name: install.sh
-        run: sh scripts/check-install.sh dist/release dist/web-releases
+        run: sh scripts/check-install.sh dist/release
       - name: a machine without gasho-hub again
         run: sh scripts/ci-darwin-reset.sh
-      - name: 1.1.0 and this source
+      - name: the published versions
         run: |
-          git fetch --no-tags --depth 1 origin "refs/tags/$BEFORE_GASHO_WEB:refs/tags/$BEFORE_GASHO_WEB"
-          node scripts/next-release.ts 1.1.0 --from-ref "$BEFORE_GASHO_WEB" --platform darwin-arm64
-          node scripts/next-release.ts 1.2.0 --platform darwin-arm64
+          node scripts/published.ts gasho-hub "$UPDATE_FROM" dist/releases
+          node scripts/published.ts gasho-hub "$SERVES_SCREEN" dist/releases
+          node scripts/published.ts gasho-web "$UPDATE_FROM" dist/web-releases
+      - name: this source
+        run: node scripts/next-release.ts 1.999.0 --platform darwin-arm64
         env:
-          # This source's version, signed as the native step's (1.1.0's scripts do not sign), with gasho-plugin-host.
+          # Signed as the native step's, with gasho-plugin-host.
           GASHO_SIGNING: trial
           GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
       - name: update
-        run: sh scripts/check-update.sh dist/releases 1.1.0 1.2.0 dist/web-releases
+        run: sh scripts/check-update.sh dist/releases "$UPDATE_FROM" 1.999.0 dist/web-releases
+      - name: a machine without gasho-hub once more
+        run: sh scripts/ci-darwin-reset.sh
+      - name: a version that serves the screen itself
+        run: sh scripts/check-reinstall.sh dist/releases "$SERVES_SCREEN" 1.999.0 dist/web-releases
       - uses: ./.github/actions/go-cache
         with:
           mode: save

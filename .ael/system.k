@@ -26,11 +26,10 @@ impl.Bind(ref.component("cli")) {
 
 ael.Component("server") {
     title = "サーバーの組み立て"
-    statement = "ポートを取り、hub.db を開いて移し、Laravel Go のアプリ・中継・ファイル・タイマーを 1 つの net/http のサーバーに組む。"
+    statement = "ポートを取り、hub.db を開いて移し、Laravel Go のアプリ・中継・ファイル・タイマーを 1 つの net/http のサーバーに組む。空いていれば gasho-web のポート（7740）も取り、Gasho サーバーの所と案内のページだけを答える。"
     preserves = [
         ref.invariant("only_allowed_networks_connect")
         ref.invariant("plugin_files_for_registered_browsers")
-        ref.invariant("self_mark_is_never_told")
     ]
     uses = [
         ref.component("application")
@@ -49,7 +48,10 @@ ael.Component("server") {
 }
 
 impl.Bind(ref.component("server")) {
-    owns = [impl.glob("go/internal/serve/**")]
+    owns = [
+        impl.glob("go/internal/serve/**")
+        impl.glob("go/internal/webport/**")
+    ]
 }
 
 ael.Component("application") {
@@ -140,8 +142,7 @@ impl.Bind(ref.component("access")) {
 
 ael.Component("foundation") {
     title = "下回り"
-    statement = "ログ・版・タイマー・ポートの取り方・自分の見分け方の印を、Gasho サーバーのほかの部分に依らずに与える。"
-    preserves = [ref.invariant("self_mark_is_never_told")]
+    statement = "ログ・版・タイマー・ポートの取り方を、Gasho サーバーのほかの部分に依らずに与える。"
     forbids = [
         ael.Forbid(ref.component("laravel_go")) {per = [ref.decision("net_http_beside_laravel_go")]}
         ael.Forbid(ref.component("application")) {per = [ref.decision("foundation_is_a_leaf")]}
@@ -158,7 +159,6 @@ impl.Bind(ref.component("foundation")) {
         impl.glob("go/internal/version/**")
         impl.glob("go/internal/timers/**")
         impl.glob("go/internal/port/**")
-        impl.glob("go/internal/hubself/**")
     ]
 }
 
@@ -255,7 +255,7 @@ ael.Component("updates") {
         ref.component("access")
         ref.component("foundation")
         ref.component("installation")
-        ael.Use(ref.component("relay")) {purpose = "更新の途中であることと、ついて来られない gasho-daemon の一覧を、中継の型で受け渡す。"}
+        ael.Use(ref.component("relay")) {purpose = "更新の途中であることを、中継の型で受け渡す。"}
         ref.component("laravel_go")
     ]
 }
@@ -265,7 +265,6 @@ impl.Bind(ref.component("updates")) {
         impl.glob("go/internal/latest/**")
         impl.glob("go/internal/release/**")
         impl.glob("go/internal/selfupdate/**")
-        impl.glob("go/internal/webrelease/**")
     ]
 }
 

@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（Stable）と Gasho Canary の違いは、アプリだけに置きます（4rtofl/Gasho.Epic#1016）。そのため 4rtofl/Gasho.Hub#333 で、gasho-hub から Beta 機能の On/Off とリリースのチャネル（Beta・Stable）をやめました。gasho-hub は、つないでくる古いアプリとの互換を保ちます。この文書は、その決まりと、互換のために残した口、消してよくなる条件を書きます。
 
-この文書と gasho-hub の実装（`go/internal/relay/compat.go`・`senju.go`・`go/internal/app/devices.go`・`pair.go`）と試験（`go/internal/relay/compat_test.go`・`launchtables_test.go`・`go/internal/latest/newest_test.go`・`go/internal/app/codekind_test.go`・`go/cmd/gasho-hub/main_test.go`）が、ここに書いた口の正です。
+この文書と gasho-hub の実装（`go/internal/relay/compat.go`・`senju.go`・`go/internal/app/devices.go`・`pair.go`）と試験（`go/internal/relay/compat_test.go`・`launchtables_test.go`・`launchorchestration_test.go`・`go/internal/latest/newest_test.go`・`go/internal/app/codekind_test.go`・`go/cmd/gasho-hub/main_test.go`）が、ここに書いた口の正です。
 
 ## 決まり
 
@@ -21,6 +21,23 @@ gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（
   - gasho-daemon が対応しているか：`MachineInfo` の `can*`（`canSenju`・`canPinSessions`・`canScheduleMessages` など）、`features`、`AgentInfo.operations`
 - gasho-hub は、対応していない gasho-daemon に命令を送らず、理由を返します（今までどおり `can*` を見て断る）
 - gasho-daemon が自分から動きを変える機能は、アプリが頼んだときだけ動かします。例：返答の表の決まりをエージェントに渡すかは、`session.launch` の `tables`（真偽値）でアプリが頼みます（4rtofl/Gasho.Daemon#352）。`tables` を受ける gasho-daemon は `capabilities` で `canLaunchTables: true` を言い、gasho-hub はそれを `MachineInfo` に写します。アプリは、`canLaunchTables` を言う working server にだけ `tables` を送ります（古い gasho-daemon は、知らないフィールドのある `session.launch` を断るため）。gasho-hub は、`tables` が真偽値でなければ「返答の表の指定が正しくありません。」で断り、ほかはそのまま中継します。G2RUSL のツールを渡すかの `g2rusl` と `canLaunchG2rusl` も、同じ形です（[g2rusl.md](g2rusl.md)）
+
+### `session.launch` のオーケストレーションと開始モデル
+
+返答の表と同じ作りで、オーケストレーション ON と、Claude Code のほかのエージェントの開始モデルを足しました（4rtofl/Gasho.Epic#1735、4rtofl/Gasho.Hub#414）。使うのは Gasho Canary だけです。
+
+| `session.launch` の口 | 形 | 受ける gasho-daemon が `capabilities` で言うもの |
+|---|---|---|
+| `orchestration` | 真偽値。`true` で、ほかのエージェントに作業を任せる道具をそのセッションに渡すように頼む。付けなければ OFF | `canLaunchOrchestration: true` |
+| `model`（`agent` が `codex`・`antigravity`・`qwen` のとき） | そのエージェントの一覧（`AgentInfo.models`）のモデル ID | `canLaunchAgentModel: true` |
+
+- gasho-hub は、2 つの `can*` を、`true` のときだけ `MachineInfo` に写します。アプリは、それを言う working server にだけ、その口を付けて送ります
+- `orchestration` が真偽値でなければ「オーケストレーションの指定が正しくありません。」で断ります。`canLaunchOrchestration` を言わない working server には、`true` でも `false` でも、送らずに断ります。古い gasho-daemon は、知らないフィールドのある `session.launch` を捨てて、答えも返さないためです
+- ほかのエージェントの `model` は、英数字で始まる 100 文字までの、英数字と `.` `_` `:` `/` `@` `+` `(` `)` `-` の文字列です。`AgentInfo.models` の `id` と `session.input` の `agentModel` と同じ決まりなので、画面に届いた一覧のモデルは、どれも送れます（`gpt-5.6-luna`、API 接続の `openai/gpt-5.6-luna`、Qwen Code の `qwen3-coder(openai)` など）。合わなければ「モデルの指定が正しくありません。」で断ります
+- `canLaunchAgentModel` を言わない working server には、ほかのエージェントのモデル ID の付いた `session.launch` を送らずに断ります
+- そのエージェントの一覧に本当にあるモデルかは、gasho-daemon が確かめます
+- 今までの口の扱いは変えていません。Claude Code の `model` は別名（`opus` など）か Claude Code の一覧のモデルだけを受け、`canLaunchAgentModel` を見ません。ほかのエージェントに別名を付けた `session.launch` は、今までどおり、どの gasho-daemon にもそのまま送ります
+- 役割・モデルの特徴・Effort・既定の司令塔・残枠の閾値の設定（`ServerInfo` の `orchestration`、`orchestration.set`、`capabilities` の `orchestrationDefaults`）と、振り替えの記録・司令塔の引き継ぎ（`SessionInfo` の `rerouted`・`handoff`、`session.handoff`）は、[orchestration.md](orchestration.md) にあります
 
 ### 口は、使うアプリが残っていないときだけ消す
 
@@ -107,8 +124,22 @@ interface BetaFeature {
 ### 配信の `/hub/stable/`
 
 - `https://gasho.4rtofl.org/hub/stable/install.sh`・`/hub/stable/latest.json`（`infra/install` の Worker）は、前に Stable チャネルで入れたものが読むので残し、`/hub/install.sh`・`/hub/latest.json` と同じ、最新のリリースの答えを返します（4rtofl/Gasho.Hub#362）。`stable.json` は読みません
-- 今の版の install.sh と `gasho-hub install` は `GASHO_HUB_CHANNEL` を見ず、渡しもしません。gasho-web は、いつも最新（`/web/install.sh`）を入れます
+- 今の版の install.sh と `gasho-hub install` は `GASHO_HUB_CHANNEL` を見ず、渡しもしません
 - gasho-hub の更新の確かめ（`latest`）は、`/hub/stable/`・`/daemon/stable/` を読みません
+
+### gasho-web の代わりに答える口
+
+gasho-web の提供は終わりました（4rtofl/Gasho.Epic#1020）。gasho-web が受け持っていたことのうち、出回っている gasho-daemon とアプリがつなぎ先を見つけるのに要るものだけを、gasho-hub が受け持ちます（4rtofl/Gasho.Hub#411、`go/internal/webport`。使い方は [install.md](install.md#gasho-web-が使っていたポート7740)）。
+
+- 口：`GET /.well-known/gasho-hub`（`{"hub":"<Gasho サーバーの URL>"}`）。gasho-hub のポート（7742）と、空いていれば gasho-web が使っていたポート（7740）で答えます。7740 では、ほかに案内のページだけを出します
+- 使うもの：7740 で登録してある gasho-daemon・gasho-senju・アプリ。gasho-hub が 7742 に移る前（1.1.x まで）に登録したものです
+- 消してよくなる条件：7740 の URL を登録に持つ gasho-daemon とアプリが残っていないとき。gasho-daemon は、付いていくと新しい URL を覚え直します
+
+### `manifest.json` の `gashoWeb`
+
+- 形：リリースの `manifest.json` に、いつも `"gashoWeb": true` と書きます（`scripts/pack.ts`）
+- 読むもの：公開済みの gasho-hub 1.1.0〜1.128.0。更新するときに読み、`true` でない版は「画面を自分で配る版」とみなして、画面が入っていないことを理由に断ります。1.128.0 のあとの版（4rtofl/Gasho.Hub#411 から）は読みません
+- 消してよくなる条件：1.128.0 までの gasho-hub から、画面で更新するマシンが残っていないとき
 
 ## 受けても答えない口
 
@@ -127,9 +158,17 @@ interface BetaFeature {
 |---|---|
 | `ServerInfo.releaseChannel` | Beta として扱う |
 | `LatestVersions` の `channel`・`hubAhead` | Beta の最新の版として扱う。`hub`・`daemon`・`hubError`・`error`・`checking`・`checkedAt` は今までどおり |
-| `/api/health` の `channel` | gasho-web は Beta として扱い、`/web/latest.json` を読む |
+| `/api/health` の `channel` | 前の gasho-web は Beta として扱い、`/web/latest.json` を読む |
 | gasho-hub → gasho-daemon：`release.channel` | gasho-daemon は Beta として扱い、`/daemon/latest.json` を読む |
 | Senju の close のコード 4003 | 今の gasho-hub は、Senju を Beta 機能で閉じない |
 | `GASHO_HUB_CHANNEL`（install.sh・`gasho-hub install`） | 見ない。`hub-release-channel`（hub.db の隣）も書かない |
 
 Gasho.Mobile は、このうちどれも読んでいません（main の c6e0b85 の `ServerInfo`・`LatestVersions`）。
+
+4rtofl/Gasho.Hub#411 で、gasho-web と一緒に消しました。
+
+| 口 | 使っていたものにすること |
+|---|---|
+| `/api/health` の `"self": true`（ヘッダー `X-Gasho-Hub-Self` を付けて尋ねたとき） | gasho-hub が自分に尋ねるためだけの口だった。ほかに読むものは無い |
+| 1.2.0 より前の版（1.1.x・1.0.x・TS 版の 0.x）からの、画面での更新 | 新しい版は、試しの起動でポートを取る前に止まり、理由を残して前の版に戻る。install.sh を流して入れ直す（[install.md](install.md#120-より前の版から)） |
+| 1.2.0 より前の版へ戻すこと（「前の版に戻す」・`gasho-hub service use`） | 一覧に出さず、頼まれても理由を付けて断る |

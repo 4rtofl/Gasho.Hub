@@ -5,9 +5,10 @@
 # SPDX-License-Identifier: MPL-2.0
 
 # Makes a macOS runner a machine without gasho-hub again, between the checks of the darwin-arm64 job
-# (.github/workflows/macos.yml), each of which wants one (scripts/check-install.sh, scripts/check-update.sh): the
-# services (gasho-hub's and gasho-web's) are stopped and taken out of launchd, and what was installed is removed. Everything is in the runner's own
-# home. CI only: it refuses to run anywhere but a GitHub Actions runner on macOS, as on a machine of one's own it would
+# (.github/workflows/macos.yml), each of which wants one (scripts/check-install.sh, scripts/check-update.sh,
+# scripts/check-reinstall.sh): the services (gasho-hub's and gasho-web's) are stopped and taken out of launchd, and what
+# was installed is removed. Everything is in the runner's own home. CI only: it refuses to run anywhere but a GitHub
+# Actions runner on macOS, as on a machine of one's own it would
 # take away its Gasho server.
 set -eu
 
@@ -16,7 +17,7 @@ set -eu
 
 for label in local.gasho.hub local.gasho.web; do
   launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-  # Gone back to a version that serves the screen, gasho-hub disabled gasho-web's: a new one would not load.
+  # check-update.sh disabled gasho-web's: a new one would not load.
   launchctl enable "gui/$(id -u)/$label" 2>/dev/null || true
 done
 
