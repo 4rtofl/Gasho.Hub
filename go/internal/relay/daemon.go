@@ -263,6 +263,13 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	if len(agentDefaults) > 0 {
 		h.send(c, map[string]any{"type": "agent.defaults", "defaults": agentDefaults})
 	}
+	orchestration, err := h.orchestrationSettings()
+	if err != nil {
+		return err
+	}
+	if len(orchestration) > 0 {
+		h.send(c, orchestrationMessage(orchestration))
+	}
 	h.broadcastMachine(device.ID)
 	// What the connection it replaces told: this gasho-daemon may be one that does not tell it.
 	h.forgetMemory(device.ID)
@@ -346,7 +353,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canReadGitHubRefs", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -356,6 +363,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	set(m, "agents", agentsOf(get(msg, "agents")))
 	set(m, "accounts", machineAccountsOf(get(msg, "accounts")))
 	set(m, "profiles", profilesOf(get(msg, "profiles")))
+	set(m, "orchestrationDefaults", orchestrationDefaultsOf(get(msg, "orchestrationDefaults")))
 	set(m, "update", updateInfoFor(strOr(m["daemonVersion"]), get(msg, "update")))
 }
 
