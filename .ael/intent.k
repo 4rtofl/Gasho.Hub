@@ -79,7 +79,7 @@ ael.Invariant("plugin_files_for_registered_browsers") {
 impl.Bind(ref.invariant("plugin_files_for_registered_browsers")) {
     verified_by = [
         impl.symbol("TestAPluginsFilesGoToRegisteredBrowsersOnly", file = "go/internal/files/plugins_test.go", purpose = "登録の判定を差し替えて、cookie の無い要求が 401、判定の失敗が 500、パスの外へ出る要求が 404 になることを確かめる。")
-        impl.symbol("TestABrowserThatOpensTheGashoServerIsShownWhereGashoWebIs", file = "go/internal/serve/serve_test.go", purpose = "組み上げたサーバーで、cookie の無い /plugins/ の要求が 401 になることを確かめる。")
+        impl.symbol("TestABrowserThatOpensTheGashoServerIsShownHowToGetTheApp", file = "go/internal/serve/serve_test.go", purpose = "組み上げたサーバーで、cookie の無い /plugins/ の要求が 401 になることを確かめる。")
     ]
 }
 
@@ -96,21 +96,6 @@ impl.Bind(ref.invariant("only_allowed_networks_connect")) {
         impl.symbol("TestAllowListLanByDefaultTailscaleOnRequestPublicAddressesRefused", file = "go/internal/netallow/netallow_test.go", purpose = "許可の一覧が、既定で LAN、求めたときだけ Tailscale を含み、公のアドレスを含まないことを確かめる。")
     ]
     unverified = [impl.Gap {reason = "試験は Allow で包んだハンドラーを直に呼ぶ。serve.go で Allow がサーバーのハンドラー全体（/api/・/ws/・/plugins/・/media/）を包むことは、試験で確かめない。"}]
-}
-
-ael.Invariant("self_mark_is_never_told") {
-    title = "自分の印を明かさない"
-    category = "security"
-    statement = "自分を見分ける印は起動ごとに作ってメモリーだけに置き、印つきの問いへの /api/health の答えにも出さない。"
-    description = "4rtofl/Gasho.Hub#36 で決めた。印を持たない相手は、答えから、推した印が違ったことしか分からない。"
-    scope = [ref.component("foundation"), ref.component("server")]
-}
-
-impl.Bind(ref.invariant("self_mark_is_never_told")) {
-    verified_by = [
-        impl.symbol("TestTheMarkIsRandomAndAskedWithOnly", file = "go/internal/hubself/hubself_test.go", purpose = "印が 64 文字で、同じ印のときだけ自分への問いと見なすことを確かめる。")
-        impl.symbol("TestThisGashoServerIsToldItIsItselfOnlyWithItsMark", file = "go/internal/serve/allow_test.go", purpose = "許していない送り元でも印つきの /api/health だけが self を答え、その答えに印が含まれないことを確かめる。")
-    ]
 }
 
 ael.Invariant("slow_screen_is_cut_not_waited_for") {

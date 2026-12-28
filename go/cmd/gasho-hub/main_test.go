@@ -77,7 +77,7 @@ const head = `^registration code: ([A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4})\nvalid
 // `pair` alone prints what it always did, and its code registers any kind.
 func TestPairPrintsACodeOfNoKind(t *testing.T) {
 	file := onAHubDB(t)
-	printed := regexp.MustCompile(head + regexp.QuoteMeta(`- browser: open the screen (gasho-web, http://<this server>:7740) and enter the code
+	printed := regexp.MustCompile(head + regexp.QuoteMeta(`- app: open Gasho Canary, and enter http://<this server>:7742 and the code
 - working server: curl -fsSL https://gasho.4rtofl.org/daemon/install.sh | sh -s -- --server http://<this server>:7742 --code <code>
 `) + `$`)
 	for _, kind := range []string{"browser", "machine", "senju"} {

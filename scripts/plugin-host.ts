@@ -13,11 +13,17 @@
 // branch (epic/<number>) when it moved Gasho.Daemon, else from main's: a change of the two repositories in one Epic is
 // tried together.
 //
+// Beside the program, `build` writes what it was built from (HOST_SOURCE_FILE: the commit of Gasho.Daemon, and the crates
+// of it that go in). native.ts and pack.ts take it into the release's manifest.json, and the plan of the next release
+// (release.ts) compares that commit with the gitlink (compareDaemon, hostInputs): a change of Gasho.Daemon that goes into
+// gasho-plugin-host is released without one of this repository (4rtofl/Gasho.Hub#398).
+//
 //   node scripts/plugin-host.ts ref                                   the commit (TITLE: the pull request's title);
 //                                                                     ref=<commit> into $GITHUB_OUTPUT too
 //   node scripts/plugin-host.ts build <platform> <daemon> <out>       builds it in Gasho.Daemon's checkout <daemon>
 //                                                                     into <out>/gasho-plugin-host (GASHO_CARGO_PROFILE
-//                                                                     ci: CI's lighter profile)
+//                                                                     ci: CI's lighter profile), with
+//                                                                     <out>/gasho-plugin-host.json beside it
 //   node scripts/plugin-host.ts probe <daemon> <out>                  builds the tests' hub part (plugin-host/probe)
 //                                                                     into <out>/hub-probe.wasm, which
 //                                                                     `gasho-plugin-host check` runs
@@ -30,6 +36,8 @@ export const PLUGIN_HOST = "gasho-plugin-host";
 export const PLUGIN_HOST_IDENTIFIER = "org.4rtofl.gasho-plugin-host";
 export const DAEMON_REPO = "4rtofl/Gasho.Daemon";
 const EPIC_REPO = "4rtofl/Gasho.Epic";
+/** Beside the program (and in native/<platform>/): what it was built from, a HostSource as JSON. */
+export const HOST_SOURCE_FILE = `${PLUGIN_HOST}.json`;
 /** The tests' hub part, as `probe` puts it. */
 export const PROBE = "hub-probe.wasm";
 /** Rust's target for each machine of a release: static on Linux (musl), as gasho-daemon is. */
@@ -88,6 +96,93 @@ export async function daemonRef(opts: { get?: Get; title?: string } = {}): Promi
   return { ref: main, from: "Gasho.Epic main" };
 }
 
+/** What a gasho-plugin-host was built from: "pluginHost" of a release's manifest.json. */
+export interface HostSource {
+  /** The commit of Gasho.Daemon. */
+  commit: string;
+  /** The folders of the crates of Gasho.Daemon that go in: plugin-host, and its path dependencies. */
+  crates: string[];
+}
+
+/** The HostSource in a manifest or a file, or undefined for anything else (a release from before it was recorded). */
+export function parseHostSource(value: unknown): HostSource | undefined {
+  const { commit, crates } = (value ?? {}) as Record<string, unknown>;
+  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit)) return undefined;
+  if (!Array.isArray(crates) || crates.length === 0 || !crates.every((c) => typeof c === "string" && c !== "")) return undefined;
+  return { commit, crates };
+}
+
+/** What cratesOf reads of `cargo metadata --format-version 1`. */
+export interface CargoMetadata {
+  workspace_root: string;
+  /** source: null for a crate of a path. */
+  packages: { id: string; name: string; source: string | null; manifest_path: string }[];
+  resolve: { nodes: { id: string; deps: { pkg: string; dep_kinds: { kind: string | null }[] }[] }[] };
+}
+
+/** The folders of plugin-host and of its path dependencies, all the way down, without those only the tests use. */
+export function cratesOf(metadata: CargoMetadata): string[] {
+  const packages = new Map(metadata.packages.map((p) => [p.id, p]));
+  const nodes = new Map(metadata.resolve.nodes.map((n) => [n.id, n]));
+  const host = metadata.packages.find((p) => p.name === PLUGIN_HOST && p.source === null);
+  if (!host) throw new Error(`Gasho.Daemon has no ${PLUGIN_HOST}`);
+  const ids = new Set([host.id]);
+  // A set goes on to what is added to it while it is read.
+  for (const id of ids) {
+    for (const dep of nodes.get(id)?.deps ?? []) {
+      if (packages.get(dep.pkg)?.source === null && dep.dep_kinds.some((k) => k.kind !== "dev")) ids.add(dep.pkg);
+    }
+  }
+  return [...ids].map((id) => path.relative(metadata.workspace_root, path.dirname(packages.get(id)!.manifest_path))).sort();
+}
+
+/** What every crate of Gasho.Daemon is built with. */
+const BUILT_WITH = /^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|\.cargo\/.*)$/;
+/**
+ * What a crate's folder has that is not built into the program: its tests, the tests' components, its documents, and
+ * what the Rust of protocol/src is generated from (protocol/schema and generate.sh). Anything else there counts.
+ */
+const NOT_BUILT = /^((tests|benches|examples|probe|schema)\/.*|[^/]+\.(md|sh))$/;
+
+/**
+ * Those of `files` (of Gasho.Daemon) that go into gasho-plugin-host, made of `crates`. Cargo.lock counts whole, though
+ * it has the dependencies of gasho-daemon too: it seldom changes, and a release too many is better than a fix that
+ * reaches nobody.
+ */
+export function hostInputs(files: string[], crates: string[]): string[] {
+  return files.filter((f) => BUILT_WITH.test(f) || crates.some((c) => f.startsWith(`${c}/`) && !NOT_BUILT.test(f.slice(c.length + 1))));
+}
+
+/** What changed in Gasho.Daemon from one commit to another. */
+export interface Compared {
+  /** The second follows the first. When it does not, `files` is not what changed between them. */
+  ahead: boolean;
+  /** `files` has every file. */
+  complete: boolean;
+  files: string[];
+}
+
+/** The most files GitHub's compare gives: with as many, some may be left out. */
+const COMPARE_FILES = 300;
+
+/** What changed in Gasho.Daemon from `from` to `to`, in one request; undefined when one of them is not there (404). */
+export async function compareDaemon(from: string, to: string, get: Get = fetchText): Promise<Compared | undefined> {
+  let text: string;
+  try {
+    // The files come with the first page, whatever its number of commits.
+    text = await get(`${API}/repos/${DAEMON_REPO}/compare/${from}...${to}?per_page=1`);
+  } catch (e) {
+    if (/\b404\b/.test(String(e))) return undefined;
+    throw e;
+  }
+  const { status, files } = JSON.parse(text) as { status?: string; files?: { filename: string; previous_filename?: string }[] };
+  return {
+    ahead: status === "ahead" || status === "identical",
+    complete: files !== undefined && files.length < COMPARE_FILES,
+    files: (files ?? []).flatMap((f) => (f.previous_filename ? [f.filename, f.previous_filename] : [f.filename])),
+  };
+}
+
 /** cargo's arguments to build it for platform (GASHO_CARGO_PROFILE: release, the default, or ci). */
 export function cargoArgs(platform: string, env: NodeJS.ProcessEnv): string[] {
   const target = RUST_TARGETS[platform];
@@ -97,7 +192,14 @@ export function cargoArgs(platform: string, env: NodeJS.ProcessEnv): string[] {
   return ["build", ...(profile === "release" ? ["--release"] : ["--profile", profile]), "--locked", "-p", PLUGIN_HOST, "--target", target];
 }
 
-/** Builds it in Gasho.Daemon's checkout daemon into out/. */
+/** What the gasho-plugin-host built for platform in Gasho.Daemon's checkout daemon is made from. */
+function hostSource(platform: string, daemon: string): HostSource {
+  const read = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: daemon, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 256 << 20 });
+  const metadata = JSON.parse(read("cargo", ["metadata", "--format-version", "1", "--locked", "--filter-platform", RUST_TARGETS[platform]])) as CargoMetadata;
+  return { commit: read("git", ["rev-parse", "HEAD"]).trim(), crates: cratesOf(metadata) };
+}
+
+/** Builds it in Gasho.Daemon's checkout daemon into out/, with what it was built from beside it. */
 function build(platform: string, daemon: string, out: string): void {
   const args = cargoArgs(platform, process.env);
   execFileSync("rustup", ["target", "add", RUST_TARGETS[platform]], { stdio: "inherit", cwd: daemon });
@@ -107,7 +209,9 @@ function build(platform: string, daemon: string, out: string): void {
   fs.mkdirSync(out, { recursive: true });
   fs.copyFileSync(path.join(targetDir, RUST_TARGETS[platform], profile, PLUGIN_HOST), path.join(out, PLUGIN_HOST));
   fs.chmodSync(path.join(out, PLUGIN_HOST), 0o755);
-  console.log(`built ${path.join(out, PLUGIN_HOST)} for ${platform}`);
+  const source = hostSource(platform, daemon);
+  fs.writeFileSync(path.join(out, HOST_SOURCE_FILE), `${JSON.stringify(source)}\n`);
+  console.log(`built ${path.join(out, PLUGIN_HOST)} for ${platform} from Gasho.Daemon ${source.commit} (${source.crates.join(", ")})`);
 }
 
 /** Builds the tests' hub part of Gasho.Daemon (plugin-host/probe, for wasm32-wasip3) into out/. */

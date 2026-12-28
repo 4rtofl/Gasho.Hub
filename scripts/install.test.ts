@@ -5,8 +5,8 @@
 // install.sh and how a release fills it in (pack.ts): node --test scripts/
 //
 // install.sh runs here against a release made up in a temporary folder (GASHO_HUB_RELEASES=file://…), whose
-// gasho-hub only prints what it was given, and gasho-web's install.sh (GASHO_WEB_RELEASES=file://…), which only says it
-// ran: nothing is installed. uname is faked through PATH for other machines.
+// gasho-hub only prints what it was given: nothing is installed. uname is faked through PATH for other machines, and curl
+// to say what it is asked for.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -42,14 +42,12 @@ interface Made {
   releases: string;
   script: string;
   log: string;
-  /** What gasho-web's install.sh wrote when it ran. */
-  webLog: string;
   /** The GASHO_HUB_CHANNEL gasho-hub install was run with ("unset" without one). */
   channelLog: string;
 }
 
 /** A release of `version` for this machine in <dir>/releases/<version>/, and its install.sh. */
-function makeRelease(version: string, o: { exit?: number; badSha?: boolean; webExit?: number } = {}): Made {
+function makeRelease(version: string, o: { exit?: number; badSha?: boolean } = {}): Made {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-install-test-"));
   made.push(dir);
   const log = path.join(dir, "ran.log");
@@ -71,10 +69,7 @@ function makeRelease(version: string, o: { exit?: number; badSha?: boolean; webE
   const sha = o.badSha ? "0".repeat(64) : crypto.createHash("sha256").update(fs.readFileSync(tarball)).digest("hex");
   const script = path.join(dir, "install.sh");
   fs.writeFileSync(script, installScript(template, { version, gashoWeb: true, platforms: { [here]: { file, sha256: sha, size: 0 } } }));
-  const webLog = path.join(dir, "web.log");
-  fs.mkdirSync(path.join(dir, "web"));
-  fs.writeFileSync(path.join(dir, "web", "install.sh"), `printf '%s\n' "$GASHO_WEB_RELEASES" > "${webLog}"\nexit ${o.webExit ?? 0}\n`);
-  return { dir, releases, script, log, webLog, channelLog };
+  return { dir, releases, script, log, channelLog };
 }
 
 function runScript(m: Made, args: string[], env: Record<string, string> = {}) {
@@ -84,7 +79,7 @@ function runScript(m: Made, args: string[], env: Record<string, string> = {}) {
   return spawnSync("sh", ["-s", "--", ...args], {
     input: fs.readFileSync(m.script),
     encoding: "utf8",
-    env: { ...process.env, GASHO_HUB_RELEASES: `file://${m.releases}`, GASHO_WEB_RELEASES: `file://${m.dir}/web`, TMPDIR: tmp, ...env },
+    env: { ...process.env, GASHO_HUB_RELEASES: `file://${m.releases}`, TMPDIR: tmp, ...env },
   });
 }
 
@@ -97,34 +92,30 @@ test("install.sh downloads the release of this machine, checks it, and runs its 
   assert.match(r.stdout, new RegExp(`downloading gasho-hub 1.0.0 for ${here} from file://.*/1.0.0/gasho-hub-${here}.tar.gz`));
   assert.match(r.stdout, /checked its SHA-256/);
   assert.deepEqual(fs.readFileSync(m.log, "utf8").split("\n"), ["install", "--flag", "a b", ""]);
-  // Then gasho-web's install.sh, from the same place it downloads from.
-  assert.equal(fs.readFileSync(m.webLog, "utf8"), `file://${m.dir}/web\n`);
-  assert.match(r.stdout, /installing gasho-web \(the screen\) with file:\/\/.*\/web\/install.sh/);
   // The temporary folder is gone.
   assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
 });
 
-test("install.sh ends as gasho-hub install ends, and cleans up; gasho-web is not installed then", { skip: !supported }, () => {
+test("install.sh ends as gasho-hub install ends, and cleans up", { skip: !supported }, () => {
   const m = makeRelease("1.0.0", { exit: 2 });
   const r = runScript(m, []);
   assert.equal(r.status, 2);
   assert.deepEqual(fs.readFileSync(m.log, "utf8").split("\n"), ["install", ""]);
-  assert.equal(fs.existsSync(m.webLog), false);
   assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
 });
 
-test("gasho-hub stays installed when gasho-web is not, and install.sh says how to install it", { skip: !supported }, () => {
-  const failing = makeRelease("1.0.0", { webExit: 1 });
-  // Not released yet: gasho-web's install.sh is not there.
-  const missing = makeRelease("1.0.0");
-  fs.rmSync(path.join(missing.dir, "web", "install.sh"));
-  for (const m of [failing, missing]) {
-    const r = runScript(m, []);
-    assert.equal(r.status, 1);
-    assert.deepEqual(fs.readFileSync(m.log, "utf8").split("\n"), ["install", ""]);
-    assert.match(r.stderr, /gasho-hub 1\.0\.0 は入りましたが、画面はまだ入っていません。curl -fsSL file:\/\/.*\/web\/install\.sh \| sh で入れてください。/);
-    assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
-  }
+test("install.sh downloads the release of gasho-hub and nothing else: no gasho-web, wherever its releases are said to be", { skip: !supported }, () => {
+  const m = makeRelease("1.0.0");
+  const bin = path.join(m.dir, "bin");
+  fs.mkdirSync(bin);
+  const asked = path.join(m.dir, "curl.log");
+  const curl = spawnSync("sh", ["-c", "command -v curl"], { encoding: "utf8" }).stdout.trim();
+  fs.writeFileSync(path.join(bin, "curl"), `#!/bin/sh\nfor a in "$@"; do case "$a" in *://*) echo "$a" >> "${asked}" ;; esac; done\nexec ${curl} "$@"\n`, { mode: 0o755 });
+  const r = runScript(m, [], { PATH: `${bin}:${process.env.PATH}`, GASHO_WEB_RELEASES: `file://${m.dir}/web` });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readFileSync(asked, "utf8").trim().split("\n"), [`file://${m.releases}/1.0.0/gasho-hub-${here}.tar.gz`]);
+  assert.doesNotMatch(r.stdout + r.stderr, /gasho-web/);
+  assert.doesNotMatch(template, /GASHO_WEB|gasho\.4rtofl\.org\/web/);
 });
 
 test("a tarball whose SHA-256 does not match is not unpacked nor run", { skip: !supported }, () => {
@@ -156,7 +147,6 @@ test("GASHO_HUB_VERSION runs the install.sh of that version in its place, with t
   assert.match(r.stdout, /downloading install.sh of gasho-hub 1.1.0 from file:\/\/.*\/1.1.0\/install.sh/);
   assert.match(r.stdout, new RegExp(`downloading gasho-hub 1.1.0 for ${here} from file://.*/1.1.0/gasho-hub-${here}.tar.gz`));
   assert.deepEqual(fs.readFileSync(old.log, "utf8").split("\n"), ["install", "--flag", ""]);
-  assert.equal(fs.readFileSync(m.webLog, "utf8"), `file://${m.dir}/web\n`);
   assert.equal(fs.existsSync(m.log), false);
   assert.deepEqual(fs.readdirSync(path.join(m.dir, "tmp")), []);
 
@@ -199,15 +189,12 @@ test("on another machine install.sh says which it runs on, and the template refu
   assert.match(t.stderr, /this is the template of install.sh/);
 });
 
-test("GASHO_HUB_CHANNEL, whatever it says, is not passed on: gasho-web's latest release is installed (4rtofl/Gasho.Hub#333)", { skip: !supported }, () => {
+test("GASHO_HUB_CHANNEL, whatever it says, is not passed on (4rtofl/Gasho.Hub#333)", { skip: !supported }, () => {
   const m = makeRelease("1.0.0");
-  fs.mkdirSync(path.join(m.dir, "web", "stable"));
-  fs.writeFileSync(path.join(m.dir, "web", "stable", "install.sh"), `printf 'stable %s\\n' "$GASHO_WEB_RELEASES" > "${m.webLog}"\n`);
   for (const value of ["stable", "beta", "nightly"]) {
     const r = runScript(m, [], { GASHO_HUB_CHANNEL: value });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(fs.readFileSync(m.channelLog, "utf8"), "unset\n", value);
-    assert.equal(fs.readFileSync(m.webLog, "utf8"), `file://${m.dir}/web\n`, value);
     assert.doesNotMatch(r.stdout, /stable/, value);
   }
 });

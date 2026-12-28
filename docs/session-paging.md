@@ -107,4 +107,4 @@ interface TurnTitle {
 
 ## protocol の置き場
 
-型の正は Gasho.Daemon の `protocol/schema/protocol.ts` で、Gasho.Web の `packages/protocol/src/index.ts` に同じ形を足します（[chat.md](chat.md) の「protocol の置き場と反映の手順」）。
+型の正は Gasho.Daemon の `protocol/schema/protocol.ts` です（[chat.md](chat.md) の「protocol の置き場と反映の手順」）。

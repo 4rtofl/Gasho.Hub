@@ -120,6 +120,76 @@ func TestAReleaseIsInstalledOnlyWhenItIsWhatTheCatalogSays(t *testing.T) {
 	}
 }
 
+// 12 (4rtofl/Gasho.Hub#403). A plugin whose api is of the plugin API 2 is listed, added and updated from the catalog.
+func TestAPluginOfPluginAPI2IsAddedAndUpdatedFromTheCatalog(t *testing.T) {
+	ctx := hubDB(t)
+	root := t.TempDir()
+	r := NewRegistry(filepath.Join(root, "plugins"), filepath.Join(root, "cache"))
+	r.Quiet = true
+	gh, put := fakeGh(t)
+	var entries []catalog.Entry
+	for _, v := range []struct{ version, manifest, api string }{
+		{"1.0.0", `"api":"1.0","web":{"js":"web.js"}`, "1.0"},
+		{"1.1.0", `"api":"2.2","wasm":{"api":"2.2","daemon":"daemon.wasm"}`, "2.2"},
+		{"1.2.0", `"api":"2.3","wasm":{"api":"2.3","daemon":"daemon.wasm"}`, "2.3"},
+	} {
+		data, e := release(t, "hello", v.version, map[string]string{
+			"gasho-plugin.json": fmt.Sprintf(`{"id":"hello","name":"Hello","version":%q,%s}`, v.version, v.manifest),
+			"web.js":            "export default {}", "daemon.wasm": "\x00asm\x0d\x00\x01\x00",
+		})
+		e.API = v.api
+		put(e.Release+"/"+e.File, data)
+		entries = append(entries, e)
+	}
+	m := &Manager{Registry: r}
+	do := func(kind string, e catalog.Entry) string {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{"plugins": []any{e}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		put("catalog/catalog.json", b)
+		m.Catalog = catalog.New("o/plugins", gh)
+		m.Catalog.Read(ctx, 0)
+		if listed, ok := m.Catalog.Find("hello"); !ok || listed.API != e.API {
+			t.Fatalf("listed: %+v", listed)
+		}
+		if err := m.Manage(ctx, kind, "hello", "dev-1", func(map[string]any) {}); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	version := func() string {
+		e, ok := r.Get("hello")
+		if !ok || e.Revision == nil {
+			return ""
+		}
+		v, _ := e.Revision.Manifest.Get("version")
+		s, _ := v.(string)
+		return s
+	}
+	for _, s := range []struct {
+		kind    string
+		entry   catalog.Entry
+		says    string
+		version string
+	}{
+		{"plugin.install", entries[2], "API 2.3 が要りますが、この Gasho は 2.2 まで", ""},
+		{"plugin.install", entries[0], "", "1.0.0"},
+		{"plugin.update", entries[1], "", "1.1.0"},
+		{"plugin.update", entries[2], "API 2.3 が要りますが、この Gasho は 2.2 まで", "1.1.0"},
+		{"plugin.remove", entries[1], "", ""},
+		{"plugin.install", entries[1], "", "1.1.0"},
+	} {
+		if got := do(s.kind, s.entry); s.says == "" && got != "" || !strings.Contains(got, s.says) {
+			t.Errorf("%s %s: %q, not %q", s.kind, s.entry.Version, got, s.says)
+		}
+		if got := version(); got != s.version {
+			t.Errorf("after %s of %s: %q, not %q", s.kind, s.entry.Version, got, s.version)
+		}
+	}
+}
+
 func TestRemovingALinkRemovesOnlyTheLink(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "plugins")
