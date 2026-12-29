@@ -97,6 +97,9 @@ const (
 	unanswerable = "この質問は Gasho から答えられなくなりました。ターミナルで答えてください。"
 
 	filesTooOld = "この working server の gasho-daemon は古いため、ファイルを扱えません。gasho-daemon を 0.11.0 以上に更新してください。"
+	// encodingTooOld is why a file.get with an encoding is not sent to a gasho-daemon that does not say
+	// canReadFileEncodings.
+	encodingTooOld = "この working server の gasho-daemon は古いため、文字コードを指定してファイルを読めません。gasho-daemon を更新してください。"
 	// Updating is why commands are held while the Gasho server updates itself.
 	Updating = "Gasho サーバーを更新しています。起動し直したら、もう一度試してください。"
 )
