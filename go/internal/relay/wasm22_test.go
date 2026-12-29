@@ -72,7 +72,7 @@ func (h *hubT) viewsLeft(n int) {
 func TestTheScreensAreToldThePluginAPI2OfTheGashoServer(t *testing.T) {
 	h, _ := withWasmPlugins(t)
 	w := h.wasmRegistered(wasmVersion)
-	if got := h.browserOfSnapshot(w.cookie)["server"].(map[string]any)["wasmApi"]; got != "2.2" {
+	if got := h.browserOfSnapshot(w.cookie)["server"].(map[string]any)["wasmApi"]; got != "2.3" {
 		t.Errorf("ServerInfo.wasmApi: %v", got)
 	}
 }

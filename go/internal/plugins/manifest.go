@@ -28,8 +28,8 @@ const (
 // 2.WasmAPIMinor (4rtofl/Gasho.Epic#1174).
 const (
 	WasmAPIMajor = 2
-	WasmAPIMinor = 2
-	WasmAPI      = "2.2"
+	WasmAPIMinor = 3
+	WasmAPI      = "2.3"
 )
 
 // WasmParts are the parts of plugin API 2, in the order they are told: daemon.wasm (gasho-daemon), hub.wasm
@@ -53,6 +53,16 @@ var (
 		"sessionPanel": {"order", "title", "when", "agents", "opens"},
 		"page":         {"layout"},
 		"homeTile":     {"after", "size", "tall"},
+	}
+)
+
+// What plugin API 2.3 adds to `wasm.contributes` (4rtofl/Gasho.Epic#1995): the groups of the buttons in the header of a
+// session, any number of them, and the group an item of sessionPanel is in. As those of 2.2, they are refused of a plugin
+// built for an older one.
+var (
+	contributesPlaces23 = []string{"sessionPanelGroups"}
+	contributesFields23 = map[string][]string{
+		"sessionPanel": {"group"},
 	}
 )
 
@@ -856,8 +866,8 @@ func contributesError(v any, w *Object) error {
 	apiV, _ := w.Get("api")
 	api, _ := asString(apiV)
 	_, minor, _ := apiOf(api)
-	newer := func(what string) error {
-		return fmt.Errorf("%s は、プラグインの API 2.2 からです。wasm.api を 2.2 以上にしてください。", what)
+	newer := func(what, since string) error {
+		return fmt.Errorf("%s は、プラグインの API %s からです。wasm.api を %s 以上にしてください。", what, since, since)
 	}
 	for _, place := range contributes.keys {
 		what := "wasm.contributes." + place
@@ -871,12 +881,15 @@ func contributesError(v any, w *Object) error {
 		if slices.Contains(contributesPlaces22, place) {
 			switch {
 			case minor < 2:
-				return newer(what)
+				return newer(what, "2.2")
 			case len(list) > 1:
 				return fmt.Errorf("%s に書けるのは 1 つだけです。", what)
 			case !w.Has("daemon"):
 				return fmt.Errorf("%s を描く daemon の part がありません。", what)
 			}
+		}
+		if minor < 3 && slices.Contains(contributesPlaces23, place) {
+			return newer(what, "2.3")
 		}
 		ids := []string{}
 		for _, item := range list {
@@ -894,7 +907,12 @@ func contributesError(v any, w *Object) error {
 			ids = append(ids, id)
 			for _, field := range contributesFields22[place] {
 				if _, has := get(item, field); has && minor < 2 {
-					return newer(fmt.Sprintf("%s の %s の %s", what, id, field))
+					return newer(fmt.Sprintf("%s の %s の %s", what, id, field), "2.2")
+				}
+			}
+			for _, field := range contributesFields23[place] {
+				if _, has := get(item, field); has && minor < 3 {
+					return newer(fmt.Sprintf("%s の %s の %s", what, id, field), "2.3")
 				}
 			}
 			partsV, hasParts := get(item, "parts")
