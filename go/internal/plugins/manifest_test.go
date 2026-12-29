@@ -284,9 +284,11 @@ func TestAPluginWithoutPartsOf1xMaySayThePluginAPI2AsItsAPI(t *testing.T) {
 		{wasm, `{"methods":{"list":{"kind":"read"}},"settings":{"n":{"type":"number","scope":"server","label":"n"}}}`, ""},
 		{theme, `{}`, ""},
 		{theme, `{"api":"2.0"}`, ""},
-		{wasm, `{"api":"2.3"}`, "このプラグインはプラグインの API 2.3 が要りますが、この Gasho は 2.2 までです。"},
-		{theme, `{"api":"2.3"}`, "このプラグインはプラグインの API 2.3 が要りますが、この Gasho は 2.2 までです。"},
-		{theme, `{"api":"3.0"}`, "このプラグインはプラグインの API 3.0 が要りますが、この Gasho は 2.2 までです。"},
+		{wasm, `{"api":"2.3","wasm":{"api":"2.3","daemon":"daemon.wasm"}}`, ""},
+		{theme, `{"api":"2.3"}`, ""},
+		{wasm, `{"api":"2.4"}`, "このプラグインはプラグインの API 2.4 が要りますが、この Gasho は 2.3 までです。"},
+		{theme, `{"api":"2.4"}`, "このプラグインはプラグインの API 2.4 が要りますが、この Gasho は 2.3 までです。"},
+		{theme, `{"api":"3.0"}`, "このプラグインはプラグインの API 3.0 が要りますが、この Gasho は 2.3 までです。"},
 		{theme, `{"api":"0.9"}`, "API 0.9"},
 		{theme, `{"api":"2"}`, "api は 1.0 の形で書いてください。"},
 		{wasm, `{"api":"2.1"}`, "api（2.1）と wasm.api（2.2）を同じにしてください。"},
@@ -442,8 +444,8 @@ func TestAManifestWithAWasmPartIsTakenAndOneThatIsNotRightIsRefused(t *testing.T
 	says(bad(`{"wasm":{"api":"2.0","hub":"../hub.wasm"}}`, all), "hub.wasm のファイルの指定")
 	says(bad(`{"wasm":{"api":"2.0"}}`, all), "wasm に daemon・hub・app のどれか")
 	says(bad(`{"wasm":"daemon.wasm"}`, all), "wasm が正しくありません")
-	// Up to the plugin API 2.2.
-	says(bad(`{"wasm":{"api":"2.3","daemon":"daemon.wasm"}}`, all), "プラグインの API 2.3 が要りますが、この Gasho は 2.2 までです")
+	// Up to the plugin API 2.3.
+	says(bad(`{"wasm":{"api":"2.4","daemon":"daemon.wasm"}}`, all), "プラグインの API 2.4 が要りますが、この Gasho は 2.3 までです")
 	says(bad(`{"wasm":{"api":"3.0","daemon":"daemon.wasm"}}`, all), "API 3.0")
 	says(bad(`{"wasm":{"api":"1.21","daemon":"daemon.wasm"}}`, all), "wasm.api は 2.0 の形")
 	says(bad(`{"wasm":{"daemon":"daemon.wasm"}}`, all), "wasm.api は 2.0 の形")
@@ -574,6 +576,57 @@ func TestWhatPluginAPI22AddsToContributesIsTakenOfAPluginBuiltForItAlone(t *test
 	other := `{"answerSelection":[{"id":"a","order":1,"title":"x","size":"y"}],"someday":[{"id":"a","x":1}],"page":[{"id":"main","label":"x","y":2}]}`
 	if kept, wrong := check("2.0", "daemon", other); wrong != "" || kept != other {
 		t.Errorf("names of no plugin API: %s %s", kept, wrong)
+	}
+}
+
+// What the plugin API 2.3 adds to wasm.contributes (4rtofl/Gasho.Hub#440), the groups of the buttons in the header of a
+// session, is taken of a plugin built for 2.3, as it was written; one of 2.2 or older that has it is told to be of 2.3.
+func TestWhatPluginAPI23AddsToContributesIsTakenOfAPluginBuiltForItAlone(t *testing.T) {
+	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "daemon.wasm", "app.wasm")
+	check := func(api, contributes string) (string, string) {
+		m, err := CheckManifest(with(t, wasmManifest, `{"wasm":{"api":"`+api+`","daemon":"daemon.wasm","contributes":`+contributes+`}}`), "hello", all)
+		if err != nil {
+			return "", err.Error()
+		}
+		w, _ := m.Get("wasm")
+		c, _ := get(w, "contributes")
+		return text(t, c), ""
+	}
+	for _, c := range []struct{ contributes, names string }{
+		{`{"sessionPanelGroups":[{"id":"github","label":"GitHub","icon":"github","title":"GitHub のパネルを開く","order":300}],` +
+			`"sessionPanel":[{"id":"issues","label":"Issues","icon":"circle-dot","order":300,"when":"github","group":"github"}]}`, "wasm.contributes.sessionPanelGroups"},
+		{`{"sessionPanelGroups":[{"id":"github","label":"GitHub"},{"id":"tools","label":"道具"}]}`, "wasm.contributes.sessionPanelGroups"},
+		{`{"sessionPanel":[{"id":"a"},{"id":"b","group":"github"}]}`, "wasm.contributes.sessionPanel の b の group"},
+	} {
+		if kept, wrong := check("2.3", c.contributes); wrong != "" || kept != c.contributes {
+			t.Errorf("%s of 2.3: %s %s", c.contributes, kept, wrong)
+		}
+		for _, api := range []string{"2.0", "2.1", "2.2"} {
+			if _, wrong := check(api, c.contributes); wrong != c.names+" は、プラグインの API 2.3 からです。wasm.api を 2.3 以上にしてください。" {
+				t.Errorf("%s of %s: %q", c.contributes, api, wrong)
+			}
+		}
+	}
+	// The ids of the groups are as those of any other place.
+	for _, id := range []string{`"GitHub"`, `"a_b"`, `""`, `"` + strings.Repeat("a", 65) + `"`, `1`} {
+		if _, wrong := check("2.3", `{"sessionPanelGroups":[{"id":`+id+`,"label":"x"}]}`); !strings.Contains(wrong, "wasm.contributes.sessionPanelGroups の id は") {
+			t.Errorf("the id %s: %q", id, wrong)
+		}
+	}
+	if _, wrong := check("2.3", `{"sessionPanelGroups":[{"label":"x"}]}`); !strings.Contains(wrong, "wasm.contributes.sessionPanelGroups の id は") {
+		t.Errorf("no id: %q", wrong)
+	}
+	if _, wrong := check("2.3", `{"sessionPanelGroups":[{"id":"a"},{"id":"a"}]}`); !strings.Contains(wrong, "wasm.contributes.sessionPanelGroups の id（a）が重なっています") {
+		t.Errorf("the same id twice: %q", wrong)
+	}
+	// What 2.2 added is still of 2.2, and group elsewhere is a name of no plugin API.
+	for api, contributes := range map[string]string{
+		"2.2": `{"sessionHeader":[{"id":"h"}],"worktreeTabs":[{"id":"w"}],"sessionPanel":[{"id":"a","order":1,"title":"x","when":"github","agents":["claude"],"opens":"b"}],"page":[{"id":"main","layout":"full","group":"x"}],"homeTile":[{"id":"t","after":"sessions","size":"small","tall":true}]}`,
+		"2.0": `{"answerSelection":[{"id":"a","group":"x"}],"sessionPanel":[{"id":"a","label":"x"}]}`,
+	} {
+		if kept, wrong := check(api, contributes); wrong != "" || kept != contributes {
+			t.Errorf("%s of %s: %s %s", contributes, api, kept, wrong)
+		}
 	}
 }
 
