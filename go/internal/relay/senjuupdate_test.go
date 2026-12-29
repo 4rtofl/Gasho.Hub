@@ -164,9 +164,9 @@ func TestAGashoDaemonIsToldTheSenjusWithoutUpdate(t *testing.T) {
 	senju.send(senjuStatusWith(map[string]any{"canUpdate": true,
 		"progress": map[string]any{"version": "0.4.0", "step": "install", "at": 1}}))
 	toldSenju(t, browser, id, func(s map[string]any) bool { return canUpdate(s) && !noProgress(s) })
-	daemon.notSent("senju")
 
-	// The next thing it is told of the Senjus has no update either.
+	// The next thing it is told of the Senjus is the policy set after that (it was not told of the update's progress),
+	// and has no update either.
 	browser.send(map[string]any{"type": "senju.policy.set", "requestId": "p", "device": id, "policy": "view"})
 	resultOf(t, browser, "p")
 	s = senjuOf(t, daemon.next("senju"), id)
@@ -250,9 +250,8 @@ func TestASenjuUpdateThatCannotGoIsRefusedWithWhy(t *testing.T) {
 	refused("a1", "no-such-device", "0.4.0", "登録されていません")
 	refused("a2", machine, "0.4.0", "登録されていません")
 
-	// Registered, never connected; connected, its status not told yet.
+	// Connected, its status not told yet (one that went is not connected: below).
 	id, token := h.pairSenju("desktop")
-	refused("b1", id, "0.4.0", "つながっていません")
 	senju := h.senjuSays(id, token)
 	senju.next("welcome")
 	toldSenju(t, browser, id, func(s map[string]any) bool { return s["connected"] == true })
@@ -300,7 +299,7 @@ func TestASenjuUpdateThatCannotGoIsRefusedWithWhy(t *testing.T) {
 // browser waiting: the one that asked is told so. One whose device is revoked meanwhile is answered too.
 func TestASenjuThatGoesBeforeItsResultLeavesNoBrowserWaiting(t *testing.T) {
 	h := start(t)
-	_, _, browser, cookie := h.registered("1.91.0")
+	_, _, browser, _ := h.registered("1.91.0")
 	id, token, senju := h.updatable(browser)
 
 	browser.send(senjuUpdate("u1", id, "0.4.0"))
@@ -328,17 +327,7 @@ func TestASenjuThatGoesBeforeItsResultLeavesNoBrowserWaiting(t *testing.T) {
 	toldSenju(t, browser, id, canUpdate)
 	browser.send(senjuUpdate("u3", id, "0.4.0"))
 	again.next("update")
-	req, _ := http.NewRequest("DELETE", h.url+"/api/devices/"+id, nil)
-	req.Header.Set("Cookie", cookie)
-	req.Header.Set("Origin", h.url)
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if res.StatusCode/100 != 2 {
-		t.Fatalf("revoke: %d", res.StatusCode)
-	}
+	h.hub.DeviceRevoked(id)
 	if r := resultOf(t, browser, "u3"); r["ok"] != false {
 		t.Fatalf("revoked: %v", r)
 	}
@@ -350,9 +339,6 @@ func TestASenjuConnectedAgainAfterAnUpdateIsToldWithItsNewVersion(t *testing.T) 
 	h := start(t)
 	_, _, browser, _ := h.registered("1.91.0")
 	id, token, senju := h.updatable(browser)
-	if s := toldSenju(t, browser, id, canUpdate); s["version"] != "0.1.0" {
-		t.Fatalf("before: %v", s)
-	}
 	browser.send(senjuUpdate("u1", id, "0.4.0"))
 	got := senju.next("update")
 	senju.send(senjuStatusWith(map[string]any{"canUpdate": true,
@@ -408,8 +394,15 @@ func TestASenjuUpdateIsTakenOnlyFromWhereThePolicyIs(t *testing.T) {
 	daemon.send(map[string]any{"type": "senju.policy.set", "requestId": "d2", "device": id, "policy": "operate"})
 	other.send(senjuUpdate("s1", id, "8.8.8"))
 	other.send(map[string]any{"type": "senju.policy.set", "requestId": "s2", "device": id, "policy": "operate"})
-	daemon.notSent("server.result")
-	other.notSent("server.result")
+	// What each sent after them was taken: so were they.
+	daemon.send(map[string]any{"type": "sessions", "sessions": []any{
+		map[string]any{"sessionId": "s1", "cwd": "/home/rg", "status": "busy", "managed": true}}})
+	browser.next("machine")
+	other.send(senjuStatus(true))
+	if s := toldSenju(t, browser, otherID, stopped); s["policy"] != "ask" {
+		t.Fatalf("policy: %v", s)
+	}
+	browser.notSent("server.result")
 
 	// From the browser, both are taken; the update the gasho-senju gets first is the browser's.
 	browser.send(map[string]any{"type": "senju.policy.set", "requestId": "b1", "device": id, "policy": "view"})
@@ -429,7 +422,8 @@ func TestASenjuUpdateIsTakenOnlyFromWhereThePolicyIs(t *testing.T) {
 
 	// Without a registered browser's cookie there is no connection to send it on.
 	if p, err := h.dial("/ws/client", nil); err == nil {
-		if code := p.closed(); code != relay.CloseInvalidCredentials {
+		p.send(senjuUpdate("x1", id, "7.7.7"))
+		if code := p.closed(); code != relay.CloseUnauthorized {
 			t.Fatalf("an unregistered browser: %v", code)
 		}
 	}

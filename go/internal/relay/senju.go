@@ -30,9 +30,11 @@ const (
 	senjuFeature = "senju"
 	// screenTimeout is how long a screen command waits for its Senju's answer.
 	screenTimeout = 30 * time.Second
-	maxScreens    = 16
-	maxNeedsHuman = 500
-	maxReason     = 2000
+	// senjuUpdateTimeout is how long an update waits for its Senju's update.result (it says the update began).
+	senjuUpdateTimeout = 60 * time.Second
+	maxScreens         = 16
+	maxNeedsHuman      = 500
+	maxReason          = 2000
 	// maxShownAsks is how many questions a gasho-daemon's connection remembers (rememberAsks).
 	maxShownAsks = 1000
 	// screenTool is the tool's name in the questions with `screen`; screenLeaveTool in the record of a leave given.
@@ -70,6 +72,10 @@ type senju struct {
 	policy   string
 	// operator is the session that may operate it now, as the person granted it.
 	operator *screenSession
+	// update is what it last told of updating it from Gasho in its status (SenjuUpdateInfo, senjuUpdateOf); nil from a
+	// gasho-senju that told none: it does not know update. Kept while it is not connected (it restarts into the new
+	// version), until it says hello again.
+	update map[string]any
 }
 
 // screenSession is a session of a working server.
@@ -145,7 +151,7 @@ func (h *Hub) senjuSaid(d *conn, msg map[string]any) {
 	switch {
 	case want && !d.senjuTold:
 		d.senjuTold = true
-		h.send(d, h.senjuMessage())
+		h.send(d, h.senjuMessage(false))
 	case !want && d.senjuTold:
 		d.senjuTold = false
 		h.forgetScreenMachine(d.machine)
@@ -168,8 +174,9 @@ func (h *Hub) addSenju(d store.SenjuDevice) *senju {
 	return s
 }
 
-// senjuInfo is a Senju as gasho-daemons and browsers are told it (SenjuInfo).
-func (h *Hub) senjuInfo(s *senju) map[string]any {
+// senjuInfo is a Senju as gasho-daemons and browsers are told it (SenjuInfo). update: with what it told of updating it,
+// which only the browsers are told: a gasho-daemon drops a message with a field it does not know.
+func (h *Hub) senjuInfo(s *senju, update bool) map[string]any {
 	info := obj("id", s.id, "name", s.name, "connected", s.conn != nil, "screens", s.screens, "policy", s.policy)
 	if s.lastSeen > 0 {
 		info["lastSeen"] = s.lastSeen
@@ -192,6 +199,9 @@ func (h *Hub) senjuInfo(s *senju) map[string]any {
 	if s.operator != nil {
 		info["operator"] = h.screenSessionInfo(*s.operator, "")
 	}
+	if update && s.update != nil {
+		info["update"] = s.update
+	}
 	return info
 }
 
@@ -209,36 +219,39 @@ func screenSessionOf(x screenSession, session any, version string) map[string]an
 	return out
 }
 
-func (h *Hub) senjuList() []any {
+// senjuList is the Senjus, for the browsers (update) or for the gasho-daemons (senjuInfo).
+func (h *Hub) senjuList(update bool) []any {
 	out := make([]any, 0, len(h.senjuOrder))
 	for _, id := range h.senjuOrder {
-		out = append(out, h.senjuInfo(h.senjus[id]))
+		out = append(out, h.senjuInfo(h.senjus[id], update))
 	}
 	return out
 }
 
-func (h *Hub) senjuMessage() map[string]any {
-	return map[string]any{"type": "senju", "devices": h.senjuList()}
+func (h *Hub) senjuMessage(update bool) map[string]any {
+	return map[string]any{"type": "senju", "devices": h.senjuList(update)}
 }
 
 // senjuSnapshot is the snapshot's senju: always there (4rtofl/Gasho.Hub#333).
 func (h *Hub) senjuSnapshot() any {
-	return h.senjuList()
+	return h.senjuList(true)
 }
 
-// broadcastSenju tells the browsers, and the gasho-daemons told the Senjus, of the Senjus, when they changed.
+// broadcastSenju tells the browsers, and the gasho-daemons told the Senjus, of the Senjus, when they changed: each of
+// what it is told (the gasho-daemons are not told `update`, nor again when only that changed).
 func (h *Hub) broadcastSenju() {
-	text := encode(h.senjuMessage())
-	if slices.Equal(text, h.senjuLast) {
-		return
+	if text := encode(h.senjuMessage(true)); !slices.Equal(text, h.senjuLast) {
+		h.senjuLast = text
+		for _, c := range h.clients {
+			h.sendBytes(c, text)
+		}
 	}
-	h.senjuLast = text
-	for _, c := range h.clients {
-		h.sendBytes(c, text)
-	}
-	for _, d := range h.daemonList() {
-		if d.senjuTold {
-			h.sendBytes(d, text)
+	if text := encode(h.senjuMessage(false)); !slices.Equal(text, h.senjuDaemonLast) {
+		h.senjuDaemonLast = text
+		for _, d := range h.daemonList() {
+			if d.senjuTold {
+				h.sendBytes(d, text)
+			}
 		}
 	}
 }
@@ -272,6 +285,8 @@ func (h *Hub) onSenjuMessage(c *conn, msg map[string]any) error {
 		}
 		delete(h.screenRequests, rid)
 		h.send(r.daemon, screenResultMessage(r.requestID, screenResultOf(get(msg, "result"))))
+	case "update.result":
+		h.senjuUpdateResult(s, msg)
 	}
 	return nil
 }
@@ -310,6 +325,8 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 	if p, ok := str(get(msg, "platform")); ok && slices.Contains(senjuPlatforms, p) {
 		s.platform = p
 	}
+	// Said again in its status; an update that ended with the restart is over.
+	s.update = nil
 	s.lastSeen = now()
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, s.lastSeen))
 	h.send(c, map[string]any{"type": "welcome"})
@@ -341,6 +358,7 @@ func (h *Hub) senjuStatus(s *senju, msg map[string]any) {
 			}
 		}
 	}
+	s.update = senjuUpdateOf(get(msg, "update"))
 	h.broadcastSenju()
 }
 
@@ -355,6 +373,7 @@ func (h *Hub) senjuGone(s *senju) {
 	s.lastSeen = now()
 	h.kept("devices", store.TouchDevice(h.ctx, s.id, s.lastSeen))
 	h.failScreenRequests(func(r *screenRequest) bool { return r.device == s.id }, "offline", "Senju との接続が切れました。")
+	h.failSenjuUpdates(s.id, "更新を始めたという答えを受ける前に、Senju との接続が切れました。つなぎ直したあとのバージョンで確かめてください。")
 }
 
 func (h *Hub) onSenjuClose(c *conn) error {
@@ -383,6 +402,7 @@ func (h *Hub) senjuRevoked(id string) {
 		s.conn = nil
 	}
 	h.failScreenRequests(func(r *screenRequest) bool { return r.device == id }, "offline", "Senju の登録が外されました。")
+	h.failSenjuUpdates(id, "Senju の登録が外されました。")
 	h.forgetScreenDevice(id)
 	delete(h.senjus, id)
 	h.senjuOrder = slices.DeleteFunc(h.senjuOrder, func(x string) bool { return x == id })
@@ -450,6 +470,155 @@ func (h *Hub) senjuSetPolicy(c *conn, rid any, msg map[string]any) error {
 	h.broadcastSenju()
 	h.serverResult(c, rid, succeeded())
 	return nil
+}
+
+// ---- updating a gasho-senju from Gasho (4rtofl/Gasho.Epic#1979) ----
+//
+// A browser's senju.update goes to that Senju's gasho-senju as update, and its update.result (the update began, or why
+// not) comes back to the browser as server.result. How the update goes on is told in the status's `update`, and by
+// gasho-senju connecting again as the new version. update is sent only to a gasho-senju whose status had `update`: an
+// older one does not know it, and would not answer.
+
+const (
+	senjuNotConnected = "この Senju はつながっていません。Senju の機械で gasho-senju が動いているかを確かめてください。"
+	senjuUpdateOld    = "この Senju の gasho-senju は、Gasho からの更新に対応していません。Senju の機械で入れ直してください。"
+	senjuCannotUpdate = "この Senju は、Gasho から更新できません。"
+)
+
+var senjuUpdateSteps = []string{"install", "restart"}
+
+// senjuUpdateRequest is an update passed on to a Senju, waiting for its update.result.
+type senjuUpdateRequest struct {
+	client *conn
+	// requestID is the browser's.
+	requestID any
+	device    string
+}
+
+// senjuUpdateOf is what a gasho-senju says of updating it in its status (SenjuUpdateInfo), kept to what is expected;
+// nil when it says none (canUpdate is not a boolean).
+func senjuUpdateOf(u any) map[string]any {
+	can, ok := get(u, "canUpdate").(bool)
+	if !ok {
+		return nil
+	}
+	text := func(v any) (string, bool) {
+		s, ok := str(v)
+		s = jsSlice(s, maxReason)
+		return s, ok && s != ""
+	}
+	version := func(v any) (string, bool) {
+		s, ok := str(v)
+		return s, ok && isVersion(s)
+	}
+	at := func(v any) (any, bool) {
+		_, ok := finite(v)
+		return v, ok
+	}
+	out := map[string]any{"canUpdate": can}
+	if reason, ok := text(get(u, "reason")); ok {
+		out["reason"] = reason
+	}
+	if p := get(u, "progress"); isObject(p) {
+		v, okV := version(get(p, "version"))
+		a, okA := at(get(p, "at"))
+		if step := get(p, "step"); okV && okA && oneOf(step, senjuUpdateSteps) {
+			out["progress"] = map[string]any{"version": v, "step": step, "at": a}
+		}
+	}
+	if f := get(u, "failed"); isObject(f) {
+		v, okV := version(get(f, "version"))
+		e, okE := text(get(f, "error"))
+		if a, okA := at(get(f, "at")); okV && okE && okA {
+			out["failed"] = map[string]any{"version": v, "error": e, "at": a}
+		}
+	}
+	if b := get(u, "rolledBack"); isObject(b) {
+		from, okF := version(get(b, "from"))
+		to, okT := version(get(b, "to"))
+		if a, okA := at(get(b, "at")); okF && okT && okA {
+			rolledBack := map[string]any{"from": from, "to": to, "at": a}
+			if e, ok := text(get(b, "error")); ok {
+				rolledBack["error"] = e
+			}
+			out["rolledBack"] = rolledBack
+		}
+	}
+	return out
+}
+
+// senjuUpdate is a browser's senju.update: passed on to its Senju as update, or refused with why. Its answer is the
+// Senju's update.result (senjuUpdateResult).
+func (h *Hub) senjuUpdate(c *conn, rid any, msg map[string]any) {
+	refuse := func(why string) { h.serverResult(c, rid, failed(why)) }
+	s := h.senjus[strOr(get(msg, "device"))]
+	version, ok := str(get(msg, "version"))
+	switch {
+	case s == nil:
+		refuse("この Senju は登録されていません。")
+		return
+	case s.conn == nil || !s.told:
+		refuse(senjuNotConnected)
+		return
+	case s.update == nil:
+		refuse(senjuUpdateOld)
+		return
+	case s.update["canUpdate"] != true:
+		if reason, ok := s.update["reason"].(string); ok {
+			refuse(reason)
+		} else {
+			refuse(senjuCannotUpdate)
+		}
+		return
+	case !ok || !isVersion(version):
+		refuse("バージョンの指定が正しくありません。")
+		return
+	}
+	for _, r := range h.senjuUpdates {
+		if r.device == s.id {
+			refuse("この Senju は、いま更新しています。")
+			return
+		}
+	}
+	hrid := newID()
+	r := &senjuUpdateRequest{client: c, requestID: rid, device: s.id}
+	h.senjuUpdates[hrid] = r
+	h.after(senjuUpdateTimeout, func() {
+		if h.senjuUpdates[hrid] == r {
+			delete(h.senjuUpdates, hrid)
+			h.serverResult(c, rid, failed("Senju から 60 秒のあいだ答えがありませんでした。"))
+		}
+	})
+	h.send(s.conn, map[string]any{"type": "update", "requestId": hrid, "version": version})
+}
+
+// senjuUpdateResult is a Senju's update.result: told to the browser that asked.
+func (h *Hub) senjuUpdateResult(s *senju, msg map[string]any) {
+	rid, _ := str(get(msg, "requestId"))
+	r := h.senjuUpdates[rid]
+	if r == nil || r.device != s.id {
+		return
+	}
+	delete(h.senjuUpdates, rid)
+	if isTrue(get(msg, "ok")) {
+		h.serverResult(r.client, r.requestID, succeeded())
+		return
+	}
+	why := jsSlice(strOr(get(msg, "error")), maxReason)
+	if why == "" {
+		why = "Senju が更新を断りました。"
+	}
+	h.serverResult(r.client, r.requestID, failed(why))
+}
+
+// failSenjuUpdates answers the updates waiting for a Senju's update.result with why there will be none.
+func (h *Hub) failSenjuUpdates(device, why string) {
+	for rid, r := range h.senjuUpdates {
+		if r.device == device {
+			delete(h.senjuUpdates, rid)
+			h.serverResult(r.client, r.requestID, failed(why))
+		}
+	}
 }
 
 // ---- the commands of the screen tools ----

@@ -28,7 +28,7 @@ var humanInputs = map[string]bool{
 	"session.stopTask": true, "session.rename": true, "session.fork": true, "session.handoff": true, "session.remove": true,
 	"session.resume": true, "session.wake": true, "session.end": true, "permission.answer": true,
 	"folder.create": true, "repo.clone": true, "repo.register": true, "repo.unregister": true, "file.write": true,
-	"worktree.remove": true, "daemon.update": true, "account.login.start": true, "account.login.code": true,
+	"worktree.remove": true, "daemon.update": true, "senju.update": true, "account.login.start": true, "account.login.code": true,
 	"account.login.cancel": true, "account.logout": true, "account.default.set": true, "account.api.add": true,
 	"account.cvp.set": true, "automation.set": true, "automation.create": true, "automation.edit": true, "automation.remove": true,
 	"automation.run": true, "automation.chat": true,
