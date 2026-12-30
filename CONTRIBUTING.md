@@ -47,7 +47,7 @@ macOS の確かめに落ちたコミットは、リリースされません。ma
 - 承認の要る Epic（Epic の bot が、その Epic の PR に承認を求めるもの）の sub PR は、Epic の PR が承認されるまで pending のままで、main に入りません。人のマージも止まります。Epic の PR が今の中身で承認されると、Epic の bot が success を付けます
 - ほかの PR（承認の要らない Epic の sub PR、sub PR でない PR）には、`.github/workflows/sub-pr-auto-merge.yml` が動いたときに、bot がすぐ success を付けます
 - fork からの PR には付きません（secret が渡らず、bot が動かないため）。fork からの PR は受け付けない決まりと同じです
-- 積んだ sub PR は、下の sub PR が main に入ると、GitHub が base を main に付け替えます（`pull_request` の `edited`）。そのとき、sub PR の bot が見直し、Chusai（`.github/workflows/chusai.yml`）が main を取り込みます
+- 積んだ sub PR は、下の sub PR が main に入ると、GitHub が base を main に付け替えます（`pull_request` の `edited`）。そのとき、sub PR の bot が見直します。main と衝突していれば、Chusai（`.github/workflows/chusai.yml`）が、次の朝の実行（4:07 JST ごろ）か、ラベル `chusai:run` を付けたときに main を取り込みます
 
 ## 手元で確かめる
 
