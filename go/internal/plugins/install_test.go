@@ -130,8 +130,8 @@ func TestAPluginOfPluginAPI2IsAddedAndUpdatedFromTheCatalog(t *testing.T) {
 	var entries []catalog.Entry
 	for _, v := range []struct{ version, manifest, api string }{
 		{"1.0.0", `"api":"1.0","web":{"js":"web.js"}`, "1.0"},
-		{"1.1.0", `"api":"2.2","wasm":{"api":"2.2","daemon":"daemon.wasm"}`, "2.2"},
-		{"1.2.0", `"api":"2.3","wasm":{"api":"2.3","daemon":"daemon.wasm"}`, "2.3"},
+		{"1.1.0", `"api":"2.3","wasm":{"api":"2.3","daemon":"daemon.wasm"}`, "2.3"},
+		{"1.2.0", `"api":"2.4","wasm":{"api":"2.4","daemon":"daemon.wasm"}`, "2.4"},
 	} {
 		data, e := release(t, "hello", v.version, map[string]string{
 			"gasho-plugin.json": fmt.Sprintf(`{"id":"hello","name":"Hello","version":%q,%s}`, v.version, v.manifest),
@@ -174,10 +174,10 @@ func TestAPluginOfPluginAPI2IsAddedAndUpdatedFromTheCatalog(t *testing.T) {
 		says    string
 		version string
 	}{
-		{"plugin.install", entries[2], "API 2.3 が要りますが、この Gasho は 2.2 まで", ""},
+		{"plugin.install", entries[2], "API 2.4 が要りますが、この Gasho は 2.3 まで", ""},
 		{"plugin.install", entries[0], "", "1.0.0"},
 		{"plugin.update", entries[1], "", "1.1.0"},
-		{"plugin.update", entries[2], "API 2.3 が要りますが、この Gasho は 2.2 まで", "1.1.0"},
+		{"plugin.update", entries[2], "API 2.4 が要りますが、この Gasho は 2.3 まで", "1.1.0"},
 		{"plugin.remove", entries[1], "", ""},
 		{"plugin.install", entries[1], "", "1.1.0"},
 	} {
