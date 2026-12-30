@@ -21,10 +21,10 @@ Gasho.Hub は、gasho-hub（Gasho サーバー）と、その protocol を置く
 
 ### パッケージの依存の向き
 
-`go/internal/` のパッケージは、次の向きだけに import します（決めた Issue：4rtofl/Gasho.Hub#13・4rtofl/Gasho.Epic#1200）。CI では確かめないので、import を足すときと PR を読むときに見ます。試験のファイル（`*_test.go`）には当てはめません。
+`go/internal/` のパッケージの間の import は、次の決まりに従います（決めた Issue：4rtofl/Gasho.Hub#13・4rtofl/Gasho.Epic#1200）。CI では確かめないので、import を足すときと PR を読むときに見ます。試験のファイル（`*_test.go`）には当てはめません。
 
-- **組み立ては `serve` だけ**：Laravel Go のアプリ・中継・ファイルの配信・タイマーを 1 つの `http.Server` に組むのは `serve` だけで、`serve` を動かすのは `cmd/gasho-hub` だけです。`app`・`relay`・`store` などのデータ・`plugins` は、自分の前に何があるかを知らず、`serve` を import しません。`app` は `relay` と `files`・`media` を、`relay`・データ・`plugins`・`files`・`media` は `app` を import しません。入口の順（送り元の許可・Origin・中継・API・ファイル）を、1 か所で読めるようにするためです
-- **中継は機能の上に立つ**：`relay` は、hub.db のデータ（`store`・`hubdb`・`migrations`・`headings`・`sidebaritems`）、プラグイン（`plugins`・`pluginhost`・`catalog`・`tgz`）、設定と登録（`auth`・`config`・`netallow`・`origins`）を使い、それらは `relay` を import しません。データとプラグインは API からも使うので、中継を知ると、protocol を変えるたびにそれらの変更も要るようになります。中継が持つ行（machines・events・notifications など）の読み書きも `store` に置きます
+- **組み立ては `serve` だけ**：Laravel Go のアプリ・中継・ファイルの配信・タイマーを 1 つの `http.Server` に組むのは `serve` だけで、`serve` を動かすのは `cmd/gasho-hub` だけです。`app`・`relay`・hub.db のデータ・プラグイン・設定と登録（中身は次の項目）は、自分の前に何があるかを知らず、`serve` を import しません。`app` は `relay`・`files`・`media` を import せず、`relay`・データ・プラグイン・設定と登録・`files`・`media` は `app` を import しません。入口の順（送り元の許可・Origin・中継・API・ファイル）を、1 か所で読めるようにするためです
+- **中継は機能の上に立つ**：`relay` は、hub.db のデータ（`store`・`hubdb`・`migrations`・`headings`・`sidebaritems`）、プラグイン（`plugins`・`pluginhost`・`catalog`・`tgz`）、設定と登録（`auth`・`config`・`netallow`・`origins`）を使い、それらは `relay` を import しません。データは API（`app`）から、プラグインはコマンド（`cmd/gasho-hub`）からも使うので、中継を知ると、protocol を変えるたびにそれらの変更も要るようになります。中継が持つ行（machines・events・notifications など）の読み書きも `store` に置きます
 - **WebSocket は運ぶだけ**：`ws` は接続を受けて閉じるまで回すだけで、`relay` も `app` も import しません。protocol と接続の扱い（読み書きの待ち・閉じ方）を混ぜず、接続の扱いだけを別に確かめられるようにするためです
 - **下回りは葉**：`hublog`・`version`・`timers`・`port` は、gasho-hub のほかのパッケージを import しません。どこからも使うので、上の層を import すると、import の循環になるか、上の層の状態（hub.db・中継）を持ち込みます
 - **Laravel Go に依らない所**：`ws`・`files`・`media`・設定と登録・下回りは、`go.laravel.com` を import しません。わけは `ws`・`timers`・`serve` のパッケージのコメントにあります
