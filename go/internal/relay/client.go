@@ -380,6 +380,10 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		if rid, ok := requestID(); ok {
 			return h.senjuSetPolicy(c, rid, msg)
 		}
+	case "senju.update":
+		if rid, ok := requestID(); ok {
+			h.senjuUpdate(c, rid, msg)
+		}
 	case "machine.get":
 		if m := h.machines[strOr(get(msg, "machine"))]; m != nil {
 			h.send(c, map[string]any{"type": "machine", "machine": m})
@@ -1487,6 +1491,11 @@ func (h *Hub) onClientClose(c *conn) {
 	for id, r := range h.pending {
 		if r.client == c {
 			delete(h.pending, id)
+		}
+	}
+	for id, r := range h.senjuUpdates {
+		if r.client == c {
+			delete(h.senjuUpdates, id)
 		}
 	}
 	h.onPluginClientClose(c)

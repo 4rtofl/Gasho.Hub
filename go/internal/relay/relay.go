@@ -279,6 +279,10 @@ type Hub struct {
 	screenRequests map[string]*screenRequest
 	// senjuLast is the senju told last (broadcastSenju).
 	senjuLast []byte
+	// senjuDaemonLast is the senju the gasho-daemons were told last: without what the Senjus told of updating them.
+	senjuDaemonLast []byte
+	// senjuUpdates are the updates passed on to a Senju, waiting for its update.result, by the request id it was sent.
+	senjuUpdates map[string]*senjuUpdateRequest
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -299,11 +303,12 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
-		plugins:    newPluginHub(src.PluginHost),
-		mediaParts: map[string]*pendingMedia{},
-		terminals:  map[string]*terminal{},
-		views:      map[string]*browserView{},
-		senjus:     map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
+		plugins:      newPluginHub(src.PluginHost),
+		mediaParts:   map[string]*pendingMedia{},
+		terminals:    map[string]*terminal{},
+		views:        map[string]*browserView{},
+		senjuUpdates: map[string]*senjuUpdateRequest{},
+		senjus:       map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
 		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
 	}
 	for _, d := range senjus {
