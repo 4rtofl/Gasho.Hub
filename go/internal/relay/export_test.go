@@ -4,7 +4,10 @@
 
 package relay
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // The lists of sessions waiting to be written to hub.db wait for the tests to say the time is up
 // (SessionsWriteTimeUp), not for the clock: the timers are not reached within a test.
@@ -78,4 +81,28 @@ func (h *Hub) CommandsTimeUp() {
 			h.commandTimeUp(rid)
 		}
 	})
+}
+
+// Stall has the event loop take nothing until release is called: what the connections send meanwhile waits, and waiting
+// returns once n are.
+func (h *Hub) Stall() (waiting func(n int) bool, release func()) {
+	stalled, released := make(chan struct{}), make(chan struct{})
+	h.enqueue(func() error {
+		close(stalled)
+		<-released
+		return nil
+	})
+	<-stalled
+	waiting = func(n int) bool {
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			h.mu.Lock()
+			have := len(h.events)
+			h.mu.Unlock()
+			if have >= n {
+				return true
+			}
+		}
+		return false
+	}
+	return waiting, sync.OnceFunc(func() { close(released) })
 }

@@ -91,6 +91,11 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			h.transcriptTurn(id, msg)
 		}
 	case "capabilities":
+		// A connection replaced is taken from until it has closed: what it says it can do is not what the one in its place
+		// can (hello).
+		if h.daemons[id] != c {
+			return nil
+		}
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
 		// A default model of Claude Code's list is told only once the working server's list has it (launchModelFor).

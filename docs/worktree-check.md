@@ -27,5 +27,5 @@ SPDX-License-Identifier: MPL-2.0
 - `worktree.check` の `paths` は、絶対パス（1024 文字まで）の 1〜100 件。違えば、gasho-daemon へ送らずに断る（「確かめる worktree の指定が正しくありません。」）
 - そのマシンの `canCheckWorktrees` が無ければ、gasho-daemon へ送らずに断る（「この working server の gasho-daemon は古いため、worktree が残っているかを確かめられません。gasho-daemon を更新してください。」）。古い gasho-daemon は知らない命令に答えないため
 - 読むだけなので、操作の記録に残さず、更新を待つあいだも通す。答えは 15 秒まで待ち、そのまま画面に渡す
-- `capabilities` の `canCheckWorktrees` は、`true` のときだけ `MachineInfo` へ写す。新しい `hello` を受けたら、前の接続の値を消し、その接続の `capabilities` が言うまで無いものとする
+- `capabilities` の `canCheckWorktrees` は、`true` のときだけ `MachineInfo` へ写す。新しい `hello` を受けたら、前の接続の値を消し、その接続の `capabilities` が言うまで無いものとする。入れ替わった前の接続の `capabilities` が遅れて届いても受けない
 - `worktree.removed` は、`machine` を付けて、つながっているすべての画面に配る。覚えておかないので、あとからつないだ画面には届かない

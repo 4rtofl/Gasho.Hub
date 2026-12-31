@@ -18,10 +18,19 @@ const checkTooOld = "この working server の gasho-daemon は古いため、wo
 func TestWhetherWorktreesAreGoneIsAskedOfTheWorkingServer(t *testing.T) {
 	h := start(t)
 	machine, daemon, browser, _ := h.registered("1.170.0")
+	// answered is the next command.result; an operation recorded, which is told before it, is not passed by.
+	answered := func() map[string]any {
+		t.Helper()
+		r := browser.next("command.result", "event")
+		if r["type"] == "event" {
+			t.Fatalf("recorded: %v", r)
+		}
+		return r
+	}
 	refused := func(ask map[string]any, want string) {
 		t.Helper()
 		browser.send(ask)
-		if r := browser.next("command.result"); r["requestId"] != ask["requestId"] || !reflect.DeepEqual(r["result"], map[string]any{"ok": false, "error": want}) {
+		if r := answered(); r["requestId"] != ask["requestId"] || !reflect.DeepEqual(r["result"], map[string]any{"ok": false, "error": want}) {
 			t.Fatalf("refused: %v", r)
 		}
 	}
@@ -52,7 +61,7 @@ func TestWhetherWorktreesAreGoneIsAskedOfTheWorkingServer(t *testing.T) {
 	}
 	result := map[string]any{"ok": true, "gone": []any{"/w/b/"}}
 	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": result})
-	if r := browser.next("command.result"); r["requestId"] != "d" || r["machine"] != machine || !reflect.DeepEqual(r["result"], result) {
+	if r := answered(); r["requestId"] != "d" || r["machine"] != machine || !reflect.DeepEqual(r["result"], result) {
 		t.Fatalf("result: %v", r)
 	}
 	// Only a read: no operation is recorded.
@@ -66,7 +75,7 @@ func TestARemovedWorktreeIsToldToEveryScreen(t *testing.T) {
 	screens := []*peer{browser, h.browserOf(cookie), h.browserOf(cookie)}
 	daemon.send(map[string]any{"type": "worktree.removed"})
 	for i, s := range screens {
-		if m := s.next("worktree.removed"); !reflect.DeepEqual(m, map[string]any{"type": "worktree.removed", "machine": machine}) {
+		if m := s.next("worktree.removed", "event"); !reflect.DeepEqual(m, map[string]any{"type": "worktree.removed", "machine": machine}) {
 			t.Fatalf("screen %d: %v", i, m)
 		}
 		s.notSent("event")
@@ -129,4 +138,63 @@ func TestANewConnectionDoesNotKeepThatItCanCheckWorktrees(t *testing.T) {
 	third := connect("1.171.0")
 	told("1.171.0")
 	says(third, "1.171.0", true)
+}
+
+// 4rtofl/Gasho.Epic#1082: a connection replaced is taken from until it has closed. Its capabilities, sent before the close
+// reaches it and taken after the hello of the one in its place, do not bring back what that hello took away.
+func TestTheCapabilitiesOfAReplacedConnectionAreNotTaken(t *testing.T) {
+	h := start(t)
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
+	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
+	browser := h.browserOf(strings.Split(headers.Get("Set-Cookie"), ";")[0])
+	hello := func(version string) *peer {
+		t.Helper()
+		d, err := h.dial("/ws/daemon", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.send(map[string]any{"type": "hello", "machineId": m["deviceId"], "token": m["token"], "daemonVersion": version})
+		return d
+	}
+	first := hello("1.170.0")
+	first.next("welcome")
+
+	waiting, release := h.hub.Stall()
+	defer release()
+	wait := func(n int) {
+		t.Helper()
+		if !waiting(n) {
+			t.Fatalf("not %d waiting", n)
+		}
+	}
+	// The connection and its hello, then the two messages of the first.
+	second := hello("1.169.0")
+	wait(2)
+	first.send(map[string]any{"type": "capabilities", "canLaunch": true, "canCheckWorktrees": true})
+	wait(3)
+	first.send(map[string]any{"type": "worktree.removed"})
+	wait(4)
+	release()
+
+	// Its other messages are taken as before: worktree.removed tells that its capabilities had their turn.
+	for replaced := false; ; {
+		x := browser.next("machine", "worktree.removed")
+		if x["type"] == "worktree.removed" {
+			if !replaced {
+				t.Fatal("taken before the hello")
+			}
+			break
+		}
+		info := x["machine"].(map[string]any)
+		replaced = info["daemonVersion"] == "1.169.0"
+		if replaced && info["canCheckWorktrees"] != nil {
+			t.Fatalf("brought back: %v", info)
+		}
+	}
+	// Those of the one in its place are.
+	second.next("welcome")
+	second.send(map[string]any{"type": "capabilities", "canLaunch": true, "canCheckWorktrees": true})
+	if info := browser.next("machine")["machine"].(map[string]any); info["canCheckWorktrees"] != true {
+		t.Fatalf("capabilities: %v", info)
+	}
 }
