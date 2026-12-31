@@ -42,6 +42,7 @@ func TestTheStagingStageIsToldWhenAPersonLastDidSomethingAndHowManySessionsAreAt
 		{"type": "notification.read", "ids": []any{}},
 		{"type": "plugin.catalog.get"},
 		{"type": "session.history", "requestId": "h", "machine": machine},
+		{"type": "github.refs.resolve", "requestId": "r", "machine": machine, "sessionId": "s1", "messageKey": "m1", "text": "#123", "numbers": []any{float64(123)}},
 	} {
 		browser.send(m)
 	}
