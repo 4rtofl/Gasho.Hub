@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 ## 中身
 
-Gasho.Hub は、gasho-hub（Gasho サーバー）と、その protocol を置くリポジトリです。gasho-hub は、マシンごとの gasho-daemon とアプリ（画面）のあいだを WebSocket で中継し、マシンの登録、プラグイン、Web Push、Gasho からの更新などを受け持ちます。画面は、Gasho Canary のアプリ（[4rtofl/Gasho.GPUI](https://github.com/4rtofl/Gasho.GPUI)）です。
+Gasho.Hub は、gasho-hub（Gasho サーバー）を置くリポジトリです。protocol の型は Gasho.Daemon に置きます（[chat.md](chat.md) の「protocol の置き場と反映の手順」）。gasho-hub は、マシンごとの gasho-daemon とアプリ（画面）のあいだを WebSocket で中継し、マシンの登録、プラグイン、Web Push、Gasho からの更新などを受け持ちます。画面は、Gasho Canary のアプリ（[4rtofl/Gasho.GPUI](https://github.com/4rtofl/Gasho.GPUI)）です。
 
 | フォルダー | 中身 |
 |---|---|
