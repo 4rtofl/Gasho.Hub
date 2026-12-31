@@ -34,3 +34,7 @@ Codex の Fast は、前からある `session.input` と `SessionInfo` の `fast
   - その working server の `features` に無い：「この working server の gasho-daemon は古いため、次のものを扱えません：Plan、ゴール。gasho-daemon を更新してください。」（`fast`・`simplify` と同じ形）
   - `features` にはあり、そのセッションのエージェントの `operations` に無い：「このセッションのエージェントでは、オーケストレーションを使えません。」（`simplify` と同じ形）
 - `session.input` の `fast` は、今までどおり `features` だけを見る。エージェントかモデルが Fast を使えないときは、gasho-daemon が `unapplied` で答える
+
+## 前の gasho-hub につないだとき
+
+前の gasho-hub は、`features` と `operations` の `plan`・`goal`・`orchestration` と、`AgentModel` の `fast` を落とします。画面は、`features` と `operations` の両方にあるものだけを出し、Codex の Fast は `fast` のあるモデルにだけ出すので、どれも出ません。`SessionInfo` の `plan`・`orchestration` は前の gasho-hub でも届くので、それだけで対応しているとみなしません。
