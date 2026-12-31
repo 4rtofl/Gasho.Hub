@@ -241,7 +241,7 @@ func TestTheUsageOfAnAccountIsKeptToWhatIsExpected(t *testing.T) {
 		`{}`:                                 false,
 		`{"at":1,"primary":{"minutes":300}}`: false,
 		`{"at":1,"secondary":{"percent":4,"minutes":"x"}}`: false,
-		`{"at":1,"plan":""}`:                               false,
+		`{"at":1,"plan":""}`: false,
 	} {
 		if got := isCodexLimits(js(t, text)); got != want {
 			t.Errorf("isCodexLimits(%s): %v", text, got)
