@@ -16,8 +16,18 @@ Gasho.Hub は、gasho-hub（Gasho サーバー）と、その protocol を置く
 | `infra/install/` | `https://gasho.4rtofl.org/hub/` から gasho-hub のリリース（`install.sh`・`latest.json`・tarball）を返す Cloudflare Worker（[infra/install/README.md](../infra/install/README.md)） |
 | `scripts/` | リリースのファイル（tarball・`manifest.json`・`install.sh`）を作る処理（`native.ts`・`pack.ts`、macOS の署名と公証の `sign.ts` と gasho-plugin-host の entitlement `gasho-plugin-host.entitlements`、Gasho.Daemon から gasho-plugin-host をビルドする `plugin-host.ts`、install.sh のひな形 `install.sh`）と確かめる処理（`check-release.ts`・`check-install.sh`）、更新を確かめる道具（`published.ts`・`next-release.ts`・`serve-releases.ts`・`check-update.sh`・`check-reinstall.sh`・`check-lib.sh`・`hub-client.ts`・`fake-systemd/`）、突き合わせの試験で動かす Go 版を作る処理（`parity-go.ts`）、GitHub Releases への公開の処理（`release.ts`・`version.ts`）と、それらの試験（`*.test.ts`） |
 | `tests/` | 試験に使うもの。`schema/0.28.1.json` は hub.db の版を守る試験で使う TypeScript 版 0.28.1 の表、`parity/` は Go 版の動作を録音と比べる試験で、`parity/recordings/COMMIT` はその録音を作った Go 版のコミット（[docs/development.md](development.md)） |
-| `docs/` | 入れ方（`install.md`）、開発（`development.md`）、リリースと署名（`release.md`）、2026-12-15 に Go 版と C# 版を測った結果（`perf.md`。C# 版へは移さないと決めた材料）、protocol に足したメッセージの説明（`chat.md`・`questions.md`・`sessions.md`・`terminal.md`・`transcripts.md`・`worktree-headings.md`・`sidebar-items.md`・`session-tab-pin.md`・`scheduled-messages.md`・`session-paging.md`・`automations.md`・`clone-palette.md`・`accounts.md`・`senju.md`・`wasm-plugins.md`・`github-ref-cards.md`・`orchestration.md`・`browser.md`）、古いアプリとの互換と残す口（`compatibility.md`。Beta 機能の On/Off とリリースのチャネルはやめた） |
+| `docs/` | 入れ方（`install.md`）、開発（`development.md`）、リリースと署名（`release.md`）、2026-12-15 に Go 版と C# 版を測った結果（`perf.md`。C# 版へは移さないと決めた材料）、protocol に足したメッセージの説明（`chat.md`・`questions.md`・`sessions.md`・`terminal.md`・`transcripts.md`・`worktree-headings.md`・`sidebar-items.md`・`session-tab-pin.md`・`scheduled-messages.md`・`session-paging.md`・`automations.md`・`clone-palette.md`・`accounts.md`・`senju.md`・`wasm-plugins.md`・`github-ref-cards.md`・`g2rusl.md`・`agent-tools.md`・`orchestration.md`・`browser.md`）、古いアプリとの互換と残す口（`compatibility.md`。Beta 機能の On/Off とリリースのチャネルはやめた） |
 | `.github/workflows/` | CI（`ci.yml`）、macOS の確かめ（`macos.yml`）、リリース（`release.yml`）、sub PR の自動マージ（`sub-pr-auto-merge.yml`）、PR の競合を解く Chusai（`chusai.yml`）。Issue の出来事を Gasho.Epic に知らせるのは、ここの workflow ではなく、Cloudflare の Worker（Gasho.Epic の `infra/github-events`） |
+
+### パッケージの依存の向き
+
+`go/internal/` のパッケージの間の import は、次の決まりに従います（決めた Issue：4rtofl/Gasho.Hub#13・4rtofl/Gasho.Epic#1200）。CI では確かめないので、import を足すときと PR を読むときに見ます。試験のファイル（`*_test.go`）には当てはめません。
+
+- **組み立ては `serve` だけ**：Laravel Go のアプリ・中継・ファイルの配信・タイマーを 1 つの `http.Server` に組むのは `serve` だけで、`serve` を動かすのは `cmd/gasho-hub` だけです。`app`・`relay`・hub.db のデータ・プラグイン・設定と登録（中身は次の項目）は、自分の前に何があるかを知らず、`serve` を import しません。`app` は `relay`・`files`・`media` を import せず、`relay`・データ・プラグイン・設定と登録・`files`・`media` は `app` を import しません。入口の順（送り元の許可・Origin・中継・API・ファイル）を、1 か所で読めるようにするためです
+- **中継は機能の上に立つ**：`relay` は、hub.db のデータ（`store`・`hubdb`・`migrations`・`headings`・`sidebaritems`）、プラグイン（`plugins`・`pluginhost`・`catalog`・`tgz`）、設定と登録（`auth`・`config`・`netallow`・`origins`）を使い、それらは `relay` を import しません。データは API（`app`）から、プラグインはコマンド（`cmd/gasho-hub`）からも使うので、中継を知ると、protocol を変えるたびにそれらの変更も要るようになります。中継が持つ行（machines・events・notifications など）の読み書きも `store` に置きます
+- **WebSocket は運ぶだけ**：`ws` は接続を受けて閉じるまで回すだけで、`relay` も `app` も import しません。protocol と接続の扱い（読み書きの待ち・閉じ方）を混ぜず、接続の扱いだけを別に確かめられるようにするためです
+- **下回りは葉**：`hublog`・`version`・`timers`・`port` は、gasho-hub のほかのパッケージを import しません。どこからも使うので、上の層を import すると、import の循環になるか、上の層の状態（hub.db・中継）を持ち込みます
+- **Laravel Go に依らない所**：`ws`・`files`・`media`・設定と登録・下回りは、`go.laravel.com` を import しません。わけは `ws`・`timers`・`serve` のパッケージのコメントにあります
 
 ## ビルドと試験
 

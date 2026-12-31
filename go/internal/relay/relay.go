@@ -73,6 +73,8 @@ const (
 	stopTimeout           = 60 * time.Second
 	// gasho-daemon reads up to 3 pages of repositories, each in 20 seconds at most (repo.cloneable).
 	cloneableTimeout = 65 * time.Second
+	// gasho-daemon runs Claude Code's Haiku for up to 30 seconds (github.refs.resolve).
+	resolveGitHubRefsTimeout = 35 * time.Second
 	// gasho-daemon waits up to 10 seconds for the URL of a login, 30 for a login to finish with the code given, 60 for
 	// a change of the default account (Codex's app-server is started again), and 15 for the rest.
 	accountTimeout        = 20 * time.Second
@@ -97,6 +99,9 @@ const (
 	unanswerable = "この質問は Gasho から答えられなくなりました。ターミナルで答えてください。"
 
 	filesTooOld = "この working server の gasho-daemon は古いため、ファイルを扱えません。gasho-daemon を 0.11.0 以上に更新してください。"
+	// encodingTooOld is why a file.get with an encoding is not sent to a gasho-daemon that does not say
+	// canReadFileEncodings.
+	encodingTooOld = "この working server の gasho-daemon は古いため、文字コードを指定してファイルを読めません。gasho-daemon を更新してください。"
 	// Updating is why commands are held while the Gasho server updates itself.
 	Updating = "Gasho サーバーを更新しています。起動し直したら、もう一度試してください。"
 )
@@ -273,6 +278,10 @@ type Hub struct {
 	screenRequests map[string]*screenRequest
 	// senjuLast is the senju told last (broadcastSenju).
 	senjuLast []byte
+	// senjuDaemonLast is the senju the gasho-daemons were told last: without what the Senjus told of updating them.
+	senjuDaemonLast []byte
+	// senjuUpdates are the updates passed on to a Senju, waiting for its update.result, by the request id it was sent.
+	senjuUpdates map[string]*senjuUpdateRequest
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -293,11 +302,12 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
-		plugins:    newPluginHub(src.PluginHost),
-		mediaParts: map[string]*pendingMedia{},
-		terminals:  map[string]*terminal{},
-		views:      map[string]*browserView{},
-		senjus:     map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
+		plugins:      newPluginHub(src.PluginHost),
+		mediaParts:   map[string]*pendingMedia{},
+		terminals:    map[string]*terminal{},
+		views:        map[string]*browserView{},
+		senjuUpdates: map[string]*senjuUpdateRequest{},
+		senjus:       map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
 		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
 	}
 	for _, d := range senjus {

@@ -77,7 +77,8 @@ func TestKeptWhenALookUpFailsAndAskedAgainOnlyAfterAWhile(t *testing.T) {
 
 	// Just looked up: a browser's "check now" is answered with what is known.
 	c.Check(ctx, true)
-	if asked != 2 {
+	// gasho-daemon's, the Gasho server's and gasho-senju's, once each.
+	if asked != 3 {
 		t.Errorf("asked %d", asked)
 	}
 	if m := next(); m["daemon"] != "1.0.0" {

@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # wasm のプラグイン（プラグインの API 2）
 
-プラグインの 2.x の部分（WebAssembly の component、WIT の package `gasho:plugin@2`。この gasho-hub が受けるのは API 2.2 まで）を、gasho-hub が受け付け、配り、画面と gasho-daemon のあいだで view の木と `ui-event` を運ぶ仕組みです（4rtofl/Gasho.Epic#1174・#1175、4rtofl/Gasho.Hub#334）。Beta 機能 `wasm-plugins` として足しました（今は gasho-hub に On/Off が無い。[compatibility.md](compatibility.md)）。
+プラグインの 2.x の部分（WebAssembly の component、WIT の package `gasho:plugin@2`。この gasho-hub が受けるのは API 2.3 まで）を、gasho-hub が受け付け、配り、画面と gasho-daemon のあいだで view の木と `ui-event` を運ぶ仕組みです（4rtofl/Gasho.Epic#1174・#1175、4rtofl/Gasho.Hub#334）。Beta 機能 `wasm-plugins` として足しました（今は gasho-hub に On/Off が無い。[compatibility.md](compatibility.md)）。
 
 メッセージの形の正は Gasho.Daemon の `protocol/schema/protocol.ts` で（4rtofl/Gasho.Daemon#344）、gasho-hub の実装（`go/internal/plugins`・`go/internal/files`・`go/internal/relay/views.go`）と試験（`manifest_test.go`・`install_test.go`・`registry_test.go`・`files/plugins_test.go`・`relay/wasm_test.go`・`relay/wasm22_test.go`）は、それに合わせます。
 
@@ -37,13 +37,13 @@ SPDX-License-Identifier: MPL-2.0
 
 1.x の部分を持たないプラグインは、最上位の `api` に `2.N` を書けます（4rtofl/Gasho.Hub#403）。画面を移し終えたプラグインを `"api": "2.2"` で出すと、2.2 を知らない Gasho には入らず、前のバージョンが動き続けます。
 
-- 受けるのは、`wasm.api` と同じく 2.2 までです。`web` と `daemon` は書けません。`wasm` があれば、`wasm.api` と同じ値にします。`theme` だけのプラグインも書けます
+- 受けるのは、`wasm.api` と同じく 2.3 までです。`web` と `daemon` は書けません。`wasm` があれば、`wasm.api` と同じ値にします。`theme` だけのプラグインも書けます
 - `permissions`・`methods`・`settings` は、1.x のときと同じです
 - working server で動くか（`old`）は、`plugin.status` の `api` でなく `wasmApi` で見分けます
 
 gasho-hub が確かめること（`plugins.CheckManifest`）：
 
-- `wasm.api` は `2.0` の形で、この gasho-hub が受ける 2.2 まで（`plugins.WasmAPI`）。2.3 以上と 3.x は断ります。入っているプラグインの新しいバージョンを断ったときは、入っているバージョンが動き続けます
+- `wasm.api` は `2.0` の形で、この gasho-hub が受ける 2.3 まで（`plugins.WasmAPI`）。2.4 以上と 3.x は断ります。入っているプラグインの新しいバージョンを断ったときは、入っているバージョンが動き続けます
 - `daemon`・`hub`・`app` のどれか 1 つ以上があり、どれもプラグインのフォルダーの中のファイルを指し、そのファイルがあること
 - `wasm.permissions` は、`process` と、API 2.1 からの `github.read`（GitHub を読む）・`github.write`（GitHub に書き込む）・`files.read`（リポジトリのファイルを読む）・`session.read`（セッションの会話を読む）・`session.ask`（セッションの写しに質問する）だけ（4rtofl/Gasho.Epic#1673）。2.1 からの 5 つは `wasm.api` が `2.1` 以上のときだけで、`2.0` のプラグインに書いてあれば、2.1 以上にするよう言って断ります。1.x の権限（`session.input` など）は今までどおり `permissions` に書きます。`process` と 2.1 からの 5 つは、`permissions` には書けません（`wasm` を知らない gasho-hub が知らない権限で断らないように）
 - `wasm.commands` は、`wasm.permissions` に `process` があるときだけ。コマンドの名前（英数字と `.`・`_`・`+`・`-`、64 文字まで、32 個まで）で、パスや引数は書けません
@@ -51,6 +51,9 @@ gasho-hub が確かめること（`plugins.CheckManifest`）：
 - `wasm.contributes` のうち、API 2.2 で足したものは、`wasm.api` が 2.2 以上のときだけ書けます。2.1 までのプラグインにあれば「wasm.contributes.sessionPanel の a の order は、プラグインの API 2.2 からです。wasm.api を 2.2 以上にしてください。」の形で断ります。値の形は見ません（画面が、違う形の値を無いものとして扱う）。どの API にも無い名前は、今までどおり書いたまま画面に渡します
   - 場所 `sessionHeader`（会話の上のヘッダー）・`worktreeTabs`（worktree のタブの行）。書ける項目は 1 つだけで、`wasm.daemon` が要ります
   - `sessionPanel` の項目の `order`・`title`・`when`・`agents`（`["claude","codex"]` のように書くと、そのエージェントのセッションにだけボタンを出す）・`opens`、`page` の項目の `layout`、`homeTile` の項目の `after`・`size`・`tall`
+- `wasm.contributes` のうち、API 2.3 で足したもの（セッション画面のヘッダーのボタンの「まとまり」、4rtofl/Gasho.Epic#1995）は、`wasm.api` が 2.3 以上のときだけ書けます。2.2 までのプラグインにあれば、2.2 で足したものと同じ形で、2.3 以上にするよう言って断ります。`label`・`order` などの値の形と、`group` の指すまとまりが書かれているかは見ません（まとまりの `id` はプラグインをまたいで共通で、ほかのプラグインが書いていることがあるため）
+  - 場所 `sessionPanelGroups`（まとまり）。いくつでも書けます。項目は `id`・`label`・`icon`・`title`・`order` で、`id` の決まりはほかの場所と同じです
+  - `sessionPanel` の項目の `group`（入るまとまりの `id`）
 - `web`・`daemon`・`theme` が無くても、`wasm` があればプラグインです。`methods` は、`daemon` か `wasm.daemon`・`wasm.hub` があるときに書けます
 
 ## component を覚えて配る
@@ -84,7 +87,7 @@ component の `shared` の書き込み（gasho-daemon → gasho-hub）：`{ type
 - `PluginInfo.components`：component（`part`・`sha256`・`size`）。app の part を動かすアプリ（Gasho.GPUI）が取ります
 - `PluginInfo.daemon[machine].state`：`daemon.js` の無いプラグインの `wasm.api` を、その gasho-daemon の `wasmApi` が受けないときは `old`（画面は gasho-daemon が古いと言う）。view を頼まれたときも、gasho-daemon を更新するよう言って断ります
 - `PluginInfo.daemon[machine].wasm`：その working server で動いているのが component のとき `true`（`plugin.status` の `sha256`）
-- `ServerInfo.wasmApi`：この gasho-hub が中継できるプラグインの API（`"2.2"`）。無い gasho-hub は 2.1 まで。画面は、2.2 以上のときだけ、`view` に API 2.2 の項目（下の「古い相手に送らないもの」）を書きます
+- `ServerInfo.wasmApi`：この gasho-hub が中継できるプラグインの API（`"2.3"`）。無い gasho-hub は 2.1 まで。画面は、2.2 以上のときだけ、`view` に API 2.2 の項目（下の「古い相手に送らないもの」）を書きます
 - `MachineInfo.wasmApi`：その gasho-daemon が動かす component の API（`plugin.status` の `wasmApi`）
 - カタログの項目（`CatalogPlugin.wasm`）：`api`・`permissions`・`commands`。入れる前の確かめに出します
 

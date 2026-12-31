@@ -19,8 +19,8 @@ Gasho.Senju（gasho-senju）は、デスクトップのある機械に常駐し�
 
 - 道は `/ws/senju` です。`/ws/daemon` と同じく、Origin は見ません
 - gasho-senju は、つないだらまず `hello {deviceId, token, senjuVersion, platform}` を送ります。Gasho サーバーは `welcome` で答えます。gasho-senju は、続けて `status` を送ります
-- `status {stopped, needsHuman?, screens, commands?}` は、`welcome` のあとと、状態が変わるたびに送ります。`status` を受けるまでは、命令を `offline` で断ります
-- Gasho サーバーは、Senju の一覧を、アプリには `snapshot` の `senju` と `{type: "senju", devices}` で、gasho-daemon には `HubToDaemon` の `{type: "senju", devices}` で送ります。どれかの Senju が変わるたびに送り直します（同じ中身は送り直しません）
+- `status {stopped, needsHuman?, screens, commands?, update?}` は、`welcome` のあとと、状態が変わるたびに送ります。`status` を受けるまでは、命令を `offline` で断ります。`update` は、Gasho からの更新を知る gasho-senju が付けます（下の「Gasho から更新する」）
+- Gasho サーバーは、Senju の一覧を、アプリには `snapshot` の `senju` と `{type: "senju", devices}` で、gasho-daemon には `HubToDaemon` の `{type: "senju", devices}` で送ります。どれかの Senju が変わるたびに送り直します（同じ中身は送り直しません）。`SenjuInfo.update` はアプリにだけ送り、gasho-daemon に送る `devices` には付けません。`update` だけが変わったときは、gasho-daemon には送り直しません
 
 ### close のコード
 
@@ -66,6 +66,40 @@ CREATE TABLE senju_policies (device_id TEXT PRIMARY KEY, policy TEXT NOT NULL);
 ```
 
 migration `2026_12_15_120000_senju_policies`（schema 12）が足します。足すだけの変更です。
+
+## Gasho から更新する
+
+アプリから、Senju の gasho-senju を新しいバージョンに更新できます（4rtofl/Gasho.Epic#1979、4rtofl/Gasho.Hub#438）。Gasho サーバーは、最新のバージョンを調べ、アプリの命令を gasho-senju に渡し、進み具合をアプリに伝えます。落として確かめて置き換えるのは gasho-senju です。落とす先は gasho-senju が自分で決め、Gasho サーバーは URL を渡しません。
+
+### 最新のバージョン
+
+- gasho-senju の最新のバージョンを、gasho-daemon・Gasho サーバーのものと同じ間隔（30 分ごと）と、同じ「今すぐ調べる」（`latest.check`）で調べ、`LatestVersions` の `senju` に入れます（`snapshot` の `latest` と `{type: "latest", latest}`）
+- 読むのは、`GASHO_SENJU_RELEASES`（既定 `https://gasho.4rtofl.org/senju`）の `latest.json` です
+- 読めないとき（まだ公開されていない、エラー）は、前に読めた値を残し、一度も読めていなければ `senju` を付けません。`daemon`・`hub` と、その理由（`error`・`hubError`）は変わりません。`senju` の読めない理由は送りません
+- `GASHO_LATEST_CHECK=off` のときは、ほかと同じく読みません（`latest` そのものを送りません）
+
+### 進み具合（`SenjuInfo.update`）
+
+- gasho-senju は、`status` に `update {canUpdate, reason?, progress?: {version, step, at}, failed?: {version, error, at}, rolledBack?: {from, to, error?, at}}` を付けます（`step` は `install`・`restart`）。Gasho サーバーは、それを覚え、`SenjuInfo.update` としてアプリに送ります。型にある欄だけにし、形の合わない欄（バージョンでない `version`、知らない `step` など）は落とします
+- `update` を付けない `status` を送る gasho-senju（更新を知らない版）の `SenjuInfo` には、`update` を付けません。アプリは、`update` があり `canUpdate` が true の Senju にだけ、更新の操作を出します
+- 覚えた `update` は、gasho-senju が切れても残し（動かし直すあいだも、最後の進み具合が見える）、つなぎ直した（`hello`）ときに消します。新しい `status` の `update` が、その代わりになります。新しいバージョンは、`hello` の `senjuVersion`（`SenjuInfo.version`）で分かります
+- gasho-daemon に送る `senju` の `devices` には付けません（gasho-daemon は、知らない欄のあるメッセージを落とすため）
+
+### 命令（`senju.update`）
+
+1. アプリが `senju.update {requestId, device, version}` を送る。送れるのは、`senju.policy.set` と同じく、登録したアプリの接続（`/ws/client`）だけです。gasho-daemon や gasho-senju の接続から来たものは読み飛ばします
+2. Gasho サーバーが、次の順に確かめる。通らなければ、gasho-senju には送らず、`server.result {requestId, result: {ok: false, error}}` で理由を返す
+   1. 端末が Senju として登録されていない
+   2. つながっていない、`status` をまだ受けていない
+   3. `status` に `update` を付けていない（更新を知らない gasho-senju。知らない種類のメッセージには答えないので、送らない）
+   4. `canUpdate` が false（理由は、gasho-senju の `reason`。無ければ Gasho サーバーの文）
+   5. `version` が `x.y.z` の形でない
+   6. その Senju に送った `update` の答えを、まだ待っている
+3. 通ったら、`HubToSenju` の `update {requestId, version}` を gasho-senju に送る。`requestId` は Gasho サーバーが新しく振る
+4. gasho-senju の `update.result {requestId, ok, error?}` を、頼んだアプリに `server.result`（アプリの `requestId`）で返す。`ok` が true は、更新を始めたという意味です。そのあとの進み具合は `SenjuInfo.update` で、終わりは、つなぎ直した gasho-senju の `version` で分かります
+5. 答えの前に gasho-senju が切れた（別の接続に置き換わった、登録を外されたときも）ら、頼んだアプリに、そのことを `ok: false` で返します。60 秒のあいだ答えが無いときも、`ok: false` で返します。アプリを待たせたままにしません
+
+今より古いバージョンかどうかは、gasho-senju が確かめて断ります。どの版から更新を知るかは、バージョンの表ではなく、`status` に `update` があるかで見分けます。
 
 ## 画面の操作の問い
 
@@ -117,7 +151,7 @@ Gasho サーバーは、gasho-daemon の言う許可（`SessionInfo.screenGrants
 
 ## Senju を受けるか
 
-4rtofl/Gasho.Hub#333 から、Gasho サーバーはいつも Senju を受けます（Senju の接続、アプリへの `snapshot` の `senju` と `senju`、`senju.policy.set`）。アプリは、`snapshot` に `senju` があるかで、Gasho サーバーが Senju を扱えるかを決めます（前の Gasho サーバーは、Beta 機能 `senju` が有効なときだけ入れた）。
+4rtofl/Gasho.Hub#333 から、Gasho サーバーはいつも Senju を受けます（Senju の接続、アプリへの `snapshot` の `senju` と `senju`、`senju.policy.set`・`senju.update`）。アプリは、`snapshot` に `senju` があるかで、Gasho サーバーが Senju を扱えるかを決めます（前の Gasho サーバーは、Beta 機能 `senju` が有効なときだけ入れた）。
 
 - gasho-daemon に `senju` を送るのは、`capabilities` で Senju を扱えると言った gasho-daemon だけです。言うのは `canSenju: true`（4rtofl/Gasho.Daemon#343 から）か、それより前の gasho-daemon では `betaFeatures` の `senju` です（[compatibility.md](compatibility.md)）。`canSenju` は `MachineInfo` にも写すので、アプリは working server ごとに Senju を使えるかを読めます
 - `screen.request` の中継と、`screen.grant`・`screen.revoke`・`permission.answer` の記録も、`senju` を送った gasho-daemon に限ります。ほかの gasho-daemon の `screen.request` は読み飛ばします

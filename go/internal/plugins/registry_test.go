@@ -1044,8 +1044,8 @@ func TestAPluginOfPluginAPI21IsToldWithItsPermissionsAndAGashoDaemonOf20IsOldFor
 	}
 }
 
-// A plugin of the plugin API 2.2 (4rtofl/Gasho.Hub#402) is installed. A newer version of it for a plugin API this Gasho
-// server does not take (2.3) is not: the version installed goes on, and is told to the gasho-daemons as before.
+// A plugin of the plugin API 2.3 (4rtofl/Gasho.Hub#440) is installed. A newer version of it for a plugin API this Gasho
+// server does not take (2.4) is not: the version installed goes on, and is told to the gasho-daemons as before.
 func TestAVersionOfAPluginForANewerPluginAPI2IsNotInstalledAndTheOneBeforeGoesOn(t *testing.T) {
 	ctx := hubDB(t)
 	root := t.TempDir()
@@ -1058,18 +1058,18 @@ func TestAVersionOfAPluginForANewerPluginAPI2IsNotInstalledAndTheOneBeforeGoesOn
 		_, err := InstallRelease(dir, entry, data)
 		return err
 	}
-	if err := of("1.0.0", "2.2"); err != nil {
+	if err := of("1.0.0", "2.3"); err != nil {
 		t.Fatal(err)
 	}
 	r := NewRegistry(dir, filepath.Join(root, "cache"))
 	r.Quiet = true
 	r.Scan()
 	before, err := DaemonEntries(ctx, r.Entries(), true)
-	if err != nil || !strings.Contains(text(t, before), `"api":"2.2"`) {
+	if err != nil || !strings.Contains(text(t, before), `"api":"2.3"`) {
 		t.Fatalf("%s %v", text(t, before), err)
 	}
-	if err := of("1.1.0", "2.3"); err == nil || !strings.Contains(err.Error(), "プラグインの API 2.3 が要りますが、この Gasho は 2.2 までです") {
-		t.Errorf("2.3: %v", err)
+	if err := of("1.1.0", "2.4"); err == nil || !strings.Contains(err.Error(), "プラグインの API 2.4 が要りますが、この Gasho は 2.3 までです") {
+		t.Errorf("2.4: %v", err)
 	}
 	r.Scan()
 	after, err := DaemonEntries(ctx, r.Entries(), true)

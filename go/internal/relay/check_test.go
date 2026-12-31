@@ -357,3 +357,83 @@ func TestTheIssuesAndPRsToReadAreChecked(t *testing.T) {
 		}
 	}
 }
+
+// 4rtofl/Gasho.Epic#2117 / 4rtofl/Gasho.Hub#448 condition 2: github.refs.resolve checks sessionId, messageKey, text,
+// 1..20 positive numbers, optional context turns, defaultRepo, and repos before relaying to gasho-daemon.
+func TestTheGitHubRefResolutionRequestIsChecked(t *testing.T) {
+	const wrong = "文脈推定の指定が正しくありません。"
+	base := func() map[string]any {
+		return map[string]any{
+			"type":       "github.refs.resolve",
+			"sessionId":  "s1",
+			"messageKey": "m1",
+			"text":       "#123 を確認した",
+			"numbers":    []any{float64(123)},
+		}
+	}
+	with := func(k string, v any) map[string]any {
+		m := base()
+		if v == nil {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
+		return m
+	}
+	nums := func(n int) []any {
+		out := make([]any, n)
+		for i := range out {
+			out[i] = float64(i + 1)
+		}
+		return out
+	}
+	repo := func(owner, name string) map[string]any {
+		return map[string]any{"owner": owner, "repo": name}
+	}
+	full := base()
+	full["numbers"] = nums(20)
+	full["defaultRepo"] = repo("4rtofl", "Gasho.Epic")
+	full["repos"] = []any{repo("4rtofl", "Gasho.GPUI"), repo("4rtofl", "Gasho.Hub")}
+	full["context"] = []any{
+		map[string]any{"role": "user", "text": "Gasho.GPUI の件"},
+		map[string]any{"role": "assistant", "text": "確認します"},
+	}
+	for _, ok := range []map[string]any{base(), full} {
+		if got := validateCommand(ok); got != "" {
+			t.Errorf("%v: %q", ok, got)
+		}
+	}
+	for name, bad := range map[string]map[string]any{
+		"no sessionId":    with("sessionId", nil),
+		"empty sessionId": with("sessionId", ""),
+	} {
+		if got := validateCommand(bad); got != "セッションの指定が正しくありません。" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	for name, bad := range map[string]map[string]any{
+		"no messageKey":      with("messageKey", nil),
+		"empty messageKey":   with("messageKey", ""),
+		"no text":            with("text", nil),
+		"text too long":      with("text", strings.Repeat("a", 16001)),
+		"no numbers":         with("numbers", nil),
+		"0 numbers":          with("numbers", []any{}),
+		"21 numbers":         with("numbers", nums(21)),
+		"number 0":           with("numbers", []any{float64(0)}),
+		"number -1":          with("numbers", []any{float64(-1)}),
+		"number 1.5":         with("numbers", []any{1.5}),
+		"number too big":     with("numbers", []any{float64(2147483648)}),
+		"number a string":    with("numbers", []any{"123"}),
+		"bad defaultRepo":    with("defaultRepo", repo("-bad", "Gasho.Epic")),
+		"bad repos item":     with("repos", []any{repo("4rtofl", "..")}),
+		"too many repos":     with("repos", make([]any, 101)),
+		"bad context role":   with("context", []any{map[string]any{"role": "system", "text": "x"}}),
+		"bad context text":   with("context", []any{map[string]any{"role": "user", "text": float64(1)}}),
+		"too many context":   with("context", make([]any, 11)),
+		"context text large": with("context", []any{map[string]any{"role": "user", "text": strings.Repeat("a", 4001)}}),
+	} {
+		if got := validateCommand(bad); got != wrong {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

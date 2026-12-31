@@ -36,6 +36,8 @@ func TestTheLatestVersionsAreTheNewestWhateverChannelWasKept(t *testing.T) {
 			_, _ = w.Write([]byte(`{"version":"1.99.0","platforms":{}}`))
 		case "/daemon/stable/latest.json", "/hub/stable/latest.json":
 			_, _ = w.Write([]byte(`{"version":"1.42.0","platforms":{}}`))
+		case "/senju/latest.json":
+			w.WriteHeader(404)
 		default:
 			w.WriteHeader(500)
 		}
@@ -43,6 +45,8 @@ func TestTheLatestVersionsAreTheNewestWhateverChannelWasKept(t *testing.T) {
 	defer srv.Close()
 	t.Setenv(latest.DaemonReleasesEnv, srv.URL+"/daemon")
 	t.Setenv(latest.HubReleasesEnv, srv.URL+"/hub")
+	// gasho-senju's is not published here (senju_test.go).
+	t.Setenv(latest.SenjuReleasesEnv, srv.URL+"/senju")
 	a, err := app.New(filepath.Join(t.TempDir(), "hub.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +73,7 @@ func TestTheLatestVersionsAreTheNewestWhateverChannelWasKept(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	for _, path := range asked {
-		if path != "/daemon/latest.json" && path != "/hub/latest.json" {
+		if path != "/daemon/latest.json" && path != "/hub/latest.json" && path != "/senju/latest.json" {
 			t.Fatalf("asked %v", asked)
 		}
 	}

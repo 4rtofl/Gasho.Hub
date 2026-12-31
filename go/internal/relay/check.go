@@ -60,7 +60,7 @@ var (
 	// Claude Code's list (modelCatalog), taken by a gasho-daemon that tells such a list.
 	models      = []string{"default", "opus", "fable", "sonnet", "haiku"}
 	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
-	features    = []string{"model", "effort", "ultracode", "fast", "files"}
+	features    = []string{"model", "effort", "ultracode", "fast", "simplify", "plan", "goal", "orchestration", "files"}
 	notifyKinds = []string{"done", "permission", "idle", "error"}
 	// agentKinds are the agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79),
 	// qwen is Qwen Code (`qwen --acp`, 4rtofl/Gasho.Epic#793).
@@ -71,7 +71,7 @@ var (
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	// agentOperations are what an agent can do (AgentInfo.operations); "chat" says gasho-daemon launches the agent as a
 	// chat (session.launch's profile "chat"), as it does Antigravity (4rtofl/Gasho.Epic#649).
-	agentOperations = []string{"model", "effort", "ultracode", "fast", "files", "fork", "background", "skills", "shell", "chat"}
+	agentOperations = []string{"model", "effort", "ultracode", "fast", "simplify", "plan", "goal", "orchestration", "files", "fork", "background", "skills", "shell", "chat"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
 	// agentNames are the names, for people, of the agents a session is launched with only on a gasho-daemon that says it
 	// can (AgentInfo.canLaunch): one that does not know the agent would launch Claude Code in its place.
@@ -225,6 +225,9 @@ func agentModelsOf(v any) any {
 		model := map[string]any{"id": get(m, "id"), "name": name, "efforts": efforts}
 		if d := get(m, "defaultEffort"); isAgentEffort(d) {
 			model["defaultEffort"] = d
+		}
+		if isTrue(get(m, "fast")) {
+			model["fast"] = true
 		}
 		kept = append(kept, model)
 	}
@@ -1031,6 +1034,11 @@ func validateCommand(cmd any) string {
 		if has("tables") && !isBool(v("tables")) {
 			return "返答の表の指定が正しくありません。"
 		}
+		// Whether the agent is given the tools of G2RUSL (4rtofl/Gasho.Daemon#410): as tables, sent only to a
+		// gasho-daemon that says canLaunchG2rusl.
+		if has("g2rusl") && !isBool(v("g2rusl")) {
+			return "G2RUSL の指定が正しくありません。"
+		}
 		// Whether the agent is given the tools of the browser (docs/browser.md).
 		if has("browser") && !isBool(v("browser")) {
 			return "ブラウザーの道具の指定が正しくありません。"
@@ -1151,6 +1159,8 @@ func validateCommand(cmd any) string {
 		return ""
 	case "github.refs":
 		return githubRefsError(v("refs"))
+	case "github.refs.resolve":
+		return githubRefsResolveError(cmd)
 	case "repo.register", "repo.unregister":
 		if absolute(v("path"), 1024) {
 			return ""
@@ -1301,6 +1311,18 @@ func validateInput(cmd any) string {
 	if has("fast") && !isBool(v("fast")) {
 		return "Fast の指定が正しくありません。"
 	}
+	if has("simplify") && !isBool(v("simplify")) {
+		return "回答を簡略化の指定が正しくありません。"
+	}
+	if has("plan") && !isBool(v("plan")) {
+		return "Plan の指定が正しくありません。"
+	}
+	if has("goal") && !isBool(v("goal")) {
+		return "ゴールの指定が正しくありません。"
+	}
+	if has("orchestration") && !isBool(v("orchestration")) {
+		return "オーケストレーションの指定が正しくありません。"
+	}
 	if has("agentModel") && !isAgentModel(v("agentModel")) {
 		return "モデルの指定が正しくありません。"
 	}
@@ -1402,4 +1424,73 @@ func isGitHubRepo(v any) bool {
 		}
 	}
 	return true
+}
+
+const (
+	maxResolveText         = 16_000
+	maxResolveMessageKey   = 256
+	maxResolveContextTurns = 10
+	maxResolveContextText  = 4_000
+	maxResolveRepos        = 100
+)
+
+// githubRefsResolveError checks github.refs.resolve (4rtofl/Gasho.Epic#2117, 4rtofl/Gasho.Hub#448): sessionId,
+// messageKey, text, 1 to 20 positive issue/PR numbers, and optional defaultRepo, repos, and context turns.
+func githubRefsResolveError(cmd any) string {
+	const wrong = "文脈推定の指定が正しくありません。"
+	if s, ok := str(get(cmd, "sessionId")); !ok || s == "" {
+		return "セッションの指定が正しくありません。"
+	}
+	if mk, ok := str(get(cmd, "messageKey")); !ok || mk == "" || jsLen(mk) > maxResolveMessageKey {
+		return wrong
+	}
+	if text, ok := str(get(cmd, "text")); !ok || jsLen(text) > maxResolveText {
+		return wrong
+	}
+	numbers, ok := array(get(cmd, "numbers"))
+	if !ok || len(numbers) == 0 || len(numbers) > maxGitHubRefs {
+		return wrong
+	}
+	for _, n := range numbers {
+		v, ok := safeInteger(n)
+		if !ok || v < 1 || v > math.MaxInt32 {
+			return wrong
+		}
+	}
+	if raw := get(cmd, "defaultRepo"); defined(raw) {
+		if !isObject(raw) || !isGitHubOwner(get(raw, "owner")) || !isGitHubRepo(get(raw, "repo")) {
+			return wrong
+		}
+	}
+	if raw := get(cmd, "repos"); defined(raw) {
+		repos, ok := array(raw)
+		if !ok || len(repos) > maxResolveRepos {
+			return wrong
+		}
+		for _, r := range repos {
+			if !isObject(r) || !isGitHubOwner(get(r, "owner")) || !isGitHubRepo(get(r, "repo")) {
+				return wrong
+			}
+		}
+	}
+	if raw := get(cmd, "context"); defined(raw) {
+		turns, ok := array(raw)
+		if !ok || len(turns) > maxResolveContextTurns {
+			return wrong
+		}
+		for _, turn := range turns {
+			if !isObject(turn) {
+				return wrong
+			}
+			role, ok := str(get(turn, "role"))
+			if !ok || (role != "user" && role != "assistant") {
+				return wrong
+			}
+			text, ok := str(get(turn, "text"))
+			if !ok || jsLen(text) > maxResolveContextText {
+				return wrong
+			}
+		}
+	}
+	return ""
 }

@@ -345,7 +345,7 @@ var commandTypes = []string{
 	"session.switchAccount", "session.handoff",
 	"schedule.create", "schedule.edit", "schedule.cancel",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
-	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "file.write",
+	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "github.refs.resolve", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
 	"account.logout", "account.default.set", "account.api.add", "account.cvp.set", "automation.set", "automation.runs", "automation.create",
 	"automation.edit", "automation.remove", "automation.run", "automation.chat",
@@ -378,6 +378,10 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "senju.policy.set":
 		if rid, ok := requestID(); ok {
 			return h.senjuSetPolicy(c, rid, msg)
+		}
+	case "senju.update":
+		if rid, ok := requestID(); ok {
+			h.senjuUpdate(c, rid, msg)
 		}
 	case "machine.get":
 		if m := h.machines[strOr(get(msg, "machine"))]; m != nil {
@@ -718,6 +722,17 @@ func (h *Hub) fileGet(c *conn, t string, msg map[string]any) {
 		fail(wrong)
 		return
 	}
+	// The encoding to read a file's text in, which gasho-daemon knows the names of (4rtofl/Gasho.Epic#1273).
+	encoding := undefined
+	if kind == "file" {
+		encoding = get(msg, "encoding")
+	}
+	if defined(encoding) {
+		if e, ok := str(encoding); !ok || e == "" || jsLen(e) > 40 {
+			fail("文字コードの指定が正しくありません。")
+			return
+		}
+	}
 	daemon := h.daemons[strOr(machine)]
 	if _, isString := str(machine); !isString || daemon == nil {
 		fail("この working server はオフラインです。")
@@ -727,12 +742,16 @@ func (h *Hub) fileGet(c *conn, t string, msg map[string]any) {
 		fail(filesTooOld)
 		return
 	}
+	if defined(encoding) && !isTrue(get(h.machines[strOr(machine)], "canReadFileEncodings")) {
+		fail(encodingTooOld)
+		return
+	}
 	k := dirRequest
 	if kind == "file" {
 		k = fileRequest
 	}
 	rid := h.request(&pendingRequest{kind: k, client: c, machine: orNull(machine), sessionID: orNull(sessionID), repo: undefined, path: path})
-	h.send(daemon, obj("type", t, "requestId", rid, "sessionId", sessionID, "path", path))
+	h.send(daemon, obj("type", t, "requestId", rid, "sessionId", sessionID, "path", path, "encoding", encoding))
 }
 
 // request keeps a request to a working server until it is answered, or for requestTimeout: its id.
@@ -777,6 +796,8 @@ func commandTimeout(t string) time.Duration {
 		return cloneTimeout
 	case "repo.cloneable":
 		return cloneableTimeout
+	case "github.refs.resolve":
+		return resolveGitHubRefsTimeout
 	case "worktree.remove":
 		return worktreeRemoveTimeout
 	case "account.login.start", "account.login.cancel", "account.logout", "account.api.add", "account.cvp.set":
@@ -818,7 +839,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	t := strOr(cmd["type"])
 	// A listing changes nothing: it goes on while an update waits.
 	listing := t == "session.history" || t == "session.skills" || t == "automation.runs" || t == "repo.cloneable" ||
-		t == "github.refs"
+		t == "github.refs" || t == "github.refs.resolve"
 	if h.holding != "" && !listing {
 		reply(failed(h.holding))
 		return nil
@@ -989,7 +1010,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]"),
 			tagged("agentModel", "[model: %s]"), tagged("agentEffort", "[effort: %s]"),
 		}
-		for _, k := range []string{"ultracode", "fast"} {
+		for _, k := range []string{"ultracode", "fast", "simplify", "plan", "goal", "orchestration"} {
 			if u := v(k); defined(u) {
 				onOff := "off"
 				if truthy(u) {
@@ -1325,6 +1346,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("GitHub の Issue・PR を読めません。gasho-daemon を更新してください。")
+	case "github.refs.resolve":
+		if !known || truthy(mf("canResolveGitHubRefs")) {
+			return ""
+		}
+		return old("文脈から GitHub のリポジトリを推定できません。gasho-daemon を更新してください。")
 	case "session.skills":
 		if !known || truthy(mf("canListSkills")) {
 			return ""
@@ -1422,15 +1448,16 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 	} else {
 		have = legacyFeatures(daemonVersion)
 	}
+	// What the session's agent can do, as gasho-daemon says; said is whether it says it at all.
+	agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent"))
+	if agent == "" {
+		agent = "claude"
+	}
+	info := get(mf("agents"), agent)
+	ops, said := array(get(info, "operations"))
 	// A model of the agent's own list (agentModel, agentEffort) needs a gasho-daemon that lists the models of the
 	// session's agent, and switches them.
 	agentCan := func(op string) bool {
-		agent := strOr(get(h.session(machine, cmd["sessionId"]), "agent"))
-		if agent == "" {
-			agent = "claude"
-		}
-		info := get(mf("agents"), agent)
-		ops, _ := array(get(info, "operations"))
 		_, listed := array(get(info, "models"))
 		return listed && slices.Contains(ops, any(op))
 	}
@@ -1447,6 +1474,10 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		{defined(get(cmd, "agentEffort")), agentCan("effort"), "Effort"},
 		{defined(get(cmd, "ultracode")), slices.Contains(have, "ultracode"), "Ultracode"},
 		{defined(get(cmd, "fast")), slices.Contains(have, "fast"), "Fast"},
+		{defined(get(cmd, "simplify")), slices.Contains(have, "simplify"), "回答を簡略化"},
+		{defined(get(cmd, "plan")), slices.Contains(have, "plan"), "Plan"},
+		{defined(get(cmd, "goal")), slices.Contains(have, "goal"), "ゴール"},
+		{defined(get(cmd, "orchestration")), slices.Contains(have, "orchestration"), "オーケストレーション"},
 		{len(files) > 0, slices.Contains(have, "files"), "ファイルの添付"},
 	} {
 		if x.asked && !x.can && !slices.Contains(missing, x.name) {
@@ -1454,6 +1485,17 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 	}
 	if len(missing) == 0 {
+		// The gasho-daemon is new enough, and the session's agent is not one it does these for.
+		for _, x := range []struct{ key, name string }{
+			{"simplify", "回答を簡略化"}, {"plan", "Plan"}, {"goal", "ゴール"}, {"orchestration", "オーケストレーション"},
+		} {
+			if defined(get(cmd, x.key)) && said && !slices.Contains(ops, any(x.key)) {
+				missing = append(missing, x.name)
+			}
+		}
+		if len(missing) > 0 {
+			return "このセッションのエージェントでは、" + strings.Join(missing, "、") + "を使えません。"
+		}
 		return ""
 	}
 	return old("次のものを扱えません：" + strings.Join(missing, "、") + "。gasho-daemon を更新してください。")
@@ -1471,6 +1513,11 @@ func (h *Hub) onClientClose(c *conn) {
 	for id, r := range h.pending {
 		if r.client == c {
 			delete(h.pending, id)
+		}
+	}
+	for id, r := range h.senjuUpdates {
+		if r.client == c {
+			delete(h.senjuUpdates, id)
 		}
 	}
 	h.onPluginClientClose(c)

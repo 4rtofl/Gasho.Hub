@@ -8,7 +8,7 @@ SPDX-License-Identifier: MPL-2.0
 
 gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（Stable）と Gasho Canary の違いは、アプリだけに置きます（4rtofl/Gasho.Epic#1016）。そのため 4rtofl/Gasho.Hub#333 で、gasho-hub から Beta 機能の On/Off とリリースのチャネル（Beta・Stable）をやめました。gasho-hub は、つないでくる古いアプリとの互換を保ちます。この文書は、その決まりと、互換のために残した口、消してよくなる条件を書きます。
 
-この文書と gasho-hub の実装（`go/internal/relay/compat.go`・`senju.go`・`go/internal/app/devices.go`・`pair.go`）と試験（`go/internal/relay/compat_test.go`・`launchtables_test.go`・`launchorchestration_test.go`・`go/internal/latest/newest_test.go`・`go/internal/app/codekind_test.go`・`go/cmd/gasho-hub/main_test.go`）が、ここに書いた口の正です。
+この文書と gasho-hub の実装（`go/internal/relay/compat.go`・`senju.go`・`go/internal/app/devices.go`・`pair.go`）と試験（`go/internal/relay/compat_test.go`・`launchtables_test.go`・`launchorchestration_test.go`・`senjuupdate_test.go`・`go/internal/latest/newest_test.go`・`senju_test.go`・`go/internal/app/codekind_test.go`・`go/cmd/gasho-hub/main_test.go`）が、ここに書いた口の正です。
 
 ## 決まり
 
@@ -20,7 +20,24 @@ gasho-hub と gasho-daemon の版は 1 本（いつも最新）です。Gasho（
   - gasho-hub が対応しているか：メッセージやフィールドがあるか（例：`snapshot` の `senju`、`ServerInfo` の `sidebarItems`）
   - gasho-daemon が対応しているか：`MachineInfo` の `can*`（`canSenju`・`canPinSessions`・`canScheduleMessages` など）、`features`、`AgentInfo.operations`
 - gasho-hub は、対応していない gasho-daemon に命令を送らず、理由を返します（今までどおり `can*` を見て断る）
-- gasho-daemon が自分から動きを変える機能は、アプリが頼んだときだけ動かします。例：返答の表の決まりをエージェントに渡すかは、`session.launch` の `tables`（真偽値）でアプリが頼みます（4rtofl/Gasho.Daemon#352）。`tables` を受ける gasho-daemon は `capabilities` で `canLaunchTables: true` を言い、gasho-hub はそれを `MachineInfo` に写します。アプリは、`canLaunchTables` を言う working server にだけ `tables` を送ります（古い gasho-daemon は、知らないフィールドのある `session.launch` を断るため）。gasho-hub は、`tables` が真偽値でなければ「返答の表の指定が正しくありません。」で断り、ほかはそのまま中継します
+- gasho-daemon が自分から動きを変える機能は、アプリが頼んだときだけ動かします。例：返答の表の決まりをエージェントに渡すかは、`session.launch` の `tables`（真偽値）でアプリが頼みます（4rtofl/Gasho.Daemon#352）。`tables` を受ける gasho-daemon は `capabilities` で `canLaunchTables: true` を言い、gasho-hub はそれを `MachineInfo` に写します。アプリは、`canLaunchTables` を言う working server にだけ `tables` を送ります（古い gasho-daemon は、知らないフィールドのある `session.launch` を断るため）。gasho-hub は、`tables` が真偽値でなければ「返答の表の指定が正しくありません。」で断り、ほかはそのまま中継します。G2RUSL のツールを渡すかの `g2rusl` と `canLaunchG2rusl` も、同じ形です（[g2rusl.md](g2rusl.md)）
+- `file.get` の `encoding`（読む文字コード。`auto` か名前）も同じです。受ける gasho-daemon は `canReadFileEncodings: true` を言います。言わない gasho-daemon に `encoding` を付けて頼むと、gasho-hub が送らずに理由を返します。`encoding` の無い `file.get` には、gasho-daemon は今までどおり、UTF-8 でないテキストを `binary` と答えます（4rtofl/Gasho.Epic#1273）
+- `session.input` の `plan`・`goal`・`orchestration`（真偽値）は、`features` とエージェントの `operations` で対応を見ます。gasho-hub は、どちらかに無ければ送らずに理由を返します（[agent-tools.md](agent-tools.md)）
+
+### Senju を Gasho から更新する
+
+Senju の gasho-senju を、アプリから更新する口を足しました（4rtofl/Gasho.Epic#1979、4rtofl/Gasho.Hub#438。くわしくは [senju.md](senju.md#gasho-から更新する)）。使うのは Gasho Canary だけです。
+
+| 口 | 形 | 対応しているかの見方 |
+|---|---|---|
+| `LatestVersions` の `senju` | gasho-senju の最新のバージョン | フィールドがあるか。前の gasho-hub と、まだ読めていないときは無い |
+| `SenjuInfo` の `update` | `{ canUpdate, reason?, progress?, failed?, rolledBack? }` | フィールドがあるか。前の gasho-hub と、`status` に `update` を付けない gasho-senju では無い |
+| アプリ → gasho-hub：`senju.update` | `{ requestId, device, version }`。答えは `server.result` | その Senju の `SenjuInfo.update` の `canUpdate` が true のときだけ送る。前の gasho-hub は答えない |
+| gasho-hub → gasho-senju：`update` | `{ requestId, version }`。答えは `update.result` | `status` に `update` を付け、`canUpdate` が true の gasho-senju にだけ送る |
+
+- gasho-hub は、`update` を付けない gasho-senju・`canUpdate` が false の gasho-senju・つながっていない Senju への `senju.update` を、送らずに理由を返します
+- gasho-daemon に送る `senju` の `devices` には、`update` を付けません。gasho-daemon は、知らないフィールドのあるメッセージを捨てるためです。そのため、gasho-daemon の版によらず、今までどおり Senju の一覧が届きます
+- 前の画面は `LatestVersions` の `senju` と `SenjuInfo` の `update` を読まず、`senju.update` を送らないので、動きは変わりません
 
 ### `session.launch` のオーケストレーションと開始モデル
 
