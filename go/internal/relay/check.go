@@ -1159,6 +1159,8 @@ func validateCommand(cmd any) string {
 		return ""
 	case "github.refs":
 		return githubRefsError(v("refs"))
+	case "github.refs.resolve":
+		return githubRefsResolveError(cmd)
 	case "repo.register", "repo.unregister":
 		if absolute(v("path"), 1024) {
 			return ""
@@ -1422,4 +1424,73 @@ func isGitHubRepo(v any) bool {
 		}
 	}
 	return true
+}
+
+const (
+	maxResolveText         = 16_000
+	maxResolveMessageKey   = 256
+	maxResolveContextTurns = 10
+	maxResolveContextText  = 4_000
+	maxResolveRepos        = 100
+)
+
+// githubRefsResolveError checks github.refs.resolve (4rtofl/Gasho.Epic#2117, 4rtofl/Gasho.Hub#448): sessionId,
+// messageKey, text, 1 to 20 positive issue/PR numbers, and optional defaultRepo, repos, and context turns.
+func githubRefsResolveError(cmd any) string {
+	const wrong = "文脈推定の指定が正しくありません。"
+	if s, ok := str(get(cmd, "sessionId")); !ok || s == "" {
+		return "セッションの指定が正しくありません。"
+	}
+	if mk, ok := str(get(cmd, "messageKey")); !ok || mk == "" || jsLen(mk) > maxResolveMessageKey {
+		return wrong
+	}
+	if text, ok := str(get(cmd, "text")); !ok || jsLen(text) > maxResolveText {
+		return wrong
+	}
+	numbers, ok := array(get(cmd, "numbers"))
+	if !ok || len(numbers) == 0 || len(numbers) > maxGitHubRefs {
+		return wrong
+	}
+	for _, n := range numbers {
+		v, ok := safeInteger(n)
+		if !ok || v < 1 || v > math.MaxInt32 {
+			return wrong
+		}
+	}
+	if raw := get(cmd, "defaultRepo"); defined(raw) {
+		if !isObject(raw) || !isGitHubOwner(get(raw, "owner")) || !isGitHubRepo(get(raw, "repo")) {
+			return wrong
+		}
+	}
+	if raw := get(cmd, "repos"); defined(raw) {
+		repos, ok := array(raw)
+		if !ok || len(repos) > maxResolveRepos {
+			return wrong
+		}
+		for _, r := range repos {
+			if !isObject(r) || !isGitHubOwner(get(r, "owner")) || !isGitHubRepo(get(r, "repo")) {
+				return wrong
+			}
+		}
+	}
+	if raw := get(cmd, "context"); defined(raw) {
+		turns, ok := array(raw)
+		if !ok || len(turns) > maxResolveContextTurns {
+			return wrong
+		}
+		for _, turn := range turns {
+			if !isObject(turn) {
+				return wrong
+			}
+			role, ok := str(get(turn, "role"))
+			if !ok || (role != "user" && role != "assistant") {
+				return wrong
+			}
+			text, ok := str(get(turn, "text"))
+			if !ok || jsLen(text) > maxResolveContextText {
+				return wrong
+			}
+		}
+	}
+	return ""
 }

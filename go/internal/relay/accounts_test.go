@@ -56,7 +56,7 @@ func TestCommandsAboutAccountsAreChecked(t *testing.T) {
 	for _, c := range []struct {
 		t    string
 		want time.Duration
-	}{{"account.api.add", 20 * time.Second}, {"account.login.start", 20 * time.Second}, {"account.login.code", 40 * time.Second}, {"account.default.set", 70 * time.Second}, {"account.logout", 20 * time.Second}, {"account.login.cancel", 20 * time.Second}, {"account.cvp.set", 20 * time.Second}} {
+	}{{"account.api.add", 20 * time.Second}, {"account.login.start", 20 * time.Second}, {"account.login.code", 40 * time.Second}, {"account.default.set", 70 * time.Second}, {"account.logout", 20 * time.Second}, {"account.login.cancel", 20 * time.Second}, {"account.cvp.set", 20 * time.Second}, {"github.refs.resolve", 35 * time.Second}} {
 		if got := commandTimeout(c.t); got != c.want {
 			t.Errorf("%s: %v", c.t, got)
 		}
