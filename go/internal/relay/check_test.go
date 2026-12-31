@@ -6,6 +6,7 @@ package relay
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -298,6 +299,40 @@ func TestAQwenCodeModelWithItsAuthTypeInParenthesesIsKept(t *testing.T) {
 	}
 	if isAgentModel("(openai)") {
 		t.Error("an id starts with a letter or a digit")
+	}
+}
+
+// 4rtofl/Gasho.Epic#1082: the worktrees worktree.check asks about are 1 to 100 absolute paths.
+func TestTheWorktreesToCheckAreChecked(t *testing.T) {
+	paths := func(n int) []any {
+		out := make([]any, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("/w/%d", i)
+		}
+		return out
+	}
+	for _, ok := range [][]any{paths(1), paths(100), {"/w/日本語 の名前", "/" + strings.Repeat("a", 1023)}} {
+		if got := validateCommand(map[string]any{"type": "worktree.check", "paths": ok}); got != "" {
+			t.Errorf("%v: %q", ok, got)
+		}
+	}
+	for name, bad := range map[string]map[string]any{
+		"no paths":         {},
+		"null":             {"paths": nil},
+		"not a list":       {"paths": "/w/a"},
+		"0 paths":          {"paths": []any{}},
+		"101 paths":        {"paths": paths(101)},
+		"an empty path":    {"paths": []any{"/w/a", ""}},
+		"a relative path":  {"paths": []any{"w/a", "/w/a"}},
+		"~":                {"paths": []any{"~/w"}},
+		"not a string":     {"paths": []any{"/w/a", float64(1)}},
+		"a path too long":  {"paths": []any{"/" + strings.Repeat("a", 1024)}},
+		"a path in a list": {"paths": []any{[]any{"/w/a"}}},
+	} {
+		bad["type"] = "worktree.check"
+		if got := validateCommand(bad); got != "確かめる worktree の指定が正しくありません。" {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 }
 

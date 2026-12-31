@@ -28,6 +28,7 @@ const (
 	// maxScheduledID is the longest id of a scheduled message (gasho-daemon makes UUIDs).
 	maxScheduledID = 100
 	maxPushed      = 100
+	maxChecked     = 100
 	maxFilePath    = 4096
 	maxWriteBytes  = 1024 * 1024
 	maxFiles       = 5
@@ -1243,6 +1244,16 @@ func validateCommand(cmd any) string {
 			}
 		}
 		return viaError(cmd)
+	case "worktree.check":
+		paths, ok := array(v("paths"))
+		ok = ok && len(paths) > 0 && len(paths) <= maxChecked
+		for _, p := range paths {
+			ok = ok && absolute(p, maxPath)
+		}
+		if ok {
+			return ""
+		}
+		return "確かめる worktree の指定が正しくありません。"
 	case "file.write":
 		if e := filePathError(v("path"), true); e != "" {
 			return e

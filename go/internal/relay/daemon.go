@@ -91,6 +91,11 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			h.transcriptTurn(id, msg)
 		}
 	case "capabilities":
+		// A connection replaced is taken from until it has closed: what it says it can do is not what the one in its place
+		// can (hello).
+		if h.daemons[id] != c {
+			return nil
+		}
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
 		// A default model of Claude Code's list is told only once the working server's list has it (launchModelFor).
@@ -191,6 +196,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			return err
 		}
 		h.send(c, map[string]any{"type": "worktree.name.result", "requestId": rid, "result": result})
+	case "worktree.removed":
+		h.broadcast(map[string]any{"type": "worktree.removed", "machine": id})
 	case "hook":
 		return h.onHook(id, msg)
 	case "screen.request":
@@ -236,6 +243,9 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	delete(m, "update")
 	delete(m, "pluginApi")
 	delete(m, "wasmApi")
+	// The screens ask about their worktrees when a connected working server says it can: what the connection before said
+	// would have them ask before this one says it (4rtofl/Gasho.Epic#1082).
+	delete(m, "canCheckWorktrees")
 	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
@@ -358,7 +368,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true

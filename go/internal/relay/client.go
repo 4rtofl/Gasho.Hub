@@ -346,7 +346,7 @@ var commandTypes = []string{
 	"schedule.create", "schedule.edit", "schedule.cancel",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "github.refs.resolve", "file.write",
-	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
+	"worktree.remove", "worktree.check", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
 	"account.logout", "account.default.set", "account.api.add", "account.cvp.set", "automation.set", "automation.runs", "automation.create",
 	"automation.edit", "automation.remove", "automation.run", "automation.chat",
 	"screen.grant", "screen.revoke",
@@ -839,7 +839,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	t := strOr(cmd["type"])
 	// A listing changes nothing: it goes on while an update waits.
 	listing := t == "session.history" || t == "session.skills" || t == "automation.runs" || t == "repo.cloneable" ||
-		t == "github.refs" || t == "github.refs.resolve"
+		t == "github.refs" || t == "github.refs.resolve" || t == "worktree.check"
 	if h.holding != "" && !listing {
 		reply(failed(h.holding))
 		return nil
@@ -1304,6 +1304,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("worktree を削除できません。gasho-daemon を更新してください。")
+	case "worktree.check":
+		if !known || truthy(mf("canCheckWorktrees")) {
+			return ""
+		}
+		return old("worktree が残っているかを確かめられません。gasho-daemon を更新してください。")
 	case "session.end":
 		if !known || truthy(mf("canEnd")) {
 			return ""
