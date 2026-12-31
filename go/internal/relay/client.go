@@ -345,7 +345,7 @@ var commandTypes = []string{
 	"session.switchAccount", "session.handoff",
 	"schedule.create", "schedule.edit", "schedule.cancel",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
-	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "file.write",
+	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "github.refs.resolve", "file.write",
 	"worktree.remove", "daemon.update", "account.login.start", "account.login.code", "account.login.cancel",
 	"account.logout", "account.default.set", "account.api.add", "account.cvp.set", "automation.set", "automation.runs", "automation.create",
 	"automation.edit", "automation.remove", "automation.run", "automation.chat",
@@ -797,6 +797,8 @@ func commandTimeout(t string) time.Duration {
 		return cloneTimeout
 	case "repo.cloneable":
 		return cloneableTimeout
+	case "github.refs.resolve":
+		return resolveGitHubRefsTimeout
 	case "worktree.remove":
 		return worktreeRemoveTimeout
 	case "account.login.start", "account.login.cancel", "account.logout", "account.api.add", "account.cvp.set":
@@ -838,7 +840,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	t := strOr(cmd["type"])
 	// A listing changes nothing: it goes on while an update waits.
 	listing := t == "session.history" || t == "session.skills" || t == "automation.runs" || t == "repo.cloneable" ||
-		t == "github.refs"
+		t == "github.refs" || t == "github.refs.resolve"
 	if h.holding != "" && !listing {
 		reply(failed(h.holding))
 		return nil
@@ -1345,6 +1347,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("GitHub の Issue・PR を読めません。gasho-daemon を更新してください。")
+	case "github.refs.resolve":
+		if !known || truthy(mf("canResolveGitHubRefs")) {
+			return ""
+		}
+		return old("文脈から GitHub のリポジトリを推定できません。gasho-daemon を更新してください。")
 	case "session.skills":
 		if !known || truthy(mf("canListSkills")) {
 			return ""
