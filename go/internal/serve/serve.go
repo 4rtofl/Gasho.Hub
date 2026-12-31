@@ -247,7 +247,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	hubURL := func(host string) string { return web.HubURL(host, cfg.Port) }
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx, Permits: cfg.Origins.Permits}
 	server := &http.Server{
-		Handler:           Allow(allow, webport.WellKnown(hubURL, Staging(cfg.Staging, hub, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, hubURL), cfg.Origins))))),
+		Handler:           Allow(allow, webport.WellKnown(hubURL, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, hubURL), cfg.Origins)))),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	logger := hublog.Slog()
@@ -267,9 +267,6 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	)...)
 
 	hublog.Logf("gasho-hub %s listening on %s (db: %s)", version.Version, listener.Addr(), cfg.DBFile)
-	if cfg.Staging {
-		hublog.Log("staging stage (GASHO_STAGING=1): GET /staging/idle tells when a person last did something")
-	}
 	hublog.Logf("allowed networks: %s", strings.Join(allowNets, ", "))
 	hublog.Logf("allowed screens: gasho-web on port %d%s", cfg.Origins.WebPort, strings.Join(append([]string{""}, cfg.Origins.Extra...), ", "))
 	if devices == 0 {
@@ -317,11 +314,9 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 }
 
 // takeWebPort has gasho-web's port taken once it is free (webport.Taker), and serves handler there until ctx ends; not
-// when it is told not to (GASHO_WEB_PORT=0), or the port is this Gasho server's own. Nor in the staging stage
-// (GASHO_STAGING=1), which starts gasho-web there after this Gasho server; this condition goes with the stage
-// (4rtofl/Gasho.Epic#1021).
+// when it is told not to (GASHO_WEB_PORT=0), or the port is this Gasho server's own.
 func takeWebPort(ctx context.Context, cfg config.Config, port int, handler http.Handler) {
-	if port == 0 || port == cfg.Port || cfg.Staging {
+	if port == 0 || port == cfg.Port {
 		return
 	}
 	wait := time.Duration(0)

@@ -35,7 +35,7 @@ export async function freePort(): Promise<number> {
 export interface HubOptions {
   /** The program to run (BIN unless given). */
   bin?: string;
-  /** More environment (GASHO_ALLOW_NETS, GASHO_STAGING, …) over the defaults below. */
+  /** More environment (GASHO_ALLOW_NETS, …) over the defaults below. */
   env?: Record<string, string>;
 }
 

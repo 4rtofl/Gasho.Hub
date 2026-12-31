@@ -45,7 +45,7 @@ gasho-daemon は、`refs` をまとめて 1 回の `gh api graphql` で読み、
 - `github.refs`: `refs` は 1〜20 件。`owner` は GitHub のユーザー・組織の名前の文字（英数字と `-`、1〜39 文字、`-` で始まらない）、`repo` はリポジトリの名前の文字（英数字と `-`・`_`・`.`、1〜100 文字、`.` と `..` でない）、`number` は 1 から 2147483647（GraphQL の `Int`）の整数。どれかが違えば、gasho-daemon へ送らずに断る（「Issue・PR の指定が正しくありません。」）
 - `github.refs.resolve`: `sessionId`・`messageKey`（1〜256 文字）・`text`（16,000 文字まで）・`numbers`（1〜20 件の 1〜2147483647 の整数）・任意の `defaultRepo`・`repos`（100 件まで）・`context`（10 件まで、`role` は `"user"` または `"assistant"`、`text` は 4,000 文字まで）を確かめ、違えば送らずに断る（「文脈推定の指定が正しくありません。」、`sessionId` が空または欠けているときは「セッションの指定が正しくありません。」）
 - そのマシンの `canReadGitHubRefs`（`github.refs.resolve` では `canResolveGitHubRefs`）が無ければ、gasho-daemon へ送らずに断る。古い gasho-daemon は知らない命令に答えないため
-- 読むだけなので、`repo.cloneable` と同じく、操作の記録に残さず、更新を待つあいだも通す。検証ステージの「人が触った」にも数えない（[staging.md](staging.md)）
+- 読むだけなので、`repo.cloneable` と同じく、操作の記録に残さず、更新を待つあいだも通す
 - 答えは、`github.refs` はほかの命令と同じく 15 秒まで、`github.refs.resolve` は 35 秒まで待つ
 - 答えの `githubRefs`・`githubError`・`resolvedGitHubRefs` は、そのまま画面に渡す
 - `capabilities` の `canReadGitHubRefs`・`canResolveGitHubRefs` は、`true` のときだけ `MachineInfo` へ写す

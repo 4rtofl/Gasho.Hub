@@ -101,10 +101,6 @@ func TestTheSettingsOfTheOrchestrationAreToldToEveryScreenAndGashoDaemon(t *test
 			t.Fatalf("a gasho-daemon: %v", got)
 		}
 	}
-	// A person did it: the staging stage is told so.
-	if h.idle().LastUserInputAt == 0 {
-		t.Fatal("setting them does not count as a person")
-	}
 
 	// Others take their place whole.
 	want = map[string]any{"commander": map[string]any{"agent": "claude", "account": "api-1"}}
