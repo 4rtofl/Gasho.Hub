@@ -1009,7 +1009,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]"),
 			tagged("agentModel", "[model: %s]"), tagged("agentEffort", "[effort: %s]"),
 		}
-		for _, k := range []string{"ultracode", "fast", "simplify"} {
+		for _, k := range []string{"ultracode", "fast", "simplify", "plan", "goal", "orchestration"} {
 			if u := v(k); defined(u) {
 				onOff := "off"
 				if truthy(u) {
@@ -1469,6 +1469,9 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		{defined(get(cmd, "ultracode")), slices.Contains(have, "ultracode"), "Ultracode"},
 		{defined(get(cmd, "fast")), slices.Contains(have, "fast"), "Fast"},
 		{defined(get(cmd, "simplify")), slices.Contains(have, "simplify"), "回答を簡略化"},
+		{defined(get(cmd, "plan")), slices.Contains(have, "plan"), "Plan"},
+		{defined(get(cmd, "goal")), slices.Contains(have, "goal"), "ゴール"},
+		{defined(get(cmd, "orchestration")), slices.Contains(have, "orchestration"), "オーケストレーション"},
 		{len(files) > 0, slices.Contains(have, "files"), "ファイルの添付"},
 	} {
 		if x.asked && !x.can && !slices.Contains(missing, x.name) {
@@ -1476,9 +1479,16 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		}
 	}
 	if len(missing) == 0 {
-		// The gasho-daemon is new enough, and the session's agent is not one it simplifies the answers of.
-		if defined(get(cmd, "simplify")) && said && !slices.Contains(ops, any("simplify")) {
-			return "このセッションのエージェントでは、回答を簡略化を使えません。"
+		// The gasho-daemon is new enough, and the session's agent is not one it does these for.
+		for _, x := range []struct{ key, name string }{
+			{"simplify", "回答を簡略化"}, {"plan", "Plan"}, {"goal", "ゴール"}, {"orchestration", "オーケストレーション"},
+		} {
+			if defined(get(cmd, x.key)) && said && !slices.Contains(ops, any(x.key)) {
+				missing = append(missing, x.name)
+			}
+		}
+		if len(missing) > 0 {
+			return "このセッションのエージェントでは、" + strings.Join(missing, "、") + "を使えません。"
 		}
 		return ""
 	}
