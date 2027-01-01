@@ -1006,6 +1006,9 @@ func validateCommand(cmd any) string {
 	if isAutomationCommand(strOr(v("type"))) {
 		return validateAutomationCommand(cmd)
 	}
+	if isSetupCommand(strOr(v("type"))) {
+		return validateSetupCommand(cmd)
+	}
 	switch strOr(v("type")) {
 	case "screen.grant", "screen.revoke":
 		if !has("sessionId") {

@@ -67,6 +67,19 @@ gasho-hub を通さずに使っていた gasho-daemon を登録したときに�
 - 今までの口の扱いは変えていません。Claude Code の `model` は別名（`opus` など）か Claude Code の一覧のモデルだけを受け、`canLaunchAgentModel` を見ません。ほかのエージェントに別名を付けた `session.launch` は、今までどおり、どの gasho-daemon にもそのまま送ります
 - 役割・モデルの特徴・Effort・既定の司令塔・残枠の閾値の設定（`ServerInfo` の `orchestration`、`orchestration.set`、`capabilities` の `orchestrationDefaults`）と、振り替えの記録・司令塔の引き継ぎ（`SessionInfo` の `rerouted`・`handoff`、`session.handoff`）は、[orchestration.md](orchestration.md) にあります
 
+### ソフトの導入・Git の設定・GitHub CLI のログイン
+
+working server の準備を画面から済ませる口を足しました（4rtofl/Gasho.Epic#2163、4rtofl/Gasho.Hub#454。くわしくは [setup-tools.md](setup-tools.md)）。使うのは Gasho Canary だけです。
+
+| 口 | 形 | 対応しているかの見方 |
+|---|---|---|
+| 画面 → gasho-hub → gasho-daemon：`setup.get`・`setup.install`・`setup.git`・`setup.github.login`・`setup.github.login.cancel` | 答えは `command.result`（新しいフィールド `setupTools` と、今ある `login`） | `MachineInfo` の `canSetUpTools` が `true` のときだけ送る |
+| gasho-daemon → gasho-hub → 画面：`setup.tool` | ソフト 1 つの今の状態。画面へは `machine` を付けて配る | 同じ |
+
+- gasho-hub は、`canSetUpTools` を、`true` のときだけ `MachineInfo` に写します。言わない working server への `setup.*` は、送らずに理由を返します
+- gasho-daemon は、画面が頼んだときだけ、入れ・設定し・ログインします。頼まない前の画面では、動きは変わりません。前の画面は、知らない `setup.tool` を読みとばします
+- 前の gasho-hub は、`canSetUpTools` を `MachineInfo` に写さず、`setup.*` に何も答えません。アプリは、`canSetUpTools` が無ければ送りません
+
 ### 口は、使うアプリが残っていないときだけ消す
 
 - 口（メッセージ、フィールド、`capabilities` の項目、配信の道）を消すのは、その口を使う Stable のアプリと、出回っている gasho-daemon が残っていないときだけです
