@@ -124,7 +124,9 @@ func TestMain(m *testing.M) {
 	end := Begin()
 	Log("before")
 	f := current()
-	panics := func() { panic("boom token=not-to-be-read for WXYZ-2345") }
+	panics := func() {
+		panic("boom token=not-to-be-read for WXYZ-2345 at https://example.com/a(b)/x?session=not-to-be-read")
+	}
 	switch how {
 	case "value":
 	case "runtime":
@@ -185,6 +187,7 @@ func crashed(t *testing.T, how string, read bool) (stderr string, lines []Line) 
 		<-ended
 		t.Error("it does not end")
 	}
+	end := time.Now()
 	// As a panic ends a program of Go: the service starts it again.
 	if code := p.ProcessState.ExitCode(); code != 2 {
 		t.Errorf("it ended with %d", code)
@@ -194,13 +197,21 @@ func crashed(t *testing.T, how string, read bool) (stderr string, lines []Line) 
 		t.Fatal(err)
 	}
 	slices.Reverse(page.Lines)
+	// It is as long as that from the panic to its end, by the time of its line.
+	if n := len(page.Lines); n > 0 {
+		at, err := time.Parse(time.RFC3339, page.Lines[n-1].At)
+		took := end.Sub(at)
+		if err != nil || read && took > time.Second || !read && (took < 1500*time.Millisecond || took > 3*time.Second) {
+			t.Errorf("it ended %v after the panic (%v)", took, err)
+		}
+	}
 	return <-said, page.Lines
 }
 
 // Condition 7: a panic ends gasho-hub, as it does a program of Go, once why and where it was are written: to the file and
 // to standard error, without what is secret in either.
 func TestAPanicIsWrittenWithoutItsSecretsAndEndsGashoHub(t *testing.T) {
-	for how, why := range map[string]string{"value": "boom token=… for …", "runtime": "assignment to entry in nil map", "start": "boom"} {
+	for how, why := range map[string]string{"value": "boom token=… for … at https://example.com/a(b)/x?…", "runtime": "assignment to entry in nil map", "start": "boom"} {
 		t.Run(how, func(t *testing.T) {
 			stderr, lines := crashed(t, how, true)
 			if len(lines) != 2 || lines[1].Level != LevelError || lines[1].From != "panic" {

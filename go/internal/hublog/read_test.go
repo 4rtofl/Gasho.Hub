@@ -109,6 +109,12 @@ func TestLinesAreChosenByLevelWordAndTime(t *testing.T) {
 	}
 	sweep(t, f)
 	at := func(s string) time.Time { return newClock(s).at }
+	// As they are of the clock of the test.
+	for _, name := range names(t, dir) {
+		if err := os.Chtimes(filepath.Join(dir, name), time.Time{}, at("2027-01-02T01:00:00Z")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, c := range map[string]struct {
 		q    Query
 		want []string
@@ -237,11 +243,82 @@ func TestACompressedFileIsUnzippedOnlySoFar(t *testing.T) {
 	if page.Skipped != 1 || took > 300<<20 {
 		t.Errorf("%d skipped, %d MB", page.Skipped, took>>20)
 	}
+	// So it is each time, of the same Reader too.
+	r := NewReader(dir)
+	for n := range 2 {
+		if page, _ := read64(t, r, Query{}); page.Skipped != 1 {
+			t.Errorf("%d: %d skipped", n, page.Skipped)
+		}
+	}
 	whole := zipped(lineOf("a") + lineOf("b"))
 	put(t, dir, "20270101-000.jsonl.gz", whole[:len(whole)-6])
-	if page, _ := read64(t, NewReader(dir), Query{}); page.Skipped != 1 || len(page.Lines) != 2 {
-		t.Errorf("damaged: %+v", page)
+	r = NewReader(dir)
+	for n := range 2 {
+		if page, _ := read64(t, r, Query{}); page.Skipped != 1 || len(page.Lines) != 2 {
+			t.Errorf("damaged, %d: %+v", n, page)
+		}
 	}
+}
+
+// A line is as long as it is wherever it is in its file: one of 1 MiB with its line end is the longest that is read.
+func TestTheLongestLineIsTheSameEverywhere(t *testing.T) {
+	for _, c := range []struct {
+		size int
+		read bool
+	}{{longestLine - 1, true}, {longestLine, true}, {longestLine + 1, false}, {longestLine + 2, false}} {
+		long := lineOf(strings.Repeat("x", c.size-len(lineOf(""))))
+		if len(long) != c.size {
+			t.Fatal(len(long))
+		}
+		for where, before := range map[string]string{"first": "", "after another": lineOf("a")} {
+			dir := t.TempDir()
+			put(t, dir, "20270102-000.jsonl", []byte(before+long+lineOf("b")))
+			page, err := NewReader(dir).Page(Query{TextBytes: 1 << 30})
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines, skipped := 1+strings.Count(before, "\n"), 1
+			if c.read {
+				lines, skipped = lines+1, 0
+			}
+			if len(page.Lines) != lines || page.Skipped != skipped || page.Next != nil {
+				t.Errorf("%d bytes, %s: %d lines, %d skipped, %v", c.size, where, len(page.Lines), page.Skipped, page.Next)
+			}
+		}
+	}
+}
+
+// A search by time finds the line of a panic in whichever file it went to, of a day before, compressed since or not: the
+// files it passes over are those last written to before.
+func TestASearchByTimePassesOverOnlyWhatIsOlder(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2020-01-02T00:00:00Z")
+	a, b, old := openAt(t, dir, c, Limits{}), openAt(t, dir, c, Limits{}), time.Now().Add(-48*time.Hour)
+	a.Write(LevelInfo, "x", "a")
+	b.Write(LevelInfo, "x", "b")
+	// Its line says a later time than that of the file, by which it is told that it is not read.
+	put(t, dir, "20200103-000.jsonl", []byte(strings.ReplaceAll(lineOf("not read"), "2027-01-01", "2999-01-01")))
+	if err := os.Chtimes(filepath.Join(dir, "20200103-000.jsonl"), time.Time{}, old); err != nil {
+		t.Fatal(err)
+	}
+	a.crash("boom")
+	since := Query{Since: time.Now().Add(-time.Hour)}
+	same(t, "texts", readAll(t, NewReader(dir), since), []string{"boom"})
+	a.Close()
+	b.Close()
+	c.add(3 * day)
+	f := openAt(t, dir, c, Limits{})
+	before, err := os.Stat(filepath.Join(dir, "20200102-000.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if r := sweep(t, f); r.Sealed != 3 {
+		t.Fatalf("%+v", r)
+	}
+	if after, err := os.Stat(filepath.Join(dir, "20200102-000.jsonl.gz")); err != nil || !after.ModTime().Equal(before.ModTime()) {
+		t.Errorf("compressed, it is of another time: %v", err)
+	}
+	same(t, "compressed", readAll(t, NewReader(dir), since), []string{"boom"})
 }
 
 func TestOnlyTheLogsOwnFilesAndLinesAreRead(t *testing.T) {

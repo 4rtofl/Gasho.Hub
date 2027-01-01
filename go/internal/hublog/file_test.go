@@ -518,6 +518,44 @@ func TestClosingWaitsForTheTidyingOnlySoLong(t *testing.T) {
 	f := Open(Options{Dir: t.TempDir(), Sweep: SweepOff})
 	f.tidying.Add(1)
 	defer f.tidying.Done()
+	closesInTwoSeconds(t, f)
+}
+
+// Nor for what the tidying says of its failure, which holds the log while the disk hangs.
+func TestClosingWaitsForALineOnlySoLong(t *testing.T) {
+	dir := t.TempDir()
+	f := Open(Options{Dir: dir, Sweep: SweepOff})
+	f.Write(LevelInfo, "x", "a")
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Full: a write to it ends only as the other end is closed.
+	_ = w.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+	for err == nil {
+		_, err = w.Write(make([]byte, 1))
+	}
+	_ = w.SetWriteDeadline(time.Time{})
+	f.seg.file = w
+	// A folder in the place of what was cut short: it cannot be removed.
+	if err := os.MkdirAll(filepath.Join(dir, "20270101-000.jsonl.gz.tmp", "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.opts.Sweep = SweepBeside
+	f.sweepBeside()
+	for end := time.Now().Add(10 * time.Second); f.mu.TryLock(); time.Sleep(time.Millisecond) {
+		f.mu.Unlock()
+		if time.Now().After(end) {
+			t.Fatal("nothing is said of the failure")
+		}
+	}
+	closesInTwoSeconds(t, f)
+	r.Close()
+	f.tidying.Wait()
+}
+
+func closesInTwoSeconds(t *testing.T, f *File) {
+	t.Helper()
 	closed := make(chan struct{})
 	started := time.Now()
 	go func() {
@@ -526,11 +564,11 @@ func TestClosingWaitsForTheTidyingOnlySoLong(t *testing.T) {
 	}()
 	select {
 	case <-closed:
-		if d := time.Since(started); d < time.Second {
+		if d := time.Since(started); d < 1500*time.Millisecond {
 			t.Errorf("it waited %v", d)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("it waits on")
+	case <-time.After(3 * time.Second):
+		t.Error("it waits on")
 	}
 }
 
@@ -737,6 +775,7 @@ func TestWhereItCannotBeWrittenLinesAreCountedOnly(t *testing.T) {
 
 // Condition 6: a token in an error is not in the file; paths and the ids of sessions are.
 func TestATokenInAnErrorIsNotInTheFile(t *testing.T) {
+	const inURL = "https://user:p(w)@example.com/a(b)/x?session=private-value"
 	const registered, token = "registered-secret-value", "Q29udHJvbC1QbGFuZS1Ub2tlbl8xMjM0NTY3ODkwYWI"
 	const path, session = "/home/rg/.local/share/gasho/hub.db", "0b5f7a52-1c1e-4f39-9a57-0e6a4c0a9d11"
 	dir := t.TempDir()
@@ -745,9 +784,9 @@ func TestATokenInAnErrorIsNotInTheFile(t *testing.T) {
 	f := Open(Options{Dir: dir, Redactor: secrets, Sweep: SweepOff})
 	defer f.Close()
 	err := errors.New("dial ws://hub:7742/ws?t=" + token + ": refused")
-	f.Write(LevelError, "x", fmt.Sprintf("%s of session %s: %v; %s; %s; Authorization: Bearer %s", path, session, err, token, registered, token))
+	f.Write(LevelError, "x", fmt.Sprintf("%s of session %s: %v; %s; %s; %s ; Authorization: Bearer %s", path, session, err, token, registered, inURL, token))
 	data := string(content(t, filepath.Join(dir, names(t, dir)[0])))
-	for _, secret := range []string{registered, token} {
+	for _, secret := range []string{registered, token, "p(w)", "private-value"} {
 		if strings.Contains(data, secret) {
 			t.Errorf("%q is in %s", secret, data)
 		}
