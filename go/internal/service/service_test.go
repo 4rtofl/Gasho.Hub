@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
+//go:build !windows
+
 // src/service.rs's tests of the Rust gasho-hub. The files and commands of both systems are checked on either, through
 // goos.
 package service
@@ -19,12 +21,6 @@ import (
 
 func input(argv []string, cwd string) Input {
 	return Input{Argv: argv, Cwd: cwd, Path: "/opt/node 24/bin:/usr/bin", Home: "/home/u"}
-}
-
-func on(t *testing.T, system string) {
-	was := goos
-	goos = system
-	t.Cleanup(func() { goos = was })
 }
 
 func has(t *testing.T, text, part string) {

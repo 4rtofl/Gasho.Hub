@@ -22,6 +22,7 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/headings"
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinepath"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sidebaritems"
 )
 
@@ -203,4 +204,4 @@ func isLine(s string, max int) bool {
 	return strings.TrimSpace(s) != "" && length(s) <= max && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
-func isPath(s string) bool { return strings.HasPrefix(s, "/") && isLine(s, maxPath) }
+func isPath(s string) bool { return machinepath.IsAbs(s) && isLine(s, maxPath) }

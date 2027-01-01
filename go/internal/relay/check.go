@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinepath"
 )
 
 const (
@@ -512,7 +514,7 @@ func filePathError(v any, file bool) string {
 		}
 		return ""
 	}
-	if strings.HasPrefix(p, "/") {
+	if machinepath.IsAbs(p) {
 		return "セッションのフォルダーの中のパスを指定してください。"
 	}
 	for _, s := range strings.Split(p, "/") {
@@ -562,7 +564,7 @@ func worktreeNameOf(name any) (string, string) {
 
 // folderError checks an absolute path on a working server: an error message, or "".
 func folderError(dir any) string {
-	if d, ok := str(dir); ok && strings.HasPrefix(d, "/") && jsLen(d) <= maxPath && !hasControl(d) {
+	if d, ok := str(dir); ok && machinepath.IsAbs(d) && jsLen(d) <= maxPath && !hasControl(d) {
 		return ""
 	}
 	return "フォルダーを絶対パスで指定してください。"
@@ -984,10 +986,10 @@ func isEffortUltracode(text string) bool {
 	return w(0) == "/effort" && w(1) == "ultracode" && (w(2) == "on" || w(2) == "off")
 }
 
-// absolute is a string that starts with / and is at most max long.
+// absolute is an absolute path of a working server, at most max long.
 func absolute(v any, max int) bool {
 	s, ok := str(v)
-	return ok && strings.HasPrefix(s, "/") && jsLen(s) <= max
+	return ok && machinepath.IsAbs(s) && jsLen(s) <= max
 }
 
 // validateCommand checks a command from a browser: an error message, or "".

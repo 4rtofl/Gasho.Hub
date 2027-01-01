@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -35,12 +36,7 @@ import (
 func releaseIn(t *testing.T, dir, says string, dbFails bool) {
 	t.Helper()
 	must(t, os.MkdirAll(dir, 0o755))
-	db := `[ -f "$2" ] || exit 3; echo ok`
-	if dbFails {
-		db = "echo 'no such column: x' >&2; exit 1"
-	}
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in version) echo %s ;; check-db) %s ;; esac\n", says, db)
-	must(t, os.WriteFile(filepath.Join(dir, "gasho-hub"), []byte(script), 0o755))
+	program(t, filepath.Join(dir, install.Program), says, dbFails)
 }
 
 // tsVersionIn makes the TypeScript gasho-hub's package in a folder of `versions`: cli.js and launcher.js.
@@ -70,9 +66,12 @@ func newSetup(t *testing.T) setup {
 	must(t, os.WriteFile(s.db, []byte("the database"), 0o644))
 	// The service's file of `gasho-hub install`.
 	s.serviceFile = filepath.Join(root, "gasho-hub.service")
-	text := service.SystemdUnitText(service.Input{
-		Argv: install.ManagedArgv("/usr/bin/node", s.layout), Cwd: "/home/u", Path: "/usr/bin", Home: "/home/u",
+	text, ok := service.Text(service.Input{
+		Argv: install.ServiceArgv(install.Managed("1.3.0"), "/usr/bin/node", s.layout), Cwd: "/home/u", Path: "/usr/bin", Home: "/home/u",
 	})
+	if !ok {
+		t.Fatal("no service's file on this system")
+	}
 	must(t, os.WriteFile(s.serviceFile, []byte(text), 0o644))
 	return s
 }
@@ -278,11 +277,7 @@ func serveRelease(t *testing.T, version string, tarball []byte, sha string) (str
 // tarOf is a tarball of the release in dir, as pack.ts makes it.
 func tarOf(t *testing.T, dir string) []byte {
 	t.Helper()
-	out := filepath.Join(t.TempDir(), "t.tar.gz")
-	if b, err := exec.Command("tar", "-czf", out, "-C", dir, "gasho-hub").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, b)
-	}
-	data, err := os.ReadFile(out)
+	data, err := exec.Command("tar", "-czf", "-", "-C", dir, install.Program).Output()
 	must(t, err)
 	return data
 }
@@ -324,7 +319,12 @@ func TestAnUpdateDownloadsTheVersionChecksItHoldsNewCommandsAndSwitchesOnTrial(t
 	equal(t, CurrentVersion(s.layout), "1.3.1")
 	link, err := os.Readlink(s.layout.Current)
 	must(t, err)
-	equal(t, link, "versions/1.3.1")
+	if runtime.GOOS == "windows" {
+		// A junction leads to an absolute path.
+		equal(t, link, install.VersionDir(s.layout, "1.3.1"))
+	} else {
+		equal(t, link, "versions/1.3.1")
+	}
 	trial, ok := ReadTrial(s.layout.TrialFile)
 	equal(t, ok, true)
 	equal(t, []any{trial.From, trial.To, trial.Starts}, []any{"1.3.0", "1.3.1", int64(0)})
@@ -713,6 +713,9 @@ var unwritable = map[string]func(t *testing.T, l install.Layout) func(){
 		if os.Geteuid() == 0 {
 			t.Skip("root writes in any folder")
 		}
+		if runtime.GOOS == "windows" {
+			t.Skip("the mode of a folder stops no write")
+		}
 		must(t, os.Chmod(l.Root, 0o555))
 		writable := func() { must(t, os.Chmod(l.Root, 0o755)) }
 		// The temporary folder is removed whatever happens.
@@ -800,8 +803,9 @@ func TestCurrentIsNeverSwitchedToAVersionThatIsNotWhole(t *testing.T) {
 	}
 	half := install.VersionDir(s.layout, "1.3.2")
 	must(t, os.MkdirAll(half, 0o755))
-	must(t, os.WriteFile(filepath.Join(half, "gasho-hub"), nil, 0o644))
-	if SwitchTo(s.layout, "1.3.2") == nil || BeginTrial(s.layout, "1.3.0", "1.3.2", 1) == nil {
+	must(t, os.WriteFile(filepath.Join(half, install.Program), nil, 0o644))
+	// Windows has no mode that says so.
+	if runtime.GOOS != "windows" && (SwitchTo(s.layout, "1.3.2") == nil || BeginTrial(s.layout, "1.3.0", "1.3.2", 1) == nil) {
 		t.Error("switched to a version half put in place")
 	}
 	equal(t, exists(s.layout.TrialFile), false)

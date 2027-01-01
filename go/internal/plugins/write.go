@@ -8,7 +8,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 // ---- what hub.db keeps of plugins: the write side ----
@@ -178,13 +178,13 @@ func SwapPluginFolder(pluginsDir, id, made string) error {
 	_, err := os.Lstat(target)
 	had := err == nil
 	if had {
-		if err := os.Rename(target, old); err != nil {
+		if err := sys.Rename(target, old); err != nil {
 			return err
 		}
 	}
-	if err := os.Rename(made, target); err != nil {
+	if err := sys.Rename(made, target); err != nil {
 		if had {
-			_ = os.Rename(old, target)
+			_ = sys.Rename(old, target)
 		}
 		return err
 	}
@@ -205,7 +205,7 @@ func RemovePluginFolder(pluginsDir, id string) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	if st.Mode()&fs.ModeSymlink != 0 || st.Mode().IsRegular() {
+	if sys.IsLink(target) || st.Mode().IsRegular() {
 		return true, os.Remove(target)
 	}
 	return true, os.RemoveAll(target)

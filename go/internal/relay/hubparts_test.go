@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -25,10 +26,10 @@ import (
 
 // The hub parts of plugins (plugin API 2, hub.wasm) through gasho-plugin-host, a child process of gasho-hub
 // (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335; docs/wasm-plugins.md). The gasho-plugin-host of these tests is the
-// test binary itself (fakePluginHost): it passes what it has at fd 3 to a socket of the test, which plays
+// test binary itself (fakePluginHost): it passes what gasho-hub says to it (hubSide) to a socket of the test, which plays
 // gasho-plugin-host there (hostT).
 
-// fakeHostEnv names the socket of the test a fake gasho-plugin-host passes its fd 3 to.
+// fakeHostEnv names the socket of the test a fake gasho-plugin-host passes what gasho-hub says to.
 const fakeHostEnv = "GASHO_FAKE_PLUGIN_HOST"
 
 func TestMain(m *testing.M) {
@@ -39,10 +40,10 @@ func TestMain(m *testing.M) {
 }
 
 // fakePluginHost is gasho-plugin-host as a test plays it: it says its arguments to the test's socket at addr, then
-// passes what comes at fd 3 there and back. It ends as gasho-hub closes the socket (0, as gasho-plugin-host stops), or
+// passes what comes from gasho-hub there and back. It ends as gasho-hub closes the socket (0, as gasho-plugin-host stops), or
 // as the test closes its end (1: it crashed).
 func fakePluginHost(addr string) int {
-	hub, err := net.FileConn(os.NewFile(3, "gasho-hub"))
+	hub, err := hubSide()
 	if err != nil {
 		return 2
 	}
@@ -63,7 +64,13 @@ func fakePluginHost(addr string) int {
 		_, _ = io.Copy(hub, test)
 		ended <- 1
 	}()
-	return <-ended
+	code := <-ended
+	if runtime.GOOS == "windows" {
+		// A process that ends resets its sockets there: what the test has not read yet would be lost.
+		_ = test.(*net.UnixConn).CloseWrite()
+		time.Sleep(200 * time.Millisecond)
+	}
+	return code
 }
 
 // hostT is where the fake gasho-plugin-hosts of a relay connect.

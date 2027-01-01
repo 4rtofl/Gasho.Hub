@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # gasho-hub の入れ方
 
-gasho-hub（Gasho サーバーの 1.x。Laravel Go で作っている）は、Gasho サーバーにするマシンで install.sh を流して入れます。動くのは macOS（Apple シリコン）と Linux（x86_64）です。
+gasho-hub（Gasho サーバーの 1.x。Laravel Go で作っている）は、Gasho サーバーにするマシンで install.sh を流して入れます。動くのは macOS（Apple シリコン）・Linux（x86_64）・Windows（x64）です。Windows では、install.sh の代わりに exe で入れます（[Windows](#windows)）。
 
 画面は、Gasho Canary のアプリです（macOS・Linux・Windows）。gasho-hub は 7742 で動き、アプリも gasho-daemon も 7742 につなぎます。ファイアウォールなどで、このポートを通してください。ブラウザーの画面を配っていた gasho-web（7740）の提供は終わり、install.sh は gasho-web を入れません（4rtofl/Gasho.Epic#1020）。前に入れた gasho-web が残っているマシンは、[gasho-web が使っていたポート（7740）](#gasho-web-が使っていたポート7740) を見てください。
 
@@ -28,7 +28,7 @@ curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
 
 ## install.sh がすること
 
-1. このマシンの tarball（`gasho-hub-darwin-arm64.tar.gz`・`gasho-hub-linux-x64.tar.gz`）を、`<取り先>/<版>/` から一時フォルダーに取る
+1. このマシンの tarball（`gasho-hub-darwin-arm64.tar.gz`・`gasho-hub-linux-x64.tar.gz`）を、`<取り先>/<版>/` から一時フォルダーに取る。一時フォルダーは、`TMPDIR` を指定していればその中、無ければ `/tmp` に作る。`/tmp` でプログラムを実行できないマシン（noexec で mount したサーバーなど）では、入れる先の隣（`~/.local/share/gasho/`）に作る。`TMPDIR` を指定していて、そこで実行できないときは、ほかの場所は使わず、そう伝えて 1 で終わる
 2. install.sh に書き込まれた SHA-256 と合うかを確かめる。合わなければ、何も変えずに 1 で終わる
 3. 展開して、中の `gasho-hub install` を流し、その終わりの番号で終わる
 4. 一時フォルダーを消す
@@ -112,6 +112,72 @@ gasho-hub を止めているあいだは、アプリと gasho-daemon の接続�
 ### ログインしていないあいだも動かす（Linux）
 
 Linux では、`loginctl enable-linger <ユーザー>` を一度流しておきます（要るときは install が出します）。gasho-hub は、マシンの起動のあとログインを待たずに始まり、ログアウトしても止まりません。ほかの利用者もログインするマシンでは、必ず有効にします。
+
+## Windows
+
+Windows 11（x64）では、GitHub のリリースの `gasho-hub-windows-x64.exe` で入れます（4rtofl/Gasho.Hub#469）。WSL も管理者の権限も要りません。winget・MSI では配っていません。
+
+### 入れる
+
+[最新のリリース](https://github.com/4rtofl/Gasho.Hub/releases/latest)から `gasho-hub-windows-x64.exe` を落として開きます。PowerShell なら、次の 1 行で入ります。
+
+```powershell
+curl.exe -fsSLo "$env:TEMP\gasho-hub-setup.exe" https://github.com/4rtofl/Gasho.Hub/releases/latest/download/gasho-hub-windows-x64.exe; & "$env:TEMP\gasho-hub-setup.exe"
+```
+
+入れ終わると gasho-hub が動き始め、登録コードと、アプリをつなぐ手順を表示します。あとで登録コードを出すときは、新しいターミナルで `gasho-hub pair` を流します。
+
+- exe には署名がありません。ブラウザーで落として開くと、SmartScreen の「Windows によって PC が保護されました」が出ることがあります。SHA-256 を確かめてから、「詳細情報」→「実行」を選びます。SHA-256 は、リリースの `gasho-hub-windows-x64.exe.sha256` にあります
+
+  ```powershell
+  Get-FileHash .\gasho-hub-windows-x64.exe -Algorithm SHA256
+  ```
+
+- 版を決めて入れるときは、`https://github.com/4rtofl/Gasho.Hub/releases/download/hub-v<版>/gasho-hub-windows-x64.exe` を使います
+- ほかのマシンからつなぐには、Windows のファイアウォールで 7742 を通します。これだけは管理者の権限が要ります。管理者の PowerShell で、次を流します（同じマシンの中で `http://127.0.0.1:7742` につなぐだけなら要りません）
+
+  ```powershell
+  New-NetFirewallRule -DisplayName "gasho-hub" -Direction Inbound -Protocol TCP -LocalPort 7742 -Profile Private -Action Allow
+  ```
+
+  それでもつながらないときは、「受信の規則」に gasho-hub.exe を止める規則が無いかを見ます。Windows は、ファイアウォールの確認を断ったときなどにこの規則を作り、許す規則より優先します
+
+### 置くもの
+
+| もの | 場所 |
+|---|---|
+| gasho-hub | `%LOCALAPPDATA%\gasho\hub\versions\<版>\`（`GASHO_HUB_HOME` で変えられる）。`gasho-hub.exe`・`gasho-hub-service.exe`・`gasho-plugin-host.exe` |
+| 動かす版 | `%LOCALAPPDATA%\gasho\hub\current`。`versions\<版>` を指すジャンクション（作るのに管理者の権限が要らない） |
+| コマンド | `…\hub\current` を、利用者の環境変数 `Path` に足す。すでに開いているターミナルには効かない |
+| 自動起動 | レジストリの `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` の `GashoHub` と、`…\hub\service.json` |
+| ログ | `…\hub\gasho-hub.log`（10 MB で `gasho-hub.log.1` に移す） |
+| データ | `%LOCALAPPDATA%\gasho\hub.db` と、同じフォルダーのプラグイン |
+| 設定 | `%USERPROFILE%\.config\gasho\hub.env`。書き方はほかの OS と同じ |
+
+データと設定のフォルダーは、入れた利用者と SYSTEM だけが開けます。同じマシンのほかの利用者は読めません。
+
+`GASHO_HUB_HOME` に、まだ無いフォルダーを書くと、gasho-hub がそのフォルダーを作り、同じように本人と SYSTEM だけにします。前からあるフォルダーを書いたときは、次のようにします。
+
+- フォルダーと、中にあるファイルの権限は変えません。gasho-hub が中に置くもの（`versions`・`current`・`service.json`・ログなど）は、そのものを本人と SYSTEM だけにします
+- 次のフォルダーには入れず、何も変えずに終わります：ほかの利用者が、中のものを消したり置き換えたりできるフォルダー（フル コントロールを許しているなど）、ほかの利用者が持ち主のフォルダー、gasho-hub が使う名前（`versions`・`service.json` など）のものが、gasho-hub のものでなく置いてあるフォルダー
+- フォルダーの名前をほかの利用者が変えられるときは、フォルダーごと別のものに置き換えられることまでは防げません。ほかの利用者を信頼できないマシンでは、既定の場所のまま使います
+
+gasho-hub は、サインインすると始まり、サインアウトすると止まります。窓を出さない `gasho-hub-service.exe` が起動し、gasho-hub が落ちたら起動し直します。マシンを起動しただけでは始まりません。
+
+### 更新する
+
+ほかの OS と同じく、アプリの「端末」画面の更新ボタンを押します（[更新](#更新)）。登録とデータは残り、新しい版が起動しなければ前の版に戻ります。新しい exe を落として開いても、同じ形で引き継ぎます。
+
+- 試しの期間（60 秒）のあいだにサインアウトすると、新しい版が止まったと見なし、次のサインインで前の版に戻ることがあります。そのときは、もう一度更新します
+- 使わなくなった版のフォルダーは、`gasho-hub-service.exe` がその中から動いているあいだは消せません。次のサインインのあとの更新で片付けます
+
+### 取り除く
+
+```powershell
+gasho-hub uninstall
+```
+
+gasho-hub を止め、自動起動の設定、`Path` に足したもの、`%LOCALAPPDATA%\gasho\hub`、プラグインのキャッシュを消します。`GASHO_HUB_HOME` で選んだフォルダーでは、gasho-hub が置いたものだけを消し、ほかのファイルとフォルダーは残します。登録とデータ（`hub.db`）、プラグイン、`hub.env` は、入れ直したときのために残し、場所を表示します。要らなければ、手で消します。足したファイアウォールの規則も残るので、管理者の PowerShell で `Remove-NetFirewallRule -DisplayName "gasho-hub"` を流します。
 
 ## `http://` を使ってよい場面
 
@@ -226,13 +292,14 @@ gasho-hub が自分で `<取り先>/` から新しい版を取って入れ替え
 
 試しの期間に止まった版は、次に起動するときに前の版に戻ります（`rollback.json` に理由を書く。1 週間、画面に出る）。戻った版が起動しても、止まった版が migrate する前の `hub.db.before-<止まった版>` は残ります。
 
-更新できるのは、install.sh で入れて常駐させた gasho-hub だけです。リポジトリからビルドして動かしているとき、常駐させずに動かしているときは、画面に理由と、入れ直すコマンドが出ます。
+更新できるのは、install.sh（Windows は exe）で入れて常駐させた gasho-hub だけです。リポジトリからビルドして動かしているとき、常駐させずに動かしているときは、画面に理由と、入れ直すコマンドが出ます。
 
 ## コマンド
 
 | コマンド | すること |
 |---|---|
-| `gasho-hub install` | install.sh が流す。このリリースを `versions/<版>/` に置いて常駐させる（ほかの版から引き継ぐ） |
+| `gasho-hub install` | install.sh（Windows は exe）が流す。このリリースを `versions/<版>/` に置いて常駐させる（ほかの版から引き継ぐ） |
 | `gasho-hub service install` | 入っている版の常駐の設定を書き直して、起動し直す |
 | `gasho-hub service print` | 常駐の設定のファイルを出す |
 | `gasho-hub service use <版>` | ほかの版に切り替える（更新と同じく試しの期間つき） |
+| `gasho-hub uninstall` | 取り除く（Windows だけ。[取り除く](#取り除く)） |

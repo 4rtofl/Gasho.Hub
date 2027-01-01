@@ -23,6 +23,8 @@ import (
 	"unicode/utf8"
 
 	"go.laravel.com/db"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinepath"
 )
 
 // Heading is a heading of 「手で決めた状態」.
@@ -271,7 +273,7 @@ func FromPlugin(ctx context.Context) error {
 		for key, v := range placed {
 			heading, ok := v.(string)
 			machine, path, found := strings.Cut(key, "\u001f")
-			if !ok || !known[heading] || !found || machine == "" || !strings.HasPrefix(path, "/") {
+			if !ok || !known[heading] || !found || machine == "" || !machinepath.IsAbs(path) {
 				continue
 			}
 			if _, err := db.Exec(ctx, "INSERT INTO worktree_headings (machine, path, heading) VALUES (?, ?, ?) "+

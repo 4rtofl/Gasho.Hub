@@ -17,6 +17,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 // plugin is `plugin add|list|remove` (plugin in src/main.rs of the Rust gasho-hub): it changes the plugins folder; a
@@ -54,7 +55,7 @@ func plugin(args []string) int {
 		}
 		id, name, version := value(read.Manifest, "id"), value(read.Manifest, "name"), value(read.Manifest, "version")
 		target := filepath.Join(dir, id)
-		real, err := filepath.EvalSymlinks(from)
+		real, err := sys.RealPath(from)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -63,7 +64,7 @@ func plugin(args []string) int {
 				"Nothing was changed. Move it out of the plugins folder (%s), then add it from there.", from, target, dir))
 		}
 		err = func() error {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
+			if err := sys.MkdirAll(dir); err != nil {
 				return err
 			}
 			// Built aside and then swapped in, so that the Gasho server never reads a half-copied plugin.
@@ -71,7 +72,7 @@ func plugin(args []string) int {
 			_ = os.RemoveAll(tmp)
 			var err error
 			if link {
-				err = os.Symlink(real, tmp)
+				err = sys.SetLink(real, tmp)
 			} else {
 				err = copyFolder(from, tmp)
 			}
@@ -103,9 +104,8 @@ func plugin(args []string) int {
 		}
 		for _, n := range names {
 			folder := filepath.Join(dir, n)
-			st, err := os.Lstat(folder)
-			linked := err == nil && st.Mode()&fs.ModeSymlink != 0
-			real, err := filepath.EvalSymlinks(folder)
+			linked := sys.IsLink(folder)
+			real, err := sys.RealPath(folder)
 			shown, to := "", "?"
 			if err != nil {
 				shown = "error: the link points nowhere"
@@ -125,7 +125,7 @@ func plugin(args []string) int {
 		}
 		return 0
 	case "remove":
-		if len(args) < 2 || args[1] == "" || strings.Contains(args[1], "/") || strings.HasPrefix(args[1], ".") {
+		if len(args) < 2 || args[1] == "" || strings.ContainsAny(args[1], `/\`) || strings.HasPrefix(args[1], ".") {
 			return fail(usage)
 		}
 		id := args[1]

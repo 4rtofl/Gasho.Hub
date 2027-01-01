@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/headings"
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinepath"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sidebaritems"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
@@ -1049,11 +1050,11 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		return join(s("cwd"), trust, agent, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"),
 			h.sessionAccountSummary(machine, s("agent"), cmd))
 	case "folder.create":
-		return posixJoin(s("parent"), s("name"))
+		return joined(s("parent"), s("name"))
 	case "repo.clone":
 		to := s("parent")
 		if truthy(v("name")) {
-			to = posixJoin(s("parent"), s("name"))
+			to = joined(s("parent"), s("name"))
 		}
 		return s("repo") + " → " + to
 	case "repo.register", "repo.unregister":
@@ -1174,7 +1175,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		var inside []string
 		for _, x := range h.sessions(machine) {
 			cwd, ok := str(get(x, "cwd"))
-			if !ok || cwd != path && !strings.HasPrefix(cwd, path+"/") {
+			if !ok || !machinepath.Inside(path, cwd) {
 				continue
 			}
 			name := pick(x, "name")
@@ -1690,6 +1691,14 @@ func (h *Hub) failCommands(match func(*pendingCommand) bool, e string) {
 		delete(h.commands, id)
 		h.send(c.client, map[string]any{"type": "command.result", "requestId": c.clientRequestID, "machine": c.machine, "result": failed(e)})
 	}
+}
+
+// joined is the path of name in the folder parent of a working server.
+func joined(parent, name string) string {
+	if machinepath.OnWindows(parent) {
+		return machinepath.Join(parent, name)
+	}
+	return posixJoin(parent, name)
 }
 
 // posixJoin is path.posix.join(a, b) of Node.js.

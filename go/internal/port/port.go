@@ -17,8 +17,9 @@ import (
 	"fmt"
 	"net"
 	"strconv"
-	"syscall"
 	"time"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 // ErrInUse is the error of a port another program listens on.
@@ -56,7 +57,7 @@ func Listen(host string, port int) (net.Listener, error) {
 		return nil, inUse
 	}
 	l, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-	if errors.Is(err, syscall.EADDRINUSE) {
+	if sys.AddrInUse(err) {
 		return nil, inUse
 	}
 	return l, err
