@@ -411,6 +411,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		}
 	case "transcript.watch":
 		h.transcriptWatch(c, msg)
+	case "monitor.watch":
+		h.monitorWatch(c, msg)
 	case "transcript.get":
 		h.transcriptGet(c, msg)
 	case "git.graph.get":
@@ -1519,6 +1521,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 
 func (h *Hub) onClientClose(c *conn) {
 	h.removeClient(c)
+	h.monitorSync(c.monitorMachine)
 	delete(h.presence, c)
 	delete(h.watching, c)
 	for id, x := range h.commands {
@@ -1576,6 +1579,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 				continue
 			}
 			h.removeClient(c)
+			h.monitorSync(c.monitorMachine)
 			h.close(c, CloseUnauthorized, "registration revoked")
 			delete(h.presence, c)
 			delete(h.watching, c)
