@@ -123,9 +123,13 @@ func TestAnotherUserIsRefused(t *testing.T) {
 	refused := []string{
 		write(filepath.Join(made, "hub.db")), write(filepath.Join(public, "gasho", "hub.env")), old, write(filepath.Join(before, "new")), write(db), write(db + "-wal"),
 	}
+	planted := filepath.Join(public, "planted")
 	as(t, func() {
 		if _, err := os.ReadFile(open); err != nil {
 			t.Errorf("the other user cannot read what is open to all: %v", err)
+		}
+		if err := os.WriteFile(planted, nil, 0o644); err != nil {
+			t.Errorf("the other user cannot write where all may: %v", err)
 		}
 		for _, f := range refused {
 			if b, err := os.ReadFile(f); !errors.Is(err, fs.ErrPermission) {
@@ -141,6 +145,10 @@ func TestAnotherUserIsRefused(t *testing.T) {
 		if _, err := os.ReadFile(f); err != nil {
 			t.Error(err)
 		}
+	}
+	// One that the other user put there first stays that user's to open: nothing of this one's is written in it.
+	if err := sys.OwnFiles(planted); err == nil {
+		t.Error("a file of the other user is taken for this one's")
 	}
 }
 

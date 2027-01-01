@@ -18,12 +18,14 @@
 #   8  update to <to>: confirmed, with the registration, the plugin and the database from before
 #   9  uninstall: what starts with the sign-in and the files are gone, the database and the plugins are not; installed
 #      again, the screen is registered still
+#   10 installed in a folder of the user's that others use too (GASHO_HUB_HOME): who may open it and its files stays as it
+#      is, another user can neither read nor change what gasho-hub puts there, and uninstalled, only that is gone
 #
 #   pwsh scripts/check-windows.ps1 <releases> <from> <to> <hub part>
 #
 # <releases> holds <version>\ with the files of pack.ts; <hub part> is the tests' hub part (plugin-host.ts probe). With
-# GASHO_OTHER_USER, a folder where a process of that user answers which files it can read (check-windows-refused.ps1),
-# 5 is done by that user.
+# GASHO_OTHER_USER, a folder where a process of that user answers what it can do with a file (check-windows-refused.ps1),
+# 5 and 10 are done by that user.
 param([Parameter(Mandatory)][string]$Releases, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$To, [Parameter(Mandatory)][string]$HubPart)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
@@ -65,6 +67,28 @@ function Install([string]$version) {
     Write-Host $said
     if ($LASTEXITCODE -ne 0) { Fail "the .exe of $version ended with $LASTEXITCODE" }
     $said
+}
+
+# Fails when one of files lets in another than this user and the system.
+function Alone([string[]]$files) {
+    foreach ($f in $files) {
+        $who = (Get-Acl $f).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+        $mine = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $others = @($who | Where-Object { $_ -notin $mine, 'S-1-5-18' })
+        if ($others) { Fail "$f lets in $($others -join ', ')" }
+    }
+}
+# Has the other user do each of may, which goes, and each of not, which is refused.
+function Other-User([string[]]$may, [string[]]$not) {
+    if (-not $env:GASHO_OTHER_USER) { return }
+    Remove-Item "$env:GASHO_OTHER_USER\answer.txt" -ErrorAction SilentlyContinue
+    Set-Content "$env:GASHO_OTHER_USER\ask.tmp" ($may + $not)
+    Move-Item "$env:GASHO_OTHER_USER\ask.tmp" "$env:GASHO_OTHER_USER\ask.txt"
+    Wait-For 'the other user' { Test-Path "$env:GASHO_OTHER_USER\answer.txt" }
+    $answer = @(Get-Content "$env:GASHO_OTHER_USER\answer.txt")
+    $answer | Write-Host
+    $want = $may + @($not | ForEach-Object { "refused $_" })
+    if (($answer -join "`n") -ne ($want -join "`n")) { Fail "the other user is to be refused all but: $($may -join ', ')" }
 }
 
 if (Test-Path $root) { Fail "$root is there already: run this on a machine without gasho-hub" }
@@ -145,22 +169,8 @@ try {
 
     '--- 5 another user'
     $holds = $db, "$db-wal", $envFile, (Join-Path $root 'service.json'), $log
-    foreach ($f in $holds) {
-        $who = (Get-Acl $f).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
-        $mine = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        $others = @($who | Where-Object { $_ -notin $mine, 'S-1-5-18' })
-        if ($others) { Fail "$f lets in $($others -join ', ')" }
-    }
-    if ($env:GASHO_OTHER_USER) {
-        $open = "$PSScriptRoot\hub-client.ts"
-        Set-Content "$env:GASHO_OTHER_USER\ask.tmp" (@($open) + $holds)
-        Move-Item "$env:GASHO_OTHER_USER\ask.tmp" "$env:GASHO_OTHER_USER\ask.txt"
-        Wait-For 'the other user' { Test-Path "$env:GASHO_OTHER_USER\answer.txt" }
-        $answer = @(Get-Content "$env:GASHO_OTHER_USER\answer.txt")
-        $answer
-        $want = @("read $open") + @($holds | ForEach-Object { "refused $_" })
-        if (($answer -join "`n") -ne ($want -join "`n")) { Fail "the other user is to be refused all but $open" }
-    }
+    Alone $holds
+    Other-User @("read $PSScriptRoot\hub-client.ts") @($holds | ForEach-Object { "read $_" })
 
     '--- 6 a release that does not match'
     Client update $url $cookie $bad | Out-Null
@@ -207,6 +217,33 @@ try {
     Plugin-Answers
     & $bin uninstall
     if ($LASTEXITCODE -ne 0 -or (Test-Path $root)) { Fail 'it was not taken away again' }
+
+    '--- 10 a folder that others use'
+    $chosen = Join-Path $work '共有 フォルダー'
+    New-Item -ItemType Directory $chosen | Out-Null
+    icacls $chosen /grant '*S-1-5-11:(OI)(CI)M' | Out-Null
+    $theirs = (Join-Path $chosen 'notes.txt'), (Join-Path $chosen 'build.tmp')
+    Set-Content $theirs 'of others'
+    function Who { @($chosen) + $theirs | ForEach-Object { "$_ $((Get-Acl $_).Sddl)" } }
+    $before = Who
+    $env:GASHO_HUB_HOME = $root = $chosen
+    $bin = Join-Path $root 'current\gasho-hub.exe'
+    $log = Join-Path $root 'gasho-hub.log'
+    Install $To | Out-Null
+    Wait-For 'the service, in the folder chosen' { Answers }
+    Client wait $url $cookie $To 60 | Out-Null
+    if ((Registered) -notlike "*$chosen*") { Fail "the sign-in starts $(Registered)" }
+    if (Compare-Object $before (Who)) { Fail "who may open $chosen changed: $((Who) -join ', '); it was $($before -join ', ')" }
+    $ours = @('service.json', 'service.pid', 'gasho-hub.log', "versions\$To\gasho-hub.exe", "versions\$To\gasho-hub-service.exe" | ForEach-Object { Join-Path $chosen $_ })
+    Alone $ours
+    $not = @($ours | ForEach-Object { "read $_"; "write $_" }) + "rename $chosen\current" + "rename $chosen\service.json"
+    Other-User @($theirs | ForEach-Object { "read $_"; "write $_" }) $not
+    & $bin uninstall
+    if ($LASTEXITCODE -ne 0) { Fail "uninstall ended with $LASTEXITCODE" }
+    $left = @(Get-ChildItem -Force -Name $chosen | Sort-Object)
+    if (($left -join ',') -ne 'build.tmp,notes.txt') { Fail "left in ${chosen}: $($left -join ', ')" }
+    if (Compare-Object $before (Who)) { Fail "uninstall changed who may open $chosen" }
+    if ((Registered) -or (OnPath)) { Fail 'the sign-in or the PATH still has gasho-hub' }
     "✓ gasho-hub ${From}: installed, started as the sign-in does, updated to $To and back, and taken away"
 }
 finally {
