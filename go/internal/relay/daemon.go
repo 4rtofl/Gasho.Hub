@@ -388,6 +388,9 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	set(m, "profiles", profilesOf(get(msg, "profiles")))
 	set(m, "orchestrationDefaults", orchestrationDefaultsOf(get(msg, "orchestrationDefaults")))
 	set(m, "update", updateInfoFor(strOr(m["daemonVersion"]), get(msg, "update")))
+	host := machineHostOf(get(msg, "host"))
+	h.keepHost(strOr(m["id"]), m["host"], host)
+	set(m, "host", host)
 }
 
 // isSubscriptionType is ^[a-z][a-z0-9_-]{0,31}$.
