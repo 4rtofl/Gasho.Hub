@@ -27,7 +27,7 @@ func TestTheFoldersOfAWorkingServerOnWindowsAreTaken(t *testing.T) {
 			t.Fatalf("launch in %s: %v", dir, got)
 		}
 	}
-	for _, dir := range []string{"C:repos", `repos\a`, "C:\\a\nb"} {
+	for _, dir := range []string{"C:repos", `repos\a`, `\repos\a`} {
 		app.send(map[string]any{"type": "session.launch", "requestId": "wrong", "machine": machine, "cwd": dir})
 		for {
 			r := app.next("command.result")

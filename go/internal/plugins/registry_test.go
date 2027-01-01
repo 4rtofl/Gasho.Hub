@@ -1080,3 +1080,42 @@ func TestAVersionOfAPluginForANewerPluginAPI2IsNotInstalledAndTheOneBeforeGoesOn
 		t.Errorf("the plugin: %+v", e)
 	}
 }
+
+// On a system whose folders are not watched (Windows: watchesFolders), a file changed in a plugin's folder and in one a
+// link points at is seen all the same (4rtofl/Gasho.Hub#469).
+func TestAChangeIsSeenWithoutWatchingTheFolders(t *testing.T) {
+	r, work := linked(t)
+	r.polls = true
+	write(t, work, hello())
+	own := hello()
+	own["gasho-plugin.json"] = strings.Replace(manifest, `"hello"`, `"own"`, 1)
+	write(t, filepath.Join(r.Dir, "own"), own)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.Start(ctx)
+	if r.fsw != nil {
+		t.Error("it watches the folders")
+	}
+	for id, folder := range map[string]string{"hello": work, "own": filepath.Join(r.Dir, "own")} {
+		e, _ := r.Get(id)
+		if e.Revision == nil {
+			t.Fatalf("%s is not read: %+v", id, e)
+		}
+		write(t, folder, map[string]string{"web.js": "// changed " + id})
+		// A build writes it last (Building).
+		now := time.Now()
+		if err := os.Chtimes(filepath.Join(folder, "gasho-plugin.json"), now, now); err != nil {
+			t.Fatal(err)
+		}
+		limit := time.Now().Add(10 * time.Second)
+		for {
+			if now, _ := r.Get(id); now.Revision != nil && now.Revision.Hash != e.Revision.Hash {
+				break
+			}
+			if time.Now().After(limit) {
+				t.Fatalf("the change of %s was not seen", id)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+}

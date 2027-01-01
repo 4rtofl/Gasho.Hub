@@ -18,6 +18,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 // Setup is how this gasho-hub was installed and runs, for updates from Gasho.
@@ -299,7 +300,7 @@ func (u *Updater) run(version string) {
 	}
 	// A version installed now that did not pass its checks is not kept, nor offered as installed.
 	if unchecked != "" {
-		_ = os.RemoveAll(unchecked)
+		_ = sys.RemoveTree(unchecked)
 		installed := u.installedVersions()
 		u.mu.Lock()
 		u.s.installed = installed
@@ -496,7 +497,7 @@ func (u *Updater) Prune() []string {
 		path := filepath.Join(l.Versions, name)
 		var err error
 		if st, lerr := os.Lstat(path); lerr == nil && st.IsDir() {
-			err = os.RemoveAll(path)
+			err = sys.RemoveTree(path)
 		} else {
 			err = os.Remove(path)
 		}

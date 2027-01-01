@@ -7,7 +7,9 @@ package relay
 // Which hook events become notifications, and which notifications only repeat what the user knows (notify.ts of the
 // TypeScript gasho-hub, 4rtofl/Gasho.Legacy 3cbef57; src/notify.rs of the Rust one).
 
-import "strings"
+import (
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinepath"
+)
 
 // sessionLabel is what a session is called in a notification: its title, its name, its folder's last part, or its
 // id's start.
@@ -19,11 +21,8 @@ func sessionLabel(s any, sessionID string) string {
 		return jsString(n)
 	}
 	if cwd, ok := str(get(s, "cwd")); ok && cwd != "" {
-		parts := strings.Split(cwd, "/")
-		for i := len(parts) - 1; i >= 0; i-- {
-			if parts[i] != "" {
-				return parts[i]
-			}
+		if name := machinepath.Base(cwd); name != "" {
+			return name
 		}
 		return cwd
 	}

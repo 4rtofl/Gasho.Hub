@@ -26,6 +26,7 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 const (
@@ -91,8 +92,8 @@ func (e Entry) same(o Entry) bool {
 
 // nodeError is an error of the file system as Node.js says it ("ENOENT: no such file or directory, scandir '...'").
 func nodeError(err error, syscallName, path string) string {
-	var errno syscall.Errno
-	if !errors.As(err, &errno) {
+	errno, ok := sys.Errno(err)
+	if !ok {
 		return err.Error()
 	}
 	var code, text string
@@ -330,6 +331,8 @@ type Registry struct {
 	dirs map[string]watchedDir
 	// noFsnotify: Start makes no fsw (for a test of what is seen without it).
 	noFsnotify bool
+	// polls: the folders are looked at every linkPoll instead (stamps).
+	polls bool
 
 	scanning sync.Mutex
 	// unreadable: the plugins folder could not be read by the last Scan (held by scanning).
@@ -355,6 +358,7 @@ func NewRegistry(dir, cacheDir string) *Registry {
 		components: map[string]map[string]string{},
 		watchers:   map[chan struct{}]struct{}{},
 		again:      make(chan time.Duration, 1),
+		polls:      !watchesFolders,
 	}
 }
 
@@ -485,8 +489,8 @@ func (r *Registry) later(wait time.Duration) {
 
 // Start reads the folders now, and again whenever they change, until ctx is done.
 func (r *Registry) Start(ctx context.Context) {
-	_ = os.MkdirAll(r.Dir, 0o755)
-	if !r.noFsnotify {
+	_ = sys.MkdirAll(r.Dir)
+	if !r.noFsnotify && !r.polls {
 		fsw, err := fsnotify.NewWatcher()
 		if err != nil {
 			hublog.Logf("cannot watch %s: %v", r.Dir, err)
@@ -620,13 +624,46 @@ func (r *Registry) links() map[string]link {
 	}
 	out := map[string]link{}
 	for _, e := range entries {
-		if e.Type()&fs.ModeSymlink != 0 {
-			path := filepath.Join(r.Dir, e.Name())
+		path := filepath.Join(r.Dir, e.Name())
+		if sys.IsLink(path) {
 			if to, err := os.Readlink(path); err == nil {
 				folder, _ := os.Stat(path)
 				out[e.Name()] = link{to, folder}
 			}
 		}
+	}
+	return out
+}
+
+// stamp is what tells that a file or a folder is another than before.
+type stamp struct {
+	size int64
+	at   int64
+	mode fs.FileMode
+}
+
+// stamps is what is in the plugins folder and the folders its links point at, for a system whose folders are not
+// watched (watchesFolders).
+func (r *Registry) stamps() map[string]stamp {
+	r.mu.Lock()
+	roots := slices.Clone(r.watched)
+	r.mu.Unlock()
+	out := map[string]stamp{}
+	for _, root := range roots {
+		_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if st, err := d.Info(); err == nil {
+				s := stamp{st.Size(), st.ModTime().UnixNano(), st.Mode()}
+				if d.IsDir() {
+					// What is in it is told by itself.
+					s.size, s.at = 0, 0
+				}
+				out[path] = s
+			}
+			return nil
+		})
 	}
 	return out
 }
@@ -640,6 +677,7 @@ func (r *Registry) watch(ctx context.Context, links map[string]link) {
 		defer r.fsw.Close()
 		events, errs = r.fsw.Events, r.fsw.Errors
 	}
+	var files map[string]stamp
 	poll := time.NewTicker(linkPoll)
 	defer poll.Stop()
 	var timer *time.Timer
@@ -686,10 +724,19 @@ func (r *Registry) watch(ctx context.Context, links map[string]link) {
 				links = now
 				wait(settle)
 			}
+			if r.polls && fire == nil {
+				if now := r.stamps(); !maps.Equal(now, files) {
+					files = now
+					wait(settle)
+				}
+			}
 		case <-fire:
 			fire = nil
 			// Before the read, as in Start.
 			links = r.links()
+			if r.polls {
+				files = r.stamps()
+			}
 			r.Scan()
 			r.rewatch()
 		}
@@ -807,9 +854,8 @@ func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, 
 	again, made := false, false
 	for _, name := range names {
 		folder := filepath.Join(dir, name)
-		lst, err := os.Lstat(folder)
-		dev := err == nil && lst.Mode()&fs.ModeSymlink != 0
-		real, err := filepath.EvalSymlinks(folder)
+		dev := sys.IsLink(folder)
+		real, err := sys.RealPath(folder)
 		if err == nil {
 			real, err = filepath.Abs(real)
 		}
@@ -905,10 +951,10 @@ func keep(cacheDir, id, hash string, files []File) (string, bool, error) {
 			}
 			// A copy that is not whole is moved away first: a folder is not renamed onto one that holds files.
 			old := tmp + "-old"
-			if os.Rename(dir, old) == nil {
+			if sys.Rename(dir, old) == nil {
 				defer os.RemoveAll(old)
 			}
-			return os.Rename(tmp, dir)
+			return sys.Rename(tmp, dir)
 		}()
 		if written != nil {
 			_ = os.RemoveAll(tmp)

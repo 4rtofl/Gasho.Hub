@@ -43,6 +43,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 	"github.com/4rtofl/Gasho.Hub/go/internal/release"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 const (
@@ -241,7 +242,7 @@ func WriteJSON(file string, value any) error {
 	tmp := fmt.Sprintf("%s.%d.tmp", file, os.Getpid())
 	err = os.WriteFile(tmp, text, 0o644)
 	if err == nil {
-		err = os.Rename(tmp, file)
+		err = sys.Rename(tmp, file)
 	}
 	if err != nil {
 		_ = os.Remove(tmp)
@@ -290,15 +291,10 @@ func SwitchTo(l install.Layout, version string) error {
 	if !Startable(l, version) {
 		return notStartable(l, version)
 	}
-	if err := os.MkdirAll(l.Root, 0o755); err != nil {
+	if err := sys.MkdirAll(l.Root); err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.%d", l.Current, os.Getpid())
-	_ = os.Remove(tmp)
-	if err := os.Symlink(filepath.Join("versions", version), tmp); err != nil {
-		return err
-	}
-	return os.Rename(tmp, l.Current)
+	return sys.SetLink(filepath.Join("versions", version), l.Current)
 }
 
 // CurrentVersion is the version `current` links to; "" when it links to none.
@@ -356,7 +352,7 @@ func BeginTrial(l install.Layout, from, to string, now int64) error {
 	if !Startable(l, to) {
 		return notStartable(l, to)
 	}
-	if err := os.MkdirAll(l.Root, 0o755); err != nil {
+	if err := sys.MkdirAll(l.Root); err != nil {
 		return err
 	}
 	_ = os.Remove(l.LastErrorFile)
@@ -507,8 +503,8 @@ func FinishVersion(l install.Layout, version, staged string) (string, error) {
 	if !WholeRelease(staged) {
 		return "", fmt.Errorf("Gasho サーバー %s の tarball に gasho-hub がありません。", version)
 	}
-	_ = os.RemoveAll(dir)
-	if err := os.Rename(staged, dir); err != nil {
+	_ = sys.RemoveTree(dir)
+	if err := sys.Rename(staged, dir); err != nil {
 		return "", fmt.Errorf("%s: %v", dir, errText(err))
 	}
 	return dir, nil
@@ -545,7 +541,7 @@ func InstallVersion(ctx context.Context, l install.Layout, version, node, releas
 	if !ok {
 		return "", false, fmt.Errorf("Gasho サーバー %s には、このマシン（%s）のものがありません。", version, machine)
 	}
-	if err := os.MkdirAll(l.Versions, 0o755); err != nil {
+	if err := sys.MkdirAll(l.Versions); err != nil {
 		return "", false, fmt.Errorf("%s: %v", l.Versions, errText(err))
 	}
 	staged := StagingDir(l, version)
@@ -626,7 +622,7 @@ func CheckVersion(ctx context.Context, dir, version, node, dbFile, scratch strin
 	if _, err := os.Stat(dbFile); err != nil {
 		return nil
 	}
-	if err := os.MkdirAll(scratch, 0o755); err != nil {
+	if err := sys.MkdirAll(scratch); err != nil {
 		return fmt.Errorf("%s: %v", scratch, errText(err))
 	}
 	copy := filepath.Join(scratch, fmt.Sprintf(".check-db-%d-%s.db", os.Getpid(), base36(NowMs())))
