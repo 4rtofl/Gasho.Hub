@@ -6,51 +6,63 @@ package hublog
 
 import (
 	"cmp"
+	"iter"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"unicode"
+	"unicode/utf8"
 )
 
-// hidden is written in the place of a secret.
-const hidden = "…"
+const (
+	// hidden is written in the place of a secret, and hiddenQuery in that of the query and the fragment of a URL.
+	hidden      = "…"
+	hiddenQuery = "?" + hidden
+	// redactPasses is how often a text is gone over at most. Once is enough but where what was hidden has made a word of
+	// its rest.
+	redactPasses = 8
+)
 
 // Redactor hides the secrets of a text, the same way as gasho-log of Gasho.Daemon does (testdata/redact.json has the
-// examples of both). In this order: the values it was told of; of a URL, the user and what follows "?" or "#"; the
-// values of keys that name a secret (token=…, "password": "…", Authorization: …), and what follows Bearer and Basic; and
-// words of the form of a key or a token. Of a path, which a log is of little use without, only the values told and what
-// begins as a key does (ghp_…) are hidden. What is hidden once is not changed when it is hidden again.
+// examples of both): the values it was told of; of a URL, the user and what follows "?" or "#"; the values of keys that
+// name a secret (token=…, "password": "…", Authorization: …); what follows Bearer and Basic; and words of the form of a
+// key or a token. Each is looked for in the text as it is, and what they find is hidden at once, parts that overlap as
+// one: so none keeps another from finding its own. Of a path, which a log is of little use without, only the values told
+// and what begins as a key does (ghp_…) are hidden. What is hidden once is not changed when it is hidden again.
 type Redactor struct {
-	// secrets is the values told, each as it is and percent-encoded, the longest first. It is replaced, never changed, so
-	// that reading it waits for nothing.
+	// secrets is the values told, each as it is and percent-encoded. It is replaced, never changed, so that reading it
+	// waits for nothing.
 	secrets atomic.Pointer[[]string]
 }
 
 // NewRedactor is a Redactor that was told of no value.
 func NewRedactor() *Redactor { return &Redactor{} }
 
-// AddSecret has a value hidden wherever it is. One of fewer than 6 bytes is not taken: it would hide common words.
+// AddSecret has a value hidden wherever it is. One of fewer than 6 characters is not taken: it would hide common words.
 func (r *Redactor) AddSecret(value string) {
-	if len(value) < 6 {
+	if utf8.RuneCountInString(value) < 6 {
 		return
 	}
-	forms := []string{value, percentEncoded(value, "0123456789ABCDEF"), percentEncoded(value, "0123456789abcdef")}
 	for {
 		before := r.secrets.Load()
 		var all []string
 		if before != nil {
-			all = append(all, *before...)
+			all = slices.Clone(*before)
 		}
-		all = append(all, forms...)
-		slices.SortFunc(all, func(a, b string) int { return cmp.Or(cmp.Compare(len(b), len(a)), strings.Compare(a, b)) })
-		all = slices.Compact(all)
+		for _, form := range []string{value, percentEncoded(value)} {
+			if !slices.Contains(all, form) {
+				all = append(all, form)
+			}
+		}
 		if r.secrets.CompareAndSwap(before, &all) {
 			return
 		}
 	}
 }
 
-func percentEncoded(s, digits string) string {
+// percentEncoded is s as a URL has it.
+func percentEncoded(s string) string {
+	const digits = "0123456789ABCDEF"
 	var b strings.Builder
 	for i := range len(s) {
 		if c := s[i]; isWord(c) || c == '.' || c == '~' {
@@ -64,12 +76,115 @@ func percentEncoded(s, digits string) string {
 
 // Redact is text with its secrets hidden.
 func (r *Redactor) Redact(text string) string {
-	if secrets := r.secrets.Load(); secrets != nil {
-		for _, s := range *secrets {
-			text = strings.ReplaceAll(text, s, hidden)
+	var secrets []string
+	if all := r.secrets.Load(); all != nil {
+		secrets = *all
+	}
+	for range redactPasses {
+		before := text
+		if text = hideOnce(text, secrets); text == before {
+			break
 		}
 	}
-	return hideForms(hideValues(hideInURLs(text)))
+	return text
+}
+
+// part is a part of a text that is to be hidden, and what is put in its place.
+type part struct {
+	from, to int
+	with     string
+}
+
+// parts is what is to be hidden.
+type parts []part
+
+func (p *parts) hide(from, to int) {
+	if to > from {
+		*p = append(*p, part{from, to, hidden})
+	}
+}
+
+func hideOnce(text string, secrets []string) string {
+	var found parts
+	findInURLs(text, &found)
+	// Before the others are among them.
+	var queries []part
+	for _, p := range found {
+		if p.with == hiddenQuery {
+			queries = append(queries, p)
+		}
+	}
+	for _, s := range secrets {
+		findSecret(text, s, &found)
+	}
+	findAfterSchemes(text, &found)
+	findValues(text, queries, &found)
+	findForms(text, &found)
+	if len(found) == 0 {
+		return text
+	}
+	// Of those that start at the same place, the one found first says what is put there.
+	slices.SortStableFunc(found, func(a, b part) int { return cmp.Compare(a.from, b.from) })
+	var out strings.Builder
+	copied := 0
+	for i := 0; i < len(found); {
+		p := found[i]
+		for i++; i < len(found) && found[i].from < p.to; i++ {
+			p.to = max(p.to, found[i].to)
+		}
+		out.WriteString(text[copied:p.from])
+		out.WriteString(p.with)
+		copied = p.to
+	}
+	out.WriteString(text[copied:])
+	return out.String()
+}
+
+// findSecret finds a value told.
+func findSecret(text, secret string, found *parts) {
+	// As far as it is the same in any case.
+	start := secret
+	if n := strings.IndexByte(secret, '%'); n >= 0 {
+		start = secret[:n+1]
+	}
+	for at := 0; ; at++ {
+		n := strings.Index(text[at:], start)
+		if n < 0 {
+			return
+		}
+		at += n
+		if startsWith(text[at:], secret) {
+			found.hide(at, at+len(secret))
+		}
+	}
+}
+
+// startsWith says whether text starts with secret, the two digits after a "%" in any case: a URL may have them in either.
+func startsWith(text, secret string) bool {
+	if len(text) < len(secret) {
+		return false
+	}
+	digits := 0
+	for i := range len(secret) {
+		s, c := secret[i], text[i]
+		if digits > 0 {
+			digits--
+			s, c = lower(s), lower(c)
+		} else if s == '%' {
+			digits = 2
+		}
+		if s != c {
+			return false
+		}
+	}
+	return true
+}
+
+func lower(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		c += 'a' - 'A'
+	}
+	return c
 }
 
 // isWord is a character of a key or a token.
@@ -87,8 +202,9 @@ func wordEnd(s string, i int) int {
 	return i
 }
 
-func pastBlanks(s string, i int) int {
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+// pastBlanks is past the blanks at i, and past line breaks, if lines says so.
+func pastBlanks(s string, i int, lines bool) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || lines && (s[i] == '\r' || s[i] == '\n')) {
 		i++
 	}
 	return i
@@ -107,27 +223,6 @@ func endsWith(s string, ends []string) bool {
 	return slices.ContainsFunc(ends, func(end string) bool {
 		return len(s) >= len(end) && strings.EqualFold(s[len(s)-len(end):], end)
 	})
-}
-
-// hiding is a text of which some parts, from the first to the last, are replaced.
-type hiding struct {
-	text string
-	out  strings.Builder
-	// copied is how far text is in out.
-	copied int
-}
-
-func (h *hiding) replace(from, to int, with string) {
-	h.out.WriteString(h.text[h.copied:from])
-	h.out.WriteString(with)
-	h.copied = to
-}
-
-func (h *hiding) done() string {
-	if h.copied == 0 {
-		return h.text
-	}
-	return h.out.String() + h.text[h.copied:]
 }
 
 // ---- URLs ----
@@ -157,10 +252,9 @@ func nextURL(s string, from int) (start, rest int, ok bool) {
 	}
 }
 
-// hideInURLs hides the user of each URL, and its query with all that is after it up to what ends a URL: other URLs too,
+// findInURLs finds the user of each URL, and its query with all that is after it up to what ends a URL: other URLs too,
 // which may be of the query. Without a query, a URL ends where the next one starts.
-func hideInURLs(s string) string {
-	h := hiding{text: s}
+func findInURLs(s string, found *parts) {
 	_, at, ok := nextURL(s, 0)
 	// What ends a URL, at or after at.
 	stop := 0
@@ -178,29 +272,38 @@ func hideInURLs(s string) string {
 			query = at + n
 		}
 		if user := userEnd(s[at:query]); user >= 0 {
-			h.replace(at, at+user, hidden)
+			*found = append(*found, part{at, at + user, hidden})
 		}
 		if query < end {
-			h.replace(query, stop, "?"+hidden)
+			*found = append(*found, part{query, stop, hiddenQuery})
 			_, rest, more = nextURL(s, stop)
 		}
 		at, ok = rest, more
 	}
-	return h.done()
 }
 
-// userEnd is where the user and the password of a URL end, of what it is from after "://" to its query; -1 without them.
+// userEnd is where the user and the password of a URL end, of what it is from after "://" to its query; -1 when it has
+// none that can be told.
 func userEnd(s string) int {
 	authority, _, _ := strings.Cut(s, "/")
 	if user := strings.LastIndexByte(authority, '@'); user >= 0 {
 		return user
 	}
-	// A password may have a "/" that should have been encoded: after the ":" is then no port.
 	_, port, colon := strings.Cut(authority, ":")
-	if !colon || port != "" && strings.Trim(port, "0123456789") == "" {
+	if !colon {
 		return -1
 	}
-	return strings.LastIndexByte(s, '@')
+	// What comes right after a port may be the line's: "not handed over to http://host:7740: why".
+	after := strings.TrimLeft(port, "0123456789")
+	if after != port && strings.Trim(after, ":,.;)]}'") == "" {
+		return -1
+	}
+	// After the ":" is no port, but a password with a "/" or a "?" that should have been encoded. With a "?", the "@" is
+	// after it, and nothing tells what the host is; but an address of IPv6 has such a ":" itself.
+	if user := strings.LastIndexByte(s, '@'); user >= 0 || strings.HasPrefix(authority, "[") {
+		return user
+	}
+	return len(authority)
 }
 
 // ---- the values of keys ----
@@ -243,27 +346,30 @@ func quoteBefore(s string, end int) (q quote, ok bool) {
 	return q, true
 }
 
-// closing is where the quote that closes q starts, from i on: one within what is quoted has more backslashes.
-func (q quote) closing(s string, i int) (at int, ok bool) {
+// closing is where the quote that closes q starts, from i on: one within what is quoted has more backslashes. Without
+// one, it is where the text ends, or the line, if it may not go on past that.
+func (q quote) closing(s string, i int, inLine bool) (at int, ok bool) {
 	slashes := 0
 	for ; i < len(s); i++ {
 		switch {
 		case s[i] == '\\':
 			slashes++
 			continue
+		case inLine && (s[i] == '\r' || s[i] == '\n'):
+			return i, false
 		case s[i] == q.mark && slashes%(2*(q.slashes+1)) == q.slashes:
 			return i - q.slashes, true
 		}
 		slashes = 0
 	}
-	return 0, false
+	return len(s), false
 }
 
 // valueOf is where the value of the key that ends at end starts, whether the key was in quotes, and what is between them
-// (":" or "="). Not ok when it is no key.
+// (":" or "="). Not ok when it is no key. JSON may have a line break on either side of its ":".
 func valueOf(s string, end int) (at int, quoted bool, between byte, ok bool) {
 	_, at, quoted = quoteAt(s, end)
-	at = pastBlanks(s, at)
+	at = pastBlanks(s, at, quoted)
 	if at >= len(s) || s[at] != ':' && s[at] != '=' {
 		return 0, false, 0, false
 	}
@@ -275,85 +381,152 @@ func valueOf(s string, end int) (at int, quoted bool, between byte, ok bool) {
 	// == and =>, too.
 	for at++; at < len(s) && (s[at] == '=' || s[at] == '>'); at++ {
 	}
-	return pastBlanks(s, at), quoted, between, true
+	return pastBlanks(s, at, quoted), quoted, between, true
 }
 
-// valueEnd is the end of the word at i that a value is, with its scheme (Bearer x).
-func valueEnd(s string, i int) int {
-	ends := func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("&,;\"')", c) }
-	end := next(s, i, ends)
-	if isScheme(s[i:end]) {
-		return next(s, pastBlanks(s, end), ends)
+// ends finds where what starts at a place ends. For each place up to there it is the same, and not looked for again: so
+// many keys within one value take no longer than one.
+type ends struct {
+	is func(rune) bool
+	// from and to are the place looked from last, and the end found.
+	from, to int
+	looked   bool
+}
+
+// endsOfWord finds the end of a value that is not in quotes.
+func endsOfWord() *ends {
+	return &ends{is: func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("&,;\"')", c) }}
+}
+
+func endsOfLine() *ends { return &ends{is: func(c rune) bool { return c == '\r' || c == '\n' }} }
+
+func (e *ends) after(s string, at int) int {
+	if !e.looked || at < e.from || at > e.to {
+		e.from, e.to, e.looked = at, next(s, at, e.is), true
 	}
-	return end
+	return e.to
+}
+
+// around is the quote, if there is one, that what a value is in starts with: it is not one of the value's.
+type around struct {
+	quote
+	is bool
+}
+
+func aroundOf(s string, from int) around {
+	q, ok := quoteBefore(s, from)
+	return around{q, ok}
+}
+
+// valueEnd is the end of the word at i that a value is, with its scheme (Bearer x, Bearer "x").
+func valueEnd(s string, i int, in around, words *ends) int {
+	end := words.after(s, i)
+	if !isScheme(s[i:end]) {
+		return end
+	}
+	value := pastBlanks(s, end, false)
+	if q, inner, ok := quotedValue(s, end, value, in); ok {
+		at, closed := q.closing(s, inner, false)
+		if closed {
+			at += q.slashes + 1
+		}
+		return at
+	}
+	return words.after(s, value)
+}
+
+// quotedValue is the quote that the value at value of a scheme that ends at end is in, and where what it quotes starts.
+func quotedValue(s string, end, value int, in around) (q quote, inner int, ok bool) {
+	q, inner, ok = quoteAt(s, value)
+	return q, inner, ok && value > end && !(in.is && in.quote == q)
 }
 
 func isScheme(word string) bool {
 	return strings.EqualFold(word, "bearer") || strings.EqualFold(word, "basic")
 }
 
-// hideValues hides the values of the keys that name a secret, and the word after Bearer and Basic.
-func hideValues(s string) string {
-	h := hiding{text: s}
-	hide := func(from, to int) int {
-		if to > from {
-			h.replace(from, to, hidden)
-		}
-		return to
-	}
-	for at := 0; at < len(s); {
-		if !isWord(s[at]) {
-			at++
-			continue
-		}
-		from := at
-		at = wordEnd(s, from)
-		word := s[from:at]
-		if isScheme(word) {
-			if value := pastBlanks(s, at); value > at {
-				at = hide(value, valueEnd(s, value))
+// words goes through the words of a text: where each starts and ends.
+func words(s string) iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		for at := 0; at < len(s); at++ {
+			if !isWord(s[at]) {
+				continue
 			}
+			from := at
+			if at = wordEnd(s, from); !yield(from, at) {
+				return
+			}
+		}
+	}
+}
+
+// findAfterSchemes finds what follows Bearer and Basic.
+func findAfterSchemes(s string, found *parts) {
+	ofWord := endsOfWord()
+	for from, end := range words(s) {
+		if !isScheme(s[from:end]) {
 			continue
 		}
+		value := pastBlanks(s, end, false)
+		if value == end {
+			continue
+		}
+		in := aroundOf(s, from)
+		if q, inner, ok := quotedValue(s, end, value, in); ok {
+			to, _ := q.closing(s, inner, false)
+			found.hide(inner, to)
+		} else {
+			found.hide(value, valueEnd(s, value, in, ofWord))
+		}
+	}
+}
+
+// findValues finds the values of the keys that name a secret, each by itself: what is of one value may be the name of
+// another key, whose value follows. queries are those of the URLs.
+func findValues(s string, queries []part, found *parts) {
+	ofWord, ofLine := endsOfWord(), endsOfLine()
+	for from, end := range words(s) {
+		word := s[from:end]
 		line := endsWith(word, lineKeys)
 		if !line && !endsWith(word, valueKeys) {
 			continue
 		}
-		value, keyQuoted, between, ok := valueOf(s, at)
+		value, keyQuoted, between, ok := valueOf(s, end)
 		if !ok {
 			continue
 		}
+		// Within the query of a URL, cookie=x has the line go on after it.
+		for len(queries) > 0 && queries[0].to <= from {
+			queries = queries[1:]
+		}
+		if len(queries) > 0 && from >= queries[0].from {
+			line = false
+		}
+		in := aroundOf(s, from)
+		in.is = in.is && !keyQuoted
 		// `Cookie: "a"; b` goes on to the end of the line; `"cookie":"a"` and `cookie="a"` do not.
 		if q, inner, quoted := quoteAt(s, value); quoted && (!line || keyQuoted || between == '=') {
-			end, closed := q.closing(s, inner)
-			if !closed {
-				end = len(s)
-			}
-			at = hide(inner, end)
+			to, _ := q.closing(s, inner, false)
+			found.hide(inner, to)
 			continue
 		}
-		end := 0
-		if line {
-			end = next(s, value, func(c rune) bool { return c == '\r' || c == '\n' })
+		switch {
+		case line && in.is:
 			// 'Cookie: a': to the quote that closes what the header is in.
-			if q, quoted := quoteBefore(s, from); quoted && !keyQuoted {
-				if closed, ok := q.closing(s[:end], value); ok {
-					end = closed
-				}
-			}
-		} else {
-			end = valueEnd(s, value)
+			to, _ := in.closing(s, value, true)
+			found.hide(value, to)
+		case line:
+			found.hide(value, ofLine.after(s, value))
+		default:
+			found.hide(value, valueEnd(s, value, in, ofWord))
 		}
-		at = max(at, hide(value, end))
 	}
-	return h.done()
 }
 
 // ---- the forms of keys and tokens ----
 
-// hideForms hides the words that have the form of a key or a token.
-func hideForms(s string) string {
-	h := hiding{text: s}
+// findForms finds the words that have the form of a key or a token.
+func findForms(s string, found *parts) {
 	slash := func(i int) bool { return i >= 0 && i < len(s) && (s[i] == '/' || s[i] == '\\') }
 	for at := 0; at < len(s); {
 		if !isWord(s[at]) {
@@ -368,9 +541,8 @@ func hideForms(s string) string {
 			// A folder may have any name: within a path, only what begins as a key does is hidden.
 			continue
 		}
-		h.replace(from, at, hidden)
+		found.hide(from, at)
 	}
-	return h.done()
 }
 
 // dotted is the end of a JWT (eyJ….eyJ….…) or of a token of Google (ya29.…) whose first word is from from to end.

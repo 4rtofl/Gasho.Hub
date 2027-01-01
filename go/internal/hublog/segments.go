@@ -7,6 +7,7 @@ package hublog
 import (
 	"cmp"
 	"fmt"
+	"io/fs"
 	"os"
 	"regexp"
 	"slices"
@@ -87,4 +88,17 @@ func segmentsOf(dir string) ([]segmentFiles, error) {
 	}
 	slices.SortFunc(out, func(a, b segmentFiles) int { return a.compare(b.segmentName) })
 	return out, nil
+}
+
+// openPlain opens a file of the log that is there. What is no plain file is taken for not there: a link may lead anywhere,
+// and some of what else may have the name would be waited for.
+func openPlain(path string, flag int) (*os.File, error) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
+	}
+	return os.OpenFile(path, flag, 0)
 }

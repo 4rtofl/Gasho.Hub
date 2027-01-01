@@ -211,10 +211,10 @@ func TestSecretsToldAreHiddenWithWhatIsAroundThem(t *testing.T) {
 	r.AddSecret("aaaaaa")
 	r.AddSecret("p%4a/rest")
 	for in, want := range map[string]string{
-		"ひみつ is short":             "ひみつ is short",
-		"aaaaaaaaa b":              "… b",
-		"p%4A/rest p%4a/Rest":      "… p%4a/Rest",
-		"p%254A%2frest p%254a%2Fr": "… p%254a%2Fr",
+		"ひみつ is short":                "ひみつ is short",
+		"aaaaaaaaa b":                 "… b",
+		"p%4A/rest p%4a/Rest":         "… p%4a/Rest",
+		"p%254a%2frest p%254A%2Frest": "… p%254A%2Frest",
 	} {
 		if got := r.Redact(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)

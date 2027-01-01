@@ -314,7 +314,7 @@ func (inMemory) Close() error { return nil }
 // can be, and is not whole.
 func (r *Reader) open(name segmentName) (content segmentContent, size int64, whole bool, err error) {
 	path := filepath.Join(r.dir, name.file())
-	file, err := os.Open(path)
+	file, err := openPlain(path, os.O_RDONLY)
 	if err == nil {
 		st, err := file.Stat()
 		if err == nil && (st.Size() > 0 || !isThere(path+".gz")) {
@@ -329,7 +329,7 @@ func (r *Reader) open(name segmentName) (content segmentContent, size int64, who
 		return nil, 0, false, err
 	}
 	if r.data == nil || r.kept != name {
-		file, err := os.Open(path + ".gz")
+		file, err := openPlain(path+".gz", os.O_RDONLY)
 		if err != nil {
 			return nil, 0, false, err
 		}

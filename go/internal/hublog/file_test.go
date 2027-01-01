@@ -549,8 +549,8 @@ func TestClosingWaitsForALineOnlySoLong(t *testing.T) {
 	f := Open(Options{Dir: dir, Sweep: SweepOff})
 	f.Write(LevelInfo, "x", "a")
 	r := hangs(t, f)
-	// A folder in the place of what was cut short: it cannot be removed.
-	if err := os.MkdirAll(filepath.Join(dir, "20270101-000.jsonl.gz.0123456789abcdef.tmp", "x"), 0o700); err != nil {
+	// A folder in the place of the lock of the tidying: it cannot be opened to be locked.
+	if err := os.Mkdir(filepath.Join(dir, ".sweep"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	f.opts.Sweep = SweepBeside

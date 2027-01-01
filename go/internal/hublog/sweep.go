@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -155,6 +156,23 @@ func (f *File) SweepNow() (report SweepReport, first error) {
 	return report, first
 }
 
+// newTmpName is what the segment at path is compressed to until it is whole: path.gz.0123456789abcdef.tmp, another each
+// time. So who gives it its name gives it to what it wrote, whoever else is at the same segment.
+func newTmpName(path string) string { return fmt.Sprintf("%s.gz.%016x.tmp", path, rand.Uint64()) }
+
+func isTmpName(name string) bool {
+	base, id, ok := strings.Cut(name, ".jsonl.gz.")
+	if !ok {
+		return false
+	}
+	id, ok = strings.CutSuffix(id, ".tmp")
+	if !ok || len(id) != 16 || strings.Trim(id, "0123456789abcdef") != "" {
+		return false
+	}
+	_, ok = parseSegmentName(base)
+	return ok
+}
+
 // removeCutShort removes what a tidying cut short left half written. Where files cannot be locked, another process may
 // be writing it: only what is old goes.
 func removeCutShort(dir string, locks lockState) error {
@@ -163,11 +181,7 @@ func removeCutShort(dir string, locks lockState) error {
 		return err
 	}
 	for _, e := range entries {
-		base, ok := strings.CutSuffix(e.Name(), ".jsonl.gz.tmp")
-		if !ok {
-			continue
-		}
-		if _, ok := parseSegmentName(base); !ok {
+		if !isTmpName(e.Name()) || !e.Type().IsRegular() {
 			continue
 		}
 		if locks == lockUnsupported {
@@ -186,7 +200,7 @@ func removeCutShort(dir string, locks lockState) error {
 // compressed one is whole before it is given its name. false when a process writes to it, or it is gone.
 func seal(dir string, name segmentName) (done bool, err error) {
 	path := filepath.Join(dir, name.file())
-	file, err := os.Open(path)
+	file, err := openPlain(path, os.O_RDONLY)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return false, nil
@@ -216,16 +230,17 @@ func seal(dir string, name segmentName) (done bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	tmp := path + ".gz.tmp"
+	tmp := newTmpName(path)
 	if err := zip(file, tmp); err != nil {
 		return false, err
 	}
-	// By its time, a search knows that it has no line as new (Reader.Page). Without it, it is only read for nothing.
-	_ = os.Chtimes(tmp, time.Time{}, st.ModTime())
 	err = numbering(dir, func() error {
 		if err := os.Rename(tmp, path+".gz"); err != nil {
 			return err
 		}
+		// By its time, a search knows that it has no line as new (Reader.Page); without it, it is only read for nothing.
+		// Not before it has its name: until then, its age tells whether anything still writes it (removeCutShort).
+		_ = os.Chtimes(path+".gz", time.Time{}, st.ModTime())
 		// When it is not removed, both are there: the next tidying does it again.
 		return removeLocked(file, path)
 	})

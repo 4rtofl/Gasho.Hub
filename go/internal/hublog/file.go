@@ -397,7 +397,7 @@ func pickSegment(dir, today string, full int64) (*segment, error) {
 // takeOver opens a segment that is there, when no process writes to it and it is not full.
 func takeOver(dir string, name segmentName, full int64) *segment {
 	path := filepath.Join(dir, name.file())
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0)
+	file, err := openPlain(path, os.O_RDWR|os.O_APPEND)
 	if err != nil {
 		return nil
 	}
