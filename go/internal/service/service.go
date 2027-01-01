@@ -545,6 +545,14 @@ func WriteFile(file, text string) (bool, error) {
 	if err := sys.MkdirAll(dir); err != nil {
 		return false, fmt.Errorf("%s: %v", dir, errText(err))
 	}
+	// What it says is run: nobody else may write it, in a folder that others use too.
+	files := []string{file}
+	if hadOld {
+		files = append(files, file+".bak")
+	}
+	if err := sys.OwnFiles(files...); err != nil {
+		return false, fmt.Errorf("%s: %v", file, errText(err))
+	}
 	if hadOld {
 		if err := os.WriteFile(file+".bak", old, 0o644); err != nil {
 			return false, fmt.Errorf("%s.bak: %v", file, errText(err))

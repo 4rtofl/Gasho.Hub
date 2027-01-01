@@ -16,7 +16,6 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
-	"github.com/4rtofl/Gasho.Hub/go/internal/keeper"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
@@ -55,7 +54,7 @@ func Uninstall(l install.Layout) error {
 			_ = os.RemoveAll(dir)
 		}
 	}
-	fmt.Printf("removed %s\n", l.Root)
+	fmt.Printf("removed gasho-hub from %s\n", l.Root)
 	fmt.Println("kept, for gasho-hub installed again (remove them by hand if they are not needed):")
 	for _, path := range []string{cfg.DBFile, cfg.PluginsDir, cfg.PluginDataDir, config.EnvFile(os.Getenv)} {
 		if _, err := os.Stat(path); path != "" && err == nil {
@@ -77,7 +76,8 @@ func moveAside(program string, l install.Layout) (string, error) {
 	}
 	name := fmt.Sprintf("gasho-hub-removed-%d.exe", os.Getpid())
 	var failed error
-	for _, dir := range []string{os.TempDir(), filepath.Dir(root)} {
+	// Beside the folder, on a disk other than the temporary folder's, this user may have no right to write.
+	for _, dir := range []string{os.TempDir(), filepath.Dir(root), root} {
 		to := filepath.Join(dir, name)
 		if err := os.Rename(program, to); err != nil {
 			failed = errors.Join(failed, err)
@@ -99,19 +99,34 @@ func removeLater(file string) {
 	}
 }
 
-// removeLayout removes what gasho-hub puts in its folder, and the folder when nothing else is in it. A file is tried
-// again for a while: a program that ended, or an antivirus, may have it for a moment.
+// removeLayout removes what gasho-hub puts in its folder, and the folder when nothing else is in it: one that the user
+// chose may hold more, and may have no gasho-hub. A file is tried again for a while: a program that ended, or an
+// antivirus, may have it for a moment.
 func removeLayout(l install.Layout) error {
-	all := []string{l.Current, l.Versions, l.UpdateFile, l.TrialFile, l.RollbackFile, l.LastErrorFile}
-	for _, name := range []string{keeper.ServiceFile, keeper.ServiceFile + ".bak", keeper.LogFile, keeper.LogFile + ".1", keeper.PidFile} {
-		all = append(all, filepath.Join(l.Root, name))
+	ours, _ := inVersions(l)
+	if chosen(l) && len(ours) == 0 {
+		fmt.Printf("there is no gasho-hub in %s: nothing was removed there\n", l.Root)
+		return nil
 	}
+	var all []string
+	if sys.IsLink(l.Current) {
+		all = append(all, l.Current)
+	}
+	all = append(all, filesIn(l)...)
 	entries, _ := os.ReadDir(l.Root)
 	for _, e := range entries {
-		// What an update or a check cut off left.
-		if strings.HasPrefix(e.Name(), ".check-db") || strings.HasSuffix(e.Name(), ".tmp") {
+		// What an update or a check cut off left (selfupdate.WriteJSON, selfupdate.CheckVersion).
+		cutOff := strings.HasPrefix(e.Name(), ".check-db-")
+		for _, file := range []string{l.UpdateFile, l.TrialFile, l.RollbackFile, l.LastErrorFile} {
+			cutOff = cutOff || strings.HasPrefix(e.Name(), filepath.Base(file)+".") && strings.HasSuffix(e.Name(), ".tmp")
+		}
+		if cutOff {
 			all = append(all, filepath.Join(l.Root, e.Name()))
 		}
+	}
+	// Last: one that cannot be removed tells an uninstall run again that gasho-hub is here.
+	for _, name := range ours {
+		all = append(all, filepath.Join(l.Versions, name))
 	}
 	until := time.Now().Add(10 * time.Second)
 	for {
@@ -119,9 +134,10 @@ func removeLayout(l install.Layout) error {
 		for _, path := range all {
 			failed = errors.Join(failed, os.RemoveAll(path))
 		}
+		failed = errors.Join(failed, removeEmpty(l.Versions), removeEmpty(l.Root))
 		if failed == nil {
-			if err := os.Remove(l.Root); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				fmt.Printf("left %s, which holds other files: %v\n", l.Root, errText(err))
+			if _, err := os.Stat(l.Root); err == nil {
+				fmt.Printf("left %s, which holds other files\n", l.Root)
 			}
 			return nil
 		}
@@ -130,4 +146,15 @@ func removeLayout(l install.Layout) error {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+}
+
+// removeEmpty removes the folder dir when nothing is in it.
+func removeEmpty(dir string) error {
+	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
+		return nil
+	}
+	if err := os.Remove(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }

@@ -57,8 +57,8 @@ func MkdirAll(dir string) error { return mkdirAll(dir) }
 func OwnDir(dir string) error { return ownDir(dir) }
 
 // OwnFiles has the files be this user's alone on Windows, where their folder lets in others (one the user chose:
-// GASHO_DB); one that is not there is made, empty, so that what opens it writes in one of this user's. Elsewhere it does
-// nothing.
+// GASHO_DB, GASHO_HUB_HOME); one that is not there is made, empty, so that what opens it writes in one of this user's,
+// and one of another user is refused. Elsewhere it does nothing.
 func OwnFiles(files ...string) error { return ownFiles(files) }
 
 // RemoveTree is os.RemoveAll. On Windows, where a file in use cannot be removed, a folder that has one is left whole.

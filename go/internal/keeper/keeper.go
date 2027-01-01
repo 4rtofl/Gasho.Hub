@@ -190,6 +190,9 @@ type Log struct {
 func NewLog(path string, max int64) *Log { return &Log{path: path, max: max} }
 
 func (l *Log) open() error {
+	if err := sys.OwnFiles(l.path); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(l.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err

@@ -95,7 +95,8 @@ func setLink(target, link string) error {
 	case err == nil && !isLink(link, st):
 		return &fs.PathError{Op: "link", Path: link, Err: fs.ErrExist}
 	}
-	made := os.Mkdir(link, 0o755) == nil
+	// This user's alone by itself: who may write it could have it lead elsewhere.
+	made := mkdirOwn(link) == nil
 	if err := writeJunction(link, to); err != nil {
 		if made {
 			_ = os.Remove(link)
@@ -234,6 +235,14 @@ func mkdirAll(dir string) error {
 			return err
 		}
 	}
+	if err := mkdirOwn(dir); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return &fs.PathError{Op: "mkdir", Path: dir, Err: err}
+	}
+	return nil
+}
+
+// mkdirOwn makes the folder dir, this user's alone from the start.
+func mkdirOwn(dir string) error {
 	sd, err := private(folderACE)
 	if err != nil {
 		return err
@@ -242,25 +251,21 @@ func mkdirAll(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := windows.CreateDirectory(name, attributes(sd)); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		return &fs.PathError{Op: "mkdir", Path: dir, Err: err}
-	}
-	return nil
+	return windows.CreateDirectory(name, attributes(sd))
 }
+
+const changeDACL = windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
 
 func ownDir(dir string) error {
 	if err := mkdirAll(dir); err != nil {
 		return err
 	}
-	if sddl, err := sddlOf(dir); err == nil && strings.HasPrefix(sddl, "D:P") && letsOnlyThisUser(sddl) {
-		return nil
+	if sd, err := securityOf(dir, 0); err == nil && !letsIn(sd, anyRight, true) {
+		if control, _, err := sd.Control(); err == nil && control&windows.SE_DACL_PROTECTED != 0 {
+			return nil
+		}
 	}
-	return makeOwn(dir, folderACE)
-}
-
-// makeOwn puts ace on path, in place of who may open it now.
-func makeOwn(path, ace string) error {
-	sd, err := private(ace)
+	sd, err := private(folderACE)
 	if err != nil {
 		return err
 	}
@@ -268,80 +273,161 @@ func makeOwn(path, ace string) error {
 	if err != nil {
 		return err
 	}
-	err = windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
-	if err != nil {
-		return &fs.PathError{Op: "chmod", Path: path, Err: err}
+	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, changeDACL, nil, nil, dacl, nil); err != nil {
+		return &fs.PathError{Op: "chmod", Path: dir, Err: err}
 	}
 	return nil
 }
 
-func sddlOf(path string) (string, error) {
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
-	if err != nil {
-		return "", err
-	}
-	return sd.String(), nil
-}
-
-// letsOnlyThisUser says whether the list sddl lets in nobody but this user, the system and the administrators.
-func letsOnlyThisUser(sddl string) bool {
-	sid, err := userSID()
-	if err != nil {
-		return false
-	}
-	_, list, ok := strings.Cut(sddl, "D:")
-	// No list at all lets everybody in.
-	if !ok || strings.Contains(list, "NO_ACCESS_CONTROL") {
-		return false
-	}
-	for _, ace := range strings.Split(list, "(")[1:] {
-		fields := strings.Split(strings.TrimRight(ace, ")"), ";")
-		if strings.HasPrefix(fields[0], "D") {
-			continue
-		}
-		if len(fields) < 6 {
-			return false
-		}
-		switch who := fields[5]; who {
-		case sid, "SY", "BA", "S-1-5-18", "S-1-5-32-544":
-		case "LA":
-			// The administrator that Windows comes with is written by a name of its own.
-			if !strings.HasSuffix(sid, "-500") {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-func ownFiles(files []string) error {
-	for _, f := range files {
-		if sddl, err := sddlOf(filepath.Dir(f)); err == nil && letsOnlyThisUser(sddl) {
-			continue
-		}
-		made, err := os.OpenFile(f, os.O_RDWR|os.O_CREATE, 0o600)
-		if err != nil {
-			return err
-		}
-		made.Close()
-		if err := makeOwn(f, fileACE); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// ---- files in use ----
-
-// open opens path, with what others may do with it meanwhile.
-func open(path string, access, share, how uint32) (*os.File, error) {
+// securityOf is whose path is, and who may open it. With FILE_FLAG_OPEN_REPARSE_POINT, of a link itself.
+func securityOf(path string, flags uint32) (*windows.SECURITY_DESCRIPTOR, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}
-	h, err := windows.CreateFile(name, access, share, nil, how, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	h, err := windows.CreateFile(name, windows.READ_CONTROL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|flags, 0)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+	}
+	defer windows.CloseHandle(h)
+	return windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+}
+
+// trusted says whether who is this user, the system or the administrators, who can take any file all the same.
+func trusted(who *windows.SID) bool {
+	if who == nil {
+		return false
+	}
+	switch sid := who.String(); sid {
+	// SYSTEM, the administrators, and the installer of Windows (TrustedInstaller).
+	case "S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464":
+		return true
+	default:
+		me, err := userSID()
+		return err == nil && sid == me
+	}
+}
+
+// ownedByThisUser says whether the owner, who can always change who may open it, is not another user.
+func ownedByThisUser(sd *windows.SECURITY_DESCRIPTOR) bool {
+	owner, _, err := sd.Owner()
+	return err == nil && trusted(owner)
+}
+
+const (
+	anyRight = ^windows.ACCESS_MASK(0)
+	// replaceRights, on a folder, are to remove or rename what is in it, whoever may open that, and to give oneself
+	// this right.
+	replaceRights = fileDeleteChild | windows.WRITE_DAC | windows.WRITE_OWNER | windows.GENERIC_ALL
+
+	fileDeleteChild = 0x40
+)
+
+// letsIn says whether sd gives one of rights to another than the trusted; with made, also on what is made in the
+// folder only.
+func letsIn(sd *windows.SECURITY_DESCRIPTOR, rights windows.ACCESS_MASK, made bool) bool {
+	dacl, _, err := sd.DACL()
+	// No list at all lets everybody in.
+	if err != nil || dacl == nil {
+		return true
+	}
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if windows.GetAce(dacl, i, &ace) != nil {
+			return true
+		}
+		switch {
+		case ace.Header.AceType == windows.ACCESS_DENIED_ACE_TYPE, !made && ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0:
+		case ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE:
+			// Of a kind that files have not as a rule: where its user stands differs.
+			return true
+		case ace.Mask&rights != 0 && !trusted((*windows.SID)(unsafe.Pointer(&ace.SidStart))):
+			return true
+		}
+	}
+	return false
+}
+
+// Own says whether path (a link itself) is this user's, and lets in nobody but this user, the system and the
+// administrators.
+func Own(path string) (bool, error) {
+	sd, err := securityOf(path, windows.FILE_FLAG_OPEN_REPARSE_POINT)
+	if err != nil {
+		return false, err
+	}
+	return ownedByThisUser(sd) && !letsIn(sd, anyRight, true), nil
+}
+
+// OthersMayReplace says whether other users may remove or rename what is in the folder dir, though they may not open it:
+// put a program of theirs in the place of one of this user's.
+func OthersMayReplace(dir string) (bool, error) {
+	sd, err := securityOf(dir, 0)
+	if err != nil {
+		return false, err
+	}
+	return !ownedByThisUser(sd) || letsIn(sd, replaceRights, false), nil
+}
+
+func ownFiles(files []string) error {
+	for _, f := range files {
+		if sd, err := securityOf(filepath.Dir(f), 0); err == nil && !letsIn(sd, anyRight, true) {
+			continue
+		}
+		made, err := openOwn(f, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+		if err != nil {
+			return err
+		}
+		made.Close()
+	}
+	return nil
+}
+
+// openOwn opens file to read and write, made this user's alone when it is not there, or not so yet. One of another user,
+// who could open it still, is refused.
+func openOwn(file string, share uint32) (*os.File, error) {
+	sd, err := private(fileACE)
+	if err != nil {
+		return nil, err
+	}
+	f, err := open(file, windows.GENERIC_READ|windows.GENERIC_WRITE|windows.WRITE_DAC, share, windows.OPEN_ALWAYS, attributes(sd))
+	if err != nil {
+		return nil, err
+	}
+	err = func() error {
+		h := windows.Handle(f.Fd())
+		now, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			return err
+		}
+		if !ownedByThisUser(now) {
+			return errors.New("the file is another user's")
+		}
+		if !letsIn(now, anyRight, true) {
+			return nil
+		}
+		dacl, _, err := sd.DACL()
+		if err != nil {
+			return err
+		}
+		return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, changeDACL, nil, nil, dacl, nil)
+	}()
+	if err != nil {
+		f.Close()
+		return nil, &fs.PathError{Op: "open", Path: file, Err: err}
+	}
+	return f, nil
+}
+
+// ---- files in use ----
+
+// open opens path, with what others may do with it meanwhile, and who may open it when it is made.
+func open(path string, access, share, how uint32, made *windows.SecurityAttributes) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(name, access, share, made, how, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
 	}
@@ -358,7 +444,7 @@ func removeTree(path string) error {
 		if err != nil || !d.Type().IsRegular() {
 			return err
 		}
-		f, err := open(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, windows.OPEN_EXISTING)
+		f, err := open(p, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, windows.OPEN_EXISTING, nil)
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 			// A file that is read only is removed all the same.
 			if st, e := d.Info(); e == nil && st.Mode().Perm()&0o200 == 0 {
@@ -387,7 +473,7 @@ const holdFor = 300 * time.Millisecond
 func hold(file string) (*os.File, error) {
 	until := time.Now().Add(holdFor)
 	for {
-		f, err := open(file, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ, windows.OPEN_ALWAYS)
+		f, err := openOwn(file, windows.FILE_SHARE_READ)
 		if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 			return f, err
 		}
@@ -399,7 +485,7 @@ func hold(file string) (*os.File, error) {
 }
 
 func held(file string) bool {
-	f, err := open(file, windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, windows.OPEN_EXISTING)
+	f, err := open(file, windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, windows.OPEN_EXISTING, nil)
 	if err != nil {
 		return errors.Is(err, windows.ERROR_SHARING_VIOLATION)
 	}

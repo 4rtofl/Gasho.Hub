@@ -240,7 +240,10 @@ func WriteJSON(file string, value any) error {
 		return err
 	}
 	tmp := fmt.Sprintf("%s.%d.tmp", file, os.Getpid())
-	err = os.WriteFile(tmp, text, 0o644)
+	err = sys.OwnFiles(tmp)
+	if err == nil {
+		err = os.WriteFile(tmp, text, 0o644)
+	}
 	if err == nil {
 		err = sys.Rename(tmp, file)
 	}

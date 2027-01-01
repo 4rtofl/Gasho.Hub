@@ -87,13 +87,18 @@ type Layout struct {
 func LayoutOf() Layout {
 	root := os.Getenv("GASHO_HUB_HOME")
 	if root == "" {
-		data := os.Getenv("XDG_DATA_HOME")
-		if data == "" {
-			data = sys.DataDir(os.Getenv)
-		}
-		root = filepath.Join(data, "gasho", "hub")
+		root = DefaultRoot()
 	}
 	return LayoutIn(root)
+}
+
+// DefaultRoot is the folder of LayoutOf without GASHO_HUB_HOME: one that is gasho-hub's alone.
+func DefaultRoot() string {
+	data := os.Getenv("XDG_DATA_HOME")
+	if data == "" {
+		data = sys.DataDir(os.Getenv)
+	}
+	return filepath.Join(data, "gasho", "hub")
 }
 
 // LayoutIn is the layout under root.

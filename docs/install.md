@@ -156,6 +156,12 @@ curl.exe -fsSLo "$env:TEMP\gasho-hub-setup.exe" https://github.com/4rtofl/Gasho.
 
 データと設定のフォルダーは、入れた利用者と SYSTEM だけが開けます。同じマシンのほかの利用者は読めません。
 
+`GASHO_HUB_HOME` に、まだ無いフォルダーを書くと、gasho-hub がそのフォルダーを作り、同じように本人と SYSTEM だけにします。前からあるフォルダーを書いたときは、次のようにします。
+
+- フォルダーと、中にあるファイルの権限は変えません。gasho-hub が中に置くもの（`versions`・`current`・`service.json`・ログなど）は、そのものを本人と SYSTEM だけにします
+- 次のフォルダーには入れず、何も変えずに終わります：ほかの利用者が、中のものを消したり置き換えたりできるフォルダー（フル コントロールを許しているなど）、ほかの利用者が持ち主のフォルダー、gasho-hub が使う名前（`versions`・`service.json` など）のものが、gasho-hub のものでなく置いてあるフォルダー
+- フォルダーの名前をほかの利用者が変えられるときは、フォルダーごと別のものに置き換えられることまでは防げません。ほかの利用者を信頼できないマシンでは、既定の場所のまま使います
+
 gasho-hub は、サインインすると始まり、サインアウトすると止まります。窓を出さない `gasho-hub-service.exe` が起動し、gasho-hub が落ちたら起動し直します。マシンを起動しただけでは始まりません。
 
 ### 更新する
@@ -171,7 +177,7 @@ gasho-hub は、サインインすると始まり、サインアウトすると�
 gasho-hub uninstall
 ```
 
-gasho-hub を止め、自動起動の設定、`Path` に足したもの、`%LOCALAPPDATA%\gasho\hub`、プラグインのキャッシュを消します。登録とデータ（`hub.db`）、プラグイン、`hub.env` は、入れ直したときのために残し、場所を表示します。要らなければ、手で消します。足したファイアウォールの規則も残るので、管理者の PowerShell で `Remove-NetFirewallRule -DisplayName "gasho-hub"` を流します。
+gasho-hub を止め、自動起動の設定、`Path` に足したもの、`%LOCALAPPDATA%\gasho\hub`、プラグインのキャッシュを消します。`GASHO_HUB_HOME` で選んだフォルダーでは、gasho-hub が置いたものだけを消し、ほかのファイルとフォルダーは残します。登録とデータ（`hub.db`）、プラグイン、`hub.env` は、入れ直したときのために残し、場所を表示します。要らなければ、手で消します。足したファイアウォールの規則も残るので、管理者の PowerShell で `Remove-NetFirewallRule -DisplayName "gasho-hub"` を流します。
 
 ## `http://` を使ってよい場面
 
