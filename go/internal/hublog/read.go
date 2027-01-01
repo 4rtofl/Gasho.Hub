@@ -111,9 +111,14 @@ func (r *Reader) Page(q Query) (Page, error) {
 		return p.page, err
 	}
 	if !q.Since.IsZero() {
-		// A line's time is never past the day of its segment (File.write), so those of the days before have none.
+		// A line's time is never past the day of its segment (File.write), so those of the days before have none: but
+		// for a panic, which goes to the segment that is open (File.crash), the last of them.
 		since := dayOf(q.Since)
-		found = slices.DeleteFunc(found, func(s segmentFiles) bool { return s.day < since })
+		first := slices.IndexFunc(found, func(s segmentFiles) bool { return s.day >= since })
+		if first < 0 {
+			first = len(found)
+		}
+		found = found[max(first-1, 0):]
 	}
 	for i, s := range slices.Backward(found) {
 		if q.Before != nil && s.compare(q.Before.segmentName) > 0 {
@@ -303,13 +308,15 @@ func (r *Reader) open(name segmentName) (content segmentContent, size int64, who
 	file, err := os.Open(path)
 	if err == nil {
 		st, err := file.Stat()
+		if err == nil && (st.Size() > 0 || !isThere(path+".gz")) {
+			return file, st.Size(), true, nil
+		}
+		_ = file.Close()
 		if err != nil {
-			_ = file.Close()
 			return nil, 0, false, err
 		}
-		return file, st.Size(), true, nil
-	}
-	if !errors.Is(err, fs.ErrNotExist) {
+		// An empty one beside its compressed one is nothing (seal).
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, false, err
 	}
 	whole = true

@@ -205,6 +205,8 @@ func Begin() (end func()) {
 		return func() {}
 	}
 	f := Open(Options{Dir: dir})
+	// A panic before the first line has a file to go to (File.crash).
+	f.begin()
 	st, err := os.Stderr.Stat()
 	restore := Use(f, err == nil && st.Mode().IsRegular())
 	return func() {

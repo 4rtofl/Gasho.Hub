@@ -120,7 +120,8 @@ type File struct {
 	closed bool
 
 	dropped atomic.Uint64
-	// raw is the file of seg, for a panic that cannot wait for mu (crash).
+	// raw is the file of seg, for a panic, which does not wait for mu (crash). It is the one before until there is
+	// another, so that there is always one, and it is closed by who takes it from here.
 	raw atomic.Pointer[os.File]
 
 	sweepMu         sync.Mutex
@@ -205,6 +206,15 @@ func (f *File) write(level Level, from, text string) bool {
 	return true
 }
 
+// begin opens the segment before there is a line to write.
+func (f *File) begin() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.ready(f.opts.Now()); err != nil {
+		f.why = err
+	}
+}
+
 // Dropped is how many lines could not be written.
 func (f *File) Dropped() uint64 { return f.dropped.Load() }
 
@@ -216,8 +226,10 @@ const closeWait = 2 * time.Second
 func (f *File) Close() {
 	f.ending.Store(true)
 	f.mu.Lock()
-	f.closed = true
-	f.release()
+	f.closed, f.seg = true, nil
+	if file := f.raw.Swap(nil); file != nil {
+		_ = file.Close()
+	}
 	f.mu.Unlock()
 	tidied := make(chan struct{})
 	Go(func() {
@@ -227,14 +239,6 @@ func (f *File) Close() {
 	select {
 	case <-tidied:
 	case <-time.After(closeWait):
-	}
-}
-
-func (f *File) release() {
-	if f.seg != nil {
-		f.raw.Store(nil)
-		_ = f.seg.file.Close()
-		f.seg = nil
 	}
 }
 
@@ -287,27 +291,58 @@ func (f *File) ready(now time.Time) error {
 			return f.why
 		}
 	}
-	f.release()
-	f.tried = now
+	f.seg, f.tried = nil, now
 	seg, err := openSegment(f.opts.Dir, today, f.opts.Limits.SegmentBytes)
 	if err != nil {
 		return err
 	}
 	f.seg = seg
-	f.raw.Store(seg.file)
+	// The one before is given back, and its lock with it, only once a panic has this one.
+	if before := f.raw.Swap(seg.file); before != nil {
+		_ = before.Close()
+	}
 	f.sweepBeside()
 	return nil
 }
 
 // openSegment opens the segment to write to in dir: one that a process left, of the day and not full, or a new one. Its
 // day is today, or the newest day there is when the clock was set back.
-func openSegment(dir, today string, full int64) (*segment, error) {
+func openSegment(dir, today string, full int64) (seg *segment, err error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	if err := narrow(dir); err != nil {
 		return nil, err
 	}
+	err = numbering(dir, func() error {
+		seg, err = pickSegment(dir, today, full)
+		return err
+	})
+	return seg, err
+}
+
+// numberWait is how long numbering waits for another that does.
+const numberWait = time.Second
+
+// numbering runs f while no other does, of any process: under the lock of .new. A segment is made from the reading of the
+// folder to its lock so, and a compressed one takes the place of the plain one so (seal): the number of a segment is
+// never another's, however a process ends.
+func numbering(dir string, f func() error) error {
+	gate, err := os.OpenFile(filepath.Join(dir, ".new"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	defer gate.Close()
+	for end := time.Now().Add(numberWait); tryLock(gate) == lockBusy; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			return errors.New("another process has been giving a number to a file for too long")
+		}
+	}
+	return f()
+}
+
+// pickSegment is openSegment, under the lock of numbering.
+func pickSegment(dir, today string, full int64) (*segment, error) {
 	found, err := segmentsOf(dir)
 	if err != nil {
 		return nil, err
@@ -332,8 +367,8 @@ func openSegment(dir, today string, full int64) (*segment, error) {
 			return nil, err
 		}
 		if err == nil {
-			// Another process that tidies may have taken it before it was locked: then the next number. So it is when
-			// another had this number since the folder was read, and it was compressed already: its lines are there.
+			// Where files cannot be locked, numbering keeps nobody out: another may have had this number since the folder
+			// was read, and it may be compressed already. Its lines are there: then the next number.
 			if tryLock(file) != lockBusy && isAt(file, path) {
 				if !isThere(path + ".gz") {
 					return &segment{segmentName: next, file: file}, nil
@@ -406,15 +441,18 @@ const (
 // tryLock locks a file for this process until it is closed, without waiting. A test puts another in its place.
 var tryLock = lockFile
 
-// crash writes the line of a panic, without waiting: when another goroutine is in the log, it writes to the file beside
-// it, on a line of its own.
+// crash writes the line of a panic: to the file that is open, and nothing else, as the panic may have come from anywhere,
+// the log and its clock too. It is on a line of its own, whatever was being written.
 func (f *File) crash(text string) {
-	if f.mu.TryLock() {
-		defer f.mu.Unlock()
-		f.write(LevelError, "panic", text)
-		return
-	}
-	if file := f.raw.Load(); file != nil {
-		_, _ = file.Write(append([]byte{'\n'}, f.line(f.opts.Now(), LevelError, "panic", text)...))
+	line := append([]byte{'\n'}, f.line(time.Now(), LevelError, "panic", text)...)
+	// One that was closed since it was taken was followed by another.
+	for range 3 {
+		file := f.raw.Load()
+		if file == nil {
+			return
+		}
+		if _, err := file.Write(line); !errors.Is(err, os.ErrClosed) {
+			return
+		}
 	}
 }

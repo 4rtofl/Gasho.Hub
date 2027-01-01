@@ -206,22 +206,25 @@ func seal(dir string, name segmentName) (done bool, err error) {
 		return false, nil
 	}
 	// An empty one beside its compressed one is a number taken twice, by a process that ended before it gave it back
-	// (openSegment): the lines are in the compressed one.
+	// (pickSegment, where files cannot be locked): the lines are in the compressed one.
 	if st, err := file.Stat(); err != nil {
 		return false, err
 	} else if st.Size() == 0 && isThere(path+".gz") {
-		return true, removeLocked(file, path)
+		return true, numbering(dir, func() error { return removeLocked(file, path) })
 	}
 	tmp := path + ".gz.tmp"
 	if err := zip(file, tmp); err != nil {
 		return false, err
 	}
-	if err := os.Rename(tmp, path+".gz"); err != nil {
+	err = numbering(dir, func() error {
+		if err := os.Rename(tmp, path+".gz"); err != nil {
+			return err
+		}
+		// When it is not removed, both are there: the next tidying does it again.
+		return removeLocked(file, path)
+	})
+	if err != nil {
 		_ = os.Remove(tmp)
-		return false, err
-	}
-	if err := removeLocked(file, path); err != nil {
-		// Both are there: the next tidying does it again.
 		return false, err
 	}
 	return true, nil
