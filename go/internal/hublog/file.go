@@ -174,6 +174,11 @@ func (f *File) writeRedacted(level Level, from, text string) bool {
 	if level > f.opts.MinLevel {
 		return true
 	}
+	// Not to wait for a line that hangs, as Close is under way.
+	if f.ending.Load() {
+		f.dropped.Add(1)
+		return false
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.write(level, from, text)
@@ -192,6 +197,10 @@ func (f *File) write(level Level, from, text string) bool {
 		note := fmt.Sprintf("%d %s not written (%s)", f.lost, lines, f.opts.Redactor.Redact(fmt.Sprint(f.why)))
 		if err = f.seg.append(f.line(now, LevelWarn, "hublog", note)); err == nil {
 			f.lost = 0
+		}
+		// Close may have begun meanwhile: it is another write.
+		if err == nil && f.ending.Load() {
+			err = errClosed
 		}
 	}
 	if err == nil {
@@ -221,7 +230,10 @@ func (f *File) Dropped() uint64 { return f.dropped.Load() }
 // closeWait is how long Close waits, for the tidying and for a line that is being written.
 const closeWait = 2 * time.Second
 
-// Close gives the segment back; what is written after it is not. The tidying under way ends with the file it is at, and
+var errClosed = errors.New("the log is closed")
+
+// Close gives the segment back. Once it begins, no new write is done; the one under way, if the disk is so slow that
+// Close gives up waiting for it, may still be done after Close returns. The tidying under way ends with the file it is at, and
 // is waited for, but not for long, nor is the disk, which may hang: what is left, the next start goes on with.
 func (f *File) Close() {
 	f.ending.Store(true)
@@ -279,8 +291,8 @@ func (s *segment) append(line []byte) error {
 // ready opens a segment when there is none, or the one there is is of a day before, or full. A clock set back changes
 // none.
 func (f *File) ready(now time.Time) error {
-	if f.closed {
-		return errors.New("the log is closed")
+	if f.closed || f.ending.Load() {
+		return errClosed
 	}
 	today := dayOf(now)
 	if f.seg != nil && today <= f.seg.day && f.seg.size < f.opts.Limits.SegmentBytes {

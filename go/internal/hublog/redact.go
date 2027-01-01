@@ -140,31 +140,67 @@ func endsURL(c rune) bool {
 	return unicode.IsSpace(c) || unicode.IsControl(c) || strings.ContainsRune("\"<>`", c)
 }
 
-// hideInURLs hides the user and the query of each URL.
-func hideInURLs(s string) string {
-	h := hiding{text: s}
-	for at := 0; ; {
+// nextURL is the first URL at from or after it: where its scheme starts, and where what is after its "://" does.
+func nextURL(s string, from int) (start, rest int, ok bool) {
+	for at := from; ; {
 		n := strings.Index(s[at:], "://")
 		if n < 0 {
-			return h.done()
+			return 0, 0, false
 		}
 		colon := at + n
 		at = colon + 3
-		if !endsWith(s[:colon], schemes) {
-			continue
-		}
-		// The host, with the user before it, and the port after.
-		host := next(s, at, func(c rune) bool { return c == '/' || c == '?' || c == '#' || endsURL(c) })
-		if user := strings.LastIndexByte(s[at:host], '@'); user >= 0 {
-			h.replace(at, at+user, hidden)
-		}
-		at = next(s, host, func(c rune) bool { return c == '?' || c == '#' || endsURL(c) })
-		if at < len(s) && (s[at] == '?' || s[at] == '#') {
-			query := at
-			at = next(s, query, endsURL)
-			h.replace(query, at, "?"+hidden)
+		for _, scheme := range schemes {
+			if start := colon - len(scheme); start >= from && strings.EqualFold(s[start:colon], scheme) {
+				return start, at, true
+			}
 		}
 	}
+}
+
+// hideInURLs hides the user of each URL, and its query with all that is after it up to what ends a URL: other URLs too,
+// which may be of the query. Without a query, a URL ends where the next one starts.
+func hideInURLs(s string) string {
+	h := hiding{text: s}
+	_, at, ok := nextURL(s, 0)
+	// What ends a URL, at or after at.
+	stop := 0
+	for ok {
+		if stop < at {
+			stop = next(s, at, endsURL)
+		}
+		start, rest, more := nextURL(s, at)
+		end := stop
+		if more {
+			end = min(end, start)
+		}
+		query := end
+		if n := strings.IndexAny(s[at:end], "?#"); n >= 0 {
+			query = at + n
+		}
+		if user := userEnd(s[at:query]); user >= 0 {
+			h.replace(at, at+user, hidden)
+		}
+		if query < end {
+			h.replace(query, stop, "?"+hidden)
+			_, rest, more = nextURL(s, stop)
+		}
+		at, ok = rest, more
+	}
+	return h.done()
+}
+
+// userEnd is where the user and the password of a URL end, of what it is from after "://" to its query; -1 without them.
+func userEnd(s string) int {
+	authority, _, _ := strings.Cut(s, "/")
+	if user := strings.LastIndexByte(authority, '@'); user >= 0 {
+		return user
+	}
+	// A password may have a "/" that should have been encoded: after the ":" is then no port.
+	_, port, colon := strings.Cut(authority, ":")
+	if !colon || port != "" && strings.Trim(port, "0123456789") == "" {
+		return -1
+	}
+	return strings.LastIndexByte(s, '@')
 }
 
 // ---- the values of keys ----
