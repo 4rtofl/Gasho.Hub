@@ -234,6 +234,10 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}, "sessionsSeq": int64(0)}
 		h.machines[device.ID] = m
 		h.order = append(h.order, device.ID)
+		// It may have handed them over before it first connects.
+		if err := h.worktreesKept(device.ID); err != nil {
+			return err
+		}
 	}
 	m["name"] = device.Name
 	m["connected"] = true

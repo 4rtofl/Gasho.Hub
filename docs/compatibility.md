@@ -39,6 +39,17 @@ Senju の gasho-senju を、アプリから更新する口を足しました（4
 - gasho-daemon に送る `senju` の `devices` には、`update` を付けません。gasho-daemon は、知らないフィールドのあるメッセージを捨てるためです。そのため、gasho-daemon の版によらず、今までどおり Senju の一覧が届きます
 - 前の画面は `LatestVersions` の `senju` と `SenjuInfo` の `update` を読まず、`senju.update` を送らないので、動きは変わりません
 
+### 直接つないで使っていた gasho-daemon からの引き継ぎ
+
+gasho-hub を通さずに使っていた gasho-daemon を登録したときに、見出しと設定を受け取る口を足しました（4rtofl/Gasho.Epic#2164、4rtofl/Gasho.Hub#455。くわしくは [direct-handover.md](direct-handover.md)）。
+
+| 口 | 形 | 対応しているかの見方 |
+|---|---|---|
+| gasho-daemon → gasho-hub：`POST /api/handover` | `HandoverRequest`。答えは `{ ok: true }` | 前の gasho-hub は 404 を返す。gasho-daemon は、更新を頼む文を出し、直接の通り道を開いたまま待つ |
+
+- 前の gasho-daemon はこの口を呼ばず、今までどおり登録できて動きます
+- 送るのは、直接の通り道を有効にしていた gasho-daemon だけです
+
 ### `session.launch` のオーケストレーションと開始モデル
 
 返答の表と同じ作りで、オーケストレーション ON と、Claude Code のほかのエージェントの開始モデルを足しました（4rtofl/Gasho.Epic#1735、4rtofl/Gasho.Hub#414）。使うのは Gasho Canary だけです。

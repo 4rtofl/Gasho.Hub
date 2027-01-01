@@ -193,7 +193,7 @@ func TestWhatCannotBeSetIsLeftOut(t *testing.T) {
 	first := all(t, ctx, "m1")
 	long := strings.Repeat("あ", 200)
 	r := handover.Record{
-		Meta:             map[string]string{"min_schema": "99", "default_agent": strings.Repeat("x", 1<<20)},
+		Meta:             map[string]string{"min_schema": "99", "default_agent": strings.Repeat("x", 2000)},
 		Headings:         append([]headings.Heading{{ID: "", Title: "id なし"}, {ID: "h-1", Title: " "}, {ID: "h-2", Title: long}, {ID: "h-3", Title: "改\n行"}}, headings.Defaults...),
 		WorktreeHeadings: map[string]string{"w/a": "in-review", "/w/b": "nowhere"},
 		WorktreeNames:    map[string]string{"w/a": "x", "/w/b": long, "/w/c": ""},

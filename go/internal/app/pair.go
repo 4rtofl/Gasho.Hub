@@ -141,9 +141,12 @@ func peer(r *web.Request) string {
 }
 
 // readJSON reads the body as JSON: {} when empty.
-func readJSON(r *web.Request) (json.RawMessage, *web.Response) {
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-	if err != nil || len(data) > maxBody {
+func readJSON(r *web.Request) (json.RawMessage, *web.Response) { return readJSONUpTo(r, maxBody) }
+
+// readJSONUpTo is readJSON of a body of at most max bytes.
+func readJSONUpTo(r *web.Request, max int) (json.RawMessage, *web.Response) {
+	data, err := io.ReadAll(io.LimitReader(r.Body, int64(max)+1))
+	if err != nil || len(data) > max {
 		return nil, Error(http.StatusRequestEntityTooLarge, "request too large")
 	}
 	if len(data) == 0 {
