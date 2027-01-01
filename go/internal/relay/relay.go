@@ -83,6 +83,9 @@ const (
 	accountTimeout        = 20 * time.Second
 	loginCodeTimeout      = 40 * time.Second
 	defaultAccountTimeout = 70 * time.Second
+	// gasho-daemon looks at the tools of its machine for up to 35 seconds, as it does to answer most of setup.*, and
+	// waits up to 30 for the code of the GitHub CLI's login.
+	setupTimeout = 45 * time.Second
 	// UsageWait is how long a read of a working server's plan usage is waited for.
 	UsageWait = 100 * time.Second
 	// presenceTTL is how long a page said to be on screen is taken to be, without hearing from it.

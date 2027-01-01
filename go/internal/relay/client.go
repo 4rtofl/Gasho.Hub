@@ -350,6 +350,7 @@ var commandTypes = []string{
 	"account.logout", "account.default.set", "account.api.add", "account.cvp.set", "automation.set", "automation.runs", "automation.create",
 	"automation.edit", "automation.remove", "automation.run", "automation.chat",
 	"screen.grant", "screen.revoke",
+	"setup.get", "setup.install", "setup.git", "setup.github.login", "setup.github.login.cancel",
 }
 
 func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
@@ -809,6 +810,8 @@ func commandTimeout(t string) time.Duration {
 		return loginCodeTimeout
 	case "account.default.set":
 		return defaultAccountTimeout
+	case "setup.get", "setup.install", "setup.git", "setup.github.login":
+		return setupTimeout
 	}
 	return requestTimeout
 }
@@ -842,7 +845,7 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	t := strOr(cmd["type"])
 	// A listing changes nothing: it goes on while an update waits.
 	listing := t == "session.history" || t == "session.skills" || t == "automation.runs" || t == "repo.cloneable" ||
-		t == "github.refs" || t == "github.refs.resolve" || t == "worktree.check"
+		t == "github.refs" || t == "github.refs.resolve" || t == "worktree.check" || t == "setup.get"
 	if h.holding != "" && !listing {
 		reply(failed(h.holding))
 		return nil
@@ -1002,6 +1005,9 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 	}
 	if isAutomationCommand(s("type")) {
 		return h.automationSummary(machine, cmd)
+	}
+	if isSetupCommand(s("type")) {
+		return setupSummary(cmd)
 	}
 	switch s("type") {
 	case "file.write":
@@ -1331,6 +1337,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("worktree が残っているかを確かめられません。gasho-daemon を更新してください。")
+	case "setup.get", "setup.install", "setup.git", "setup.github.login", "setup.github.login.cancel":
+		if !known || truthy(mf("canSetUpTools")) {
+			return ""
+		}
+		return old(setupTooOld)
 	case "session.end":
 		if !known || truthy(mf("canEnd")) {
 			return ""
