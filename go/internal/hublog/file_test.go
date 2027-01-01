@@ -526,17 +526,7 @@ func TestClosingWaitsForALineOnlySoLong(t *testing.T) {
 	dir := t.TempDir()
 	f := Open(Options{Dir: dir, Sweep: SweepOff})
 	f.Write(LevelInfo, "x", "a")
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Full: a write to it ends only as the other end is closed.
-	_ = w.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
-	if _, err := w.Write(make([]byte, 4<<20)); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatal(err)
-	}
-	_ = w.SetWriteDeadline(time.Time{})
-	f.seg.file = w
+	r := hangs(t, f)
 	// A folder in the place of what was cut short: it cannot be removed.
 	if err := os.MkdirAll(filepath.Join(dir, "20270101-000.jsonl.gz.tmp", "x"), 0o700); err != nil {
 		t.Fatal(err)
@@ -552,6 +542,93 @@ func TestClosingWaitsForALineOnlySoLong(t *testing.T) {
 	closesInTwoSeconds(t, f)
 	r.Close()
 	f.tidying.Wait()
+}
+
+// hangs has the disk of a log hang: a write to it ends only once r is read, or closed.
+func hangs(t *testing.T, f *File) (r *os.File) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Full.
+	_ = w.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+	if _, err := w.Write(make([]byte, 4<<20)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal(err)
+	}
+	_ = w.SetWriteDeadline(time.Time{})
+	f.seg.file = w
+	_ = f.raw.Swap(w).Close()
+	return r
+}
+
+// The one write under way as Close gives up may be done after it; any that is asked for after Close began is refused, and
+// does not wait.
+func TestOnlyTheWriteUnderWayIsDoneAfterClosing(t *testing.T) {
+	f := Open(Options{Dir: t.TempDir(), Sweep: SweepOff})
+	f.Write(LevelInfo, "x", "a")
+	r := hangs(t, f)
+	defer r.Close()
+	// What was lost before is said first: that is the one write.
+	f.lost, f.why = 1, errors.New("the disk was full")
+	underWay := make(chan bool, 1)
+	go func() { underWay <- f.Write(LevelInfo, "x", "after it") }()
+	for end := time.Now().Add(10 * time.Second); f.mu.TryLock(); time.Sleep(time.Millisecond) {
+		f.mu.Unlock()
+		if time.Now().After(end) {
+			t.Fatal("it does not hang")
+		}
+	}
+	closesInTwoSeconds(t, f)
+	refused := make(chan bool, 1)
+	go func() { refused <- !f.Write(LevelInfo, "x", "new") }()
+	select {
+	case ok := <-refused:
+		if !ok {
+			t.Error("a new one is written")
+		}
+	case <-time.After(time.Second):
+		t.Error("a new one waits")
+	}
+	// The disk goes on: to the end, which is once it is closed.
+	_ = r.SetReadDeadline(time.Now().Add(10 * time.Second))
+	data, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatalf("it is not closed: %v", err)
+	}
+	said := string(bytes.TrimLeft(data, "\x00"))
+	if strings.Count(said, "\n") != 1 || !strings.Contains(said, "1 line was not written (the disk was full)") {
+		t.Errorf("%q", said)
+	}
+	if <-underWay {
+		t.Error("the line after it is written")
+	}
+	if f.Write(LevelInfo, "x", "new") {
+		t.Error("written once it is closed")
+	}
+}
+
+// So it is of a line itself: it is written, and who wrote it is told so.
+func TestTheLineUnderWayMayBeWrittenAfterClosing(t *testing.T) {
+	f := Open(Options{Dir: t.TempDir(), Sweep: SweepOff})
+	f.Write(LevelInfo, "x", "a")
+	r := hangs(t, f)
+	defer r.Close()
+	underWay := make(chan bool, 1)
+	go func() { underWay <- f.Write(LevelInfo, "x", "under way") }()
+	for f.mu.TryLock() {
+		f.mu.Unlock()
+		time.Sleep(time.Millisecond)
+	}
+	closesInTwoSeconds(t, f)
+	_ = r.SetReadDeadline(time.Now().Add(10 * time.Second))
+	data, err := io.ReadAll(r)
+	if said := string(bytes.TrimLeft(data, "\x00")); err != nil || strings.Count(said, "\n") != 1 || !strings.Contains(said, `"text":"under way"`) {
+		t.Errorf("%q %v", said, err)
+	}
+	if !<-underWay {
+		t.Error("it is said not to be")
+	}
 }
 
 func closesInTwoSeconds(t *testing.T, f *File) {

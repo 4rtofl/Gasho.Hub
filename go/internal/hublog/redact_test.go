@@ -67,16 +67,27 @@ func TestSecretsAreHiddenInOtherForms(t *testing.T) {
 		"wss://u:a[b]'c{d}@h:1/x'y[z]?k=(v)'w kept":               "wss://…@h:1/x'y[z]?… kept",
 		"see (https://a/b?c=d) 'https://u:p@h/x#y' and [ws://h]":  "see (https://a/b?… 'https://…@h/x?… and [ws://h]",
 		"at https://u:p@[::1]:7742/a?b <https://h/?c>`ws://h/?d`": "at https://…@[::1]:7742/a?… <https://h/?…>`ws://h/?…`",
-		`"Authorization: Basic eA==" was refused`:                 `"Authorization: …" was refused`,
-		`token: Bearer abc`:                                       `token: …`,
-		`sent Bearer abc.def`:                                     `sent Bearer …`,
-		`password="never closed`:                                  `password="…`,
-		`Get "http://a/b?c=d": EOF`:                               `Get "http://a/b?…": EOF`,
-		`ya29.a0Af_x-y and AKIAIOSFODNN7EXAMPLE`:                  `… and …`,
-		`eyJhbGciOi.eyJzdWIi.SflKxw-_ ok`:                         `… ok`,
-		`api_key = abc, x`:                                        `api_key = …, x`,
-		"日本語の token=あいう です":                                       "日本語の token=… です",
-		"at /srv/AbCdEf0123456789AbCdEf0123456789AbCd":            "at /srv/AbCdEf0123456789AbCdEf0123456789AbCd",
+		// Of URLs with nothing between them, each has its user hidden, and the first query hides all after it.
+		"[https://a/x](https://user:private-value@b/y)": "[https://a/x](https://…@b/y)",
+		"https://a/x?next=https://u:p@b/":               "https://a/x?…",
+		"https://a/x#y,HTTPS://u:p@b/ kept":             "https://a/x?… kept",
+		"seehttps://u:p@a,wss://v:q@b:1/c":              "seehttps://…@a,wss://…@b:1/c",
+		// A "/" of a password, which is to be encoded there: a port is digits.
+		"https://u:pa/ss@host/x":                       "https://…@host/x",
+		"https://u:pa/s@s/@host/x":                     "https://…@host/x",
+		"https://u:/ss@host/x":                         "https://…@host/x",
+		"https://host:7742/@scope/name":                "https://host:7742/@scope/name",
+		"https://host/@scope/name?v=1":                 "https://host/@scope/name?…",
+		`"Authorization: Basic eA==" was refused`:      `"Authorization: …" was refused`,
+		`token: Bearer abc`:                            `token: …`,
+		`sent Bearer abc.def`:                          `sent Bearer …`,
+		`password="never closed`:                       `password="…`,
+		`Get "http://a/b?c=d": EOF`:                    `Get "http://a/b?…": EOF`,
+		`ya29.a0Af_x-y and AKIAIOSFODNN7EXAMPLE`:       `… and …`,
+		`eyJhbGciOi.eyJzdWIi.SflKxw-_ ok`:              `… ok`,
+		`api_key = abc, x`:                             `api_key = …, x`,
+		"日本語の token=あいう です":                            "日本語の token=… です",
+		"at /srv/AbCdEf0123456789AbCdEf0123456789AbCd": "at /srv/AbCdEf0123456789AbCdEf0123456789AbCd",
 	} {
 		if got := r.Redact(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
@@ -84,6 +95,86 @@ func TestSecretsAreHiddenInOtherForms(t *testing.T) {
 			t.Errorf("%q, again: %q", got, again)
 		}
 	}
+}
+
+const mark = "MARK0f0secret"
+
+// inURL is a text with a URL that has the mark in its user ("user"), its query or its fragment, between a and b, with
+// before and after around it; not ok when no rule could tell: what ends a URL is in it, or it is as a host or a path is.
+func inURL(where, before, a, b, after string) (text string, ok bool) {
+	secret := a + mark + b
+	if strings.ContainsFunc(secret, endsURL) || strings.Contains(secret, "://") {
+		return "", false
+	}
+	switch where {
+	case "query":
+		return before + "https://host/path?" + secret + after, true
+	case "fragment":
+		return before + "wss://host#" + secret + after, true
+	}
+	// A "?" or a "#" is the start of the query, wherever it is; what is before it is not told from a host and a path.
+	if strings.ContainsAny(b, "?#") && !strings.ContainsAny(a, "?#") {
+		return "", false
+	}
+	if i := strings.IndexByte(secret, '/'); i >= 0 && !strings.ContainsAny(a, "?#") {
+		// So it is of these: host/MARK@x, host:7742/MARK@x and user@host/MARK@x.
+		authority := secret[:i]
+		_, password, colon := strings.Cut(authority, ":")
+		if !colon || password != "" && strings.Trim(password, "0123456789") == "" || strings.Contains(authority, "@") {
+			return "", false
+		}
+	}
+	return before + "http://" + secret + "@host" + after, true
+}
+
+func hides(t *testing.T, text string) {
+	t.Helper()
+	r := NewRedactor()
+	once := r.Redact(text)
+	if strings.Contains(once, mark) {
+		t.Errorf("%q: %q", text, once)
+	}
+	if again := r.Redact(once); again != once {
+		t.Errorf("%q: %q, and then %q", text, once, again)
+	}
+}
+
+// Wherever a secret is in the user, the query or the fragment of a URL, and whatever is around the URL, it is hidden.
+func TestASecretIsHiddenAnywhereInAURL(t *testing.T) {
+	around := []string{"", " ", "(", ")", "[", "](", ")[", "'", ",", ";", "x", "…", "/", "@", "/p@q", ":1/", "?q", "#f", "https://a/x", "](https://a/x)", ",ws://u:p@b/", "https://a?b=", "http://a:1", "あ"}
+	within := []string{"", "u:", "u:1", "u:p/", "u:p?", "u:p#", "u:p@", ":", "a=b&c=", "(", "[x]", "'", "%40", "x/y", "あ"}
+	tried := 0
+	for _, where := range []string{"user", "query", "fragment"} {
+		for _, before := range around {
+			for _, after := range around {
+				for _, a := range within {
+					for _, b := range within {
+						if text, ok := inURL(where, before, a, b, after); ok {
+							tried++
+							if hides(t, text); t.Failed() {
+								return
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	if tried < 300_000 {
+		t.Errorf("%d tried", tried)
+	}
+}
+
+func FuzzASecretIsHiddenAnywhereInAURL(f *testing.F) {
+	f.Add(byte(0), "[https://a/x](", "user:", "", "/y)")
+	f.Add(byte(0), "", "u:pa/", "", "/x")
+	f.Add(byte(1), "x,", "next=https:/", "&c", ",https://u:p@b/")
+	f.Add(byte(2), "", "", "", "")
+	f.Fuzz(func(t *testing.T, where byte, before, a, b, after string) {
+		if text, ok := inURL([]string{"user", "query", "fragment"}[where%3], before, a, b, after); ok {
+			hides(t, text)
+		}
+	})
 }
 
 func FuzzRedactingAgainChangesNothing(f *testing.F) {
