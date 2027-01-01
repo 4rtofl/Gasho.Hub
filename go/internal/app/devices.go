@@ -21,10 +21,12 @@ import (
 )
 
 // DeviceEvents is how the relay hears of a device revoked or renamed through the API, to close its connections or
-// rename the working server (DeviceChange of the Rust gasho-hub). serve sets it as it starts the relay.
+// rename the working server (DeviceChange of the Rust gasho-hub), and of a working server that handed over what was set
+// on it (handOver). serve sets it as it starts the relay.
 type DeviceEvents struct {
-	Revoked func(id string)
-	Renamed func(id, name string)
+	Revoked    func(id string)
+	Renamed    func(id, name string)
+	HandedOver func(id string)
 }
 
 var deviceEvents DeviceEvents

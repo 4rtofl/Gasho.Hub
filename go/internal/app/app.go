@@ -159,6 +159,8 @@ func api(route *routing.Router, _ *config.Config) {
 	route.Any("/devices", devices)
 	route.Any("/pairing-codes", pairingCodes)
 	route.Any("/devices/{id}", device)
+	// As many worktrees as the person ever named, each a field: more than Laravel Go takes of a request.
+	route.Any("/handover", handOver).Limits(web.Limits{Body: maxHandover, Fields: web.NoLimit})
 	route.Fallback(notFound)
 }
 
