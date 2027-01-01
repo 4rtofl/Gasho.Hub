@@ -180,7 +180,7 @@ func TestAGhThatFailsIsSaidAsTheCommandLine(t *testing.T) {
 		falseBin = "/usr/bin/false"
 	}
 	if runtime.GOOS == "windows" {
-		falseBin, tmp = fakeProgram(t, "", ""), os.TempDir()+`\`
+		falseBin, tmp = fakeProgram(t, filepath.Join(t.TempDir(), "false"), ""), os.TempDir()+`\`
 	}
 	s := New(DefaultPluginRepo, falseBin)
 	changes, stop := s.Subscribe()

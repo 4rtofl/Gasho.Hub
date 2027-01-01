@@ -22,7 +22,8 @@
 #   pwsh scripts/check-windows.ps1 <releases> <from> <to> <hub part>
 #
 # <releases> holds <version>\ with the files of pack.ts; <hub part> is the tests' hub part (plugin-host.ts probe). With
-# GASHO_OTHER_USER and GASHO_OTHER_PASSWORD, 5 is done by that user.
+# GASHO_OTHER_USER, a folder where a process of that user answers which files it can read (check-windows-refused.ps1),
+# 5 is done by that user.
 param([Parameter(Mandatory)][string]$Releases, [Parameter(Mandatory)][string]$From, [Parameter(Mandatory)][string]$To, [Parameter(Mandatory)][string]$HubPart)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
@@ -151,16 +152,14 @@ try {
         if ($others) { Fail "$f lets in $($others -join ', ')" }
     }
     if ($env:GASHO_OTHER_USER) {
-        $as = [pscredential]::new($env:GASHO_OTHER_USER, (ConvertTo-SecureString $env:GASHO_OTHER_PASSWORD -AsPlainText -Force))
-        function Reads([string]$file) {
-            $p = Start-Process cmd -Credential $as -WorkingDirectory "$env:SystemDrive\" -WindowStyle Hidden -PassThru -ArgumentList '/d', '/c', "type `"$file`" >nul 2>nul"
-            $null = $p.Handle
-            if (-not $p.WaitForExit(60000)) { Fail "the other user's type $file did not end" }
-            $p.ExitCode -eq 0
-        }
-        if (-not (Reads "$PSScriptRoot\hub-client.ts")) { Fail 'the other user cannot read what is open to all' }
-        foreach ($f in $holds) { if (Reads $f) { Fail "the other user read $f" } }
-        "✓ $($env:GASHO_OTHER_USER) was refused $($holds.Count) files"
+        $open = "$PSScriptRoot\hub-client.ts"
+        Set-Content "$env:GASHO_OTHER_USER\ask.tmp" (@($open) + $holds)
+        Move-Item "$env:GASHO_OTHER_USER\ask.tmp" "$env:GASHO_OTHER_USER\ask.txt"
+        Wait-For 'the other user' { Test-Path "$env:GASHO_OTHER_USER\answer.txt" }
+        $answer = @(Get-Content "$env:GASHO_OTHER_USER\answer.txt")
+        $answer
+        $want = @("read $open") + @($holds | ForEach-Object { "refused $_" })
+        if (($answer -join "`n") -ne ($want -join "`n")) { Fail "the other user is to be refused all but $open" }
     }
 
     '--- 6 a release that does not match'

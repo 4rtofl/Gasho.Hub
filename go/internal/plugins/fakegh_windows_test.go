@@ -38,13 +38,20 @@ func fakeGhRun(store string, args []string) error {
 	return os.WriteFile(args[8], data, 0o644)
 }
 
-// fakeProgram is where the fake gh of a test is: this binary, with the releases in store.
-func fakeProgram(t *testing.T, _, store string) string {
+// fakeProgram is where the fake gh of a test is: a copy of this binary, as file.exe, with the releases in store.
+func fakeProgram(t *testing.T, file, store string) string {
 	t.Helper()
 	t.Setenv(fakeGhEnv, store)
 	program, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return program
+	data, err := os.ReadFile(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file+".exe", data, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return file + ".exe"
 }

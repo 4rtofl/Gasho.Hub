@@ -20,10 +20,12 @@ $password = New-User 'gasho-check'
 $other = New-User 'gasho-refused'
 # Where those users may read.
 $shared = "$env:SystemDrive\gasho-check"
-New-Item -ItemType Directory "$shared\releases", "$shared\scripts", "$shared\node_modules" | Out-Null
+New-Item -ItemType Directory "$shared\releases", "$shared\scripts", "$shared\node_modules", "$shared\refused" | Out-Null
+# The two users talk there.
+icacls "$shared\refused" /grant '*S-1-5-11:(OI)(CI)M' | Out-Null
 Copy-Item -Recurse dist\release "$shared\releases\$from"
 Copy-Item -Recurse "dist\releases\$to" "$shared\releases\$to"
-Copy-Item scripts\check-windows.ps1, scripts\serve-releases.ts, scripts\hub-client.ts "$shared\scripts"
+Copy-Item scripts\check-windows.ps1, scripts\check-windows-refused.ps1, scripts\serve-releases.ts, scripts\hub-client.ts "$shared\scripts"
 Copy-Item -Recurse node_modules\ws "$shared\node_modules\ws"
 Copy-Item package.json, dist\plugin-host\hub-probe.wasm $shared
 Set-Content "$shared\run.ps1" @"
@@ -38,11 +40,14 @@ foreach (`$v in 'USERPROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP',
 Set-Variable HOME `$home_ -Force
 if ((whoami /groups) -match 'S-1-5-32-544') { throw 'this user is an administrator' }
 New-Item -ItemType Directory -Force `$env:TEMP | Out-Null
-`$env:GASHO_OTHER_USER = 'gasho-refused'
-`$env:GASHO_OTHER_PASSWORD = '$other'
+`$env:GASHO_OTHER_USER = '$shared\refused'
 & '$shared\scripts\check-windows.ps1' '$shared\releases' '$from' '$to' '$shared\hub-probe.wasm'
 "@
 $as = [pscredential]::new('gasho-check', (ConvertTo-SecureString $password -AsPlainText -Force))
+# From here, and not from gasho-check's process: a user without the rights of an administrator has no desktop to share.
+$refused = Start-Process pwsh -Credential ([pscredential]::new('gasho-refused', (ConvertTo-SecureString $other -AsPlainText -Force))) `
+    -LoadUserProfile -WorkingDirectory $shared -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\refused.out" -RedirectStandardError "$env:RUNNER_TEMP\refused.err" `
+    -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$shared\scripts\check-windows-refused.ps1", "$shared\refused"
 # The output of another user's process is read from files: it has no console of this one's.
 $out = "$env:RUNNER_TEMP\check.out"; $err = "$env:RUNNER_TEMP\check.err"
 $p = Start-Process pwsh -Credential $as -LoadUserProfile -WorkingDirectory $shared -PassThru -RedirectStandardOutput $out -RedirectStandardError $err `
@@ -51,7 +56,8 @@ $null = $p.Handle
 # Before the time of CI's step is over, which would show nothing of what it said.
 $ended = $p.WaitForExit(780000)
 if (-not $ended) { 'it took more than 13 minutes'; Stop-Process -Id $p.Id -Force }
-Get-Content $out, $err -Encoding utf8 -ErrorAction SilentlyContinue
+Stop-Process -Id $refused.Id -Force -ErrorAction SilentlyContinue
+Get-Content $out, $err, "$env:RUNNER_TEMP\refused.out", "$env:RUNNER_TEMP\refused.err" -Encoding utf8 -ErrorAction SilentlyContinue
 if (-not $ended -or $p.ExitCode -ne 0) {
     Get-Content "$env:SystemDrive\Users\gasho-check\AppData\Local\gasho\hub\gasho-hub.log" -Tail 80 -ErrorAction SilentlyContinue
     throw "check-windows.ps1 ended with $($p.ExitCode)"
