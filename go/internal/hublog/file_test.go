@@ -57,7 +57,7 @@ func openAt(t *testing.T, dir string, c *clock, limits Limits) *File {
 	return f
 }
 
-// names is what is in dir, but for the lock of the tidying.
+// names is what is in dir, but for the locks of the tidying and of the numbers.
 func names(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -66,7 +66,7 @@ func names(t *testing.T, dir string) []string {
 	}
 	out := []string{}
 	for _, e := range entries {
-		if e.Name() != ".sweep" {
+		if e.Name() != ".sweep" && e.Name() != ".new" {
 			out = append(out, e.Name())
 		}
 	}
@@ -378,9 +378,113 @@ func TestAnEmptyFileBesideACompressedOneIsNothing(t *testing.T) {
 	put(t, dir, "20270102-000.jsonl.gz", zipped(lineOf("another's")))
 	f := openAt(t, dir, c, Limits{})
 	f.Write(LevelInfo, "x", "mine")
+	page, err := NewReader(dir).Page(Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "read before it is tidied", pageTexts(page), []string{"mine", "another's"})
 	sweep(t, f)
 	same(t, "files", names(t, dir), []string{"20270102-000.jsonl.gz", "20270102-001.jsonl"})
 	same(t, "the other's", texts(t, filepath.Join(dir, "20270102-000.jsonl.gz")), []string{"another's"})
+}
+
+// holdNumbers holds the lock under which a number is given to a file, as another process does.
+func holdNumbers(t *testing.T, dir string) (release func()) {
+	t.Helper()
+	gate, err := os.OpenFile(filepath.Join(dir, ".new"), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lockFile(gate) != lockTaken {
+		t.Fatal("it is held")
+	}
+	return func() { gate.Close() }
+}
+
+// A file is given its number by one process at a time. One that cannot be within a second is as one that cannot be
+// written.
+func TestANumberIsGivenByOneAtATime(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2027-01-02T00:00:00Z")
+	release := holdNumbers(t, dir)
+	f := openAt(t, dir, c, Limits{})
+	started := time.Now()
+	if f.Write(LevelInfo, "x", "a") || f.Dropped() != 1 {
+		t.Errorf("%d not written", f.Dropped())
+	}
+	if d := time.Since(started); d < 900*time.Millisecond || d > 5*time.Second {
+		t.Errorf("it waited %v", d)
+	}
+	same(t, "files", names(t, dir), []string{})
+	release()
+	c.add(retryEvery)
+	// Held for less than that, it is waited for.
+	release = holdNumbers(t, dir)
+	time.AfterFunc(100*time.Millisecond, release)
+	if !f.Write(LevelInfo, "x", "b") {
+		t.Error("not written again")
+	}
+	same(t, "files", names(t, dir), []string{"20270102-000.jsonl"})
+}
+
+// Nor is a compressed file put in the place of the plain one while another process gives a number.
+func TestACompressedFileTakesItsPlaceUnderTheSameLock(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2027-01-02T00:00:00Z")
+	put(t, dir, "20270101-000.jsonl", []byte(lineOf("a")))
+	f := openAt(t, dir, c, Limits{})
+	release := holdNumbers(t, dir)
+	if r, err := f.SweepNow(); err == nil || r.Sealed != 0 {
+		t.Errorf("%+v %v", r, err)
+	}
+	same(t, "files", names(t, dir), []string{"20270101-000.jsonl"})
+	release()
+	if r := sweep(t, f); r.Sealed != 1 {
+		t.Errorf("%+v", r)
+	}
+	same(t, "files", names(t, dir), []string{"20270101-000.jsonl.gz"})
+}
+
+// A panic while the log goes on to another file is written to the one before, which is given back only after.
+func TestAPanicWhileTheFileChangesIsWritten(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2027-01-02T00:00:00Z")
+	f := openAt(t, dir, c, Limits{})
+	f.Write(LevelInfo, "x", "a")
+	lock := tryLock
+	defer func() { tryLock = lock }()
+	tryLock = func(file *os.File) lockState {
+		if filepath.Base(file.Name()) == "20270103-000.jsonl" {
+			f.crash("boom")
+		}
+		return lock(file)
+	}
+	c.add(day)
+	f.Write(LevelInfo, "x", "b")
+	same(t, "the day before", texts(t, filepath.Join(dir, "20270102-000.jsonl")), []string{"a", "boom"})
+	same(t, "the day", texts(t, filepath.Join(dir, "20270103-000.jsonl")), []string{"b"})
+	// So it is when there is no other to go on to.
+	c.add(day)
+	release := holdNumbers(t, dir)
+	defer release()
+	tryLock = lock
+	f.Write(LevelInfo, "x", "lost")
+	f.crash("boom again")
+	same(t, "the day", texts(t, filepath.Join(dir, "20270103-000.jsonl")), []string{"b", "boom again"})
+}
+
+// A panic adds its line to the file that is open, and does nothing else: it opens none, though the day is over, and takes
+// the time from the clock of the system.
+func TestAPanicOnlyAddsItsLine(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2020-01-02T00:00:00Z")
+	f := openAt(t, dir, c, Limits{})
+	f.Write(LevelInfo, "x", "a")
+	c.add(day)
+	f.crash("boom")
+	same(t, "files", names(t, dir), []string{"20200102-000.jsonl"})
+	// Its time is later than the day of its file, where a search by time finds it all the same.
+	page, err := NewReader(dir).Page(Query{Since: time.Now().Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "texts", pageTexts(page), []string{"boom"})
 }
 
 // The day is over while a line is written: its time is of the day of its file, where a search by time looks for it.
