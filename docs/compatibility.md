@@ -80,6 +80,21 @@ working server の準備を画面から済ませる口を足しました（4rtof
 - gasho-daemon は、画面が頼んだときだけ、入れ・設定し・ログインします。頼まない前の画面では、動きは変わりません。前の画面は、知らない `setup.tool` を読みとばします
 - 前の gasho-hub は、`canSetUpTools` を `MachineInfo` に写さず、`setup.*` に何も答えません。アプリは、`canSetUpTools` が無ければ送りません
 
+### マシンの負荷
+
+working server の CPU・メモリ・GPU・ディスク・ネットワークの今の値を、見ている画面にだけ配る口を足しました（4rtofl/Gasho.Epic#2234、4rtofl/Gasho.Hub#468。くわしくは [monitor.md](monitor.md)）。使うのは Gasho Canary だけです。
+
+| 口 | 形 | 対応しているかの見方 |
+|---|---|---|
+| 画面 → gasho-hub：`monitor.watch` | `{ machine?: string }`。今見ている working server。省くとやめる。答えは無い | `MachineInfo` の `canMonitor` が `true` か |
+| gasho-hub → gasho-daemon：`monitor.set` | `{ on: boolean }` | 今の接続の `capabilities` で `canMonitor: true` を言った gasho-daemon にだけ送る |
+| gasho-daemon → gasho-hub → 画面：`monitor`・`machine.monitor` | `{ sample: MonitorSample }`。画面へは `machine` を付け、見ている画面にだけ配る。`sample` が無ければ、止まった | 同じ |
+
+- gasho-hub は、`canMonitor` を、`true` のときだけ `MachineInfo` に写します。言わない gasho-daemon には、画面が `monitor.watch` を送っても `monitor.set` を送りません
+- gasho-daemon は、見ている画面があるあいだだけ読みます。`monitor.watch` を送らない前の画面では、動きは変わらず、`machine.monitor` も届きません
+- 前の gasho-hub は、`canMonitor` を `MachineInfo` に写さず、`monitor.watch` を読みとばします。アプリは、つながっている working server に `canMonitor` が無ければ、更新すると見られることを出します（切れているあいだは、対応している gasho-daemon でも付きません）
+- 今ある `memory`・`machine.memory` の形と意味は変えていません
+
 ### マシンの印と OS の種類
 
 同じマシンの gasho-daemon・gasho-senju・gasho-hub を、画面が 1 台として見せるための口を足しました（4rtofl/Gasho.Epic#2165、4rtofl/Gasho.Hub#470）。使うのは Gasho Canary だけです。
