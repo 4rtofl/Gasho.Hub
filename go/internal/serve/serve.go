@@ -37,6 +37,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinehost"
 	"github.com/4rtofl/Gasho.Hub/go/internal/media"
 	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
@@ -224,6 +225,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	if err != nil {
 		return err
 	}
+	f.host = machinehost.Host()
 
 	// The WebSocket connections end when the server stops (a hijacked connection is not one that Shutdown waits for).
 	relayCtx, stopRelay := context.WithCancel(context.Background())
