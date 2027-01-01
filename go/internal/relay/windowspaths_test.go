@@ -18,7 +18,7 @@ func TestTheFoldersOfAWorkingServerOnWindowsAreTaken(t *testing.T) {
 	h := start(t)
 	machine, daemon, app, _ := h.registered(wasmVersion)
 	const folder = `C:\Users\rg\作業 フォルダー`
-	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true})
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canRemoveWorktree": true})
 	daemon.send(map[string]any{"type": "sessions", "sessions": []any{map[string]any{"sessionId": "s1", "cwd": folder + `\src`, "status": "idle", "managed": true}}})
 
 	for _, dir := range []string{folder, "C:/repos/a", `\\server\share\a`} {
