@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -63,7 +64,13 @@ func fakePluginHost(addr string) int {
 		_, _ = io.Copy(hub, test)
 		ended <- 1
 	}()
-	return <-ended
+	code := <-ended
+	if runtime.GOOS == "windows" {
+		// A process that ends resets its sockets there: what the test has not read yet would be lost.
+		_ = test.(*net.UnixConn).CloseWrite()
+		time.Sleep(200 * time.Millisecond)
+	}
+	return code
 }
 
 // hostT is where the fake gasho-plugin-hosts of a relay connect.

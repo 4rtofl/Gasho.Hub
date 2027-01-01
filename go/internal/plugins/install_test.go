@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -223,10 +224,12 @@ func fakeGh(t *testing.T) (string, func(name string, data []byte)) {
 	t.Helper()
 	dir := t.TempDir()
 	store := filepath.Join(dir, "releases")
-	gh := filepath.Join(dir, "gh")
+	gh := fakeProgram(t, filepath.Join(dir, "gh"), store)
 	script := "#!/bin/sh\nif [ -f '" + store + "'/\"$3/$7\" ]; then cp '" + store + "'/\"$3/$7\" \"$9\"; else echo 'release not found' >&2; exit 1; fi\n"
-	if err := os.WriteFile(gh, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS != "windows" {
+		if err := os.WriteFile(gh, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return gh, func(name string, data []byte) {
 		file := filepath.Join(store, name)

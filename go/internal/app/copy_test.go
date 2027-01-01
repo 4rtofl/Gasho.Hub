@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"testing"
 	"time"
@@ -33,7 +34,12 @@ func seen(t *testing.T, dir string) map[string]string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got[e.Name()] = info.ModTime().Format(time.RFC3339Nano) + " " + string(data)
+		at := info.ModTime().Format(time.RFC3339Nano)
+		if runtime.GOOS == "windows" {
+			// Of a file that is open, Windows says the time of its last write later.
+			at = ""
+		}
+		got[e.Name()] = at + " " + string(data)
 	}
 	return got
 }

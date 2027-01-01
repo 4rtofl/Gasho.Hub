@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -174,9 +175,12 @@ func TestABadRepoIsSaidAndNotRead(t *testing.T) {
 // What gasho-hub answers with GASHO_GH_BIN=/bin/false: a snapshot's catalog. (macOS has false in /usr/bin.)
 func TestAGhThatFailsIsSaidAsTheCommandLine(t *testing.T) {
 	t.Setenv("TMPDIR", "/tmp")
-	falseBin := "/bin/false"
+	falseBin, tmp := "/bin/false", "/tmp/"
 	if _, err := os.Stat(falseBin); err != nil {
 		falseBin = "/usr/bin/false"
+	}
+	if runtime.GOOS == "windows" {
+		falseBin, tmp = fakeProgram(t, "", ""), os.TempDir()+`\`
 	}
 	s := New(DefaultPluginRepo, falseBin)
 	changes, stop := s.Subscribe()
@@ -187,7 +191,7 @@ func TestAGhThatFailsIsSaidAsTheCommandLine(t *testing.T) {
 	if err := json.Unmarshal(s.Get(), &got); err != nil {
 		t.Fatal(err)
 	}
-	re := regexp.MustCompile(`^Command failed: ` + regexp.QuoteMeta(falseBin) + ` release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output /tmp/gasho-catalog-[A-Za-z0-9]{6}/download$`)
+	re := regexp.MustCompile(`^Command failed: ` + regexp.QuoteMeta(falseBin) + ` release download catalog --repo 4rtofl/GashoPlugins --pattern catalog.json --output ` + regexp.QuoteMeta(tmp) + `gasho-catalog-[A-Za-z0-9]{6}[/\\]download$`)
 	if !re.MatchString(got["error"].(string)) || got["repo"] != DefaultPluginRepo || len(got) != 3 {
 		t.Errorf("%v", got)
 	}
@@ -203,11 +207,20 @@ func TestAGhThatFailsIsSaidAsTheCommandLine(t *testing.T) {
 
 func TestACatalogIsReadWithGh(t *testing.T) {
 	dir := t.TempDir()
-	gh := filepath.Join(dir, "gh")
 	catalog := `{"updatedAt":"2026-01-01","plugins":[{"id":"hello","name":"Hello","version":"1.0.0","api":"1.0","release":"hello-v1.0.0","file":"hello-1.0.0.tgz","sha256":"` + strings.Repeat("ab", 32) + `","size":5}]}`
-	script := "#!/bin/sh\n[ \"$GH_PROMPT_DISABLED\" = 1 ] || exit 3\nwhile [ \"$1\" != --output ]; do shift; done\nprintf '%s' '" + catalog + "' > \"$2\"\n"
-	if err := os.WriteFile(gh, []byte(script), 0o755); err != nil {
+	store := filepath.Join(dir, "releases")
+	if err := os.MkdirAll(filepath.Join(store, "catalog"), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(store, "catalog", "catalog.json"), []byte(catalog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gh := fakeProgram(t, filepath.Join(dir, "gh"), store)
+	script := "#!/bin/sh\n[ \"$GH_PROMPT_DISABLED\" = 1 ] || exit 3\nwhile [ \"$1\" != --output ]; do shift; done\nprintf '%s' '" + catalog + "' > \"$2\"\n"
+	if runtime.GOOS != "windows" {
+		if err := os.WriteFile(gh, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s := New("o/r", gh)
 	s.Read(context.Background(), 0)

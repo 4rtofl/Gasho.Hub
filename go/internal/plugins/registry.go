@@ -840,7 +840,13 @@ func (r *Registry) DaemonCode(id, hash string) (string, bool) {
 func scanOnce(dir, cacheDir string, before map[string]Entry) (map[string]Entry, []string, bool, bool, error) {
 	var names []string
 	list, err := os.ReadDir(dir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		// Windows says the same of what is there and is no folder.
+		if _, there := os.Lstat(dir); there != nil {
+			err = nil
+		}
+	}
+	if err != nil {
 		return nil, nil, false, false, err
 	}
 	for _, d := range list {

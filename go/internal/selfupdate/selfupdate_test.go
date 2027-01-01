@@ -713,6 +713,9 @@ var unwritable = map[string]func(t *testing.T, l install.Layout) func(){
 		if os.Geteuid() == 0 {
 			t.Skip("root writes in any folder")
 		}
+		if runtime.GOOS == "windows" {
+			t.Skip("the mode of a folder stops no write")
+		}
 		must(t, os.Chmod(l.Root, 0o555))
 		writable := func() { must(t, os.Chmod(l.Root, 0o755)) }
 		// The temporary folder is removed whatever happens.
@@ -801,7 +804,8 @@ func TestCurrentIsNeverSwitchedToAVersionThatIsNotWhole(t *testing.T) {
 	half := install.VersionDir(s.layout, "1.3.2")
 	must(t, os.MkdirAll(half, 0o755))
 	must(t, os.WriteFile(filepath.Join(half, install.Program), nil, 0o644))
-	if SwitchTo(s.layout, "1.3.2") == nil || BeginTrial(s.layout, "1.3.0", "1.3.2", 1) == nil {
+	// Windows has no mode that says so.
+	if runtime.GOOS != "windows" && (SwitchTo(s.layout, "1.3.2") == nil || BeginTrial(s.layout, "1.3.0", "1.3.2", 1) == nil) {
 		t.Error("switched to a version half put in place")
 	}
 	equal(t, exists(s.layout.TrialFile), false)

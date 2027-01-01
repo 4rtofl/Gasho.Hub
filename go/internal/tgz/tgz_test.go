@@ -168,7 +168,9 @@ func TestReadReadsWhatTarMakesOfADistFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(dir, "p.tgz")
-	cmd := exec.Command("tar", "-czf", out, "-C", dist, ".")
+	// By its name alone: to GNU tar, the C: of a file on Windows is a machine.
+	cmd := exec.Command("tar", "-czf", filepath.Base(out), "-C", filepath.Base(dist), ".")
+	cmd.Dir = dir
 	// Without COPYFILE_DISABLE, macOS's tar adds the files' extended attributes as "._" files.
 	cmd.Env = append(os.Environ(), "COPYFILE_DISABLE=1")
 	if b, err := cmd.CombinedOutput(); err != nil {

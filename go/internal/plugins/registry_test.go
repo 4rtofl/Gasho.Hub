@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 func write(t *testing.T, dir string, files map[string]string) {
@@ -442,7 +443,8 @@ func linked(t *testing.T) (r *Registry, work string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(work, filepath.Join(dir, "hello")); err != nil {
+	// As `plugin add --link` makes it: os.Symlink of a folder that is not there yet is a link to a file on Windows.
+	if err := sys.SetLink(work, filepath.Join(dir, "hello")); err != nil {
 		t.Fatal(err)
 	}
 	r = NewRegistry(dir, filepath.Join(root, "cache"))
@@ -568,6 +570,9 @@ func TestALinkedFolderReplacedAtOnceIsStillWatched(t *testing.T) {
 // What is beside a folder being developed is not watched: on macOS, fsnotify (kqueue) opens every file of a folder it
 // watches, and gasho-hub would run out of files (4rtofl/Gasho.Epic#1482).
 func TestWhatIsBesideALinkedFolderIsNotWatched(t *testing.T) {
+	if !watchesFolders {
+		t.Skip("no folder is watched")
+	}
 	r, work := linked(t)
 	built(t, work, "first")
 	const beside = 300

@@ -52,8 +52,12 @@ func AddToPath(dir string) (added bool, err error) {
 			return false, nil
 		}
 	}
-	if path != "" && !strings.HasSuffix(path, ";") {
-		path += ";"
+	// A ; at the end stays there, for RemoveFromPath to leave it as it was.
+	switch {
+	case strings.HasSuffix(path, ";"):
+		dir += ";"
+	case path != "":
+		dir = ";" + dir
 	}
 	return true, setUserPath(path + dir)
 }
