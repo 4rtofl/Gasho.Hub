@@ -227,6 +227,20 @@ func TestAScreenGoneWatchesNoMore(t *testing.T) {
 	wantSets(d, false)
 }
 
+// Condition 3, of the only screen there is: its connection ending is enough.
+func TestTheOnlyScreenGoneStopsTheLoad(t *testing.T) {
+	h := startMonitor(t)
+	a := h.browserOf(h.cookie)
+	d := h.daemon()
+	watch(a, h.machine)
+	heard(a)
+	wantSets(d, true)
+	a.c.CloseNow()
+	h.pages(0)
+	wantSets(d, false)
+	wantSets(d)
+}
+
 // Condition 4: started again on each connection, once it says it can; the screens hear that the samples stopped.
 func TestAGashoDaemonConnectedAgainIsAskedAgainWhileWatched(t *testing.T) {
 	h := startMonitor(t)
@@ -345,7 +359,8 @@ func TestAGashoDaemonThatCannotMonitorIsNotAsked(t *testing.T) {
 	h.wantSamples(a)
 }
 
-// One that no longer says it can is asked nothing more, and the screens hear that the samples stopped.
+// One that no longer says it can is told once to stop, as it may still be reading, and the screens hear that the samples
+// stopped. One that was not reading is told nothing.
 func TestAGashoDaemonThatCanMonitorNoLonger(t *testing.T) {
 	h := startMonitor(t)
 	a := h.browserOf(h.cookie)
@@ -353,12 +368,55 @@ func TestAGashoDaemonThatCanMonitorNoLonger(t *testing.T) {
 	watch(a, h.machine)
 	heard(a)
 	wantSets(d, true)
+	d.send(map[string]any{"type": "capabilities", "canLaunch": true})
+	wantSets(d, false)
+	h.wantSamples(a, 0)
 	d.send(canMonitor(nil))
 	tell(d, 1)
 	wantSets(d)
-	h.wantSamples(a, 0)
+	h.wantSamples(a)
 	d.send(canMonitor(true))
 	wantSets(d, true)
+	watch(a, "")
+	heard(a)
+	wantSets(d, false)
+	d.send(canMonitor(nil))
+	wantSets(d)
+}
+
+// What it can do ends with its connection, for the screens there are and for one that comes meanwhile.
+func TestAWorkingServerOfflineIsNotSaidToMonitor(t *testing.T) {
+	h := startMonitor(t)
+	a := h.browserOf(h.cookie)
+	d := h.daemon()
+	for a.next("machine")["machine"].(map[string]any)["canMonitor"] != true {
+	}
+	d.c.CloseNow()
+	m := a.next("machine")["machine"].(map[string]any)
+	if m["connected"] != false || m["canMonitor"] != nil {
+		t.Errorf("told as it goes: connected %v, canMonitor %v", m["connected"], m["canMonitor"])
+	}
+	m = h.browserOfSnapshot(h.cookie)["machines"].([]any)[0].(map[string]any)
+	if m["connected"] != false || m["canMonitor"] != nil {
+		t.Errorf("snapshot: connected %v, canMonitor %v", m["connected"], m["canMonitor"])
+	}
+}
+
+// A working server whose registration is taken away sends no more samples: the screens hear it before it is removed.
+func TestTheLoadOfAWorkingServerRevokedStops(t *testing.T) {
+	h := startMonitor(t)
+	a, other := h.browserOf(h.cookie), h.browserOf(h.cookie)
+	d := h.daemon()
+	watch(a, h.machine)
+	heard(a)
+	wantSets(d, true)
+	h.hub.DeviceRevoked(h.machine)
+	if m := a.next("machine.monitor", "machine.removed"); !reflect.DeepEqual(m, map[string]any{"type": "machine.monitor", "machine": h.machine}) {
+		t.Fatalf("first: %v", m)
+	}
+	a.next("machine.removed")
+	h.wantSamples(a)
+	h.wantSamples(other)
 }
 
 // A sample of the connection replaced, taken after the new one is asked, is not passed on.
