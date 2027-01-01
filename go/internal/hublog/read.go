@@ -77,7 +77,7 @@ type Page struct {
 }
 
 const (
-	// longestLine is the size past which what is between two line ends is no line: gasho-hub writes none nearly as long
+	// longestLine is the size, with its line end, past which a line is not read as one: gasho-hub writes none nearly as long
 	// (Limits.LineBytes).
 	longestLine = 1 << 20
 	// mostUnzipped is how much of a compressed segment is unzipped, which is at once: it is some times the size from
@@ -91,6 +91,8 @@ type Reader struct {
 	// The segment unzipped last, for the pages after it.
 	kept segmentName
 	data []byte
+	// whole: all of it could be unzipped.
+	whole bool
 }
 
 // NewReader reads the log of dir.
@@ -111,14 +113,10 @@ func (r *Reader) Page(q Query) (Page, error) {
 		return p.page, err
 	}
 	if !q.Since.IsZero() {
-		// A line's time is never past the day of its segment (File.write), so those of the days before have none: but
-		// for a panic, which goes to the segment that is open (File.crash), the last of them.
-		since := dayOf(q.Since)
-		first := slices.IndexFunc(found, func(s segmentFiles) bool { return s.day >= since })
-		if first < 0 {
-			first = len(found)
-		}
-		found = found[max(first-1, 0):]
+		// Not by the day of a segment: the line of a panic is in the one that was open (File.crash), which may be of any
+		// day before. The time a file was written to may be told as somewhat before it was.
+		since := q.Since.Add(-2 * time.Second)
+		found = slices.DeleteFunc(found, func(s segmentFiles) bool { return r.isOlder(s, since) })
 	}
 	for i, s := range slices.Backward(found) {
 		if q.Before != nil && s.compare(q.Before.segmentName) > 0 {
@@ -153,6 +151,16 @@ func (r *Reader) Page(q Query) (Page, error) {
 	return p.page, nil
 }
 
+// isOlder says whether a segment was last written to before at.
+func (r *Reader) isOlder(s segmentFiles, at time.Time) bool {
+	path := filepath.Join(r.dir, s.file())
+	if !s.plain {
+		path += ".gz"
+	}
+	st, err := os.Stat(path)
+	return err == nil && st.ModTime().Before(at)
+}
+
 // paging is a page while it is read.
 type paging struct {
 	q              *Query
@@ -175,13 +183,14 @@ func (p *paging) read(content io.ReaderAt, pos int64) (at int64, done bool, err 
 		if isLine {
 			end--
 		}
-		start, found, err := w.lineStart(end, max(pos-longestLine, 0))
+		// The line end before the longest line is looked for too, to know that it is one.
+		start, found, err := w.lineStart(end, max(pos-longestLine-1, 0))
 		if err != nil {
 			return pos, false, err
 		}
 		if isLine && start < end {
 			line, at, ok := Line{}, time.Time{}, false
-			if found {
+			if found && pos-start <= longestLine {
 				text, err := w.bytes(start, end)
 				if err != nil {
 					return pos, false, err
@@ -319,7 +328,6 @@ func (r *Reader) open(name segmentName) (content segmentContent, size int64, who
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, 0, false, err
 	}
-	whole = true
 	if r.data == nil || r.kept != name {
 		file, err := os.Open(path + ".gz")
 		if err != nil {
@@ -328,10 +336,10 @@ func (r *Reader) open(name segmentName) (content segmentContent, size int64, who
 		defer file.Close()
 		// Given back first, not to have two.
 		r.data = nil
-		r.data, whole = unzip(file)
+		r.data, r.whole = unzip(file)
 		r.kept = name
 	}
-	return inMemory{bytes.NewReader(r.data)}, int64(len(r.data)), whole, nil
+	return inMemory{bytes.NewReader(r.data)}, int64(len(r.data)), r.whole, nil
 }
 
 func unzip(from io.Reader) (data []byte, whole bool) {

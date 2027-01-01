@@ -212,10 +212,16 @@ func seal(dir string, name segmentName) (done bool, err error) {
 	} else if st.Size() == 0 && isThere(path+".gz") {
 		return true, numbering(dir, func() error { return removeLocked(file, path) })
 	}
+	st, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
 	tmp := path + ".gz.tmp"
 	if err := zip(file, tmp); err != nil {
 		return false, err
 	}
+	// By its time, a search knows that it has no line as new (Reader.Page). Without it, it is only read for nothing.
+	_ = os.Chtimes(tmp, time.Time{}, st.ModTime())
 	err = numbering(dir, func() error {
 		if err := os.Rename(tmp, path+".gz"); err != nil {
 			return err

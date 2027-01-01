@@ -134,28 +134,10 @@ func (h *hiding) done() string {
 
 var schemes = []string{"http", "https", "ws", "wss"}
 
-// endsURL is what no URL goes on past.
+// endsURL is what no URL goes on past. Brackets and single quotes may be of a URL, and may close around one: they are taken
+// for its own, and hidden with its query, rather than that some of it is left.
 func endsURL(c rune) bool {
-	return unicode.IsSpace(c) || unicode.IsControl(c) || strings.ContainsRune("\"'<>`\\(){}[]", c)
-}
-
-// hostEnd is the end of the host (with the user before it, and the port after) at i.
-func hostEnd(s string, i int) int {
-	host, inIPv6 := i, false
-	for n, c := range s[i:] {
-		at := i + n
-		switch {
-		case c == '[' && at == host:
-			inIPv6 = true
-		case c == ']' && inIPv6:
-			inIPv6 = false
-		case c == '@':
-			host = at + 1
-		case c == '/' || c == '?' || c == '#' || endsURL(c):
-			return at
-		}
-	}
-	return len(s)
+	return unicode.IsSpace(c) || unicode.IsControl(c) || strings.ContainsRune("\"<>`", c)
 }
 
 // hideInURLs hides the user and the query of each URL.
@@ -171,15 +153,15 @@ func hideInURLs(s string) string {
 		if !endsWith(s[:colon], schemes) {
 			continue
 		}
-		host := hostEnd(s, at)
+		// The host, with the user before it, and the port after.
+		host := next(s, at, func(c rune) bool { return c == '/' || c == '?' || c == '#' || endsURL(c) })
 		if user := strings.LastIndexByte(s[at:host], '@'); user >= 0 {
 			h.replace(at, at+user, hidden)
 		}
-		// The path, and then the query or the fragment: it may hold brackets, which are hidden with it.
 		at = next(s, host, func(c rune) bool { return c == '?' || c == '#' || endsURL(c) })
 		if at < len(s) && (s[at] == '?' || s[at] == '#') {
 			query := at
-			at = next(s, query, func(c rune) bool { return endsURL(c) && !strings.ContainsRune("(){}[]", c) })
+			at = next(s, query, endsURL)
 			h.replace(query, at, "?"+hidden)
 		}
 	}

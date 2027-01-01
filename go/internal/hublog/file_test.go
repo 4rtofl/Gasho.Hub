@@ -532,8 +532,8 @@ func TestClosingWaitsForALineOnlySoLong(t *testing.T) {
 	}
 	// Full: a write to it ends only as the other end is closed.
 	_ = w.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
-	for err == nil {
-		_, err = w.Write(make([]byte, 1))
+	if _, err := w.Write(make([]byte, 4<<20)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal(err)
 	}
 	_ = w.SetWriteDeadline(time.Time{})
 	f.seg.file = w

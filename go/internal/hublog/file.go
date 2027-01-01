@@ -218,26 +218,26 @@ func (f *File) begin() {
 // Dropped is how many lines could not be written.
 func (f *File) Dropped() uint64 { return f.dropped.Load() }
 
-// closeWait is how long Close waits for the tidying under way.
+// closeWait is how long Close waits, for the tidying and for a line that is being written.
 const closeWait = 2 * time.Second
 
 // Close gives the segment back; what is written after it is not. The tidying under way ends with the file it is at, and
-// is waited for, but not for long: what it leaves, the next start goes on with.
+// is waited for, but not for long, nor is the disk, which may hang: what is left, the next start goes on with.
 func (f *File) Close() {
 	f.ending.Store(true)
-	f.mu.Lock()
-	f.closed, f.seg = true, nil
-	if file := f.raw.Swap(nil); file != nil {
-		_ = file.Close()
-	}
-	f.mu.Unlock()
-	tidied := make(chan struct{})
+	closed := make(chan struct{})
 	Go(func() {
+		defer close(closed)
+		f.mu.Lock()
+		f.closed, f.seg = true, nil
+		if file := f.raw.Swap(nil); file != nil {
+			_ = file.Close()
+		}
+		f.mu.Unlock()
 		f.tidying.Wait()
-		close(tidied)
 	})
 	select {
-	case <-tidied:
+	case <-closed:
 	case <-time.After(closeWait):
 	}
 }
