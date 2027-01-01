@@ -241,7 +241,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	}
 	w.set(appCtx, hub)
 	f.start(relayCtx, appCtx, hub)
-	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
+	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed, HandedOver: hub.HandedOver})
 	app.AllowOrigins(cfg.Origins)
 	web := webport.Read(os.Getenv, hublog.Warn)
 	hubURL := func(host string) string { return web.HubURL(host, cfg.Port) }
