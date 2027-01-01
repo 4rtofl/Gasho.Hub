@@ -110,14 +110,14 @@ try {
 
     '--- 2 signed out and in again'
     Processes | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Wait-For 'the end of gasho-hub' { (Processes).Count -eq 0 }
+    Wait-For 'the end of gasho-hub' { @(Processes).Count -eq 0 }
     if (Answers) { Fail 'something answers with every process of gasho-hub ended' }
     $shell = New-Object -ComObject WScript.Shell
     $shell.Run($starts, 0, $false) | Out-Null
     Wait-For 'the service, from the command of the registry' { Answers }
     $shell.Run($starts, 0, $false) | Out-Null
     Start-Sleep 3
-    if ((Processes 'gasho-hub-service.exe').Count -ne 1 -or (Processes 'gasho-hub.exe').Count -ne 1) { Fail "more than one runs: $((Processes).Name -join ', ')" }
+    if (@(Processes 'gasho-hub-service.exe').Count -ne 1 -or @(Processes 'gasho-hub.exe').Count -ne 1) { Fail "more than one runs: $((Processes).Name -join ', ')" }
 
     '--- 3 a screen'
     $env:GASHO_HUB_BIN = $bin
@@ -135,7 +135,7 @@ try {
     function Plugin-Answers {
         $r = Client call $url $cookie probe echo '{"text":"こんにちは"}' | ConvertFrom-Json
         if ($r.params.text -ne 'こんにちは' -or $r.caller -ne 'app') { Fail "the hub part answered $r" }
-        if ((Processes 'gasho-plugin-host.exe').Count -ne 1) { Fail 'gasho-plugin-host.exe does not run' }
+        if (@(Processes 'gasho-plugin-host.exe').Count -ne 1) { Fail 'gasho-plugin-host.exe does not run' }
     }
     Plugin-Answers
     $own = (Client call $url $cookie probe info 'null' | ConvertFrom-Json).dataDir
@@ -197,7 +197,7 @@ try {
     if ($LASTEXITCODE -ne 0) { Fail "uninstall ended with $LASTEXITCODE" }
     if (Registered) { Fail 'the sign-in still starts gasho-hub' }
     if (OnPath) { Fail 'the PATH still has gasho-hub' }
-    Wait-For 'the end of every process of gasho-hub' { (Processes).Count -eq 0 } 20
+    Wait-For 'the end of every process of gasho-hub' { @(Processes).Count -eq 0 } 20
     if (Answers) { Fail 'it answers still' }
     if (Test-Path $root) { Fail "$root is left: $((Get-ChildItem -Recurse -Name $root) -join ', ')" }
     foreach ($d in 'hub-plugins', 'hub-plugin-host') { if (Test-Path (Join-Path $data $d)) { Fail "$d is left" } }
