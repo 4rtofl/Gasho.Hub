@@ -198,6 +198,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		h.send(c, map[string]any{"type": "worktree.name.result", "requestId": rid, "result": result})
 	case "worktree.removed":
 		h.broadcast(map[string]any{"type": "worktree.removed", "machine": id})
+	case "setup.tool":
+		h.onSetupTool(id, msg)
 	case "hook":
 		return h.onHook(id, msg)
 	case "screen.request":
@@ -246,6 +248,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// The screens ask about their worktrees when a connected working server says it can: what the connection before said
 	// would have them ask before this one says it (4rtofl/Gasho.Epic#1082).
 	delete(m, "canCheckWorktrees")
+	// Nor are the tools asked of an older one put back in its place, which would not answer (4rtofl/Gasho.Epic#2163).
+	delete(m, "canSetUpTools")
 	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
@@ -368,7 +372,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canSetUpTools", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
