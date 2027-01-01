@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -380,16 +381,23 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 // named is what the log calls a device that connected.
 func named(what, name, id string) string { return fmt.Sprintf("%s %q (%s)", what, name, id) }
 
-// endOf is how a connection ended, of the error of its last read: the code it was closed with, or what broke it.
+var versionForm = regexp.MustCompile(`^\d{1,9}(\.\d{1,9}){2}(-[0-9a-z.]{1,20})?$`)
+
+// loggedVersion is the version that the other end says it is, when it has the form of one.
+func loggedVersion(v any) string {
+	if s, ok := v.(string); ok && versionForm.MatchString(s) {
+		return s
+	}
+	return "unknown"
+}
+
+// endOf is how a connection ended, of the error of its last read: the code it was closed with, or what broke it. What the
+// other end said with the code is not given: it may say anything, of a conversation too.
 func endOf(err error) string {
-	closed, ok := errors.AsType[websocket.CloseError](err)
-	switch {
-	case !ok:
-		return err.Error()
-	case closed.Reason == "":
+	if closed, ok := errors.AsType[websocket.CloseError](err); ok {
 		return fmt.Sprintf("closed with %d", closed.Code)
 	}
-	return fmt.Sprintf("closed with %d, %q", closed.Code, closed.Reason)
+	return err.Error()
 }
 
 // logEnd logs the end of a connection (why): of one that never said who it is, only now and then.

@@ -125,8 +125,9 @@ type File struct {
 
 	sweepMu         sync.Mutex
 	sweeping, again bool
-	// tidying is the goroutine of sweepBeside, for Close.
+	// tidying is the goroutine of sweepBeside, for Close, which has it go on to no other file (ending).
 	tidying sync.WaitGroup
+	ending  atomic.Bool
 }
 
 // segment is the file written to, locked.
@@ -179,19 +180,21 @@ func (f *File) writeRedacted(level Level, from, text string) bool {
 
 // write writes a line, under mu.
 func (f *File) write(level Level, from, text string) bool {
-	err := f.ready()
+	// Once for the line and its segment: the day may end in between, and a line is looked for in the segment of its day.
+	now := f.opts.Now()
+	err := f.ready(now)
 	if err == nil && f.lost > 0 {
 		lines := "lines were"
 		if f.lost == 1 {
 			lines = "line was"
 		}
 		note := fmt.Sprintf("%d %s not written (%s)", f.lost, lines, f.opts.Redactor.Redact(fmt.Sprint(f.why)))
-		if err = f.seg.append(f.line(LevelWarn, "hublog", note)); err == nil {
+		if err = f.seg.append(f.line(now, LevelWarn, "hublog", note)); err == nil {
 			f.lost = 0
 		}
 	}
 	if err == nil {
-		err = f.seg.append(f.line(level, from, text))
+		err = f.seg.append(f.line(now, level, from, text))
 	}
 	if err != nil {
 		f.why = err
@@ -205,16 +208,26 @@ func (f *File) write(level Level, from, text string) bool {
 // Dropped is how many lines could not be written.
 func (f *File) Dropped() uint64 { return f.dropped.Load() }
 
-// Close gives the segment back, and waits for the tidying under way; what is written after it is not.
+// closeWait is how long Close waits for the tidying under way.
+const closeWait = 2 * time.Second
+
+// Close gives the segment back; what is written after it is not. The tidying under way ends with the file it is at, and
+// is waited for, but not for long: what it leaves, the next start goes on with.
 func (f *File) Close() {
+	f.ending.Store(true)
 	f.mu.Lock()
 	f.closed = true
 	f.release()
 	f.mu.Unlock()
-	f.sweepMu.Lock()
-	f.again = false
-	f.sweepMu.Unlock()
-	f.tidying.Wait()
+	tidied := make(chan struct{})
+	Go(func() {
+		f.tidying.Wait()
+		close(tidied)
+	})
+	select {
+	case <-tidied:
+	case <-time.After(closeWait):
+	}
 }
 
 func (f *File) release() {
@@ -225,13 +238,13 @@ func (f *File) release() {
 	}
 }
 
-// line is a line of JSON with the time of the clock.
-func (f *File) line(level Level, from, text string) []byte {
+// line is a line of JSON.
+func (f *File) line(at time.Time, level Level, from, text string) []byte {
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)
 	e.SetEscapeHTML(false)
 	// It has nothing that cannot be written as JSON.
-	_ = e.Encode(Line{At: f.opts.Now().UTC().Format(timeForm), Level: level, From: from, Text: cut(text, f.opts.Limits.LineBytes)})
+	_ = e.Encode(Line{At: at.UTC().Format(timeForm), Level: level, From: from, Text: cut(text, f.opts.Limits.LineBytes)})
 	return b.Bytes()
 }
 
@@ -261,11 +274,10 @@ func (s *segment) append(line []byte) error {
 
 // ready opens a segment when there is none, or the one there is is of a day before, or full. A clock set back changes
 // none.
-func (f *File) ready() error {
+func (f *File) ready(now time.Time) error {
 	if f.closed {
 		return errors.New("the log is closed")
 	}
-	now := f.opts.Now()
 	today := dayOf(now)
 	if f.seg != nil && today <= f.seg.day && f.seg.size < f.opts.Limits.SegmentBytes {
 		return nil
@@ -305,10 +317,12 @@ func openSegment(dir, today string, full int64) (*segment, error) {
 		next = segmentName{day: found[n-1].day, number: found[n-1].number + 1}
 	}
 	for i := len(found) - 1; i >= 0 && found[i].day == next.day; i-- {
-		if s := found[i]; s.plain && !s.zipped {
-			if seg := takeOver(dir, s.segmentName, full); seg != nil {
-				return seg, nil
-			}
+		// None before one that is done: its lines would be newer than those after it.
+		if s := found[i]; !s.plain || s.zipped || isFull(dir, s.segmentName, full) {
+			break
+		}
+		if seg := takeOver(dir, found[i].segmentName, full); seg != nil {
+			return seg, nil
 		}
 	}
 	for range 1000 {
@@ -318,9 +332,13 @@ func openSegment(dir, today string, full int64) (*segment, error) {
 			return nil, err
 		}
 		if err == nil {
-			// Another process that tidies may have taken it before it was locked: then the next number.
+			// Another process that tidies may have taken it before it was locked: then the next number. So it is when
+			// another had this number since the folder was read, and it was compressed already: its lines are there.
 			if tryLock(file) != lockBusy && isAt(file, path) {
-				return &segment{segmentName: next, file: file}, nil
+				if !isThere(path + ".gz") {
+					return &segment{segmentName: next, file: file}, nil
+				}
+				_ = removeLocked(file, path)
 			}
 			file.Close()
 		}
@@ -336,7 +354,7 @@ func takeOver(dir string, name segmentName, full int64) *segment {
 	if err != nil {
 		return nil
 	}
-	if tryLock(file) == lockTaken && isAt(file, path) {
+	if tryLock(file) == lockTaken && isAt(file, path) && !isThere(path+".gz") {
 		if st, err := file.Stat(); err == nil && st.Size() < full {
 			s := &segment{segmentName: name, file: file, size: st.Size()}
 			if s.size == 0 {
@@ -351,6 +369,17 @@ func takeOver(dir string, name segmentName, full int64) *segment {
 	}
 	file.Close()
 	return nil
+}
+
+func isFull(dir string, name segmentName, full int64) bool {
+	st, err := os.Stat(filepath.Join(dir, name.file()))
+	return err == nil && st.Size() >= full
+}
+
+// isThere says whether there is anything at path, or it cannot be told.
+func isThere(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
 }
 
 // isAt says whether path is still the file opened: not when it was removed meanwhile.
@@ -386,6 +415,6 @@ func (f *File) crash(text string) {
 		return
 	}
 	if file := f.raw.Load(); file != nil {
-		_, _ = file.Write(append([]byte{'\n'}, f.line(LevelError, "panic", text)...))
+		_, _ = file.Write(append([]byte{'\n'}, f.line(f.opts.Now(), LevelError, "panic", text)...))
 	}
 }

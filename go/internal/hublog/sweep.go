@@ -49,7 +49,7 @@ func (f *File) sweepBeside() {
 				f.Write(LevelWarn, "hublog", fmt.Sprintf("cannot tidy the log: %v", err))
 			}
 			f.sweepMu.Lock()
-			again := f.again
+			again := f.again && !f.ending.Load()
 			f.again, f.sweeping = false, again
 			f.sweepMu.Unlock()
 			if !again {
@@ -61,7 +61,8 @@ func (f *File) sweepBeside() {
 
 // SweepNow tidies the folder, unless another process (or goroutine) is: the segments whose process ended, or went on to
 // another, are compressed; then those compressed go, past the days kept, and the oldest first while all are over the
-// total. A segment a process writes to is left as it is. What fails does not stop the rest; the first error is given.
+// total. A segment a process writes to is left as it is. What fails does not stop the rest; the first error is given. As
+// the log is closed, it goes on to no other file.
 func (f *File) SweepNow() (report SweepReport, first error) {
 	failed := func(err error) {
 		if first == nil && err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -106,6 +107,9 @@ func (f *File) SweepNow() (report SweepReport, first error) {
 	}
 	for i := range found {
 		s := &found[i]
+		if f.ending.Load() {
+			return report, first
+		}
 		if !s.plain || s.segmentName == own {
 			continue
 		}
@@ -200,6 +204,13 @@ func seal(dir string, name segmentName) (done bool, err error) {
 	}
 	if !isAt(file, path) {
 		return false, nil
+	}
+	// An empty one beside its compressed one is a number taken twice, by a process that ended before it gave it back
+	// (openSegment): the lines are in the compressed one.
+	if st, err := file.Stat(); err != nil {
+		return false, err
+	} else if st.Size() == 0 && isThere(path+".gz") {
+		return true, removeLocked(file, path)
 	}
 	tmp := path + ".gz.tmp"
 	if err := zip(file, tmp); err != nil {

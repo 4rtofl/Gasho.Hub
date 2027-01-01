@@ -60,7 +60,8 @@ type Query struct {
 	// Contains is a part of a line's text or source, its ASCII letters of either case.
 	Contains string
 	// ScanBytes is how much of the log a page looks through, at most (8 MiB when 0), and TextBytes how long the texts
-	// it gives are together (1 MiB when 0). A page looks through one line at least, and gives it however long.
+	// it gives are together, with their sources (512 KiB when 0), as of gasho-log. A page looks through one line at
+	// least, and gives it however long.
 	ScanBytes, TextBytes int64
 }
 
@@ -70,9 +71,19 @@ type Page struct {
 	// Next is where to go on from, to older lines: nil when there are none. A page may have a Next and no lines, when
 	// what it looked through had none that the query asks for.
 	Next *Cursor
-	// Skipped is how many lines could not be read (cut short as gasho-hub was killed, or the disk was full).
+	// Skipped is how many lines could not be read (cut short as gasho-hub was killed, or the disk was full), and how
+	// many segments could not be whole.
 	Skipped int
 }
+
+const (
+	// longestLine is the size past which what is between two line ends is no line: gasho-hub writes none nearly as long
+	// (Limits.LineBytes).
+	longestLine = 1 << 20
+	// mostUnzipped is how much of a compressed segment is unzipped, which is at once: it is some times the size from
+	// which a segment is followed by another (Limits.SegmentBytes).
+	mostUnzipped = 32 << 20
+)
 
 // Reader reads the log of a folder, while it is written to too. It is for one goroutine at a time.
 type Reader struct {
@@ -89,66 +100,161 @@ func NewReader(dir string) *Reader { return &Reader{dir: dir} }
 func (r *Reader) Page(q Query) (Page, error) {
 	q.Limit = max(orElse(q.Limit, 200), 1)
 	q.ScanBytes = orElse(q.ScanBytes, 8<<20)
-	q.TextBytes = orElse(q.TextBytes, 1<<20)
+	q.TextBytes = orElse(q.TextBytes, 512<<10)
 	q.Contains = lowerASCII(q.Contains)
-	var page Page
+	p := paging{q: &q}
 	found, err := segmentsOf(r.dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			err = nil
 		}
-		return page, err
+		return p.page, err
 	}
 	if !q.Since.IsZero() {
-		// A line's time is never past the day of its segment (ready), so those of the days before have none.
+		// A line's time is never past the day of its segment (File.write), so those of the days before have none.
 		since := dayOf(q.Since)
 		found = slices.DeleteFunc(found, func(s segmentFiles) bool { return s.day < since })
 	}
-	var scanned, given int64
 	for i, s := range slices.Backward(found) {
 		if q.Before != nil && s.compare(q.Before.segmentName) > 0 {
 			continue
 		}
-		data, err := r.read(s.segmentName)
+		content, end, whole, err := r.open(s.segmentName)
 		if errors.Is(err, fs.ErrNotExist) {
 			// It went meanwhile: on to the ones before.
 			continue
 		}
+		if !whole {
+			p.page.Skipped++
+		}
 		if err != nil {
-			return page, err
+			continue
 		}
 		if q.Before != nil && s.segmentName == q.Before.segmentName {
-			data = data[:min(q.Before.offset, int64(len(data)))]
+			end = min(end, q.Before.offset)
 		}
-		// What follows the last line end is being written, or was cut short.
-		end := bytes.LastIndexByte(data, '\n') + 1
-		for end > 0 {
-			start := bytes.LastIndexByte(data[:end-1], '\n') + 1
-			if text := data[start : end-1]; len(text) > 0 {
-				line, at, ok := parseLine(text)
-				if !ok {
-					page.Skipped++
-				} else if q.takes(line, at) {
-					if size := int64(len(line.Text)); len(page.Lines) > 0 && given+size > q.TextBytes {
-						page.Next = &Cursor{s.segmentName, int64(end)}
-						return page, nil
-					} else {
-						given += size
-					}
-					page.Lines = append(page.Lines, line)
-				}
+		at, done, err := p.read(content, end)
+		_ = content.Close()
+		if err != nil {
+			p.page.Skipped++
+		}
+		if done {
+			if at > 0 || i > 0 {
+				p.page.Next = &Cursor{s.segmentName, at}
 			}
-			scanned += int64(end - start)
-			end = start
-			if len(page.Lines) >= q.Limit || scanned >= q.ScanBytes {
-				if end > 0 || i > 0 {
-					page.Next = &Cursor{s.segmentName, int64(end)}
-				}
-				return page, nil
-			}
+			break
 		}
 	}
-	return page, nil
+	return p.page, nil
+}
+
+// paging is a page while it is read.
+type paging struct {
+	q              *Query
+	page           Page
+	scanned, given int64
+}
+
+// read takes the lines of a segment, the last first, from before pos on: done when the page is at one of its limits, and
+// at is how far it came.
+func (p *paging) read(content io.ReaderAt, pos int64) (at int64, done bool, err error) {
+	w := window{r: content}
+	for pos > 0 {
+		if err := w.show(pos); err != nil {
+			return pos, false, err
+		}
+		end := pos
+		// What no line end follows is being written, or was cut short, or is what is left of one that is no line: nothing
+		// is said of it.
+		isLine := w.buf[pos-1-w.at] == '\n'
+		if isLine {
+			end--
+		}
+		start, found, err := w.lineStart(end, max(pos-longestLine, 0))
+		if err != nil {
+			return pos, false, err
+		}
+		if isLine && start < end {
+			line, at, ok := Line{}, time.Time{}, false
+			if found {
+				text, err := w.bytes(start, end)
+				if err != nil {
+					return pos, false, err
+				}
+				line, at, ok = parseLine(text)
+			}
+			if !ok {
+				p.page.Skipped++
+			} else if p.q.takes(line, at) {
+				size := int64(len(line.Text) + len(line.From))
+				if len(p.page.Lines) > 0 && p.given+size > p.q.TextBytes {
+					return pos, true, nil
+				}
+				p.given += size
+				p.page.Lines = append(p.page.Lines, line)
+			}
+		}
+		p.scanned += pos - start
+		pos = start
+		if len(p.page.Lines) >= p.q.Limit || p.given >= p.q.TextBytes || p.scanned >= p.q.ScanBytes {
+			return pos, true, nil
+		}
+	}
+	return 0, false, nil
+}
+
+// window is the part of a segment in memory, which goes back with what is read.
+type window struct {
+	r   io.ReaderAt
+	at  int64 // where buf is
+	buf []byte
+}
+
+const windowBytes = 64 << 10
+
+// show has what is right before end in the window.
+func (w *window) show(end int64) error {
+	if end > w.at && end <= w.at+int64(len(w.buf)) {
+		return nil
+	}
+	w.at = max(end-windowBytes, 0)
+	if w.buf == nil {
+		w.buf = make([]byte, windowBytes)
+	}
+	w.buf = w.buf[:end-w.at]
+	return readAt(w.r, w.buf, w.at)
+}
+
+// lineStart is where the line that ends at end starts: after the line end before it. It is looked for back to least, and
+// not found when it is before that.
+func (w *window) lineStart(end, least int64) (start int64, found bool, err error) {
+	for end > least {
+		if err := w.show(end); err != nil {
+			return 0, false, err
+		}
+		from := max(w.at, least)
+		if i := bytes.LastIndexByte(w.buf[from-w.at:end-w.at], '\n'); i >= 0 {
+			return from + int64(i) + 1, true, nil
+		}
+		end = from
+	}
+	return least, least == 0, nil
+}
+
+// bytes is what is from start to end, until the window is moved.
+func (w *window) bytes(start, end int64) ([]byte, error) {
+	if start >= w.at && end <= w.at+int64(len(w.buf)) {
+		return w.buf[start-w.at : end-w.at], nil
+	}
+	b := make([]byte, end-start)
+	return b, readAt(w.r, b, start)
+}
+
+func readAt(r io.ReaderAt, b []byte, at int64) error {
+	if n, err := r.ReadAt(b, at); n < len(b) {
+		return err
+	}
+	return nil
 }
 
 func parseLine(data []byte) (Line, time.Time, bool) {
@@ -178,25 +284,59 @@ func lowerASCII(s string) string {
 	return string(b)
 }
 
-// read is a segment, unzipped. The plain file goes only once the compressed one is there, so one of the two is.
-func (r *Reader) read(name segmentName) ([]byte, error) {
-	if r.data != nil && r.kept == name {
-		return r.data, nil
-	}
+// segmentContent is what a segment holds, unzipped.
+type segmentContent interface {
+	io.ReaderAt
+	io.Closer
+}
+
+// inMemory is the content of a compressed one.
+type inMemory struct{ *bytes.Reader }
+
+func (inMemory) Close() error { return nil }
+
+// open opens a segment, whose content is size bytes: the plain file, which is read as far as it is asked for; or, as it goes
+// only once the compressed one is there, that one, unzipped. One that is damaged, or far too large, is read as far as it
+// can be, and is not whole.
+func (r *Reader) open(name segmentName) (content segmentContent, size int64, whole bool, err error) {
 	path := filepath.Join(r.dir, name.file())
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
+	if err == nil {
+		st, err := file.Stat()
+		if err != nil {
+			_ = file.Close()
+			return nil, 0, false, err
+		}
+		return file, st.Size(), true, nil
+	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		return data, err
+		return nil, 0, false, err
 	}
-	file, err := os.Open(path + ".gz")
+	whole = true
+	if r.data == nil || r.kept != name {
+		file, err := os.Open(path + ".gz")
+		if err != nil {
+			return nil, 0, false, err
+		}
+		defer file.Close()
+		// Given back first, not to have two.
+		r.data = nil
+		r.data, whole = unzip(file)
+		r.kept = name
+	}
+	return inMemory{bytes.NewReader(r.data)}, int64(len(r.data)), whole, nil
+}
+
+func unzip(from io.Reader) (data []byte, whole bool) {
+	z, err := gzip.NewReader(from)
 	if err != nil {
-		return nil, err
+		return []byte{}, false
 	}
-	defer file.Close()
-	// One that is damaged is read as far as it can be.
-	if z, err := gzip.NewReader(file); err == nil {
-		data, _ = io.ReadAll(z)
+	var b bytes.Buffer
+	_, err = b.ReadFrom(io.LimitReader(z, mostUnzipped+1))
+	if b.Len() > mostUnzipped {
+		b.Truncate(mostUnzipped)
+		return b.Bytes(), false
 	}
-	r.kept, r.data = name, data
-	return data, nil
+	return b.Bytes(), err == nil
 }

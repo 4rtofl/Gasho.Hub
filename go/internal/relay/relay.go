@@ -506,6 +506,7 @@ func (h *Hub) run() {
 // after takes f in turn after d; f finds nothing to do when what it waited for is over.
 func (h *Hub) after(d time.Duration, f func()) {
 	time.AfterFunc(d, func() {
+		defer hublog.Crash()
 		h.enqueue(func() error {
 			f()
 			return nil

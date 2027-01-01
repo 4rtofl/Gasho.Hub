@@ -227,7 +227,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	}
 	c.machine = device.ID
 	c.who = named("gasho-daemon", device.Name, device.ID)
-	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), jsSlice(strOr(msg["daemonVersion"]), 40))
+	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), loggedVersion(get(msg, "daemonVersion")))
 	// The views of the connection it replaces ended with it: gasho-daemon starts each connection without any.
 	h.onBrowserDaemonClose(device.ID, browserGone)
 	h.daemons[device.ID] = c

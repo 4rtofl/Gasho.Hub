@@ -35,14 +35,17 @@ type Running struct {
 	stop    chan struct{}
 	cut     context.CancelCauseFunc
 	running sync.WaitGroup
+	crash   func()
 }
 
-// Start runs each timer until Stop. ctx is the context of every run (the application's, for the database).
+// Start runs each timer until Stop. ctx is the context of every run (the application's, for the database). crash is
+// deferred by the goroutines, for a panic that is not of a run (hublog.Crash, which this package does not know of).
 func Start(ctx context.Context, logger *slog.Logger, crash func(), timers ...Timer) *Running {
 	runs, cut := context.WithCancelCause(ctx)
-	r := &Running{stop: make(chan struct{}), cut: cut}
+	r := &Running{stop: make(chan struct{}), cut: cut, crash: crash}
 	for _, t := range timers {
 		r.running.Go(func() {
+			defer crash()
 			ticker := time.NewTicker(t.Every)
 			defer ticker.Stop()
 			for {
@@ -92,6 +95,7 @@ func (r *Running) Stop(ctx context.Context) error {
 	close(r.stop)
 	done := make(chan struct{})
 	go func() {
+		defer r.crash()
 		r.running.Wait()
 		close(done)
 	}()

@@ -327,7 +327,7 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 		s.platform = p
 	}
 	c.who = named("gasho-senju", device.Name, device.ID)
-	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), s.version)
+	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), loggedVersion(s.version))
 	// Said again in its status; an update that ended with the restart is over.
 	s.update = nil
 	s.lastSeen = now()

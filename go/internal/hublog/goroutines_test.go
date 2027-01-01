@@ -15,7 +15,7 @@ import (
 )
 
 // Every goroutine gasho-hub starts logs its panic: it is started with Go, or what it runs (of a sync.WaitGroup, or a
-// time.AfterFunc) defers Crash first. context.AfterFunc is not looked at: what gasho-hub gives it only ends a context.
+// time.AfterFunc, too) defers Crash first. context.AfterFunc is not looked at: what gasho-hub gives it only ends a context.
 func TestEveryGoroutineLogsItsPanic(t *testing.T) {
 	root := filepath.Join("..", "..")
 	files := 0
@@ -32,9 +32,11 @@ func TestEveryGoroutineLogsItsPanic(t *testing.T) {
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.GoStmt:
-				t.Errorf("%s: a goroutine without hublog.Go", set.Position(n.Pos()))
+				if !defersCrash(n.Call.Fun) {
+					t.Errorf("%s: a goroutine without hublog.Go", set.Position(n.Pos()))
+				}
 			case *ast.CallExpr:
-				if of, name := called(n.Fun); (name == "Go" && of != "hublog" || of == "time" && name == "AfterFunc") && !defersCrash(n) {
+				if of, name := called(n.Fun); (name == "Go" && of != "hublog" || of == "time" && name == "AfterFunc") && (len(n.Args) == 0 || !defersCrash(n.Args[len(n.Args)-1])) {
 					t.Errorf("%s: a goroutine that does not defer hublog.Crash first", set.Position(n.Pos()))
 				}
 			}
@@ -59,12 +61,9 @@ func called(e ast.Expr) (of, name string) {
 	return "", ""
 }
 
-// defersCrash says whether the last argument of a call is a function that begins so.
-func defersCrash(call *ast.CallExpr) bool {
-	if len(call.Args) == 0 {
-		return false
-	}
-	f, ok := call.Args[len(call.Args)-1].(*ast.FuncLit)
+// defersCrash says whether e is a function that begins so.
+func defersCrash(e ast.Expr) bool {
+	f, ok := e.(*ast.FuncLit)
 	if !ok || len(f.Body.List) == 0 {
 		return false
 	}

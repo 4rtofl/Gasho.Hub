@@ -1,12 +1,14 @@
 version = 1
 
 # Files that cannot hold a comment. tests/parity/recordings/COMMIT is read as the commit of go/ the parity tests build
-# (scripts/parity-go.ts).
+# (scripts/parity-go.ts), and redact.rev as the commit of Gasho.Daemon that redact.json beside it is of
+# (scripts/redact.test.ts).
 [[annotations]]
 path = [
   "**/*.json",
   "go/go.sum",
   "tests/parity/recordings/COMMIT",
+  "go/internal/hublog/testdata/redact.rev",
 ]
 SPDX-FileCopyrightText = "2026 4rtofl"
 SPDX-License-Identifier = "MPL-2.0"

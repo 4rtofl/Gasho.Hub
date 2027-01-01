@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"unicode"
 )
 
 // hidden is written in the place of a secret.
@@ -74,11 +75,9 @@ func (r *Redactor) Redact(text string) string {
 // isWord is a character of a key or a token.
 func isWord(c byte) bool { return isAlnum(c) || c == '_' || c == '-' }
 
-func isAlnum(c byte) bool { return isLetter(c) || c >= '0' && c <= '9' }
-
-func isLetter(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
-
-func isSpace(c byte) bool { return c <= ' ' }
+func isAlnum(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
 
 // wordEnd is the end of the word at i.
 func wordEnd(s string, i int) int {
@@ -88,65 +87,102 @@ func wordEnd(s string, i int) int {
 	return i
 }
 
-// until is the first place from i of a white space or one of stops.
-func until(s string, i int, stops string) int {
-	for i < len(s) && !isSpace(s[i]) && strings.IndexByte(stops, s[i]) < 0 {
+func pastBlanks(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
 		i++
 	}
 	return i
 }
 
+// next is the first place from i on of a character that is one; the end when there is none.
+func next(s string, i int, is func(rune) bool) int {
+	if n := strings.IndexFunc(s[i:], is); n >= 0 {
+		return i + n
+	}
+	return len(s)
+}
+
+// endsWith says whether s ends with one of ends, which are in lower case, in any case.
+func endsWith(s string, ends []string) bool {
+	return slices.ContainsFunc(ends, func(end string) bool {
+		return len(s) >= len(end) && strings.EqualFold(s[len(s)-len(end):], end)
+	})
+}
+
+// hiding is a text of which some parts, from the first to the last, are replaced.
+type hiding struct {
+	text string
+	out  strings.Builder
+	// copied is how far text is in out.
+	copied int
+}
+
+func (h *hiding) replace(from, to int, with string) {
+	h.out.WriteString(h.text[h.copied:from])
+	h.out.WriteString(with)
+	h.copied = to
+}
+
+func (h *hiding) done() string {
+	if h.copied == 0 {
+		return h.text
+	}
+	return h.out.String() + h.text[h.copied:]
+}
+
 // ---- URLs ----
 
-var schemes = []string{"https://", "http://", "wss://", "ws://"}
+var schemes = []string{"http", "https", "ws", "wss"}
+
+// endsURL is what no URL goes on past.
+func endsURL(c rune) bool {
+	return unicode.IsSpace(c) || unicode.IsControl(c) || strings.ContainsRune("\"'<>`\\(){}[]", c)
+}
+
+// hostEnd is the end of the host (with the user before it, and the port after) at i.
+func hostEnd(s string, i int) int {
+	host, inIPv6 := i, false
+	for n, c := range s[i:] {
+		at := i + n
+		switch {
+		case c == '[' && at == host:
+			inIPv6 = true
+		case c == ']' && inIPv6:
+			inIPv6 = false
+		case c == '@':
+			host = at + 1
+		case c == '/' || c == '?' || c == '#' || endsURL(c):
+			return at
+		}
+	}
+	return len(s)
+}
 
 // hideInURLs hides the user and the query of each URL.
 func hideInURLs(s string) string {
-	var b strings.Builder
-	done := 0
-	for i := 0; i < len(s); i++ {
-		if i > 0 && isAlnum(s[i-1]) {
+	h := hiding{text: s}
+	for at := 0; ; {
+		n := strings.Index(s[at:], "://")
+		if n < 0 {
+			return h.done()
+		}
+		colon := at + n
+		at = colon + 3
+		if !endsWith(s[:colon], schemes) {
 			continue
 		}
-		n := 0
-		for _, scheme := range schemes {
-			if len(s)-i >= len(scheme) && strings.EqualFold(s[i:i+len(scheme)], scheme) {
-				n = len(scheme)
-			}
+		host := hostEnd(s, at)
+		if user := strings.LastIndexByte(s[at:host], '@'); user >= 0 {
+			h.replace(at, at+user, hidden)
 		}
-		if n == 0 {
-			continue
+		// The path, and then the query or the fragment: it may hold brackets, which are hidden with it.
+		at = next(s, host, func(c rune) bool { return c == '?' || c == '#' || endsURL(c) })
+		if at < len(s) && (s[at] == '?' || s[at] == '#') {
+			query := at
+			at = next(s, query, func(c rune) bool { return endsURL(c) && !strings.ContainsRune("(){}[]", c) })
+			h.replace(query, at, "?"+hidden)
 		}
-		stops := "\"<>`"
-		if i > 0 && s[i-1] == '\'' {
-			stops += "'"
-		}
-		end := until(s, i+n, stops)
-		url := s[i+n : end]
-		b.WriteString(s[done : i+n])
-		rest := strings.IndexAny(url, "?#")
-		if rest < 0 {
-			rest = len(url)
-		}
-		host := strings.IndexByte(url[:rest], '/')
-		if host < 0 {
-			host = rest
-		}
-		if at := strings.LastIndexByte(url[:host], '@'); at >= 0 {
-			b.WriteString(hidden)
-			url, rest = url[at:], rest-at
-		}
-		b.WriteString(url[:rest])
-		if rest < len(url) {
-			b.WriteString("?" + hidden)
-		}
-		done, i = end, end-1
 	}
-	if done == 0 {
-		return s
-	}
-	b.WriteString(s[done:])
-	return b.String()
 }
 
 // ---- the values of keys ----
@@ -158,176 +194,205 @@ var (
 	valueKeys = []string{"token", "secret", "password", "passwd", "apikey", "api-key", "api_key", "gasho_device"}
 )
 
+// quote is a quote with the backslashes before it: within a string within a string, it is written \".
+type quote struct {
+	mark    byte
+	slashes int
+}
+
+// quoteAt is the quote at i, and where it ends.
+func quoteAt(s string, i int) (q quote, past int, ok bool) {
+	for i+q.slashes < len(s) && s[i+q.slashes] == '\\' {
+		q.slashes++
+	}
+	past = i + q.slashes + 1
+	if past > len(s) || s[past-1] != '"' && s[past-1] != '\'' {
+		return quote{}, i, false
+	}
+	q.mark = s[past-1]
+	return q, past, true
+}
+
+// quoteBefore is the quote that ends right before end.
+func quoteBefore(s string, end int) (q quote, ok bool) {
+	if end == 0 || s[end-1] != '"' && s[end-1] != '\'' {
+		return quote{}, false
+	}
+	q.mark = s[end-1]
+	for i := end - 2; i >= 0 && s[i] == '\\'; i-- {
+		q.slashes++
+	}
+	return q, true
+}
+
+// closing is where the quote that closes q starts, from i on: one within what is quoted has more backslashes.
+func (q quote) closing(s string, i int) (at int, ok bool) {
+	slashes := 0
+	for ; i < len(s); i++ {
+		switch {
+		case s[i] == '\\':
+			slashes++
+			continue
+		case s[i] == q.mark && slashes%(2*(q.slashes+1)) == q.slashes:
+			return i - q.slashes, true
+		}
+		slashes = 0
+	}
+	return 0, false
+}
+
+// valueOf is where the value of the key that ends at end starts, whether the key was in quotes, and what is between them
+// (":" or "="). Not ok when it is no key.
+func valueOf(s string, end int) (at int, quoted bool, between byte, ok bool) {
+	_, at, quoted = quoteAt(s, end)
+	at = pastBlanks(s, at)
+	if at >= len(s) || s[at] != ':' && s[at] != '=' {
+		return 0, false, 0, false
+	}
+	between = s[at]
+	// A path of Rust or C++: token::Kind.
+	if between == ':' && strings.HasPrefix(s[at:], "::") {
+		return 0, false, 0, false
+	}
+	// == and =>, too.
+	for at++; at < len(s) && (s[at] == '=' || s[at] == '>'); at++ {
+	}
+	return pastBlanks(s, at), quoted, between, true
+}
+
+// valueEnd is the end of the word at i that a value is, with its scheme (Bearer x).
+func valueEnd(s string, i int) int {
+	ends := func(c rune) bool { return unicode.IsSpace(c) || strings.ContainsRune("&,;\"')", c) }
+	end := next(s, i, ends)
+	if isScheme(s[i:end]) {
+		return next(s, pastBlanks(s, end), ends)
+	}
+	return end
+}
+
+func isScheme(word string) bool {
+	return strings.EqualFold(word, "bearer") || strings.EqualFold(word, "basic")
+}
+
 // hideValues hides the values of the keys that name a secret, and the word after Bearer and Basic.
 func hideValues(s string) string {
-	var b strings.Builder
-	done := 0
-	for i := 0; i < len(s); {
-		if !isWord(s[i]) {
-			i++
+	h := hiding{text: s}
+	hide := func(from, to int) int {
+		if to > from {
+			h.replace(from, to, hidden)
+		}
+		return to
+	}
+	for at := 0; at < len(s); {
+		if !isWord(s[at]) {
+			at++
 			continue
 		}
-		end := wordEnd(s, i)
-		from, to, ok := secretAfter(s, i, end)
+		from := at
+		at = wordEnd(s, from)
+		word := s[from:at]
+		if isScheme(word) {
+			if value := pastBlanks(s, at); value > at {
+				at = hide(value, valueEnd(s, value))
+			}
+			continue
+		}
+		line := endsWith(word, lineKeys)
+		if !line && !endsWith(word, valueKeys) {
+			continue
+		}
+		value, keyQuoted, between, ok := valueOf(s, at)
 		if !ok {
-			i = end
 			continue
 		}
-		b.WriteString(s[done:from])
-		b.WriteString(hidden)
-		done, i = to, to
-	}
-	if done == 0 {
-		return s
-	}
-	b.WriteString(s[done:])
-	return b.String()
-}
-
-// secretAfter is where the secret that the word at start (to end) names is, if it names one.
-func secretAfter(s string, start, end int) (from, to int, ok bool) {
-	word := strings.ToLower(s[start:end])
-	if isScheme(word) {
-		from = skipBlanks(s, end)
-		to = until(s, from, "\"',;)")
-		return from, to, from > end && to > from
-	}
-	ends := func(names []string) bool {
-		return slices.ContainsFunc(names, func(name string) bool { return strings.HasSuffix(word, name) })
-	}
-	line := ends(lineKeys)
-	if !line && !ends(valueKeys) {
-		return 0, 0, false
-	}
-	// "key": the quote that ends it, then ":" or "=".
-	i := end + len(quoteAt(s, end))
-	i = skipBlanks(s, i)
-	if i >= len(s) || s[i] != ':' && s[i] != '=' {
-		return 0, 0, false
-	}
-	from = skipBlanks(s, i+1)
-	if quote := quoteAt(s, from); quote != "" {
-		from += len(quote)
-		to = closing(s, from, quote)
-		return from, to, to > from
-	}
-	if line {
-		to = len(s)
-		if n := strings.IndexByte(s[from:], '\n'); n >= 0 {
-			to = from + n
+		// `Cookie: "a"; b` goes on to the end of the line; `"cookie":"a"` and `cookie="a"` do not.
+		if q, inner, quoted := quoteAt(s, value); quoted && (!line || keyQuoted || between == '=') {
+			end, closed := q.closing(s, inner)
+			if !closed {
+				end = len(s)
+			}
+			at = hide(inner, end)
+			continue
 		}
-		// The key is itself in quotes ("Authorization: Basic x"): they end it, as single ones do right before it.
-		lineStart := strings.LastIndexByte(s[:start], '\n') + 1
-		if quotes := strings.Count(s[lineStart:start], `"`) - strings.Count(s[lineStart:start], `\"`); quotes%2 == 1 {
-			to = min(to, closing(s, from, `"`))
-		} else if start > 0 && s[start-1] == '\'' {
-			to = min(to, closing(s, from, "'"))
+		end := 0
+		if line {
+			end = next(s, value, func(c rune) bool { return c == '\r' || c == '\n' })
+			// 'Cookie: a': to the quote that closes what the header is in.
+			if q, quoted := quoteBefore(s, from); quoted && !keyQuoted {
+				if closed, ok := q.closing(s[:end], value); ok {
+					end = closed
+				}
+			}
+		} else {
+			end = valueEnd(s, value)
 		}
-		return from, to, to > from
+		at = max(at, hide(value, end))
 	}
-	to = until(s, from, "&,;\"')")
-	if isScheme(strings.ToLower(s[from:to])) {
-		if next := skipBlanks(s, to); next > to {
-			to = until(s, next, "&,;\"')")
-		}
-	}
-	return from, to, to > from
-}
-
-func isScheme(word string) bool { return word == "bearer" || word == "basic" }
-
-func skipBlanks(s string, i int) int {
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
-		i++
-	}
-	return i
-}
-
-// quoteAt is the quote at i, one that is escaped (\") with its escape; "" when there is none.
-func quoteAt(s string, i int) string {
-	for _, quote := range []string{`"`, `'`, `\"`} {
-		if strings.HasPrefix(s[min(i, len(s)):], quote) {
-			return quote
-		}
-	}
-	return ""
-}
-
-// closing is where quote closes what begins at i: not where it is escaped. What is never closed ends with its line.
-func closing(s string, i int, quote string) int {
-	for i < len(s) && s[i] != '\n' {
-		if strings.HasPrefix(s[i:], quote) {
-			return i
-		}
-		if s[i] == '\\' && i+1 < len(s) && s[i+1] != '\n' {
-			i++
-		}
-		i++
-	}
-	return i
+	return h.done()
 }
 
 // ---- the forms of keys and tokens ----
 
-var prefixes = []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}
-
 // hideForms hides the words that have the form of a key or a token.
 func hideForms(s string) string {
-	var b strings.Builder
-	done := 0
-	for i := 0; i < len(s); {
-		if !isWord(s[i]) {
-			i++
+	h := hiding{text: s}
+	slash := func(i int) bool { return i >= 0 && i < len(s) && (s[i] == '/' || s[i] == '\\') }
+	for at := 0; at < len(s); {
+		if !isWord(s[at]) {
+			at++
 			continue
 		}
-		end := wordEnd(s, i)
-		to := secretWord(s, i, end)
-		if to > i {
-			b.WriteString(s[done:i])
-			b.WriteString(hidden)
-			done, end = to, to
+		from := at
+		at = wordEnd(s, from)
+		if end, ok := dotted(s, from, at); ok {
+			at = end
+		} else if word := s[from:at]; !beginsAsKey(word) && (slash(from-1) || slash(at) || !isRegistrationCode(word) && !isToken(word)) {
+			// A folder may have any name: within a path, only what begins as a key does is hidden.
+			continue
 		}
-		i = end
+		h.replace(from, at, hidden)
 	}
-	if done == 0 {
-		return s
-	}
-	b.WriteString(s[done:])
-	return b.String()
+	return h.done()
 }
 
-// secretWord is the end of the secret that the word at start (to end) is or begins; start when it is none.
-func secretWord(s string, start, end int) int {
-	word := s[start:end]
-	switch {
-	case strings.HasPrefix(word, "sk-") && len(word) >= 20,
-		slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(word, p) && len(word) > len(p) }),
-		len(word) > 5 && word[:3] == "xox" && word[4] == '-',
-		strings.HasPrefix(word, "AKIA") && len(word) == 20,
-		strings.HasPrefix(word, "AIza") && len(word) == 39:
-		return end
-	case word == "ya29" && end+1 < len(s) && s[end] == '.' && isWord(s[end+1]):
-		for end < len(s) && (isWord(s[end]) || s[end] == '.') {
-			end++
+// dotted is the end of a JWT (eyJ….eyJ….…) or of a token of Google (ya29.…) whose first word is from from to end.
+func dotted(s string, from, end int) (past int, ok bool) {
+	more := func(end int) (int, bool) {
+		if end < len(s) && s[end] == '.' {
+			return wordEnd(s, end+1), true
 		}
-		return end
-	case strings.HasPrefix(word, "eyJ") && strings.HasPrefix(s[end:], ".eyJ"):
-		// A JWT: three words, a "." between them.
-		second := wordEnd(s, end+1)
-		if second < len(s) && s[second] == '.' {
-			return wordEnd(s, second+1)
+		return end, false
+	}
+	if strings.HasPrefix(s[from:end], "eyJ") {
+		second, ok := more(end)
+		if !ok || !strings.HasPrefix(s[end+1:second], "eyJ") {
+			return 0, false
 		}
-		return second
+		return more(second)
 	}
-	// A folder or a file of a path may have a name of any form.
-	slash := func(i int) bool { return i >= 0 && i < len(s) && (s[i] == '/' || s[i] == '\\') }
-	if slash(start-1) || slash(end) {
-		return start
+	if s[from:end] != "ya29" {
+		return 0, false
 	}
-	if isRegistrationCode(word) || isToken(word) {
-		return end
+	for past = end; ; ok = true {
+		n, there := more(past)
+		if !there || n == past+1 {
+			return past, ok
+		}
+		past = n
 	}
-	return start
+}
+
+// beginsAsKey says whether a word is an API key, by how it begins.
+func beginsAsKey(word string) bool {
+	return len(word) >= 20 && strings.HasPrefix(word, "sk-") ||
+		slices.ContainsFunc([]string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}, func(start string) bool {
+			return len(word) > len(start) && strings.HasPrefix(word, start)
+		}) ||
+		len(word) > 5 && strings.HasPrefix(word, "xox") && isAlnum(word[3]) && word[4] == '-' ||
+		len(word) == 20 && strings.HasPrefix(word, "AKIA") && !strings.ContainsFunc(word, func(c rune) bool {
+			return (c < 'A' || c > 'Z') && (c < '0' || c > '9')
+		}) ||
+		len(word) == 39 && strings.HasPrefix(word, "AIza")
 }
 
 // isRegistrationCode is the form of auth.NewPairingCode: ABCD-EF23.

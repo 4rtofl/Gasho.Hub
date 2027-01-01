@@ -370,6 +370,19 @@ func TestANumberCompressedMeanwhileIsNotTakenAgain(t *testing.T) {
 	same(t, "the other's", texts(t, filepath.Join(dir, "20270102-001.jsonl.gz")), []string{"another's"})
 }
 
+// So it is when the process that took it ended before it gave it back: the empty file it left is not written over the
+// compressed one, nor to.
+func TestAnEmptyFileBesideACompressedOneIsNothing(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2027-01-02T00:00:00Z")
+	put(t, dir, "20270102-000.jsonl", nil)
+	put(t, dir, "20270102-000.jsonl.gz", zipped(lineOf("another's")))
+	f := openAt(t, dir, c, Limits{})
+	f.Write(LevelInfo, "x", "mine")
+	sweep(t, f)
+	same(t, "files", names(t, dir), []string{"20270102-000.jsonl.gz", "20270102-001.jsonl"})
+	same(t, "the other's", texts(t, filepath.Join(dir, "20270102-000.jsonl.gz")), []string{"another's"})
+}
+
 // The day is over while a line is written: its time is of the day of its file, where a search by time looks for it.
 func TestALineIsInTheFileOfItsDay(t *testing.T) {
 	dir, at := t.TempDir(), newClock("2027-01-01T23:59:59.999Z").at

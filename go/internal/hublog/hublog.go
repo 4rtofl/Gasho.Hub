@@ -22,17 +22,24 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 var (
 	outMu sync.Mutex
 	out   io.Writer = os.Stderr
-	// to is the files the log is written to too, nil for none, and quiet whether standard error is given the start and
-	// the failures alone (Use).
-	to    *File
-	quiet bool
 )
+
+// to is the files the log is written to too, nil for none (Use). It is read without outMu, which a write to a standard
+// error that nobody reads holds without end: a panic waits for nothing (Crash).
+var to atomic.Pointer[files]
+
+type files struct {
+	*File
+	// quiet: standard error is given the start and the failures alone.
+	quiet bool
+}
 
 var noFile = NewRedactor()
 
@@ -137,12 +144,10 @@ func toStderr(line string) {
 }
 
 func target() (*File, *Redactor, bool) {
-	outMu.Lock()
-	defer outMu.Unlock()
-	if to == nil {
-		return nil, noFile, false
+	if f := to.Load(); f != nil {
+		return f.File, f.opts.Redactor, f.quiet
 	}
-	return to, to.opts.Redactor, quiet
+	return nil, noFile, false
 }
 
 func current() *File {
@@ -188,15 +193,8 @@ func Use(f *File, failuresOnly bool) (restore func()) {
 	seldomMu.Lock()
 	clear(seldomSaid)
 	seldomMu.Unlock()
-	outMu.Lock()
-	defer outMu.Unlock()
-	file, was := to, quiet
-	to, quiet = f, failuresOnly
-	return func() {
-		outMu.Lock()
-		defer outMu.Unlock()
-		to, quiet = file, was
-	}
+	before := to.Swap(&files{f, failuresOnly})
+	return func() { to.Store(before) }
 }
 
 // Begin has the log written to files too (Dir), for as long as gasho-hub serves: until end is called. The commands,
@@ -255,37 +253,65 @@ func Go(f func()) {
 	}()
 }
 
-// Crash, deferred, logs the panic that ends its goroutine, where and why, and lets it go on to end gasho-hub: Go writes it
-// on standard error.
+// crashWait is how long a panic waits for its lines to be written: standard error may be one that nobody reads, and the
+// disk may hang.
+const crashWait = 2 * time.Second
+
+// Crash, deferred, logs the panic that ends its goroutine, and ends gasho-hub as Go does for a panic, with 2, so that its
+// service starts it again. Why, where and the stack are written to the files, then on standard error, without what is
+// secret and without the arguments. It does not panic again: Go would write why on standard error as it is.
 func Crash() {
 	value := recover()
 	if value == nil {
 		return
 	}
-	if file, redactor, _ := target(); file != nil {
-		file.crash(redactor.Redact(fmt.Sprintf("%v (%s)", value, PanicPlace())))
+	place, stack := panicStack()
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		// Of no use any more, and it may not be written what it was.
+		defer func() { _ = recover() }()
+		file, redactor, _ := target()
+		text := redactor.Redact(fmt.Sprintf("%v (%s)", value, place)) + "\n" + stack
+		if file != nil {
+			file.crash(text)
+		}
+		toStderr("panic: " + text)
+	}()
+	select {
+	case <-written:
+	case <-time.After(crashWait):
 	}
-	panic(value)
+	os.Exit(2)
 }
 
 // PanicPlace is where the panic being recovered from was, for the function deferred that recovers: the function, the file
 // and the line.
 func PanicPlace() string {
+	place, _ := panicStack()
+	return place
+}
+
+// panicStack is PanicPlace, and the calls that led there, a line each, without their arguments.
+func panicStack() (place, stack string) {
 	pcs := make([]uintptr, 64)
 	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+	var calls []string
 	panicked := false
-	for {
-		frame, more := frames.Next()
-		switch {
-		case frame.Function == "runtime.gopanic":
-			panicked = true
-		case panicked && !strings.HasPrefix(frame.Function, "runtime.") && !strings.HasPrefix(frame.Function, "internal/runtime/"):
-			return fmt.Sprintf("%s at %s:%d", frame.Function[strings.LastIndexByte(frame.Function, '/')+1:], filepath.Base(frame.File), frame.Line)
-		}
-		if !more {
-			return "at a place not known"
+	for more := true; more; {
+		var frame runtime.Frame
+		frame, more = frames.Next()
+		if frame.Function == "runtime.gopanic" {
+			// One that a function deferred went on with is of the first.
+			panicked, calls = true, nil
+		} else if panicked && !strings.HasPrefix(frame.Function, "runtime.") && !strings.HasPrefix(frame.Function, "internal/runtime/") {
+			calls = append(calls, fmt.Sprintf("%s at %s:%d", frame.Function[strings.LastIndexByte(frame.Function, '/')+1:], filepath.Base(frame.File), frame.Line))
 		}
 	}
+	if len(calls) == 0 {
+		return "at a place not known", ""
+	}
+	return calls[0], strings.Join(calls, "\n")
 }
 
 // ---- the logs of others ----
