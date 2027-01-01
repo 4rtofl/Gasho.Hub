@@ -328,7 +328,7 @@ func TestOnlyTheLogsOwnFilesAndLinesAreRead(t *testing.T) {
 	}
 	put(t, dir, "20270102-000.jsonl", []byte(lineOf("a")+"not JSON\n"+
 		`{"at":"2027-01-02T00:00:00Z","level":"info","from":"x","text":"b","more":[1]}`+"\n"+`{"at":"2027`))
-	for _, name := range []string{"20270102-1.jsonl", "20270102-0001.jsonl", "20271302-000.jsonl", "20270103-000.jsonl.bak", "x20270103-000.jsonl", "20270103-000.jsonl.gz.tmp"} {
+	for _, name := range []string{"20270102-1.jsonl", "20270102-0001.jsonl", "20271302-000.jsonl", "20270103-000.jsonl.bak", "x20270103-000.jsonl", "20270103-000.jsonl.gz.0123456789abcdef.tmp"} {
 		put(t, dir, name, []byte(lineOf("not the log's")))
 	}
 	page, err := NewReader(dir).Page(Query{})

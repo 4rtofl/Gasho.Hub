@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -470,6 +471,27 @@ func TestAPanicWhileTheFileChangesIsWritten(t *testing.T) {
 	same(t, "the day", texts(t, filepath.Join(dir, "20270103-000.jsonl")), []string{"b", "boom again"})
 }
 
+// The line of a panic is on a line of its own, though one before it was cut short. The empty line that makes, when none
+// was, is not said to be anything.
+func TestAPanicStartsALine(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2027-01-02T00:00:00Z")
+	f := openAt(t, dir, c, Limits{})
+	f.Write(LevelInfo, "x", "a")
+	f.crash("one")
+	if _, err := f.raw.Load().WriteString(`{"at":"cut`); err != nil {
+		t.Fatal(err)
+	}
+	f.crash("two")
+	if got := string(content(t, filepath.Join(dir, "20270102-000.jsonl"))); !strings.Contains(got, "\n\n{") || !strings.Contains(got, "cut\n{") {
+		t.Errorf("%q", got)
+	}
+	page, err := NewReader(dir).Page(Query{})
+	if err != nil || page.Skipped != 1 {
+		t.Errorf("%d skipped, %v", page.Skipped, err)
+	}
+	same(t, "texts", pageTexts(page), []string{"two", "one", "a"})
+}
+
 // A panic adds its line to the file that is open, and does nothing else: it opens none, though the day is over, and takes
 // the time from the clock of the system.
 func TestAPanicOnlyAddsItsLine(t *testing.T) {
@@ -528,7 +550,7 @@ func TestClosingWaitsForALineOnlySoLong(t *testing.T) {
 	f.Write(LevelInfo, "x", "a")
 	r := hangs(t, f)
 	// A folder in the place of what was cut short: it cannot be removed.
-	if err := os.MkdirAll(filepath.Join(dir, "20270101-000.jsonl.gz.tmp", "x"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, "20270101-000.jsonl.gz.0123456789abcdef.tmp", "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	f.opts.Sweep = SweepBeside
@@ -746,7 +768,7 @@ func TestATidyingCutShortIsMadeGood(t *testing.T) {
 	dir, c := t.TempDir(), newClock("2027-01-05T00:00:00Z")
 	whole := lineOf("a") + lineOf("b")
 	put(t, dir, "20270101-000.jsonl", []byte(whole))
-	put(t, dir, "20270101-000.jsonl.gz.tmp", []byte("cut short"))
+	put(t, dir, "20270101-000.jsonl.gz.0123456789abcdef.tmp", []byte("cut short"))
 	put(t, dir, "20270102-000.jsonl", []byte(whole))
 	put(t, dir, "20270102-000.jsonl.gz", zipped(whole))
 	put(t, dir, "20270103-000.jsonl", []byte(whole))
@@ -760,6 +782,49 @@ func TestATidyingCutShortIsMadeGood(t *testing.T) {
 		if got := string(content(t, filepath.Join(dir, name))); got != whole {
 			t.Errorf("%s: %q", name, got)
 		}
+	}
+}
+
+// Each time a file is compressed, it is to a new one of its own, until which has its name. Only then is it as old as
+// what it holds: before, its age tells whether anything still writes it.
+func TestAFileIsCompressedToOneOfItsOwn(t *testing.T) {
+	dir, c, old := t.TempDir(), newClock("2027-01-05T00:00:00Z"), time.Now().Add(-50*time.Hour).Truncate(time.Second)
+	lock := tryLock
+	defer func() { tryLock = lock }()
+	seen := map[string]bool{}
+	tryLock = func(file *os.File) lockState {
+		if filepath.Base(file.Name()) == ".new" {
+			all, _ := filepath.Glob(filepath.Join(dir, "*.tmp"))
+			for _, path := range all {
+				seen[filepath.Base(path)] = true
+				if st, err := os.Stat(path); err != nil || time.Since(st.ModTime()) > time.Hour {
+					t.Errorf("%s is as old as what it holds: %v", path, err)
+				}
+			}
+		}
+		return lock(file)
+	}
+	f := openAt(t, dir, c, Limits{})
+	for range 2 {
+		path := filepath.Join(dir, "20270104-000.jsonl")
+		put(t, dir, "20270104-000.jsonl", []byte(lineOf("a")))
+		if err := os.Chtimes(path, time.Time{}, old); err != nil {
+			t.Fatal(err)
+		}
+		if r := sweep(t, f); r.Sealed != 1 {
+			t.Fatalf("%+v", r)
+		}
+		if st, err := os.Stat(path + ".gz"); err != nil || !st.ModTime().Equal(old) {
+			t.Errorf("it is not as old as what it holds: %v", err)
+		}
+	}
+	for name := range seen {
+		if ok, _ := regexp.MatchString(`^20270104-000\.jsonl\.gz\.[0-9a-f]{16}\.tmp$`, name); !ok {
+			t.Errorf("%q", name)
+		}
+	}
+	if len(seen) != 2 {
+		t.Errorf("%v", seen)
 	}
 }
 
