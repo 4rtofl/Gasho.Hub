@@ -41,7 +41,9 @@ func (f *File) sweepBeside() {
 		return
 	}
 	f.sweeping = true
+	f.tidying.Add(1)
 	Go(func() {
+		defer f.tidying.Done()
 		for {
 			if _, err := f.SweepNow(); err != nil {
 				f.Write(LevelWarn, "hublog", fmt.Sprintf("cannot tidy the log: %v", err))

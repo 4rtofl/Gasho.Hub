@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -124,13 +125,14 @@ func TestStartLeavesALineWithItsVersion(t *testing.T) {
 	if len(lines) < 3 {
 		t.Fatalf("%+v", lines)
 	}
-	first, last := lines[len(lines)-1], lines[0]
+	first := lines[len(lines)-1]
 	at, err := time.Parse(time.RFC3339, first.At)
 	if err != nil || at.Before(before) || at.After(time.Now()) || first.Level != hublog.LevelInfo || !strings.HasPrefix(first.Text, "gasho-hub "+version.Version+" started (pid ") {
 		t.Errorf("the first line: %+v %v", first, err)
 	}
-	if last.Text != "stopped" {
-		t.Errorf("the last line: %+v", last)
+	// What was under way (the reading of the catalog) may say that it was cut after it.
+	if !slices.ContainsFunc(lines, func(l hublog.Line) bool { return l.Text == "stopped" }) {
+		t.Errorf("no line of the stop: %+v", lines)
 	}
 	said, err := os.ReadFile(stderr.Name())
 	if err != nil {

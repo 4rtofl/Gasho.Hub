@@ -125,6 +125,8 @@ type File struct {
 
 	sweepMu         sync.Mutex
 	sweeping, again bool
+	// tidying is the goroutine of sweepBeside, for Close.
+	tidying sync.WaitGroup
 }
 
 // segment is the file written to, locked.
@@ -203,12 +205,16 @@ func (f *File) write(level Level, from, text string) bool {
 // Dropped is how many lines could not be written.
 func (f *File) Dropped() uint64 { return f.dropped.Load() }
 
-// Close gives the segment back; what is written after it is not.
+// Close gives the segment back, and waits for the tidying under way; what is written after it is not.
 func (f *File) Close() {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.closed = true
 	f.release()
+	f.mu.Unlock()
+	f.sweepMu.Lock()
+	f.again = false
+	f.sweepMu.Unlock()
+	f.tidying.Wait()
 }
 
 func (f *File) release() {
