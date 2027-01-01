@@ -23,20 +23,22 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
-// asHub is set for a process of this test that is to be gasho-hub: the command line it is to run, or "panic" for one
-// that opens the log as `start` does, and then panics in a goroutine.
+// asHub is set for a process of this test that is to be gasho-hub: the command line it is to run, or "panic" (with
+// a value) or "panic-runtime" (of Go's own) for one that opens the log as `start` does, and then panics in a goroutine.
 const asHub = "GASHO_HUB_TEST_RUN"
 
 func TestMain(m *testing.M) {
 	switch command := os.Getenv(asHub); command {
 	case "":
 		os.Exit(m.Run())
-	case "panic":
+	case "panic", "panic-runtime":
 		defer hublog.Begin()()
 		hublog.Go(func() {
+			if command == "panic" {
+				panic("token=not-to-be-read")
+			}
 			var none map[string]int
 			none["token=not-to-be-read"]++
-			panic("token=not-to-be-read")
 		})
 		select {}
 	default:
@@ -162,26 +164,31 @@ func TestStartServesWhereTheLogCannotBeWritten(t *testing.T) {
 	}
 }
 
-// Condition 7: after a panic, and a start again, the log has where and why it was, with its time.
+// Condition 7: after a panic, and a start again, the log has where and why it was, with its time. It ends as a program of
+// Go that panics does, which the service starts again, and what is secret in it is nowhere.
 func TestAPanicIsInTheLogOfTheNextStart(t *testing.T) {
-	home := t.TempDir()
-	p := newHubProcess(t, home, "panic")
-	var stderr bytes.Buffer
-	p.Stderr = &stderr
-	if err := p.Run(); err == nil || !strings.Contains(stderr.String(), "panic: ") {
-		t.Fatalf("it did not end with a panic: %v %s", err, &stderr)
+	for command, why := range map[string]string{"panic": "token=…", "panic-runtime": "nil map"} {
+		t.Run(command, func(t *testing.T) {
+			home := t.TempDir()
+			p := newHubProcess(t, home, command)
+			var stderr bytes.Buffer
+			p.Stderr = &stderr
+			if err := p.Run(); p.ProcessState.ExitCode() != 2 || !strings.Contains(stderr.String(), why) || strings.Contains(stderr.String(), "not-to-be-read") {
+				t.Errorf("%v, and on standard error: %s", err, &stderr)
+			}
+			newHubProcess(t, home, "start").serves(t)()
+			for _, l := range linesOf(t, p.logs) {
+				if l.From != "panic" {
+					continue
+				}
+				if _, err := time.Parse(time.RFC3339, l.At); err != nil || l.Level != hublog.LevelError || !strings.Contains(l.Text, why) || !regexp.MustCompile(`runlog_test\.go:\d+`).MatchString(l.Text) || strings.Contains(l.Text, "not-to-be-read") {
+					t.Errorf("%+v %v", l, err)
+				}
+				return
+			}
+			t.Fatal("no panic in the log")
+		})
 	}
-	newHubProcess(t, home, "start").serves(t)()
-	for _, l := range linesOf(t, p.logs) {
-		if l.From != "panic" {
-			continue
-		}
-		if _, err := time.Parse(time.RFC3339, l.At); err != nil || l.Level != hublog.LevelError || !strings.Contains(l.Text, "nil map") || !regexp.MustCompile(`runlog_test\.go:\d+`).MatchString(l.Text) {
-			t.Errorf("%+v %v", l, err)
-		}
-		return
-	}
-	t.Fatal("no panic in the log")
 }
 
 // Condition 10: `pair` prints what it did, and keeps no log.

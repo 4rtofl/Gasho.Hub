@@ -69,6 +69,25 @@ func TestConnectionsAndTheirEndsAreLogged(t *testing.T) {
 	wait("gasho-senju", `"desktop"`, id, "disconnected", "1001")
 }
 
+// What the other end says as it connects and as it leaves may be anything, a conversation or a code too: it is not logged.
+func TestWhatTheOtherEndSaysIsNotLogged(t *testing.T) {
+	wait := runLog(t)
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("abcd ef23 as it connects")
+	const said = "abcd ef23, as she told me"
+	daemon.c.Close(websocket.StatusCode(4321), said)
+	browser.c.Close(websocket.StatusNormalClosure, said)
+	for _, l := range []hublog.Line{
+		wait("gasho-daemon", machine, " connected"),
+		wait("gasho-daemon", machine, "disconnected", "4321"),
+		wait("browser", `"iPhone"`, "disconnected", "1000"),
+	} {
+		if strings.Contains(l.Text, "ef23") || strings.Contains(l.Text, "told me") {
+			t.Errorf("%+v", l)
+		}
+	}
+}
+
 // A connection refused is logged with why, without what it came with.
 func TestConnectionsRefusedAreLogged(t *testing.T) {
 	wait := runLog(t)

@@ -53,16 +53,25 @@ func TestSecretsAreHiddenInOtherForms(t *testing.T) {
 		"":                                "",
 		`{\"token\":\"abc def\",\"n\":1}`: `{\"token\":\"…\",\"n\":1}`,
 		`Cookie: a="x"; session=y`:        `Cookie: …`,
-		`"Authorization: Basic eA==" was refused`:      `"Authorization: …" was refused`,
-		`token: Bearer abc`:                            `token: …`,
-		`sent Bearer abc.def`:                          `sent Bearer …`,
-		`password="never closed`:                       `password="…`,
-		`Get "http://a/b?c=d": EOF`:                    `Get "http://a/b?…": EOF`,
-		`ya29.a0Af_x-y and AKIAIOSFODNN7EXAMPLE`:       `… and …`,
-		`eyJhbGciOi.eyJzdWIi.SflKxw-_ ok`:              `… ok`,
-		`api_key = abc, x`:                             `api_key = …, x`,
-		"日本語の token=あいう です":                            "日本語の token=… です",
-		"at /srv/AbCdEf0123456789AbCdEf0123456789AbCd": "at /srv/AbCdEf0123456789AbCdEf0123456789AbCd",
+		// A header goes on past a quote to the end of its line; what is given with "=", or a key in quotes, does not.
+		`Cookie: "a"; session=private-value`:                    `Cookie: …`,
+		"Set-Cookie: \"a\"; b=private-value\nkept":              "Set-Cookie: …\nkept",
+		`{"cookie":"a=private-value; b","n":1}`:                 `{"cookie":"…","n":1}`,
+		`cookie="a" n=1`:                                        `cookie="…" n=1`,
+		"password=\"two\nlines\" n=1":                           "password=\"…\" n=1",
+		`"{\"a\":\"{\\\"token\\\":\\\"b c\\\",\\\"n\\\":1}\"}"`: `"{\"a\":\"{\\\"token\\\":\\\"…\\\",\\\"n\\\":1}\"}"`,
+		"token::Kind is not a key":                              "token::Kind is not a key",
+		"see (https://a/b?c=d) 'https://u:p@h/x#y'":             "see (https://a/b?… 'https://…@h/x?…'",
+		`"Authorization: Basic eA==" was refused`:               `"Authorization: …" was refused`,
+		`token: Bearer abc`:                                     `token: …`,
+		`sent Bearer abc.def`:                                   `sent Bearer …`,
+		`password="never closed`:                                `password="…`,
+		`Get "http://a/b?c=d": EOF`:                             `Get "http://a/b?…": EOF`,
+		`ya29.a0Af_x-y and AKIAIOSFODNN7EXAMPLE`:                `… and …`,
+		`eyJhbGciOi.eyJzdWIi.SflKxw-_ ok`:                       `… ok`,
+		`api_key = abc, x`:                                      `api_key = …, x`,
+		"日本語の token=あいう です":                                     "日本語の token=… です",
+		"at /srv/AbCdEf0123456789AbCdEf0123456789AbCd":          "at /srv/AbCdEf0123456789AbCdEf0123456789AbCd",
 	} {
 		if got := r.Redact(in); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
@@ -77,9 +86,13 @@ func FuzzRedactingAgainChangesNothing(f *testing.F) {
 	f.Add("https://a:b@c/d?e#f Bearer x", "c/d?e#")
 	f.Fuzz(func(t *testing.T, text, secret string) {
 		r := NewRedactor()
-		if !strings.Contains(secret, "…") {
+		// What hides may itself make one that ends as it writes ("?…").
+		if !strings.ContainsAny(secret, "…?") {
 			r.AddSecret(secret)
 		}
-		_ = r.Redact(text)
+		once := r.Redact(text)
+		if again := r.Redact(once); again != once {
+			t.Errorf("%q with %q: %q, and then %q", text, secret, once, again)
+		}
 	})
 }

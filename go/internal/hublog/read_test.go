@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -137,7 +138,7 @@ func TestAPageHasLimits(t *testing.T) {
 		t.Fatalf("looked through: %+v %v", page, err)
 	}
 	same(t, "found in the end", readAll(t, NewReader(dir), Query{ScanBytes: 1000, Contains: "00 "})[:1], []string{"00 " + strings.Repeat("x", 97)})
-	page, err = NewReader(dir).Page(Query{Limit: 50, TextBytes: 1000})
+	page, err = NewReader(dir).Page(Query{Limit: 50, TextBytes: 10 * 101})
 	if err != nil || len(page.Lines) != 10 || page.Next == nil {
 		t.Fatalf("text: %d lines %v", len(page.Lines), err)
 	}
@@ -145,6 +146,100 @@ func TestAPageHasLimits(t *testing.T) {
 	page, err = NewReader(dir).Page(Query{Limit: 50, TextBytes: 1, ScanBytes: 1})
 	if err != nil || len(page.Lines) != 1 {
 		t.Fatalf("%d lines %v", len(page.Lines), err)
+	}
+}
+
+// The limits not given are those of gasho-log: 512 KiB of texts and their sources, among others.
+func TestAPageHasTheLimitsOfGashoLog(t *testing.T) {
+	dir := t.TempDir()
+	f := openAt(t, dir, newClock("2027-01-02T00:00:00Z"), Limits{})
+	for range 100 {
+		f.Write(LevelInfo, strings.Repeat("s", 1024), strings.Repeat("x", 7*1024))
+	}
+	page, err := NewReader(dir).Page(Query{})
+	if err != nil || len(page.Lines) != 64 || page.Next == nil {
+		t.Fatalf("%d lines, %v", len(page.Lines), err)
+	}
+}
+
+// read64 reads a page, and says how much was allocated for it.
+func read64(t *testing.T, r *Reader, q Query) (Page, uint64) {
+	t.Helper()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	page, err := r.Page(q)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return page, after.TotalAlloc - before.TotalAlloc
+}
+
+// Of a file that is far too large, no more is read than a page looks through.
+func TestAPageReadsNoMoreOfAFileThanItLooksThrough(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "20270101-000.jsonl", []byte(lineOf("old")))
+	file, err := os.Create(filepath.Join(dir, "20270102-000.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	const size = 256 << 20
+	if err := file.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteAt([]byte("\n"+lineOf("new")), size); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(dir)
+	page, took := read64(t, r, Query{Limit: 1})
+	same(t, "texts", pageTexts(page), []string{"new"})
+	if took > 16<<20 {
+		t.Errorf("%d MB for one line", took>>20)
+	}
+	// What is no line, however long, is gone past in pages too, and counted once.
+	skipped, pages := 0, 0
+	for page.Next != nil {
+		before := page.Next
+		if page, took = read64(t, r, Query{Before: before}); took > 32<<20 {
+			t.Errorf("%d MB for a page", took>>20)
+		}
+		if page.Next != nil && !page.Next.before(*before) {
+			t.Fatalf("%v does not go back from %v", page.Next, before)
+		}
+		skipped += page.Skipped
+		pages++
+	}
+	same(t, "the last page", pageTexts(page), []string{"old"})
+	if skipped != 1 || pages < size/(16<<20) {
+		t.Errorf("%d skipped in %d pages", skipped, pages)
+	}
+}
+
+// What a line end is not at the end of is being written: none of it is read, nor is it counted, however long it is.
+func TestALongEndOfAFileIsNotALine(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "20270102-000.jsonl", []byte(lineOf("a")+strings.Repeat("x", 3<<20)))
+	page, _ := read64(t, NewReader(dir), Query{ScanBytes: 1 << 20})
+	if len(page.Lines) != 0 || page.Next == nil || page.Skipped != 0 {
+		t.Errorf("it does not count as looked through: %+v", page)
+	}
+	same(t, "texts", readAll(t, NewReader(dir), Query{ScanBytes: 1 << 20}), []string{"a"})
+}
+
+// A compressed file that is far larger unzipped, or damaged, is read only so far, and counted.
+func TestACompressedFileIsUnzippedOnlySoFar(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "20270101-000.jsonl.gz", zipped(lineOf("a")+strings.Repeat("x", 128<<20)))
+	page, took := read64(t, NewReader(dir), Query{ScanBytes: 1 << 30})
+	same(t, "texts", pageTexts(page), []string{"a"})
+	if page.Skipped != 1 || took > 128<<20 {
+		t.Errorf("%d skipped, %d MB", page.Skipped, took>>20)
+	}
+	whole := zipped(lineOf("a") + lineOf("b"))
+	put(t, dir, "20270101-000.jsonl.gz", whole[:len(whole)-6])
+	if page, _ := read64(t, NewReader(dir), Query{}); page.Skipped != 1 || len(page.Lines) != 2 {
+		t.Errorf("damaged: %+v", page)
 	}
 }
 

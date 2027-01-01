@@ -7,7 +7,10 @@ package hublog
 import (
 	"bytes"
 	"errors"
+	"io"
 	"log/slog"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -110,60 +113,124 @@ func TestWhatRepeatsIsSaidOnceInAWhile(t *testing.T) {
 	}
 }
 
-// crash runs f in a goroutine as Go does, but takes its panic: what it was.
-func crash(f func()) (value any) {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		defer func() { value = recover() }()
-		defer Crash()
-		f()
-	}()
-	<-done
-	return value
-}
+// crashAs is set for a process of this test that is to panic: how.
+const crashAs = "HUBLOG_TEST_CRASH"
 
-// Condition 7: a panic is written with its place and why, and goes on.
-func TestAPanicIsWrittenWithItsPlaceAndGoesOn(t *testing.T) {
-	_, lines := logged(t, false)
-	if v := crash(func() { panic("boom token=abc") }); v != "boom token=abc" {
-		t.Fatalf("it went on as %v", v)
+func TestMain(m *testing.M) {
+	how := os.Getenv(crashAs)
+	if how == "" {
+		os.Exit(m.Run())
 	}
-	var m map[string]int
-	if v := crash(func() { m["x"] = 1 }); v == nil {
-		t.Fatal("it did not go on")
-	}
-	if v := crash(func() {}); v != nil {
-		t.Fatal(v)
-	}
-	got := lines()
-	if len(got) != 2 {
-		t.Fatalf("%+v", got)
-	}
-	for i, why := range []string{"boom token=…", "assignment to entry in nil map"} {
-		if l := got[i]; l.Level != LevelError || l.From != "panic" || !strings.Contains(l.Text, why) || !strings.Contains(l.Text, "hublog_test.go:") {
-			t.Errorf("%+v", l)
-		}
-	}
-}
-
-// It does not wait for a log that another goroutine is stuck in.
-func TestAPanicDoesNotWaitForTheLog(t *testing.T) {
-	_, lines := logged(t, false)
+	end := Begin()
 	Log("before")
 	f := current()
-	f.mu.Lock()
-	done := make(chan any, 1)
-	go func() { done <- crash(func() { panic("boom") }) }()
-	select {
-	case <-done:
-		f.mu.Unlock()
-	case <-time.After(10 * time.Second):
-		f.mu.Unlock()
-		t.Fatal("it waits")
+	panics := func() { panic("boom token=not-to-be-read for WXYZ-2345") }
+	switch how {
+	case "value":
+	case "runtime":
+		panics = func() {
+			var none map[string]int
+			none["token=not-to-be-read"]++
+		}
+	case "log held":
+		f.mu.Lock()
+	case "standard error held":
+		Go(func() {
+			for {
+				Local(strings.Repeat("x", 4000))
+			}
+		})
+		time.Sleep(time.Second)
+	case "start":
+		defer end()
+		defer Crash()
+		f.tidying.Add(1)
+		panics()
 	}
-	if got := lines(); len(got) != 2 || got[1].From != "panic" || !strings.Contains(got[1].Text, "boom") {
-		t.Fatalf("%+v", got)
+	Go(panics)
+	select {}
+}
+
+// crashed runs a process that panics so: what it says on standard error (nothing, when nobody reads it) and its log.
+func crashed(t *testing.T, how string, read bool) (stderr string, lines []Line) {
+	t.Helper()
+	dir := t.TempDir()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	p := exec.Command(os.Args[0])
+	p.Env = append(os.Environ(), crashAs+"="+how, "GASHO_HUB_RUNLOG="+dir)
+	p.Stderr = w
+	if err := p.Start(); err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
+	said := make(chan string, 1)
+	if read {
+		go func() {
+			data, _ := io.ReadAll(r)
+			said <- string(data)
+		}()
+	} else {
+		said <- ""
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- p.Wait() }()
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		_ = p.Process.Kill()
+		<-ended
+		t.Error("it does not end")
+	}
+	// As a panic ends a program of Go: the service starts it again.
+	if code := p.ProcessState.ExitCode(); code != 2 {
+		t.Errorf("it ended with %d", code)
+	}
+	page, err := NewReader(dir).Page(Query{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Reverse(page.Lines)
+	return <-said, page.Lines
+}
+
+// Condition 7: a panic ends gasho-hub, as it does a program of Go, once why and where it was are written: to the file and
+// to standard error, without what is secret in either.
+func TestAPanicIsWrittenWithoutItsSecretsAndEndsGashoHub(t *testing.T) {
+	for how, why := range map[string]string{"value": "boom token=… for …", "runtime": "assignment to entry in nil map", "start": "boom"} {
+		t.Run(how, func(t *testing.T) {
+			stderr, lines := crashed(t, how, true)
+			if len(lines) != 2 || lines[1].Level != LevelError || lines[1].From != "panic" {
+				t.Fatalf("%+v", lines)
+			}
+			for where, text := range map[string]string{"the file": lines[1].Text, "standard error": stderr} {
+				if !strings.Contains(text, why) || strings.Contains(text, "not-to-be-read") || strings.Contains(text, "WXYZ") {
+					t.Errorf("why, in %s: %s", where, text)
+				}
+				// The stack: where it was, and who called it, without the arguments.
+				if n := strings.Count(text, "hublog_test.go:"); n < 1 || !strings.Contains(text, "hublog.go:") && how != "start" || strings.Contains(text, "0x") {
+					t.Errorf("where, in %s: %s", where, text)
+				}
+			}
+		})
+	}
+}
+
+// It does not wait for a log that another goroutine is stuck in, nor for standard error that nobody reads.
+func TestAPanicWaitsForNothing(t *testing.T) {
+	for how, read := range map[string]bool{"log held": true, "standard error held": false} {
+		t.Run(how, func(t *testing.T) {
+			stderr, lines := crashed(t, how, read)
+			if len(lines) != 2 || lines[1].From != "panic" || !strings.Contains(lines[1].Text, "boom token=… for …") {
+				t.Fatalf("%+v", lines)
+			}
+			if read && !strings.Contains(stderr, "boom token=… for …") {
+				t.Errorf("standard error: %s", stderr)
+			}
+		})
 	}
 }
 

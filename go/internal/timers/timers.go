@@ -38,7 +38,7 @@ type Running struct {
 }
 
 // Start runs each timer until Stop. ctx is the context of every run (the application's, for the database).
-func Start(ctx context.Context, logger *slog.Logger, timers ...Timer) *Running {
+func Start(ctx context.Context, logger *slog.Logger, crash func(), timers ...Timer) *Running {
 	runs, cut := context.WithCancelCause(ctx)
 	r := &Running{stop: make(chan struct{}), cut: cut}
 	for _, t := range timers {

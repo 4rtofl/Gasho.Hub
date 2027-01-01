@@ -253,7 +253,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	}
 	logger := hublog.Slog()
 	// The timers' runs reach the database through the application's context, not through a request's.
-	running := timers.Start(appCtx, logger, placed(append(Timers(),
+	running := timers.Start(appCtx, logger, hublog.Crash, placed(append(Timers(),
 		// Read once as the relay started (f.start); again every interval from now.
 		timers.Timer{Name: "catalog", Every: catalog.ReadEvery, Run: func(ctx context.Context) error {
 			f.catalog.Read(ctx, 0)

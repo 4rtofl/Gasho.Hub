@@ -255,15 +255,23 @@ func TestOverTheTotalTheOldestGoAndTheOneBeingWrittenStays(t *testing.T) {
 	for d := 1; d <= 5; d++ {
 		put(t, dir, fmt.Sprintf("2027010%d-000.jsonl.gz", d), one)
 	}
-	f := openAt(t, dir, c, Limits{TotalBytes: int64(len(one))*3 + 100})
+	f := openAt(t, dir, c, Limits{})
 	f.Write(LevelInfo, "x", "now")
-	if r := sweep(t, f); r.Removed != 3 && r.Removed != 2 {
+	now, err := os.Stat(filepath.Join(dir, "20270110-000.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Room for three of the old beside it, to the byte; then for one byte less.
+	f.opts.Limits.TotalBytes = now.Size() + 3*int64(len(one))
+	if r := sweep(t, f); r.Removed != 2 {
 		t.Errorf("%+v", r)
 	}
-	got := names(t, dir)
-	if got[len(got)-1] != "20270110-000.jsonl" || got[len(got)-2] != "20270105-000.jsonl.gz" || slices.Contains(got, "20270102-000.jsonl.gz") {
-		t.Fatalf("left: %q", got)
+	same(t, "files", names(t, dir), []string{"20270103-000.jsonl.gz", "20270104-000.jsonl.gz", "20270105-000.jsonl.gz", "20270110-000.jsonl"})
+	f.opts.Limits.TotalBytes--
+	if r := sweep(t, f); r.Removed != 1 {
+		t.Errorf("%+v", r)
 	}
+	same(t, "files", names(t, dir), []string{"20270104-000.jsonl.gz", "20270105-000.jsonl.gz", "20270110-000.jsonl"})
 	// Smaller than the one being written alone: it stays.
 	f.opts.Limits.TotalBytes = 1
 	sweep(t, f)
@@ -334,6 +342,109 @@ func TestAFileOfAnotherProcessIsLeftToIt(t *testing.T) {
 	sweep(t, b)
 	same(t, "files", names(t, dir), []string{"20270102-000.jsonl.gz", "20270102-001.jsonl"})
 	same(t, "a's", texts(t, filepath.Join(dir, "20270102-000.jsonl.gz")), []string{"a", "a again"})
+}
+
+// The number another process took, and whose file it compressed, between the reading of the folder and the making of the
+// file, is not taken again: the compressed one would be written over.
+func TestANumberCompressedMeanwhileIsNotTakenAgain(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2027-01-02T00:00:00Z")
+	put(t, dir, "20270102-000.jsonl", []byte(lineOf("first")))
+	lock := tryLock
+	defer func() { tryLock = lock }()
+	tryLock = func(f *os.File) lockState {
+		if filepath.Base(f.Name()) == "20270102-000.jsonl" {
+			// The folder was read: 001 is next.
+			tryLock = lock
+			put(t, dir, "20270102-001.jsonl.gz", zipped(lineOf("another's")))
+			return lockBusy
+		}
+		return lock(f)
+	}
+	f := openAt(t, dir, c, Limits{})
+	f.Write(LevelInfo, "x", "mine")
+	same(t, "files", names(t, dir), []string{"20270102-000.jsonl", "20270102-001.jsonl.gz", "20270102-002.jsonl"})
+	f.Close()
+	if r := sweep(t, openAt(t, dir, c, Limits{})); r.Sealed != 2 || r.Repaired != 0 {
+		t.Errorf("%+v", r)
+	}
+	same(t, "the other's", texts(t, filepath.Join(dir, "20270102-001.jsonl.gz")), []string{"another's"})
+}
+
+// The day is over while a line is written: its time is of the day of its file, where a search by time looks for it.
+func TestALineIsInTheFileOfItsDay(t *testing.T) {
+	dir, at := t.TempDir(), newClock("2027-01-01T23:59:59.999Z").at
+	f := Open(Options{Dir: dir, Sweep: SweepOff, Now: func() time.Time {
+		defer func() { at = at.Add(day) }()
+		return at
+	}})
+	defer f.Close()
+	for range 3 {
+		f.Write(LevelInfo, "x", "a")
+	}
+	lines := 0
+	for _, name := range names(t, dir) {
+		for line := range strings.Lines(string(content(t, filepath.Join(dir, name)))) {
+			lines++
+			var l Line
+			if err := json.Unmarshal([]byte(line), &l); err != nil || strings.ReplaceAll(l.At[:10], "-", "") != name[:8] {
+				t.Errorf("%s has %s (%v)", name, l.At, err)
+			}
+		}
+	}
+	if lines != 3 {
+		t.Errorf("%d lines", lines)
+	}
+}
+
+// Closing it does not wait for a tidying that does not end (a disk that hangs).
+func TestClosingWaitsForTheTidyingOnlySoLong(t *testing.T) {
+	f := Open(Options{Dir: t.TempDir(), Sweep: SweepOff})
+	f.tidying.Add(1)
+	defer f.tidying.Done()
+	closed := make(chan struct{})
+	started := time.Now()
+	go func() {
+		defer close(closed)
+		f.Close()
+	}()
+	select {
+	case <-closed:
+		if d := time.Since(started); d < time.Second {
+			t.Errorf("it waited %v", d)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it waits on")
+	}
+}
+
+// Once it is being closed, the tidying ends with the file it is at: the next start does the rest.
+func TestATidyingEndsAsTheLogIsClosed(t *testing.T) {
+	dir, c := t.TempDir(), newClock("2027-01-10T00:00:00Z")
+	for d := 1; d <= 4; d++ {
+		put(t, dir, fmt.Sprintf("2027010%d-000.jsonl", d), []byte(lineOf("old")))
+	}
+	lock := tryLock
+	defer func() { tryLock = lock }()
+	reached, goOn := make(chan struct{}), make(chan struct{})
+	tryLock = func(f *os.File) lockState {
+		if filepath.Base(f.Name()) == "20270101-000.jsonl" {
+			close(reached)
+			<-goOn
+		}
+		return lockFile(f)
+	}
+	f := Open(Options{Dir: dir, Now: c.now})
+	f.Write(LevelInfo, "x", "a")
+	<-reached
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		f.Close()
+	}()
+	time.Sleep(200 * time.Millisecond)
+	close(goOn)
+	<-closed
+	same(t, "files", names(t, dir), []string{"20270101-000.jsonl.gz", "20270102-000.jsonl", "20270103-000.jsonl", "20270104-000.jsonl", "20270110-000.jsonl"})
 }
 
 // Two that write, change files and tidy at once lose nothing.
