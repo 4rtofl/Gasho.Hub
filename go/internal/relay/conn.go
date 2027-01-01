@@ -42,7 +42,9 @@ type conn struct {
 	// the instructions from the times of them it is sent (sentAt). A screen that does not ask counts them among the
 	// operations, and is sent those of 48 hours (4rtofl/Gasho.Epic#45).
 	latestOperations bool
-	// sessionDiffs: the browser said it takes machine.sessions (sessions.go).
+	// features are those of appFeatures the browser said it takes (trust.go). sessionDiffs: machine.sessions is one of
+	// them (sessions.go).
+	features     []string
 	sessionDiffs bool
 	// sessionsTold: the gasho-daemon told its whole list of sessions (sessions) on this connection, which what it tells
 	// changed (sessions.changed) is applied to. sessionsAsked: it was asked for the whole list again (sessions.get) and

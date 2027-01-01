@@ -342,7 +342,7 @@ func succeeded() map[string]any { return map[string]any{"ok": true} }
 // commandTypes are the commands relayed to working servers.
 var commandTypes = []string{
 	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
-	"session.switchAccount", "session.handoff",
+	"session.switchAccount", "session.handoff", "session.trustFolder",
 	"schedule.create", "schedule.edit", "schedule.cancel",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "github.refs.resolve", "file.write",
@@ -372,8 +372,9 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "presence":
 		h.presence[c] = &presence{visible: isTrue(msg["visible"]), at: now()}
 	case "features":
-		list, _ := array(get(msg, "features"))
-		c.sessionDiffs = slices.Contains(list, any("machine.sessions"))
+		c.features = appFeaturesOf(get(msg, "features"))
+		c.sessionDiffs = slices.Contains(c.features, "machine.sessions")
+		h.appsChanged()
 		h.betaSaid(c, msg)
 	case "senju.policy.set":
 		if rid, ok := requestID(); ok {
@@ -790,6 +791,8 @@ func commandTimeout(t string) time.Duration {
 	// A handoff starts a session too, once gasho-daemon has put together what it goes on with.
 	case "session.fork", "session.handoff":
 		return forkTimeout
+	case "session.trustFolder":
+		return trustTimeout
 	case "session.remove", "session.end":
 		return removeTimeout
 	case "repo.clone":
@@ -896,6 +899,9 @@ func (h *Hub) relayCommand(c *conn, clientRequestID, machine any, cmd map[string
 	pc := &pendingCommand{seq: h.nextSeq(), client: c, clientRequestID: clientRequestID, machine: machine, kind: t, late: noAnswer}
 	if t == "session.handoff" && defined(get(cmd, "to")) {
 		pc.late = handoffLate(strOr(get(h.machines[machineID], "name")))
+	}
+	if t == "session.trustFolder" && isTrue(get(cmd, "trust")) {
+		pc.late = trustLate(strOr(get(h.machines[machineID], "name")))
 	}
 	out := clone(cmd)
 	if t == "account.api.add" {
@@ -1091,6 +1097,22 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		}
 		agent := strOr(to["agent"])
 		return join(name, "→", agent, strOr(to["model"]), h.sessionAccountSummary(machine, agent, to))
+	case "session.trustFolder":
+		session := h.session(machine, v("sessionId"))
+		name := pick(session, "name")
+		if name == "" {
+			name = pick(session, "title")
+		}
+		trust := "[not trusted]"
+		if isTrue(v("trust")) {
+			trust = "[trust]"
+		}
+		for _, r := range h.trustRequests(machine, v("sessionId")) {
+			if jsEq(get(r, "id"), v("trustRequest")) {
+				return join(name, "→", pick(r, "name"), jsSlice(pick(r, "folder"), 300), trust)
+			}
+		}
+		return join(name, trust)
 	case "session.remove":
 		session := h.session(machine, v("sessionId"))
 		name := ""
@@ -1330,6 +1352,12 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return "このセッションに、引き継ぎの確認はありません。"
 		}
 		return ""
+	case "session.trustFolder":
+		// A gasho-daemon that does not know it would not answer.
+		if known && len(h.trustRequests(machine, cmd["sessionId"])) == 0 {
+			return "このセッションに、フォルダーを信頼するかの確認はありません。"
+		}
+		return ""
 	case "schedule.create", "schedule.edit", "schedule.cancel":
 		if !known || truthy(mf("canScheduleMessages")) {
 			return ""
@@ -1508,6 +1536,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 
 func (h *Hub) onClientClose(c *conn) {
 	h.removeClient(c)
+	h.appsChanged()
 	delete(h.presence, c)
 	delete(h.watching, c)
 	for id, x := range h.commands {
@@ -1565,6 +1594,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 				continue
 			}
 			h.removeClient(c)
+			h.appsChanged()
 			h.close(c, CloseUnauthorized, "registration revoked")
 			delete(h.presence, c)
 			delete(h.watching, c)

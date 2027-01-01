@@ -75,6 +75,9 @@ const (
 	cloneableTimeout = 65 * time.Second
 	// gasho-daemon runs Claude Code's Haiku for up to 30 seconds (github.refs.resolve).
 	resolveGitHubRefsTimeout = 35 * time.Second
+	// gasho-daemon makes the subtask's worktree (git has up to 90 seconds), waits up to 30 for Claude Code to start, and
+	// types its instructions (session.trustFolder).
+	trustTimeout = 150 * time.Second
 	// gasho-daemon waits up to 10 seconds for the URL of a login, 30 for a login to finish with the code given, 60 for
 	// a change of the default account (Codex's app-server is started again), and 15 for the rest.
 	accountTimeout        = 20 * time.Second
@@ -248,6 +251,8 @@ type Hub struct {
 	seq      uint64
 	holding  string
 	presence map[*conn]*presence
+	// appFeaturesTold is what the gasho-daemons were told last that the browsers take (app.features, trust.go).
+	appFeaturesTold []string
 	// watching is the conversations each page said it shows (transcript.watch), by watchKey; a page not here never
 	// said it, and is sent every transcript.append (watch.go).
 	watching map[*conn]map[string]bool
