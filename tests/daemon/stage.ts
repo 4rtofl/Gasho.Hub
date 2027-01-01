@@ -72,6 +72,8 @@ export class Screen {
     const screen = new Screen(new Client(`${hub.wsUrl}/ws/client`, { cookie }));
     await screen.client.opened;
     await until("the snapshot", () => screen.snapshot);
+    // Told to the gasho-daemon (app.features), which may be one of before it.
+    screen.client.send({ type: "features", features: ["session.trustFolder"] });
     return screen;
   }
 
