@@ -16,6 +16,7 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hubdb"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/migrations"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
@@ -50,16 +51,21 @@ type listed struct {
 func browser(r *web.Request) (*store.Device, *web.Response) {
 	id, token, ok := auth.ParseDeviceCookie(r.Header.Get("Cookie"))
 	if !ok {
-		return nil, Error(http.StatusUnauthorized, "this browser is not registered")
+		return nil, notRegistered(r)
 	}
 	d, err := store.VerifyDevice(r.Context(), id, token, store.Browser)
 	if err != nil {
 		return nil, internalError(err)
 	}
 	if d == nil {
-		return nil, Error(http.StatusUnauthorized, "this browser is not registered")
+		return nil, notRegistered(r)
 	}
 	return d, nil
+}
+
+func notRegistered(r *web.Request) *web.Response {
+	hublog.Refused(r.RemoteAddr, "a request to the API", "this browser is not registered")
+	return Error(http.StatusUnauthorized, "this browser is not registered")
 }
 
 // me is GET /api/me: the browser asking.

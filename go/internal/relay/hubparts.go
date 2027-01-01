@@ -309,7 +309,7 @@ func (h *Hub) hubStart() {
 		func(err error) { h.enqueue(func() error { return h.onHubEnd(gen, err) }) })
 	if err != nil {
 		host.startError = fmt.Sprintf("gasho-plugin-host を起動できません（%v）。", err)
-		hublog.Logf("gasho-plugin-host: %v", err)
+		hublog.Warnf("gasho-plugin-host: %v", err)
 		h.hubRestartLater()
 		return
 	}
@@ -334,7 +334,7 @@ func (h *Hub) hubHangs(why string) {
 	if host.proc == nil {
 		return
 	}
-	hublog.Logf("gasho-plugin-host (pid %d) hangs: %s; killed", host.proc.Pid(), why)
+	hublog.Warnf("gasho-plugin-host (pid %d) hangs: %s; killed", host.proc.Pid(), why)
 	host.proc.Kill()
 }
 
@@ -410,7 +410,7 @@ func (h *Hub) hubRestartLater() {
 	h.after(delay, func() {
 		host.restarting = false
 		if err := h.hubSync(); err != nil {
-			hublog.Logf("gasho-plugin-host: %v", err)
+			hublog.Warnf("gasho-plugin-host: %v", err)
 		}
 	})
 }
@@ -432,7 +432,7 @@ func (h *Hub) onHubEnd(gen uint64, err error) error {
 	if err != nil {
 		why = err.Error()
 	}
-	hublog.Logf("gasho-plugin-host ended: %s", why)
+	hublog.Warnf("gasho-plugin-host ended: %s", why)
 	h.onHubGone(hubDown)
 	h.hubRestartLater()
 	return h.pluginsToClients()

@@ -5,132 +5,381 @@
 package hublog
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
-	"log"
+	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
-// The names of the run log (4rtofl/Gasho.Hub#466), which do nothing yet: its tests are written first.
+// The run log's files (docs/logs.md), of the form gasho-log of Gasho.Daemon writes too: a line of JSON for each line of
+// the log, in files (segments) named <day>-<number>.jsonl, the day in UTC. A segment is one process's, which holds its
+// lock while it writes to it, so that a line needs no lock between processes; it keeps its name for good, and only gets
+// .gz after it once it is compressed (sweep.go). A line is written at once, by who logs it: nothing is left to write
+// when gasho-hub ends, however it does.
 
+// Level is how grave a line is.
 type Level int
 
 const (
 	LevelError Level = iota + 1
 	LevelWarn
 	LevelInfo
+	// LevelDebug is not written unless asked for (Options.MinLevel).
 	LevelDebug
 )
 
+var levelNames = map[Level]string{LevelError: "error", LevelWarn: "warn", LevelInfo: "info", LevelDebug: "debug"}
+
+func (l Level) String() string { return levelNames[l] }
+
+// MarshalText writes the level as its name.
+func (l Level) MarshalText() ([]byte, error) { return []byte(l.String()), nil }
+
+// UnmarshalText reads the name of a level.
+func (l *Level) UnmarshalText(text []byte) error {
+	for level, name := range levelNames {
+		if name == string(text) {
+			*l = level
+			return nil
+		}
+	}
+	return fmt.Errorf("not a level: %q", text)
+}
+
+// Line is a line of the log. Its keys are written in this order.
 type Line struct {
-	At    string
-	Level Level
-	From  string
-	Text  string
+	// At is its time, in UTC, as ISO 8601 writes it.
+	At    string `json:"at"`
+	Level Level  `json:"level"`
+	// From is the part of gasho-hub that wrote it: its package, or "panic".
+	From string `json:"from"`
+	Text string `json:"text"`
 }
 
+const timeForm = "2006-01-02T15:04:05.000Z"
+
+// Limits is how much is kept. What is 0 is as in defaultLimits.
 type Limits struct {
+	// SegmentBytes is the size from which a segment is followed by another.
 	SegmentBytes int64
-	KeepDays     int
-	TotalBytes   int64
-	LineBytes    int
+	// KeepDays is how many days a segment is kept.
+	KeepDays int
+	// TotalBytes is the size of all the segments from which the oldest go.
+	TotalBytes int64
+	// LineBytes is the size a text is cut at.
+	LineBytes int
 }
 
+var defaultLimits = Limits{SegmentBytes: 10 << 20, KeepDays: 30, TotalBytes: 50 << 20, LineBytes: 8 << 10}
+
+// SweepMode is who tidies the folder (sweep.go).
 type SweepMode int
 
 const (
+	// SweepBeside tidies in a goroutine, as a segment is opened.
 	SweepBeside SweepMode = iota
+	// SweepOff leaves it to SweepNow.
 	SweepOff
 )
 
+// Options is how a log is opened.
 type Options struct {
-	Dir      string
-	Limits   Limits
-	Now      func() time.Time
+	// Dir is its folder, made if it is not there.
+	Dir    string
+	Limits Limits
+	// Now is the clock: time.Now when nil.
+	Now func() time.Time
+	// MinLevel is the least grave level written: LevelInfo when 0.
 	MinLevel Level
+	// Redactor hides what is secret: one that knows no secret of its own when nil.
 	Redactor *Redactor
 	Sweep    SweepMode
 }
 
-type segment struct{ file *os.File }
-
-type File struct {
-	opts Options
-	mu   sync.Mutex
-	seg  *segment
-}
-
-type SweepReport struct{ Sealed, Removed, Repaired int }
-
+// retryEvery is how often a folder that cannot be written to is tried again.
 const retryEvery = 30 * time.Second
 
+// File is a log in a folder. Writing to it never fails for who writes: a line that cannot be written is counted
+// (Dropped), and how many were is written once it can be.
+type File struct {
+	opts Options
+
+	mu     sync.Mutex
+	seg    *segment // nil until one is opened, and while none can be
+	tried  time.Time
+	why    error  // why no segment could be opened
+	lost   uint64 // lines not written since the last written
+	closed bool
+
+	dropped atomic.Uint64
+	// raw is the file of seg, for a panic that cannot wait for mu (crash).
+	raw atomic.Pointer[os.File]
+
+	sweepMu         sync.Mutex
+	sweeping, again bool
+}
+
+// segment is the file written to, locked.
+type segment struct {
+	segmentName
+	file *os.File
+	size int64
+	// torn: the last write may have left part of a line, which the next sets apart with a line end.
+	torn bool
+}
+
+// Open opens the log of a folder. It does not fail: see File.
+func Open(o Options) *File {
+	l := &o.Limits
+	l.SegmentBytes = orElse(l.SegmentBytes, defaultLimits.SegmentBytes)
+	l.KeepDays = orElse(l.KeepDays, defaultLimits.KeepDays)
+	l.TotalBytes = orElse(l.TotalBytes, defaultLimits.TotalBytes)
+	l.LineBytes = orElse(l.LineBytes, defaultLimits.LineBytes)
+	o.MinLevel = orElse(o.MinLevel, LevelInfo)
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Redactor == nil {
+		o.Redactor = NewRedactor()
+	}
+	return &File{opts: o}
+}
+
+func orElse[T comparable](v, other T) T {
+	var zero T
+	if v == zero {
+		return other
+	}
+	return v
+}
+
+// Write writes a line, its secrets hidden; false when it could not be.
+func (f *File) Write(level Level, from, text string) bool {
+	return f.writeRedacted(level, from, f.opts.Redactor.Redact(text))
+}
+
+func (f *File) writeRedacted(level Level, from, text string) bool {
+	if level > f.opts.MinLevel {
+		return true
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.write(level, from, text)
+}
+
+// write writes a line, under mu.
+func (f *File) write(level Level, from, text string) bool {
+	err := f.ready()
+	if err == nil && f.lost > 0 {
+		lines := "lines were"
+		if f.lost == 1 {
+			lines = "line was"
+		}
+		note := fmt.Sprintf("%d %s not written (%s)", f.lost, lines, f.opts.Redactor.Redact(fmt.Sprint(f.why)))
+		if err = f.seg.append(f.line(LevelWarn, "hublog", note)); err == nil {
+			f.lost = 0
+		}
+	}
+	if err == nil {
+		err = f.seg.append(f.line(level, from, text))
+	}
+	if err != nil {
+		f.why = err
+		f.lost++
+		f.dropped.Add(1)
+		return false
+	}
+	return true
+}
+
+// Dropped is how many lines could not be written.
+func (f *File) Dropped() uint64 { return f.dropped.Load() }
+
+// Close gives the segment back; what is written after it is not.
+func (f *File) Close() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
+	f.release()
+}
+
+func (f *File) release() {
+	if f.seg != nil {
+		f.raw.Store(nil)
+		_ = f.seg.file.Close()
+		f.seg = nil
+	}
+}
+
+// line is a line of JSON with the time of the clock.
+func (f *File) line(level Level, from, text string) []byte {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	// It has nothing that cannot be written as JSON.
+	_ = e.Encode(Line{At: f.opts.Now().UTC().Format(timeForm), Level: level, From: from, Text: cut(text, f.opts.Limits.LineBytes)})
+	return b.Bytes()
+}
+
+// cut is text, or its first n bytes (less, not to cut a character) and how many more there were.
+func cut(text string, n int) string {
+	if len(text) <= n {
+		return text
+	}
+	for n > 0 && !utf8.RuneStart(text[n]) {
+		n--
+	}
+	return fmt.Sprintf("%s…(+%d bytes)", text[:n], len(text)-n)
+}
+
+// append writes a line (or what is left of it, after a write that fell short) in one write.
+func (s *segment) append(line []byte) error {
+	if s.torn {
+		line = append([]byte{'\n'}, line...)
+	}
+	n, err := s.file.Write(line)
+	s.size += int64(n)
+	if n > 0 {
+		s.torn = n < len(line)
+	}
+	return err
+}
+
+// ready opens a segment when there is none, or the one there is is of a day before, or full. A clock set back changes
+// none.
+func (f *File) ready() error {
+	if f.closed {
+		return errors.New("the log is closed")
+	}
+	now := f.opts.Now()
+	today := dayOf(now)
+	if f.seg != nil && today <= f.seg.day && f.seg.size < f.opts.Limits.SegmentBytes {
+		return nil
+	}
+	if f.seg == nil && f.why != nil {
+		if since := now.Sub(f.tried); since >= 0 && since < retryEvery {
+			return f.why
+		}
+	}
+	f.release()
+	f.tried = now
+	seg, err := openSegment(f.opts.Dir, today, f.opts.Limits.SegmentBytes)
+	if err != nil {
+		return err
+	}
+	f.seg = seg
+	f.raw.Store(seg.file)
+	f.sweepBeside()
+	return nil
+}
+
+// openSegment opens the segment to write to in dir: one that a process left, of the day and not full, or a new one. Its
+// day is today, or the newest day there is when the clock was set back.
+func openSegment(dir, today string, full int64) (*segment, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	if err := narrow(dir); err != nil {
+		return nil, err
+	}
+	found, err := segmentsOf(dir)
+	if err != nil {
+		return nil, err
+	}
+	next := segmentName{day: today}
+	if n := len(found); n > 0 && found[n-1].day >= today {
+		next = segmentName{day: found[n-1].day, number: found[n-1].number + 1}
+	}
+	for i := len(found) - 1; i >= 0 && found[i].day == next.day; i-- {
+		if s := found[i]; s.plain && !s.zipped {
+			if seg := takeOver(dir, s.segmentName, full); seg != nil {
+				return seg, nil
+			}
+		}
+	}
+	for range 1000 {
+		path := filepath.Join(dir, next.file())
+		file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil && !errors.Is(err, fs.ErrExist) {
+			return nil, err
+		}
+		if err == nil {
+			// Another process that tidies may have taken it before it was locked: then the next number.
+			if tryLock(file) != lockBusy && isAt(file, path) {
+				return &segment{segmentName: next, file: file}, nil
+			}
+			file.Close()
+		}
+		next.number++
+	}
+	return nil, fmt.Errorf("%s: no number is free for a file", dir)
+}
+
+// takeOver opens a segment that is there, when no process writes to it and it is not full.
+func takeOver(dir string, name segmentName, full int64) *segment {
+	path := filepath.Join(dir, name.file())
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0)
+	if err != nil {
+		return nil
+	}
+	if tryLock(file) == lockTaken && isAt(file, path) {
+		if st, err := file.Stat(); err == nil && st.Size() < full {
+			s := &segment{segmentName: name, file: file, size: st.Size()}
+			if s.size == 0 {
+				return s
+			}
+			last := make([]byte, 1)
+			if _, err := file.ReadAt(last, s.size-1); err == nil || errors.Is(err, io.EOF) {
+				s.torn = last[0] != '\n'
+				return s
+			}
+		}
+	}
+	file.Close()
+	return nil
+}
+
+// isAt says whether path is still the file opened: not when it was removed meanwhile.
+func isAt(file *os.File, path string) bool {
+	a, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	b, err := os.Lstat(path)
+	return err == nil && os.SameFile(a, b)
+}
+
+// lockState is how trying to lock a file went.
 type lockState int
 
 const (
 	lockTaken lockState = iota
+	// lockBusy: another has it.
 	lockBusy
+	// lockUnsupported: files cannot be locked there (some network disks).
 	lockUnsupported
 )
 
-var tryLock = func(*os.File) lockState { return lockTaken }
+// tryLock locks a file for this process until it is closed, without waiting. A test puts another in its place.
+var tryLock = lockFile
 
-func Open(o Options) *File                       { return &File{opts: o, seg: &segment{}} }
-func (f *File) Write(Level, string, string) bool { return true }
-func (f *File) Dropped() uint64                  { return 0 }
-func (f *File) Close()                           {}
-func (f *File) SweepNow() (SweepReport, error)   { return SweepReport{}, nil }
-
-type Redactor struct{}
-
-func NewRedactor() *Redactor               { return &Redactor{} }
-func (r *Redactor) AddSecret(string)       {}
-func (r *Redactor) Redact(s string) string { return s }
-
-type Cursor struct{}
-
-func ParseCursor(string) (Cursor, error) { return Cursor{}, nil }
-func (c Cursor) String() string          { return "" }
-func (c Cursor) before(Cursor) bool      { return false }
-
-type Query struct {
-	Before               *Cursor
-	Limit                int
-	Since, Until         time.Time
-	MinLevel             Level
-	Contains             string
-	ScanBytes, TextBytes int64
+// crash writes the line of a panic, without waiting: when another goroutine is in the log, it writes to the file beside
+// it, on a line of its own.
+func (f *File) crash(text string) {
+	if f.mu.TryLock() {
+		defer f.mu.Unlock()
+		f.write(LevelError, "panic", text)
+		return
+	}
+	if file := f.raw.Load(); file != nil {
+		_, _ = file.Write(append([]byte{'\n'}, f.line(LevelError, "panic", text)...))
+	}
 }
-
-type Page struct {
-	Lines   []Line
-	Next    *Cursor
-	Skipped int
-}
-
-type Reader struct{}
-
-func NewReader(string) *Reader             { return &Reader{} }
-func (r *Reader) Page(Query) (Page, error) { return Page{}, errors.New("not yet") }
-
-type saidAt struct{ at time.Time }
-
-var (
-	seldomMu    sync.Mutex
-	seldomSaid  = map[string]*saidAt{"a": {}}
-	seldomEvery = time.Minute
-)
-
-func Use(*File, bool) func()                        { return func() {} }
-func current() *File                                { return &File{} }
-func Begin() func()                                 { return func() {} }
-func Start(string)                                  {}
-func Local(string)                                  {}
-func Warnf(string, ...any)                          {}
-func Errorf(string, ...any)                         {}
-func Seldomf(string, string, ...any)                {}
-func Crash()                                        {}
-func Go(f func())                                   { go f() }
-func HTTPErrors() *log.Logger                       { return log.Default() }
-func Dir() string                                   { return "" }
-func defaultDir(string, func(string) string) string { return "" }

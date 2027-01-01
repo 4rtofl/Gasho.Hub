@@ -186,7 +186,7 @@ gasho-hub pair --kind senju     # Senju（gasho-senju）
 |---|---|
 | `gasho-hub <版> runs and is confirmed`：新しい版で動いている | 0 |
 | `gasho-hub <版> did not start well, so it went back to <前の版>: <理由>`：新しい版が試しの期間に止まったので、前の版に戻した。画面にも、戻ったことと理由が出る | 1 |
-| `gasho-hub <版> is not confirmed yet; …`：待つあいだに結果が出なかった。うまく起動しなければ、あとで自分で前の版に戻る。ログを見る（Linux は `journalctl --user -u gasho-hub -n 100`、Mac は `~/Library/Logs/gasho-hub.log`） | 2 |
+| `gasho-hub <版> is not confirmed yet; …`：待つあいだに結果が出なかった。うまく起動しなければ、あとで自分で前の版に戻る。ログを見る（Linux は `journalctl --user -u gasho-hub -n 100`、Mac は `~/Library/Logs/gasho-hub.log`。日付ごとのファイルは [logs.md](logs.md)） | 2 |
 
 - 登録したアプリとマシンは、そのまま使えます（同じ hub.db を使う）
 - 切り替えの途中で終わったとき（Ctrl-C や SSH の切断など）は、もう一度流すと、切り替えからやり直します

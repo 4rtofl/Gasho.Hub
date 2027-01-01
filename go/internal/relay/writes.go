@@ -137,12 +137,14 @@ func (h *Hub) kept(what string, err error) {
 	} else {
 		line, tell = h.writes.worked(what)
 	}
-	if line != "" {
+	if line != "" && err != nil {
+		hublog.Warn(line)
+	} else if line != "" {
 		hublog.Log(line)
 	}
 	if tell {
 		if err := h.broadcastServer(); err != nil {
-			hublog.Logf("relay error %v", err)
+			hublog.Errorf("relay error %v", err)
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/headings"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sidebaritems"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
@@ -437,7 +438,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		h.broadcast(map[string]any{"type": "notification.read", "ids": ids})
 	case "latest.check":
 		if h.src.LatestCheck != nil {
-			go h.src.LatestCheck()
+			hublog.Go(h.src.LatestCheck)
 		}
 	case "usage.get":
 		machine, ok1 := str(get(msg, "machine"))
@@ -630,7 +631,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "plugin.catalog.get":
 		// Every browser hears of the catalog read again (plugin.catalog).
 		if h.src.CatalogRead != nil {
-			go h.src.CatalogRead(isTrue(get(msg, "refresh")))
+			refresh := isTrue(get(msg, "refresh"))
+			hublog.Go(func() { h.src.CatalogRead(refresh) })
 		}
 	case "terminal.open", "terminal.input", "terminal.resize", "terminal.close", "terminal.end":
 		return h.onTerminalClientMessage(c, t, msg)

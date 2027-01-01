@@ -101,13 +101,14 @@ func (f *Files) servePlugin(w http.ResponseWriter, r *http.Request, pathname str
 	if f.Registered != nil {
 		ok, err := f.Registered(r)
 		if err != nil {
-			hublog.Logf("cannot check the cookie: %v", err)
+			hublog.Errorf("cannot check the cookie: %v", err)
 			Text(w, http.StatusInternalServerError, "internal error")
 			return
 		}
 		registered = ok
 	}
 	if !registered {
+		hublog.Refused(r.RemoteAddr, "a request for a plugin's file", "this browser is not registered")
 		Text(w, http.StatusUnauthorized, "this browser is not registered")
 		return
 	}
@@ -166,13 +167,14 @@ func (f *Files) serveComponent(w http.ResponseWriter, r *http.Request, parts []s
 		}
 		ok, err := check(r)
 		if err != nil {
-			hublog.Logf("cannot check the credentials: %v", err)
+			hublog.Errorf("cannot check the credentials: %v", err)
 			Text(w, http.StatusInternalServerError, "internal error")
 			return
 		}
 		allowed = ok
 	}
 	if !allowed {
+		hublog.Refused(r.RemoteAddr, "a request for a plugin's component", "not registered")
 		Text(w, http.StatusUnauthorized, "not registered")
 		return
 	}
@@ -239,7 +241,7 @@ func accepted(values []string, coding string) float64 {
 func (f *Files) sendGzipped(w http.ResponseWriter, r *http.Request, file string, headers map[string]string) {
 	opened, err := os.Open(file)
 	if err != nil {
-		hublog.Logf("cannot read %s: %v", file, err)
+		hublog.Errorf("cannot read %s: %v", file, err)
 		Text(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -250,7 +252,7 @@ func (f *Files) sendGzipped(w http.ResponseWriter, r *http.Request, file string,
 		_, err = opened.Seek(0, io.SeekStart)
 	}
 	if err != nil {
-		hublog.Logf("cannot read %s: %v", file, err)
+		hublog.Errorf("cannot read %s: %v", file, err)
 		Text(w, http.StatusInternalServerError, "internal error")
 		return
 	}
@@ -333,7 +335,7 @@ func gzipOf(src io.Reader, size int64) ([]byte, error) {
 func SendFile(w http.ResponseWriter, r *http.Request, file string, headers map[string]string) {
 	opened, err := os.Open(file)
 	if err != nil {
-		hublog.Logf("cannot read %s: %v", file, err)
+		hublog.Errorf("cannot read %s: %v", file, err)
 		Text(w, http.StatusInternalServerError, "internal error")
 		return
 	}

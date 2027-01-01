@@ -638,7 +638,7 @@ func (s *Source) set(next State) {
 
 // Start reads the catalog now, in its own goroutine; the timer reads it again every ReadEvery.
 func (s *Source) Start(ctx context.Context) {
-	go s.Read(ctx, 0)
+	hublog.Go(func() { s.Read(ctx, 0) })
 }
 
 // Read reads the catalog again, unless it was read less than maxAgeMs ago (or, after a failure, tried less than a
@@ -681,7 +681,7 @@ func (s *Source) Read(ctx context.Context, maxAgeMs int64) {
 		if said == ReleaseNotFound {
 			said = fmt.Sprintf("%s にカタログ（リリース catalog）がまだありません。", s.repo)
 		}
-		hublog.Logf("cannot read the plugin catalog of %s: %s", s.repo, said)
+		hublog.Warnf("cannot read the plugin catalog of %s: %s", s.repo, said)
 		next = s.State()
 		next.Loading = false
 		next.Error = said
@@ -699,7 +699,7 @@ func (s *Source) fetchCatalog(ctx context.Context) (State, error) {
 		return State{}, err
 	}
 	if len(parsed.Skipped) > 0 {
-		hublog.Logf("plugin catalog of %s: left out %s", s.repo, strings.Join(parsed.Skipped, "; "))
+		hublog.Warnf("plugin catalog of %s: left out %s", s.repo, strings.Join(parsed.Skipped, "; "))
 	}
 	plugins := parsed.Plugins
 	if plugins == nil {

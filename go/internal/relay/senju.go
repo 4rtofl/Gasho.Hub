@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
 
@@ -267,7 +268,7 @@ func (h *Hub) onSenjuMessage(c *conn, msg map[string]any) error {
 		return h.senjuHello(c, msg)
 	}
 	if c.senjuDevice == "" {
-		h.close(c, CloseInvalidCredentials, "hello first")
+		h.turnAway(c, "gasho-senju", "hello first")
 		return nil
 	}
 	s := h.senjus[c.senjuDevice]
@@ -302,7 +303,7 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 		}
 	}
 	if device == nil {
-		h.close(c, CloseInvalidCredentials, "invalid credentials")
+		h.turnAway(c, "gasho-senju", "invalid credentials")
 		return nil
 	}
 	s := h.senjus[device.ID]
@@ -325,6 +326,8 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 	if p, ok := str(get(msg, "platform")); ok && slices.Contains(senjuPlatforms, p) {
 		s.platform = p
 	}
+	c.who = named("gasho-senju", device.Name, device.ID)
+	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), s.version)
 	// Said again in its status; an update that ended with the restart is over.
 	s.update = nil
 	s.lastSeen = now()

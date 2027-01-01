@@ -12,11 +12,14 @@ package ws
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
 
 	"github.com/coder/websocket"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 )
 
 // MaxMessage is the largest message, as the TypeScript gasho-hub's ws (maxPayload) and the Rust gasho-hub take: 16 MB.
@@ -64,10 +67,10 @@ func (relay *Relay) Wait(ctx context.Context) error {
 	relay.stopping = true
 	relay.mu.Unlock()
 	done := make(chan struct{})
-	go func() {
+	hublog.Go(func() {
 		relay.connections.Wait()
 		close(done)
-	}()
+	})
 	select {
 	case <-done:
 		return nil
@@ -89,6 +92,7 @@ func (relay *Relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Cross-site WebSocket hijacking guard; the SameSite=Strict cookie is the main protection. A browser always
 		// sends Origin; a request without one is not a browser's page.
 		if origin := r.Header.Get("Origin"); origin != "" && !relay.permits(origin, r.Host) {
+			hublog.Refused(r.RemoteAddr, "the connection of a page", fmt.Sprintf("its origin (%q) is not allowed", origin))
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}

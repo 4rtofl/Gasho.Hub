@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 
 	"go.laravel.com/console"
@@ -139,10 +140,18 @@ func serviceCommand(args []string) int {
 // start serves until SIGINT or SIGTERM; a second one ends the process at once. As the service, a version on trial
 // first counts its start, or goes back to the version before (package selfupdate).
 func start() int {
+	// The log's files are written from here on, and by no other command: what those print is read by others (pair's).
+	defer hublog.Begin()()
+	defer hublog.Crash()
 	l := install.LayoutOf()
 	how := install.ThisInstall(l)
 	asService := service.RunAsService()
-	if how.Managed && asService && selfupdate.StartOnTrial(l, version.Version, hublog.Log, selfupdate.NowMs()) != "" {
+	kind := "not installed"
+	if how.Managed {
+		kind = "installed"
+	}
+	hublog.Start(fmt.Sprintf("gasho-hub %s started (pid %d, %s-%s, %s)", version.Version, os.Getpid(), runtime.GOOS, runtime.GOARCH, kind))
+	if how.Managed && asService && selfupdate.StartOnTrial(l, version.Version, hublog.Warn, selfupdate.NowMs()) != "" {
 		return selfupdate.UpdateExitCode
 	}
 	setup := selfupdate.Setup{Install: how, Layout: l, Service: asService}
@@ -153,14 +162,14 @@ func start() int {
 	}
 	cfg, err := config.FromEnv()
 	if err != nil {
-		hublog.Log(err.Error())
+		hublog.Errorf("%v", err)
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, stop)
 	if err := serve.Start(ctx, cfg, setup); err != nil {
-		hublog.Log(err.Error())
+		hublog.Errorf("%v", err)
 		return 1
 	}
 	return 0

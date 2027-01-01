@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/port"
 )
 
@@ -35,14 +36,19 @@ type Taker struct {
 	Every   time.Duration
 	Handler http.Handler
 	Log     func(string)
+	// Warn is Log for why the port is not taken yet; Log when nil.
+	Warn func(string)
 }
 
 // Run looks for the port until it has it, then serves there; it returns once ctx has ended and the port is given back.
 func (t Taker) Run(ctx context.Context) {
+	if t.Warn == nil {
+		t.Warn = t.Log
+	}
 	said := ""
 	say := func(what string) {
 		if what != said {
-			t.Log(what)
+			t.Warn(what)
 			said = what
 		}
 	}
@@ -83,12 +89,12 @@ func (t Taker) waiting() string {
 
 func (t Taker) serve(ctx context.Context, listener net.Listener) {
 	t.Log(fmt.Sprintf("took port %d (gasho-web's): it answers %s and shows how to get the app", t.Port, WellKnownPath))
-	server := &http.Server{Handler: t.Handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
+	server := &http.Server{Handler: t.Handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, ErrorLog: hublog.HTTPErrors()}
 	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
+	hublog.Go(func() { served <- server.Serve(listener) })
 	select {
 	case err := <-served:
-		t.Log(fmt.Sprintf("stopped answering on port %d: %v", t.Port, err))
+		t.Warn(fmt.Sprintf("stopped answering on port %d: %v", t.Port, err))
 		return
 	case <-ctx.Done():
 	}

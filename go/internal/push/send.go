@@ -393,7 +393,7 @@ func (p *Push) Notify(ctx context.Context, n map[string]any, label string, badge
 	kind, _ := n["kind"].(string)
 	all, err := Subscriptions(ctx)
 	if err != nil {
-		hublog.Logf("web push: cannot read the subscriptions: %v", err)
+		hublog.Warnf("web push: cannot read the subscriptions: %v", err)
 		return
 	}
 	var subs []Subscription
@@ -411,7 +411,10 @@ func (p *Push) Notify(ctx context.Context, n map[string]any, label string, badge
 	}
 	var wg sync.WaitGroup
 	for _, s := range subs {
-		wg.Go(func() { p.sendTo(ctx, s, payload) })
+		wg.Go(func() {
+			defer hublog.Crash()
+			p.sendTo(ctx, s, payload)
+		})
 	}
 	wg.Wait()
 }
@@ -436,7 +439,7 @@ func (p *Push) sendTo(ctx context.Context, s Subscription, payload []byte) {
 		body, err = EncryptFor(payload, s.P256dh, s.Auth)
 	}
 	if err != nil {
-		hublog.Logf("web push: could not send to %s: %v", host, err)
+		hublog.Warnf("web push: could not send to %s: %v", host, err)
 		return
 	}
 	res, err := httpclient.Header("authorization", authorization).
@@ -447,16 +450,16 @@ func (p *Push) sendTo(ctx context.Context, s Subscription, payload []byte) {
 		TotalTimeout(sendTimeout).
 		Post(ctx, s.Endpoint)
 	if err != nil {
-		hublog.Logf("web push: could not send to %s: %v", host, err)
+		hublog.Warnf("web push: could not send to %s: %v", host, err)
 		return
 	}
 	switch {
 	case res.Status == 404 || res.Status == 410:
 		if err := deleteSubscription(ctx, s.Endpoint); err != nil {
-			hublog.Logf("web push: cannot forget a subscription: %v", err)
+			hublog.Warnf("web push: cannot forget a subscription: %v", err)
 		}
 		hublog.Logf("web push: %s no longer knows a subscription (%d); forgot it", host, res.Status)
 	case res.Status < 200 || res.Status >= 300:
-		hublog.Logf("web push: %s answered %d %s", host, res.Status, jsSlice(res.Text(), 200))
+		hublog.Warnf("web push: %s answered %d %s", host, res.Status, jsSlice(res.Text(), 200))
 	}
 }
