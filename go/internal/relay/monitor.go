@@ -52,9 +52,13 @@ func (h *Hub) monitorSync(machine string) {
 }
 
 // monitorSaid follows what a gasho-daemon says in its capabilities: it is asked for its load if it is watched, or its
-// samples are over.
+// samples are over. One that was asked for it and says no longer that it can is told once to stop: it may still be
+// reading, and nothing would stop it later.
 func (h *Hub) monitorSaid(d *conn, msg map[string]any) {
 	if !isTrue(get(msg, "canMonitor")) {
+		if d.monitorOn {
+			h.send(d, map[string]any{"type": "monitor.set", "on": false})
+		}
 		h.monitorEnded(d)
 		return
 	}

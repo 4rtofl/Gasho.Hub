@@ -23,7 +23,7 @@ working server の CPU・メモリ・GPU・ディスク・ネットワークの�
 ## gasho-hub のすること
 
 - 接続ごとに、見ている working server を 1 つ覚えます。数を足し引きせず、変わるたびに、今ある接続から「見ている画面があるか」を求め直します。画面の接続が切れたときと、登録が外れたときは、見るのをやめたものとして扱います
-- `monitor.set` は、見ている画面があるかが変わったときに送ります。送る先は、今の接続の `capabilities` で `canMonitor: true` を言った gasho-daemon だけです
+- `monitor.set` は、見ている画面があるかが変わったときに送ります。送る先は、今の接続の `capabilities` で `canMonitor: true` を言った gasho-daemon だけです。送っているあいだに `canMonitor` を言わなくなった gasho-daemon には、`{ on: false }` を 1 回送ります
 - gasho-daemon は、接続ごとに、止まった状態から始めます。つなぎ直した gasho-daemon には、`capabilities` で `canMonitor` を言ったあと、見ている画面があれば `{ on: true }` を送ります
 - 値は、今の gasho-daemon の接続から届いたものだけを、届いた形のまま配ります。中身は覚えず、データベースにも書きません。履歴は画面が持ちます
 - 次の値は捨てます
@@ -31,11 +31,11 @@ working server の CPU・メモリ・GPU・ディスク・ネットワークの�
   - 置き換えられた前の接続から、遅れて届いたもの
   - `canMonitor` を言っていない gasho-daemon からのもの
   - `sample` が 16 KB を超えるもの、`sample` がオブジェクトでないもの、`at` が数でないもの
-- 値を送っていた gasho-daemon の接続が切れた・置き換えられた、または `canMonitor` を言わなくなったときは、見ている画面に `sample` の無い `machine.monitor` を送ります
-- `capabilities` の `canMonitor` は、`true` のときだけ `MachineInfo` へ写します。新しい `hello` を受けたら、前の接続の値を消します
+- 値を送っていた gasho-daemon の接続が切れた・置き換えられた・登録が外れた、または `canMonitor` を言わなくなったときは、見ている画面に `sample` の無い `machine.monitor` を送ります
+- `capabilities` の `canMonitor` は、`true` のときだけ `MachineInfo` へ写します。接続が切れたときと、新しい `hello` を受けたときに消します。つながっていない working server には付きません
 
 ## 画面のすること
 
-- `MachineInfo` の `canMonitor` が `true` でなければ、gasho-daemon（か gasho-hub）を更新すると見られることを出します。その working server の `monitor.watch` を送っても、値は届きません
+- つながっている（`connected` が `true` の）working server の `MachineInfo` に `canMonitor: true` が無ければ、gasho-daemon（か gasho-hub）を更新すると見られることを出します。その working server の `monitor.watch` を送っても、値は届きません
 - 見ている working server は接続ごとに覚えるので、つなぎ直したとき（gasho-hub が起動し直したあとも）は、`monitor.watch` を送り直します。画面と gasho-daemon のどちらが先につないでも、同じ結果になります
 - 形の正しくない `monitor.watch`（`machine` が空か、文字列でない。`null` も）は受け取らず、前のままにします。やめるときは `machine` を省きます

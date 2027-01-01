@@ -1567,6 +1567,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 		h.senjuRevoked(id)
 		if d := h.daemons[id]; d != nil {
 			delete(h.daemons, id)
+			h.monitorEnded(d)
 			h.forgetScreenMachine(id)
 			if h.daemonConns[d] {
 				h.close(d, CloseInvalidCredentials, "registration revoked")

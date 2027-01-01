@@ -81,7 +81,7 @@ working server の CPU・メモリ・GPU・ディスク・ネットワークの�
 
 - gasho-hub は、`canMonitor` を、`true` のときだけ `MachineInfo` に写します。言わない gasho-daemon には、画面が `monitor.watch` を送っても `monitor.set` を送りません
 - gasho-daemon は、見ている画面があるあいだだけ読みます。`monitor.watch` を送らない前の画面では、動きは変わらず、`machine.monitor` も届きません
-- 前の gasho-hub は、`canMonitor` を `MachineInfo` に写さず、`monitor.watch` を読みとばします。アプリは、`canMonitor` が無ければ、更新すると見られることを出します
+- 前の gasho-hub は、`canMonitor` を `MachineInfo` に写さず、`monitor.watch` を読みとばします。アプリは、つながっている working server に `canMonitor` が無ければ、更新すると見られることを出します（切れているあいだは、対応している gasho-daemon でも付きません）
 - 今ある `memory`・`machine.memory` の形と意味は変えていません
 
 ### 口は、使うアプリが残っていないときだけ消す

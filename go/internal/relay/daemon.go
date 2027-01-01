@@ -574,6 +574,8 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
 		delete(m, "pluginApi")
 		delete(m, "wasmApi")
+		// Nor is there a load to watch until it connects again and says so.
+		delete(m, "canMonitor")
 		h.saveMachine(m)
 		h.broadcastMachine(id)
 	}
