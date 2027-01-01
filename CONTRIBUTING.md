@@ -40,6 +40,16 @@ macOS の runner は少なく、PR が空きを待って止まっていたので
 
 macOS の確かめに落ちたコミットは、リリースされません。main で落ちたら、直す PR を出すか、試験の揺れなら、その run の落ちた job を流し直します。くわしくは [docs/development.md](docs/development.md) の「入れ方と更新の確かめ」と「リリース」にあります。
 
+### Windows の確かめ
+
+PR と main への push の CI は、Windows でも次を流します。必須のチェックには入れていません（4rtofl/Gasho.Hub#469）。Windows に関わるところを直す PR では、マージの前に、通っているかを見ます。
+
+- `windows-x64`：`go vet` と `go test`
+- `gasho-plugin-host (windows-x64)`：Gasho.Daemon から gasho-plugin-host をビルドする
+- `install (windows-x64)`：リリースのファイルを作り、管理者でない利用者で、入れる・サインインのときのコマンドで起動する・更新する・前の版に戻る・取り除くまでを通す（`scripts/check-windows-as.ps1`・`scripts/check-windows.ps1`）
+
+Linux では、`GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C go vet ./...` で、コンパイルできるかまでは確かめられます。
+
 ### Epic の PR の承認を待つ（`epic-approved`）
 
 `epic-approved` は CI の job ではなく、Gasho.Epic の sub PR の bot（Gasho Triage の App）が PR の head に付けるコミットのステータスです（4rtofl/Gasho.Epic#894）。承認の要る Epic の中身を、Epic の PR の承認より前に main に入れないためのものです。決まりの全体は [Gasho.Epic の README の「承認の要る Epic の sub PR」](https://github.com/4rtofl/Gasho.Epic#承認の要る-epic-の-sub-prepic-approved)にあります。
