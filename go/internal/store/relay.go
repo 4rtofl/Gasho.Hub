@@ -124,8 +124,9 @@ func LoadMachines(ctx context.Context) ([]map[string]any, error) {
 		LastSeen      sql.NullInt64  `db:"last_seen"`
 		DaemonVersion sql.NullString `db:"daemon_version"`
 		Sessions      sql.NullString `db:"sessions"`
-	}](ctx, `SELECT d.id, d.name, m.last_seen, m.daemon_version, m.sessions
-		FROM devices d LEFT JOIN machines m ON m.id = d.id
+		Host          sql.NullString `db:"host"`
+	}](ctx, `SELECT d.id, d.name, m.last_seen, m.daemon_version, m.sessions, h.host
+		FROM devices d LEFT JOIN machines m ON m.id = d.id LEFT JOIN device_hosts h ON h.device_id = d.id
 		WHERE d.kind = 'machine' AND d.revoked_at IS NULL ORDER BY d.name`)
 	if err != nil {
 		return nil, err
@@ -139,6 +140,11 @@ func LoadMachines(ctx context.Context) ([]map[string]any, error) {
 		if r.Sessions.Valid {
 			m["sessions"] = parseJSON(r.Sessions.String)
 		}
+		if r.Host.Valid {
+			if host, ok := parseJSON(r.Host.String).(map[string]any); ok {
+				m["host"] = host
+			}
+		}
 		names, err := WorktreeNames(ctx, r.ID)
 		if err != nil {
 			return nil, err
@@ -149,6 +155,16 @@ func LoadMachines(ctx context.Context) ([]map[string]any, error) {
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// SetDeviceHost keeps the machine a working server or a Senju runs on (MachineHost); nil: it told none.
+func SetDeviceHost(ctx context.Context, id string, host map[string]any) error {
+	if host == nil {
+		_, err := db.Exec(ctx, "DELETE FROM device_hosts WHERE device_id = ?", id)
+		return err
+	}
+	_, err := db.Exec(ctx, "INSERT INTO device_hosts (device_id, host) VALUES (?, ?) ON CONFLICT(device_id) DO UPDATE SET host = excluded.host", id, toJSON(host))
+	return err
 }
 
 // WorktreeNames is the names given to a working server's worktrees, by folder; nil when none is named.

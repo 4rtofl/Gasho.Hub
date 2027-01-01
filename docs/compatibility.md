@@ -95,6 +95,22 @@ working server の CPU・メモリ・GPU・ディスク・ネットワークの�
 - 前の gasho-hub は、`canMonitor` を `MachineInfo` に写さず、`monitor.watch` を読みとばします。アプリは、つながっている working server に `canMonitor` が無ければ、更新すると見られることを出します（切れているあいだは、対応している gasho-daemon でも付きません）
 - 今ある `memory`・`machine.memory` の形と意味は変えていません
 
+### マシンの印と OS の種類
+
+同じマシンの gasho-daemon・gasho-senju・gasho-hub を、画面が 1 台として見せるための口を足しました（4rtofl/Gasho.Epic#2165、4rtofl/Gasho.Hub#470）。使うのは Gasho Canary だけです。
+
+| 口 | 形 | 対応しているかの見方 |
+|---|---|---|
+| gasho-daemon → gasho-hub：`capabilities` の `host`、gasho-senju → gasho-hub：`hello` の `host` | `MachineHost`：`{ mark?, os?, osName? }`。`mark` は 16 進の小文字 32 文字、`os` は `macos`・`linux`・`windows` | フィールドがあるか。前の版では無い |
+| gasho-hub → 画面：`MachineInfo`・`SenjuInfo` の `host` | 同じ | 同じ。前の gasho-hub も付けない |
+| gasho-hub → 画面：`ServerInfo` の `host` | gasho-hub が動くマシン | 同じ |
+
+- `mark` は、マシンの中のファイル `~/.local/share/gasho/machine-mark`（Windows は `%LOCALAPPDATA%\gasho\machine-mark`）の乱数です。先に動いたものが作り、あとのものは同じ値を読みます。ホスト名やハードウェアの番号からは作りません。gasho-hub の読み書きは `go/internal/machinehost`、gasho-daemon と gasho-senju は Gasho.Daemon の crate `gasho-machine` で、作り方は同じです。片方だけを変えません
+- gasho-hub は、決まった形の項目だけを写します。違う形の `mark` は写しません
+- gasho-hub は、最後に届いたものを hub.db の `device_hosts` に残します。オフラインのまま gasho-hub を起動し直しても、画面は 1 台として見せられます
+- 送らない前の版の gasho-daemon と gasho-senju には `host` が付かず、今までどおり一覧に出ます。前の版に戻したときは、残していた `host` も消します
+- gasho-daemon に送る `senju` の `devices` には、`host` を付けません（`update` と同じわけです）
+
 ### 口は、使うアプリが残っていないときだけ消す
 
 - 口（メッセージ、フィールド、`capabilities` の項目、配信の道）を消すのは、その口を使う Stable のアプリと、出回っている gasho-daemon が残っていないときだけです
@@ -174,6 +190,7 @@ interface BetaFeature {
 ### hub.db
 
 - `pairing_codes` の `kind`（登録コードの種類）は、migration `2026_12_22_000000_pairing_codes_kind`（schema 13）が足す、空でもよい列です。前の版が出したコードと、種類の無いコードでは空です。前の版の gasho-hub に戻したときは、その版はこの列を見ません
+- 表 `device_hosts`（`device_id`・`host`。上の「マシンの印と OS の種類」）は、migration `2027_01_02_000000_device_hosts`（schema 14）が足します。前の版の gasho-hub に戻したときは、その版はこの表を見ません
 - 表 `beta_features`（On/Off）と、`meta` の `release_channel`（チャネル）は残します。migration は戻せないので、表は消しません。gasho-hub は、どちらも読まず書きません。前の gasho-hub が書いた値は無視します
 - 前の版の gasho-hub に戻したときは、その版が、残った値を読みます
 

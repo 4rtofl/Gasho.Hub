@@ -25,6 +25,8 @@ type features struct {
 	push     *push.Push
 	appCtx   context.Context
 	updater  *selfupdate.Updater
+	// host is the machine gasho-hub runs on, for the screens (package machinehost); nil in the tests.
+	host map[string]any
 }
 
 // newFeatures makes them; ctx is the application's (hub.db, and Laravel Go's HTTP client for latest).
@@ -56,6 +58,9 @@ func (f *features) sources() relay.Sources {
 			info := relay.ServerInfo("")
 			if f.updater != nil {
 				info["update"] = f.updater.Info()
+			}
+			if f.host != nil {
+				info["host"] = f.host
 			}
 			return info
 		},
