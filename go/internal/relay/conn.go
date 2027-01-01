@@ -72,6 +72,11 @@ type conn struct {
 	betaSent     []byte
 	// refused are the parts of plugins that did not run as the browser asked for what they show (views.go).
 	refused map[viewPart]*refusedPart
+	// monitorMachine is the working server whose load the browser watches (monitor.watch), or "". canMonitor: the
+	// gasho-daemon said on this connection that it can read its load; monitorOn: it was asked to (monitor.go).
+	monitorMachine string
+	canMonitor     bool
+	monitorOn      bool
 
 	mu      sync.Mutex
 	queue   []out
@@ -465,6 +470,10 @@ func parse(data []byte, daemon bool) (map[string]any, map[string]json.RawMessage
 	// Terminal output is relayed as it came too, many times a second (terminal.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"terminal.output"`)) {
 		return map[string]any{"type": "terminal.output"}, raw, true
+	}
+	// So is the load of a working server (monitor.go).
+	if daemon && bytes.Equal(raw["type"], []byte(`"monitor"`)) {
+		return map[string]any{"type": "monitor"}, raw, true
 	}
 	// So is a frame of a browser (browser.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"browser.frame"`)) {

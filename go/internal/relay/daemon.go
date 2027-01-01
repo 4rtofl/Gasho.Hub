@@ -62,6 +62,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		} else {
 			h.forgetMemory(id)
 		}
+	case "monitor":
+		h.monitorSample(c, raw["sample"])
 	case "usage":
 		h.usageRead(id, msg)
 	case "token.days":
@@ -98,6 +100,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		}
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
+		h.monitorSaid(c, msg)
 		// A default model of Claude Code's list is told only once the working server's list has it (launchModelFor).
 		if err := h.sendLaunchDefaultsOnceListed(c); err != nil {
 			return err
@@ -225,6 +228,10 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	if previous := h.daemons[device.ID]; previous != nil && previous != c && h.daemonConns[previous] {
 		h.close(previous, CloseReplaced, "replaced by a new connection")
 	}
+	// The samples of the connection it replaces are over: each starts without being asked for any.
+	if previous := h.daemons[device.ID]; previous != nil {
+		h.monitorEnded(previous)
+	}
 	c.machine = device.ID
 	c.who = named("gasho-daemon", device.Name, device.ID)
 	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), loggedVersion(get(msg, "daemonVersion")))
@@ -256,6 +263,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	delete(m, "canCheckWorktrees")
 	// Nor are the tools asked of an older one put back in its place, which would not answer (4rtofl/Gasho.Epic#2163).
 	delete(m, "canSetUpTools")
+	// Nor does a screen watch the load of one that does not read it (4rtofl/Gasho.Epic#2234).
+	delete(m, "canMonitor")
 	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
@@ -378,7 +387,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canSetUpTools", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canSetUpTools", "canMonitor", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -390,6 +399,9 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	set(m, "profiles", profilesOf(get(msg, "profiles")))
 	set(m, "orchestrationDefaults", orchestrationDefaultsOf(get(msg, "orchestrationDefaults")))
 	set(m, "update", updateInfoFor(strOr(m["daemonVersion"]), get(msg, "update")))
+	host := machineHostOf(get(msg, "host"))
+	h.keepHost(strOr(m["id"]), m["host"], host)
+	set(m, "host", host)
 }
 
 // isSubscriptionType is ^[a-z][a-z0-9_-]{0,31}$.
@@ -571,10 +583,13 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
 		delete(m, "pluginApi")
 		delete(m, "wasmApi")
+		// Nor is there a load to watch until it connects again and says so.
+		delete(m, "canMonitor")
 		h.saveMachine(m)
 		h.broadcastMachine(id)
 	}
 	h.forgetMemory(id)
+	h.monitorEnded(c)
 	// A read under way will not be answered; what was read stays, shown as of its time.
 	for k := range h.usageReads {
 		if k.machine == id {
