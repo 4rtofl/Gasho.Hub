@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -732,5 +733,95 @@ func TestNothingIsLoggedOfReadingALog(t *testing.T) {
 	restore()
 	if said.Len() > 0 {
 		t.Errorf("logged: %s", &said)
+	}
+}
+
+// What is hidden is not found either: each part of it that is found, or not, would tell of the next character. So the
+// text and the source are looked through as they are sent.
+func TestWhatIsHiddenOfALogIsNotFound(t *testing.T) {
+	h := startLogs(t)
+	a := h.screen
+	// As a version wrote it that did not know them for secrets.
+	const key, word = "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "hunter2hunter2"
+	writeLog(t, "20270102-000.jsonl",
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"relay `+key+`","text":"one"}`,
+		`{"at":"2027-01-02T00:00:01.000Z","level":"info","from":"relay","text":"two token=`+word+` and `+key+`"}`)
+	source, text := hublog.Redact("relay "+key), hublog.Redact("two token="+word+" and "+key)
+	if strings.Contains(source+text, "abc") || strings.Contains(text, "hunter") {
+		t.Fatalf("not hidden: %q %q", source, text)
+	}
+	const day = 1798848000000
+	one := map[string]any{"at": float64(day), "level": "info", "source": source, "text": "one"}
+	two := map[string]any{"at": float64(day + 1000), "level": "info", "source": "relay", "text": text}
+	for sought, want := range map[string][]any{
+		"": {two, one}, "TWO TOKEN=": {two}, "relay": {two, one}, "…": {two, one},
+		key: nil, key[:5]: nil, key[:12]: nil, key[10:]: nil, strings.ToUpper(key): nil, "relay " + key[:5]: nil,
+		word: nil, word[:3]: nil, word[7:]: nil, "token=" + word[:1]: nil,
+	} {
+		a.send(h.ask("1", "hub", map[string]any{"text": sought}))
+		if got := a.next("log.page"); !reflect.DeepEqual(got, logPage("1", want...)) {
+			t.Errorf("%q: %v, want %v", sought, got, want)
+		}
+	}
+}
+
+// A panic while a page is read ends that request alone: gasho-hub goes on, and the next are read.
+func TestAPanicOfReadingALogEndsThatRequestAlone(t *testing.T) {
+	h := startLogs(t)
+	writeLog(t, "20270102-000.jsonl", `{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","text":"one"}`)
+	// With a log that was never opened, what hides secrets panics.
+	restore := hublog.Use(&hublog.File{}, true)
+	defer func() { restore() }()
+	// More than wait at once: none of them keeps its place.
+	for i := range 20 {
+		h.screen.send(h.ask(fmt.Sprint(i), "hub", nil))
+		wantNoLog(h.screen, fmt.Sprint(i), "unreadable")
+	}
+	restore()
+	restore = func() {}
+	h.screen.send(h.ask("after", "hub", nil))
+	if got := h.screen.next("log.page"); len(got["lines"].([]any)) != 1 || got["error"] != nil {
+		t.Errorf("after: %v", got)
+	}
+}
+
+// A page has 500 lines at most, however many are asked for.
+func TestAPageOfGashoHubsLogHas500LinesAtMost(t *testing.T) {
+	h := startLogs(t)
+	lines := make([]string, 501)
+	for i := range lines {
+		lines[i] = fmt.Sprintf(`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","text":"%d"}`, i)
+	}
+	writeLog(t, "20270102-000.jsonl", lines...)
+	h.screen.send(h.ask("1", "hub", map[string]any{"limit": 100000}))
+	got := h.screen.next("log.page")
+	if n := len(got["lines"].([]any)); n != 500 || got["cursor"] == nil {
+		t.Fatalf("%d lines, cursor %v", n, got["cursor"])
+	}
+	h.screen.send(h.ask("2", "hub", map[string]any{"cursor": got["cursor"]}))
+	if got = h.screen.next("log.page"); len(got["lines"].([]any)) != 1 || got["cursor"] != nil {
+		t.Errorf("the rest: %v", got)
+	}
+}
+
+// A page looks through 8 MiB at most, and says where to go on from though it found nothing.
+func TestAPageOfGashoHubsLogLooksThrough8MiBAtMost(t *testing.T) {
+	h := startLogs(t)
+	line := func(text string) string {
+		return `{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","text":"` + text + `"}`
+	}
+	// 1 KiB each, with its line end.
+	full := line(strings.Repeat("some words ", 100))
+	full = line(strings.Repeat("some words ", 100)[:1023-(len(full)-1100)])
+	lines := append([]string{line("needle")}, slices.Repeat([]string{full}, 8<<10)...)
+	writeLog(t, "20270102-000.jsonl", lines...)
+	h.screen.send(h.ask("1", "hub", map[string]any{"text": "needle"}))
+	got := h.screen.next("log.page")
+	if len(got["lines"].([]any)) != 0 || got["error"] != nil || got["cursor"] != fmt.Sprintf("20270102-000:%d", len(lines[0])+1) {
+		t.Fatalf("the first: %v", got)
+	}
+	h.screen.send(h.ask("2", "hub", map[string]any{"text": "needle", "cursor": got["cursor"]}))
+	if got = h.screen.next("log.page"); len(got["lines"].([]any)) != 1 || got["cursor"] != nil {
+		t.Errorf("the next: %v", got)
 	}
 }
