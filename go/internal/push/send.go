@@ -37,6 +37,7 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 const (
@@ -475,6 +476,7 @@ func whyNotSent(err error) string {
 	var timeout interface{ Timeout() bool }
 	var dns *net.DNSError
 	var certificate *tls.CertificateVerificationError
+	errno, _ := sys.Errno(err)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
 		return "it timed out"
@@ -482,9 +484,9 @@ func whyNotSent(err error) string {
 		return "it was cut short"
 	case errors.As(err, &dns):
 		return "its host was not found"
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case errno == syscall.ECONNREFUSED:
 		return "the connection was refused"
-	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, io.EOF):
+	case errno == syscall.ECONNRESET, errors.Is(err, io.EOF):
 		return "the connection was cut"
 	case errors.As(err, &certificate):
 		return "its certificate is not valid"
