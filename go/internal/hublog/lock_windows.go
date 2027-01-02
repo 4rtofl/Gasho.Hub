@@ -57,6 +57,9 @@ func isOwn(path string) bool {
 	return err == nil && who == ""
 }
 
+// asItIs is of Unix: the folder is its owner's and SYSTEM's alone here (own), and has no named pipes.
+const asItIs = 0
+
 // openShared opens a file to read it, and lets others remove it meanwhile, which os.Open does not.
 func openShared(path string) (*os.File, error) {
 	name, err := windows.UTF16PtrFromString(path)

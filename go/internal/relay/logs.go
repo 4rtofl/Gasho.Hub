@@ -161,7 +161,7 @@ func (q logQuery) message(id string) map[string]any {
 
 // own is the query for gasho-hub's own log; false when its cursor is none.
 func (q logQuery) own() (hublog.Query, bool) {
-	own := hublog.Query{Limit: q.limit, Contains: q.text, TextBytes: maxLogTexts}
+	own := hublog.Query{Limit: q.limit, Contains: q.text, Shown: hublog.Redact, TextBytes: maxLogTexts}
 	if q.cursor != "" {
 		c, err := hublog.ParseCursor(q.cursor)
 		if err != nil {
@@ -431,6 +431,10 @@ func (h *Hub) readOwnLog() {
 			page := readOwnPage(reader, next.query)
 			h.enqueue(func() error {
 				own.reading = false
+				if page.reason != "" {
+					// It may have been left in the middle of something.
+					own.reader = nil
+				}
 				h.logAnswer(next.id, page)
 				h.readOwnLog()
 				return nil
@@ -445,7 +449,13 @@ func (h *Hub) readOwnLog() {
 	}
 }
 
-func readOwnPage(r *hublog.Reader, q hublog.Query) logPage {
+// readOwnPage reads a page. A panic is that page not read, and not the end of gasho-hub (hublog.Go).
+func readOwnPage(r *hublog.Reader, q hublog.Query) (page logPage) {
+	defer func() {
+		if recover() != nil {
+			page = refusedLog(logUnreadable, "ログを読んでいるときに問題が起きました。")
+		}
+	}()
 	found, err := r.Page(q)
 	if err != nil {
 		// Not with the path that the error has.
@@ -455,14 +465,14 @@ func readOwnPage(r *hublog.Reader, q hublog.Query) logPage {
 		}
 		return refusedLog(logUnreadable, why)
 	}
-	page := logPage{lines: make([]any, 0, len(found.Lines)), skipped: int64(found.Skipped)}
+	page = logPage{lines: make([]any, 0, len(found.Lines)), skipped: int64(found.Skipped)}
 	for _, l := range found.Lines {
 		at, err := time.Parse(time.RFC3339, l.At)
 		if err != nil {
 			page.skipped++
 			continue
 		}
-		line := map[string]any{"at": at.UnixMilli(), "level": l.Level.String(), "text": hublog.Redact(l.Text)}
+		line := map[string]any{"at": at.UnixMilli(), "level": l.Level.String(), "text": l.Text}
 		if l.From != "" {
 			line["source"] = l.From
 		}

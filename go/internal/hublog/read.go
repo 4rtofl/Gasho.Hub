@@ -63,6 +63,9 @@ type Query struct {
 	// it gives are together, with their sources (512 KiB when 0), as of gasho-log. A page looks through one line at
 	// least, and gives it however long.
 	ScanBytes, TextBytes int64
+	// Shown, if any, is what is given of a text or a source, and what Contains is looked for in: for who is not to have
+	// them as they are, as what they ask for and is found would tell of the rest.
+	Shown func(string) string
 	// Raw has the page give the lines as they are in the files too (Page.Raw).
 	Raw bool
 }
@@ -141,8 +144,10 @@ func (r *Reader) Page(q Query) (Page, error) {
 		if q.Before != nil && s.segmentName == q.Before.segmentName {
 			end = min(end, q.Before.offset)
 		}
-		at, done, err := p.read(content, end)
-		_ = content.Close()
+		at, done, err := func() (int64, bool, error) {
+			defer content.Close()
+			return p.read(content, end)
+		}()
 		if err != nil {
 			p.page.Skipped++
 		}
@@ -204,7 +209,7 @@ func (p *paging) read(content io.ReaderAt, pos int64) (at int64, done bool, err 
 			}
 			if !ok {
 				p.page.Skipped++
-			} else if p.q.takes(line, at) {
+			} else if p.q.takes(&line, at) {
 				size := int64(len(line.Text) + len(line.From))
 				if len(p.page.Lines) > 0 && p.given+size > p.q.TextBytes {
 					return pos, true, nil
@@ -288,11 +293,15 @@ func parseLine(data []byte) (Line, time.Time, bool) {
 	return l, at, err == nil
 }
 
-func (q *Query) takes(l Line, at time.Time) bool {
-	return (q.MinLevel == 0 || l.Level <= q.MinLevel) &&
-		(q.Since.IsZero() || !at.Before(q.Since)) &&
-		(q.Until.IsZero() || at.Before(q.Until)) &&
-		(q.Contains == "" || strings.Contains(lowerASCII(l.Text), q.Contains) || strings.Contains(lowerASCII(l.From), q.Contains))
+// takes says whether the query asks for a line, which is as it is shown from then on.
+func (q *Query) takes(l *Line, at time.Time) bool {
+	if q.MinLevel != 0 && l.Level > q.MinLevel || !q.Since.IsZero() && at.Before(q.Since) || !q.Until.IsZero() && !at.Before(q.Until) {
+		return false
+	}
+	if q.Shown != nil {
+		l.Text, l.From = q.Shown(l.Text), q.Shown(l.From)
+	}
+	return q.Contains == "" || strings.Contains(lowerASCII(l.Text), q.Contains) || strings.Contains(lowerASCII(l.From), q.Contains)
 }
 
 // lowerASCII is s with its ASCII letters in lower case, and the rest as it is (as the apps in other languages do).
