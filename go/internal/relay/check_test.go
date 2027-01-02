@@ -472,3 +472,40 @@ func TestTheGitHubRefResolutionRequestIsChecked(t *testing.T) {
 		}
 	}
 }
+
+// The permission setting a session is to have (4rtofl/Gasho.Epic#1842): an id as Codex names it, with codex-acp's
+// profiles, of a session named.
+func TestThePermissionSettingOfASessionIsChecked(t *testing.T) {
+	ask := func(permission any) map[string]any {
+		return map[string]any{"type": "session.setPermissions", "sessionId": "s1", "permission": permission}
+	}
+	for _, ok := range []string{
+		"read-only", "ask", "workspace-write", "full-access-ask", "full-access", "permission-profile:team-dev_1.0",
+		"permission-profile:org/team", "A", "0", strings.Repeat("x", 128),
+	} {
+		if got := validateCommand(ask(ok)); got != "" {
+			t.Errorf("%q: %q", ok, got)
+		}
+	}
+	for _, bad := range []any{
+		undefined, nil, 1.0, true, []any{"ask"}, map[string]any{"id": "ask"},
+		"", strings.Repeat("x", 129), "-ask", ":ask", ".ask", "/ask", "_ask", " ask", "ask ", "read only", "read\u3000only",
+		"ask\n", "a\nb", "a\tb", "a\x00b", "a\x1bb", "a\x7fb", "a@b", "a+b", "a(b)", "a\\b", "a;b", "a\"b", "権限", "a権限",
+	} {
+		if got := validateCommand(ask(bad)); got != "権限の指定が正しくありません。" {
+			t.Errorf("%#v: %q", bad, got)
+		}
+	}
+	for _, sid := range []any{undefined, nil, "", 1.0, strings.Repeat("s", 101)} {
+		cmd := ask("ask")
+		cmd["sessionId"] = sid
+		if got := validateCommand(cmd); got != "セッションの指定が正しくありません。" {
+			t.Errorf("sessionId %#v: %q", sid, got)
+		}
+	}
+	missing := ask("ask")
+	delete(missing, "sessionId")
+	if got := validateCommand(missing); got != "セッションの指定が正しくありません。" {
+		t.Errorf("no sessionId: %q", got)
+	}
+}

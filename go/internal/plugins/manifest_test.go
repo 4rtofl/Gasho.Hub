@@ -700,3 +700,25 @@ func TestAHubPartsContributionsToTheSidebarAreTaken(t *testing.T) {
 		t.Errorf("parts: %v %v %v", WasmFile(m, "hub"), HasDaemonPart(m), HasHubPart(m))
 	}
 }
+
+// No plugin changes the permissions of a session (4rtofl/Gasho.Epic#1842): only the user does, on a screen. Neither
+// the permissions of a plugin of 1.x nor those of a wasm part take it, alone or with others.
+func TestNoPluginMayAskToSetThePermissionsOfASession(t *testing.T) {
+	all := files("gasho-plugin.json", "web.js", "web.css", "daemon.js", "app.wasm", "daemon.wasm")
+	for _, c := range []struct{ base, extra, want string }{
+		{manifest, `{"permissions":["session.setPermissions"]}`, "permissions に使えるのは"},
+		{manifest, `{"permissions":["session.input","session.setPermissions"]}`, "permissions に使えるのは"},
+		{wasmManifest, `{"permissions":["session.setPermissions"]}`, "permissions に使えるのは"},
+		{wasmManifest, `{"wasm":{"api":"2.1","daemon":"daemon.wasm","permissions":["session.setPermissions"]}}`, "wasm.permissions に使えるのは"},
+	} {
+		if _, err := CheckManifest(with(t, c.base, c.extra), "hello", all); err == nil || !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("%s: %v", c.extra, err)
+		}
+	}
+	// The same manifests without it are taken: it is what they are refused for.
+	for _, base := range []string{manifest, wasmManifest} {
+		if _, err := CheckManifest(with(t, base, `{"permissions":["session.input"]}`), "hello", all); err != nil {
+			t.Errorf("without it: %v", err)
+		}
+	}
+}

@@ -111,6 +111,21 @@ working server の CPU・メモリ・GPU・ディスク・ネットワークの�
 - 送らない前の版の gasho-daemon と gasho-senju には `host` が付かず、今までどおり一覧に出ます。前の版に戻したときは、残していた `host` も消します
 - gasho-daemon に送る `senju` の `devices` には、`host` を付けません（`update` と同じわけです）
 
+### Codex のセッションの権限
+
+動いている Codex のセッションの権限の設定を、会話を保ったまま画面から変える口を足しました（4rtofl/Gasho.Epic#1842、4rtofl/Gasho.Hub#484。くわしくは [sessions.md](sessions.md#セッションの権限permissionssessionsetpermissions)）。使うのは Gasho Canary だけです。
+
+| 口 | 形 | 対応しているかの見方 |
+|---|---|---|
+| gasho-daemon → gasho-hub：`capabilities`、gasho-hub → 画面：`MachineInfo` の `canSetPermissions` | `true` | フィールドがあるか。前の gasho-daemon は言わず、前の gasho-hub は写さない |
+| gasho-daemon → gasho-hub → 画面：`SessionInfo` の `permissions` | `SessionPermissions`。今の権限の設定と、選べるもの | フィールドがあるか。前の gasho-daemon では無い |
+| 画面 → gasho-hub → gasho-daemon：`session.setPermissions` | `{ requestId, machine, sessionId, permission }`。答えは `command.result` | `MachineInfo` の `canSetPermissions` が `true` のときだけ送る |
+
+- gasho-hub は、`canSetPermissions` を、`true` のときだけ `MachineInfo` に写します。言わない working server への `session.setPermissions` は、送らずに理由を返します。前の gasho-daemon は、知らない命令に答えないためです
+- 前の gasho-hub は、`session.setPermissions` に何も答えません。アプリは、`canSetPermissions` が無ければ送りません
+- gasho-daemon は、画面が頼んだときだけ権限を変えます。頼まない前の画面では、動きは変わりません
+- プラグインの権限（manifest の `permissions` と `wasm.permissions`）に `session.setPermissions` は無く、書くと断ります。権限を変えるのは、利用者が画面で選んだときだけです
+
 ### アプリが対応しているかを gasho-daemon に伝える
 
 gasho-daemon が自分から動きを変える機能のうち、`session.launch` のように頼む口の無いものは、アプリが `features` で対応を言い、gasho-hub がそれを `app.features` で gasho-daemon に伝えます（4rtofl/Gasho.Epic#2185、4rtofl/Gasho.Hub#458。くわしくは [orchestration.md](orchestration.md#フォルダーを信頼するかの確認)）。使うのは Gasho Canary だけです。

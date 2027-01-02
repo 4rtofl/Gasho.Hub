@@ -53,6 +53,8 @@ const (
 
 	// maxPermissionID is the longest id of a question an answer can name.
 	maxPermissionID = 100
+	// maxPermissionSetting is the longest id of a permission setting of a session (session.setPermissions).
+	maxPermissionSetting = 128
 
 	// inputTooLong is why an input longer than maxInput is refused (gasho-daemon's TOO_LONG).
 	inputTooLong = "入力が長すぎます。20,000 文字までにしてください。"
@@ -186,6 +188,22 @@ func isAgentModel(v any) bool {
 	}
 	for i := 1; i < len(s); i++ {
 		if c := s[i]; !isAlnum(c) && !strings.ContainsRune("._:/@+()-", rune(c)) {
+			return false
+		}
+	}
+	return true
+}
+
+// validPermissionID is ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$: the id of a permission setting of a session
+// (session.setPermissions): "read-only", or a profile of codex-acp's ("permission-profile:team-dev"). Whether the
+// session offers it is gasho-daemon's to say.
+func validPermissionID(v any) bool {
+	s, ok := str(v)
+	if !ok || len(s) < 1 || len(s) > maxPermissionSetting || !isAlnum(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if c := s[i]; !isAlnum(c) && !strings.ContainsRune("._:/-", rune(c)) {
 			return false
 		}
 	}
@@ -1193,6 +1211,14 @@ func validateCommand(cmd any) string {
 		}
 		if _, ok := idOf(v("account"), maxAccountID); !ok {
 			return "アカウントの指定が正しくありません。"
+		}
+		return ""
+	case "session.setPermissions":
+		if !has("sessionId") {
+			return "セッションの指定が正しくありません。"
+		}
+		if !validPermissionID(v("permission")) {
+			return "権限の指定が正しくありません。"
 		}
 		return ""
 	case "session.handoff":
