@@ -83,13 +83,10 @@ func (h *Hub) CommandsTimeUp() {
 	})
 }
 
-// LogsTimeUp is the time of every request for a log up, as their timers would take it (requestTimeout).
-func (h *Hub) LogsTimeUp() {
-	h.within(func() {
-		for _, id := range h.logsOf(func(*logRequest) bool { return true }) {
-			h.logTimeUp(id)
-		}
-	})
+// LogsWait has the requests for a log made from now on wait for d, and returns how long they waited before.
+func (h *Hub) LogsWait(d time.Duration) (before time.Duration) {
+	h.within(func() { before, h.logWait = h.logWait, d })
+	return before
 }
 
 // Stall has the event loop take nothing until release is called: what the connections send meanwhile waits, and waiting

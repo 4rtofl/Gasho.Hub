@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -327,7 +328,7 @@ func TestOnlyTheLogsOwnFilesAndLinesAreRead(t *testing.T) {
 		t.Fatalf("no folder: %+v %v", page, err)
 	}
 	put(t, dir, "20270102-000.jsonl", []byte(lineOf("a")+"not JSON\n"+
-		`{"at":"2027-01-02T00:00:00Z","level":"info","from":"x","text":"b","more":[1]}`+"\n"+`{"at":"2027`))
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","text":"b","more":[1]}`+"\n"+`{"at":"2027`))
 	for _, name := range []string{"20270102-1.jsonl", "20270102-0001.jsonl", "20271302-000.jsonl", "20270103-000.jsonl.bak", "x20270103-000.jsonl", "20270103-000.jsonl.gz.0123456789abcdef.tmp"} {
 		put(t, dir, name, []byte(lineOf("not the log's")))
 	}
@@ -356,4 +357,70 @@ func TestWhatIsNoFolderIsNotALogWithoutLines(t *testing.T) {
 	if _, err := NewReader(file).Page(Query{}); err == nil {
 		t.Error("a file was read as a folder")
 	}
+}
+
+// What lacks a part that each line has, or has it of another kind or form, is no line, as of gasho-log.
+func TestALineHasAllItsPartsInTheirForm(t *testing.T) {
+	for _, line := range []string{
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x"}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","text":"x"}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","text":null}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","text":5}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":["x"],"text":"x"}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","TEXT":"x"}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":"loud","from":"x","text":"x"}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":null,"from":"x","text":"x"}`,
+		`{"at":"2027-01-02T00:00:00.000Z","from":"x","text":"x"}`,
+		`{"level":"info","from":"x","text":"x"}`,
+		`{"at":1798848000000,"level":"info","from":"x","text":"x"}`,
+		`{"at":"2027-01-02T00:00:00Z","level":"info","from":"x","text":"x"}`,
+		`{"at":"2027-01-02T00:00:00.0000Z","level":"info","from":"x","text":"x"}`,
+		`{"at":"2027-01-02T00:00:00,000Z","level":"info","from":"x","text":"x"}`,
+		`{"at":"2027-01-02T0:00:00.000Z","level":"info","from":"x","text":"x"}`,
+		`{"at":"2027-01-02T09:00:00.000+09:00","level":"info","from":"x","text":"x"}`,
+		`{"at":"2027-02-29T00:00:00.000Z","level":"info","from":"x","text":"x"}`,
+		`{"at":"2027-01-02T24:00:00.000Z","level":"info","from":"x","text":"x"}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","text":"` + "\xff" + `"}`,
+		`{"at":"2027-01-02T00:00:00.000Z","level":"info","from":"x","text":"x"} x`,
+		`["at"]`, `null`, `{}`,
+	} {
+		dir := t.TempDir()
+		put(t, dir, "20270102-000.jsonl", []byte(line+"\n"+lineOf("a")))
+		page, err := NewReader(dir).Page(Query{})
+		if err != nil || page.Skipped != 1 || !slices.Equal(pageTexts(page), []string{"a"}) {
+			t.Errorf("%q: %+v %v", line, page, err)
+		}
+	}
+	// In any order, of what JSON may write otherwise, and empty.
+	dir := t.TempDir()
+	put(t, dir, "20270102-000.jsonl", []byte(`{ "text": "", "from": "", "level": "\u0069nfo", "at": "2027-01-02T00:00:00.000Z" }`+"\n"))
+	if page, err := NewReader(dir).Page(Query{}); err != nil || page.Skipped != 0 || len(page.Lines) != 1 {
+		t.Errorf("%+v %v", page, err)
+	}
+}
+
+// A compressed file that is another by now, as after one of the same name was removed, is unzipped again.
+func TestACompressedFileThatIsAnotherByNowIsReadAgain(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "20270102-000.jsonl.gz")
+	r := NewReader(dir)
+	read := func(what string, data []byte, written int64, skipped int, want ...string) {
+		t.Helper()
+		put(t, dir, filepath.Base(path), data)
+		if err := os.Chtimes(path, time.Time{}, time.Unix(written, 0)); err != nil {
+			t.Fatal(err)
+		}
+		page, err := r.Page(Query{})
+		if err != nil || page.Skipped != skipped || !slices.Equal(pageTexts(page), want) {
+			t.Errorf("%s: %+v %v", what, page, err)
+		}
+	}
+	whole := zipped(lineOf("a") + lineOf("b"))
+	read("damaged", whole[:5], 1, 1)
+	read("another size", whole, 1, 0, "b", "a")
+	same := zipped(lineOf("c") + lineOf("d"))
+	if len(same) != len(whole) {
+		t.Fatalf("%d and %d bytes", len(same), len(whole))
+	}
+	read("another time", same, 2, 0, "d", "c")
 }

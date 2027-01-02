@@ -290,6 +290,8 @@ type Hub struct {
 	// the reading of gasho-hub's own (logs.go).
 	logs   map[string]*logRequest
 	ownLog ownLog
+	// logWait is how long a request for a log waits for its page: requestTimeout, but in a test.
+	logWait time.Duration
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -316,6 +318,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		views:        map[string]*browserView{},
 		senjuUpdates: map[string]*senjuUpdateRequest{},
 		logs:         map[string]*logRequest{},
+		logWait:      requestTimeout,
 		senjus:       map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
 		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
 	}

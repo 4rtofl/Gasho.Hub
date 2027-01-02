@@ -16,11 +16,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/relay"
 )
 
 // The logs of gasho-daemon, gasho-senju and gasho-hub, read on a screen (docs/logs.md, 4rtofl/Gasho.Hub#467). The
@@ -260,15 +262,29 @@ func TestTheRequestOfAScreenGoneIsForgotten(t *testing.T) {
 	wantNoPage(h.screen)
 }
 
-// One that does not answer is given up (after requestTimeout), and its late answer is not taken.
+// One that does not answer is given up after 15 seconds, by a timer, and its late answer is not taken.
 func TestALogNotAnsweredInTimeIsGivenUp(t *testing.T) {
 	h := startLogs(t)
-	d := h.readable()
-	h.screen.send(h.ask("1", "daemon", nil))
-	rid := d.next("log.get")["requestId"]
-	h.hub.LogsTimeUp()
-	wantNoLog(h.screen, "1", "timeout")
-	d.send(logPage(rid, logLine(1, "late")))
+	d, s := h.readable(), h.readableSenju()
+	const wait = 300 * time.Millisecond
+	if before := h.hub.LogsWait(wait); before != 15*time.Second {
+		t.Errorf("waits for %v", before)
+	}
+	for target, p := range map[string]*peer{"daemon": d, "senju": s} {
+		asked := time.Now()
+		h.screen.send(h.ask(target, target, nil))
+		rid := p.next("log.get")["requestId"]
+		wantNoLog(h.screen, target, "timeout")
+		if took := time.Since(asked); took < wait {
+			t.Errorf("%s: given up after %v", target, took)
+		}
+		p.send(logPage(rid, logLine(1, "late")))
+		// One that is answered is not given up as well.
+		h.screen.send(h.ask("answered", target, nil))
+		p.send(logPage(p.next("log.get")["requestId"], logLine(2, "x")))
+		wantPage(h.screen, logPage("answered", logLine(2, "x")))
+	}
+	time.Sleep(wait + 200*time.Millisecond)
 	allTaken(d)
 	wantNoPage(h.screen)
 }
@@ -823,5 +839,110 @@ func TestAPageOfGashoHubsLogLooksThrough8MiBAtMost(t *testing.T) {
 	h.screen.send(h.ask("2", "hub", map[string]any{"text": "needle", "cursor": got["cursor"]}))
 	if got = h.screen.next("log.page"); len(got["lines"].([]any)) != 1 || got["cursor"] != nil {
 		t.Errorf("the next: %v", got)
+	}
+}
+
+// A connection is of one registration: one that says hello as another is closed, as what is asked of the first would go to
+// the other and be answered by it. What was asked of it is over, and the other's own connection goes on.
+func TestAConnectionIsOfOneRegistration(t *testing.T) {
+	h := startLogs(t)
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "other"}, nil)
+	otherMachine, machineToken := m["deviceId"].(string), m["token"].(string)
+	otherSenju, senjuToken := h.pairSenju("other")
+	a := h.screen
+	for target, c := range map[string]struct {
+		key, other string
+		connect    func() *peer
+		// connectOther is the other, connected by itself.
+		connectOther func() *peer
+		hello, again map[string]any
+		says         map[string]any
+	}{
+		"daemon": {"machine", otherMachine, h.readable,
+			func() *peer {
+				p := h.hubT.connect(otherMachine, machineToken)
+				p.send(canReadLogs(true))
+				allTaken(p)
+				return p
+			},
+			map[string]any{"type": "hello", "machineId": otherMachine, "token": machineToken, "daemonVersion": "1.300.0"},
+			map[string]any{"type": "hello", "machineId": h.machine, "token": h.token, "daemonVersion": "1.300.0"}, canReadLogs(true)},
+		"senju": {"device", otherSenju, h.readableSenju,
+			func() *peer {
+				heard(a)
+				p := h.senjuSays(otherSenju, senjuToken)
+				p.next("welcome")
+				p.send(senjuReadsLogs(true))
+				toldSenju(t, a, otherSenju, func(s map[string]any) bool { return running(s) && s["canReadLogs"] == true })
+				return p
+			},
+			map[string]any{"type": "hello", "deviceId": otherSenju, "token": senjuToken, "senjuVersion": "0.1.0", "platform": "x11"},
+			map[string]any{"type": "hello", "deviceId": h.senju, "token": h.senjuToken, "senjuVersion": "0.1.0", "platform": "x11"}, senjuReadsLogs(true)},
+	} {
+		t.Run(target, func(t *testing.T) {
+			other, p := c.connectOther(), c.connect()
+			a.send(h.ask("before", target, nil))
+			rid := p.next("log.get")["requestId"]
+			p.send(c.hello)
+			p.send(logPage(rid, logLine(1, "of the other")))
+			if code := p.closed(); code != relay.CloseInvalidCredentials {
+				t.Fatalf("closed with %d", code)
+			}
+			wantNoLog(a, "before", "offline")
+			a.send(h.ask("after", target, nil))
+			wantNoLog(a, "after", "offline")
+			a.send(h.ask("other", target, map[string]any{c.key: c.other}))
+			other.send(logPage(other.next("log.get")["requestId"], logLine(2, "x")))
+			wantPage(a, logPage("other", logLine(2, "x")))
+
+			// As itself it may say hello again.
+			p = c.connect()
+			p.send(c.again)
+			p.next("welcome")
+			heard(a)
+			p.send(c.says)
+			if target == "daemon" {
+				allTaken(p)
+			} else {
+				toldSenju(t, a, h.senju, func(s map[string]any) bool { return s["canReadLogs"] == true })
+			}
+			a.send(h.ask("again", target, nil))
+			p.send(logPage(p.next("log.get")["requestId"], logLine(3, "y")))
+			wantPage(a, logPage("again", logLine(3, "y")))
+		})
+	}
+}
+
+// A page has 64 KiB of texts and sources at most, in bytes as gasho-log counts them, but for one line by itself.
+func TestAPageOfMoreThanItMayHoldIsNotPassedOn(t *testing.T) {
+	h := startLogs(t)
+	d, s := h.readable(), h.readableSenju()
+	line := func(source, text int) map[string]any {
+		return map[string]any{"at": 1.0, "level": "info", "source": strings.Repeat("s", source), "text": strings.Repeat("x", text)}
+	}
+	wide := map[string]any{"at": 1.0, "level": "info", "text": strings.Repeat("あ", 10<<10)}
+	const most = 64 << 10
+	for what, c := range map[string]struct {
+		lines []any
+		ok    bool
+	}{
+		"just as much":              {[]any{line(10, most/2), line(20, most/2-30)}, true},
+		"a byte more":               {[]any{line(10, most/2), line(20, most/2-29)}, false},
+		"a byte more, of sources":   {[]any{line(most/2, 0), line(most/2+1, 0)}, false},
+		"as much, of sources":       {[]any{line(most/2, 0), line(most/2, 0)}, true},
+		"in bytes, as much":         {[]any{wide, wide, line(0, most-60<<10)}, true},
+		"in bytes, a byte more":     {[]any{wide, wide, line(0, most-60<<10+1)}, false},
+		"one line":                  {[]any{line(1, most)}, true},
+		"one line, and one of none": {[]any{line(1, most), line(0, 0)}, false},
+	} {
+		for target, p := range map[string]*peer{"daemon": d, "senju": s} {
+			h.screen.send(h.ask(what, target, nil))
+			p.send(logPage(p.next("log.get")["requestId"], c.lines...))
+			if c.ok {
+				wantPage(h.screen, logPage(what, c.lines...))
+			} else {
+				wantNoLog(h.screen, what, "unreadable")
+			}
+		}
 	}
 }

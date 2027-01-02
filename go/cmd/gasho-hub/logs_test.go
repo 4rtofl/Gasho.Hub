@@ -234,7 +234,7 @@ func TestLogsTellsOfWhatItDoesNotKnow(t *testing.T) {
 	for _, args := range [][]string{{"--path", "x"}, {"hub.db"}, {"--level", "loud"}, {"--since", "someday"}, {"--since", "2026-02-30"},
 		{"--limit", "-1"}, {"--limit", "many"}, {"--limit"}, {"--json=yes"},
 		{"--until", "24:00"}, {"--until", "2027-01-02 1:00"}, {"--until", "12:04:05,6"}, {"--until", "12:04:05.6"}, {"--until", "12:04Z"}, {"--until", "2027-02-29"}, {"--since", ""}, {"--since", "2027-01-02 "}} {
-		if out, errs, code := logsOf(t, home, args); code != 2 || out != "" || errs == "" {
+		if out, errs, code := logsOf(t, home, args); code != 1 || out != "" || errs == "" {
 			t.Errorf("%q: %d %q %q", args, code, out, errs)
 		}
 	}
@@ -247,8 +247,8 @@ func TestALineIsForAPersonToRead(t *testing.T) {
 		"a\ttab and あ":               "a\ttab and あ",
 		"\x1b[31mred\a\u009b\rx\x7f": "\ufffd[31mred\ufffd\ufffd\ufffdx\ufffd",
 	} {
-		got := lineText(hublog.Line{At: "2027-01-02T03:04:05.678Z", Level: hublog.LevelInfo, From: "a\n\x1bb", Text: text})
-		if _, rest, _ := strings.Cut(got, ".678 "); rest != "info a\ufffd\ufffdb: "+want {
+		got := lineText(hublog.Line{At: "2027-01-02T03:04:05.678Z", Level: hublog.LevelInfo, From: "a\t\n\x1bb", Text: text})
+		if _, rest, _ := strings.Cut(got, ".678 "); rest != "info a\t\ufffd\ufffdb: "+want {
 			t.Errorf("%q: %q", text, got)
 		}
 	}

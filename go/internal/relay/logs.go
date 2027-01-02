@@ -236,13 +236,13 @@ func (h *Hub) logGet(c *conn, rid any, msg map[string]any) {
 	h.send(peer, q.message(h.logRequested(&logRequest{client: c, requestID: rid, peer: peer, limit: q.limit})))
 }
 
-// logRequested keeps a request until it is answered, or for requestTimeout: its id, which is told to nobody but the one
+// logRequested keeps a request until it is answered, or for logWait: its id, which is told to nobody but the one
 // it is passed on to.
 func (h *Hub) logRequested(r *logRequest) string {
 	id := newID()
 	r.seq = h.nextSeq()
 	h.logs[id] = r
-	h.after(requestTimeout, func() { h.logTimeUp(id) })
+	h.after(h.logWait, func() { h.logTimeUp(id) })
 	return id
 }
 
