@@ -306,13 +306,13 @@ func (a logsAsked) writePage(page hublog.Page, out io.Writer) error {
 }
 
 // lineText is a line as a person reads it, as gasho-log of Gasho.Daemon writes it (line_text): the lines of its text
-// after the first are set in, and what a terminal acts on is not written.
+// after the first are set in, and what a terminal acts on, or what turns the direction of a text, is not written.
 func lineText(l hublog.Line) string {
 	// A page has no line without a time.
 	at, _ := time.Parse(time.RFC3339, l.At)
 	shown := func(s string, keep string) string {
 		return strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) && !strings.ContainsRune(keep, r) {
+			if (unicode.IsControl(r) || turns(r)) && !strings.ContainsRune(keep, r) {
 				return utf8.RuneError
 			}
 			return r
@@ -320,4 +320,9 @@ func lineText(l hublog.Line) string {
 	}
 	text := strings.ReplaceAll(shown(strings.ReplaceAll(l.Text, "\r\n", "\n"), "\n\t"), "\n", "\n    ")
 	return fmt.Sprintf("%s %s %s: %s", at.Local().Format("2006-01-02 15:04:05.000"), l.Level, shown(l.From, "\t"), text)
+}
+
+// turns says whether a character turns the direction of the text about it, which would show a line as another than it is.
+func turns(r rune) bool {
+	return r == 0x61c || r == 0x200e || r == 0x200f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069
 }
