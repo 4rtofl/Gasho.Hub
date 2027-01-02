@@ -111,7 +111,8 @@ func (r *Reader) Page(q Query) (Page, error) {
 	p := paging{q: &q}
 	found, err := segmentsOf(r.dir)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
+		// Windows says the same of a file in its place.
+		if errors.Is(err, fs.ErrNotExist) && !isThere(r.dir) {
 			err = nil
 		}
 		return p.page, err

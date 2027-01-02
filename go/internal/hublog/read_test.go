@@ -342,3 +342,18 @@ func TestOnlyTheLogsOwnFilesAndLinesAreRead(t *testing.T) {
 		}
 	}
 }
+
+// A folder that is not there is a log without lines; what is no folder is not read, on Windows too.
+func TestWhatIsNoFolderIsNotALogWithoutLines(t *testing.T) {
+	dir := t.TempDir()
+	if page, err := NewReader(filepath.Join(dir, "none")).Page(Query{}); err != nil || len(page.Lines) != 0 || page.Next != nil {
+		t.Errorf("not there: %+v %v", page, err)
+	}
+	file := filepath.Join(dir, "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewReader(file).Page(Query{}); err == nil {
+		t.Error("a file was read as a folder")
+	}
+}

@@ -157,7 +157,7 @@ func TestLogsHasTheTimesOfTheMachinesTimeZone(t *testing.T) {
 		{[]string{"--since", "2026-01-02"}, "三つめ <four>"},
 		{[]string{"--since", "2026-01-02 12:04:06"}, "<four>"},
 		{[]string{"--since=2026-01-02T12:04", "--until=2026-01-02 12:05"}, "三つめ"},
-		{[]string{"--until", "2026-01-01T12:00:00Z"}, "one"},
+		{[]string{"--until", "2026-01-01T12:00:00.000Z"}, "one"},
 	} {
 		if got := ends(tokyo(c.args...)); got != c.want {
 			t.Errorf("%q: %q, want %q", c.args, got, c.want)
@@ -233,7 +233,7 @@ func TestLogsTellsOfWhatItDoesNotKnow(t *testing.T) {
 	home := twoDays(t)
 	for _, args := range [][]string{{"--path", "x"}, {"hub.db"}, {"--level", "loud"}, {"--since", "someday"}, {"--since", "2026-02-30"},
 		{"--limit", "-1"}, {"--limit", "many"}, {"--limit"}, {"--json=yes"},
-		{"--until", "24:00"}, {"--until", "2027-01-02 1:00"}, {"--until", "12:04:05,6"}, {"--since", ""}, {"--since", "2027-01-02 "}} {
+		{"--until", "24:00"}, {"--until", "2027-01-02 1:00"}, {"--until", "12:04:05,6"}, {"--until", "12:04:05.6"}, {"--until", "12:04Z"}, {"--until", "2027-02-29"}, {"--since", ""}, {"--since", "2027-01-02 "}} {
 		if out, errs, code := logsOf(t, home, args); code != 2 || out != "" || errs == "" {
 			t.Errorf("%q: %d %q %q", args, code, out, errs)
 		}

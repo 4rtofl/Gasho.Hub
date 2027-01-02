@@ -130,17 +130,20 @@ func logsArgs(args []string) (logsAsked, error) {
 }
 
 // timeForm is a day, a time, or both, as the files have it too. Go alone would read "1:00" and "12:04:05,6".
-var timeForm = regexp.MustCompile(`^(?:(\d{4}-\d\d-\d\d)(?:[ T]|$))?(?:(\d\d:\d\d)(:\d\d(?:\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)?)?$`)
+var timeForm = regexp.MustCompile(`^(?:(\d{4}-\d\d-\d\d)(?:[ T]|$))?(?:(\d\d:\d\d)(:\d\d(?:\.\d{3})?)?)?$`)
 
-// localTime is a day (its start) or a time in this machine's time zone, of today when it has no day; one with a zone of
-// its own (…Z, …+09:00) is taken as it says.
+// localTime is a day (its start) or a time in this machine's time zone, of today when it has no day; one in
+// UTC as the files have it (2027-01-02T03:04:05.678Z) is taken as it is.
 func localTime(s string) (at time.Time, day bool, err error) {
 	wrong := fmt.Errorf("neither a day nor a time: %q (2027-01-02, \"2027-01-02 12:04:05\" or 12:04)", s)
+	if at, err = time.Parse(time.RFC3339, s); err == nil && at.UTC().Format("2006-01-02T15:04:05.000Z") == s {
+		return at, false, nil
+	}
 	m := timeForm.FindStringSubmatch(s)
 	if m == nil || s == "" || strings.HasSuffix(s, " ") || strings.HasSuffix(s, "T") {
 		return at, false, wrong
 	}
-	date, clock, seconds, zone := m[1], m[2], m[3], m[4]
+	date, clock, seconds := m[1], m[2], m[3]
 	if date == "" {
 		date = time.Now().Format(time.DateOnly)
 	}
@@ -150,12 +153,7 @@ func localTime(s string) (at time.Time, day bool, err error) {
 	if seconds == "" {
 		seconds = ":00"
 	}
-	if zone == "" {
-		at, err = time.ParseInLocation("2006-01-02T15:04:05", date+"T"+clock+seconds, time.Local)
-	} else {
-		at, err = time.Parse(time.RFC3339, date+"T"+clock+seconds+zone)
-	}
-	if err != nil {
+	if at, err = time.ParseInLocation("2006-01-02T15:04:05", date+"T"+clock+seconds, time.Local); err != nil {
 		return at, day, wrong
 	}
 	return at, day, nil
