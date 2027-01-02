@@ -63,7 +63,7 @@ var (
 	// Claude Code's list (modelCatalog), taken by a gasho-daemon that tells such a list.
 	models      = []string{"default", "opus", "fable", "sonnet", "haiku"}
 	efforts     = []string{"low", "medium", "high", "xhigh", "max"}
-	features    = []string{"model", "effort", "ultracode", "fast", "simplify", "plan", "goal", "orchestration", "files"}
+	features    = []string{"model", "effort", "ultracode", "fast", "simplify", "gasshoMode", "plan", "goal", "orchestration", "files"}
 	notifyKinds = []string{"done", "permission", "idle", "error"}
 	// agentKinds are the agents Gasho knows (AgentKind); antigravity is Antigravity CLI (`agy acp`, 4rtofl/Gasho.Epic#79),
 	// qwen is Qwen Code (`qwen --acp`, 4rtofl/Gasho.Epic#793).
@@ -74,7 +74,7 @@ var (
 	agentStatuses   = []string{"available", "loginRequired", "unknown"}
 	// agentOperations are what an agent can do (AgentInfo.operations); "chat" says gasho-daemon launches the agent as a
 	// chat (session.launch's profile "chat"), as it does Antigravity (4rtofl/Gasho.Epic#649).
-	agentOperations = []string{"model", "effort", "ultracode", "fast", "simplify", "plan", "goal", "orchestration", "files", "fork", "background", "skills", "shell", "chat"}
+	agentOperations = []string{"model", "effort", "ultracode", "fast", "simplify", "gasshoMode", "plan", "goal", "orchestration", "files", "fork", "background", "skills", "shell", "chat"}
 	updateSteps     = []string{"install", "check", "wait", "restart", "trial"}
 	// agentNames are the names, for people, of the agents a session is launched with only on a gasho-daemon that says it
 	// can (AgentInfo.canLaunch): one that does not know the agent would launch Claude Code in its place.
@@ -1054,6 +1054,11 @@ func validateCommand(cmd any) string {
 		if has("orchestration") && !isBool(v("orchestration")) {
 			return "オーケストレーションの指定が正しくありません。"
 		}
+		// Whether the agent is told to decorate its replies with 🙏 only (docs/gassho-mode.md): relayed only to a
+		// gasho-daemon and an agent that say gasshoMode.
+		if has("gasshoMode") && !isBool(v("gasshoMode")) {
+			return "合掌モードの指定が正しくありません。"
+		}
 		if has("agent") && !oneOf(v("agent"), agentKinds) {
 			return "エージェントの指定が正しくありません。"
 		}
@@ -1331,6 +1336,9 @@ func validateInput(cmd any) string {
 	}
 	if has("simplify") && !isBool(v("simplify")) {
 		return "回答を簡略化の指定が正しくありません。"
+	}
+	if has("gasshoMode") && !isBool(v("gasshoMode")) {
+		return "合掌モードの指定が正しくありません。"
 	}
 	if has("plan") && !isBool(v("plan")) {
 		return "Plan の指定が正しくありません。"
