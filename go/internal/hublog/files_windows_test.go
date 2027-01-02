@@ -294,8 +294,8 @@ func TestTheReaderKeepsNoFileFromBeingTidied(t *testing.T) {
 	f.Write(LevelInfo, "x", "a")
 	c.add(day)
 	f.Write(LevelInfo, "x", "b")
-	content, size, whole, err := NewReader(dir).open(segmentName{"20270101", 0})
-	if err != nil || !whole {
+	content, size, broken, err := NewReader(dir).open(segmentName{"20270101", 0})
+	if err != nil || broken != nil {
 		t.Fatal(err)
 	}
 	defer content.Close()
