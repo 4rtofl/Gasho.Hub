@@ -424,3 +424,43 @@ func TestACompressedFileThatIsAnotherByNowIsReadAgain(t *testing.T) {
 	}
 	read("another time", same, 2, 0, "d", "c")
 }
+
+// A page is read from the newest line on: when a secret is told meanwhile, the lines before have it still, and the page is
+// read once more; when another is told then, it is not given.
+func TestAPageDuringWhichASecretIsToldIsReadAgain(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "20270101-000.jsonl", []byte(lineOf("older")))
+	put(t, dir, "20270102-000.jsonl", []byte(lineOf("asked by contoso-7 and contoso-8")))
+	for name, c := range map[string]struct {
+		contains string
+		// known is told before, and told one after another, each time that the older line is come to.
+		known, told []string
+		want        []string
+		failed      bool
+	}{
+		"none":             {"", nil, nil, []string{"older", "asked by contoso-7 and contoso-8"}, false},
+		"one":              {"", nil, []string{"contoso-7"}, []string{"older", "asked by … and contoso-8"}, false},
+		"one sought":       {"contoso-7", nil, []string{"contoso-7"}, nil, false},
+		"each time":        {"", nil, []string{"contoso-7", "contoso-8"}, nil, true},
+		"one known, again": {"", []string{"contoso-7"}, []string{"contoso-7", "contoso-7"}, []string{"older", "asked by … and contoso-8"}, false},
+		"one too short":    {"", nil, []string{"x", "x"}, []string{"older", "asked by contoso-7 and contoso-8"}, false},
+	} {
+		redactor := NewRedactor()
+		for _, s := range c.known {
+			redactor.AddSecret(s)
+		}
+		left := c.told
+		page, err := NewReader(dir).pageWithout(Query{Contains: c.contains}, redactor, func(text string) string {
+			if text == "older" && len(left) > 0 {
+				redactor.AddSecret(left[0])
+				left = left[1:]
+			}
+			return redactor.Redact(text)
+		})
+		got := pageTexts(page)
+		slices.Reverse(got)
+		if (err != nil) != c.failed || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q %v", name, got, err)
+		}
+	}
+}

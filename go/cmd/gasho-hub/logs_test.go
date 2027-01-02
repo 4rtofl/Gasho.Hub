@@ -7,6 +7,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata" // Windows has none of its own
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
@@ -254,17 +256,118 @@ func TestALineIsForAPersonToRead(t *testing.T) {
 	}
 }
 
+// in has the clocks be those of a place, for a test.
+func in(t *testing.T, place string) {
+	t.Helper()
+	zone, err := time.LoadLocation(place)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := time.Local
+	time.Local = zone
+	t.Cleanup(func() { time.Local = before })
+}
+
+// wantTimes is that --since or --until (name) take each text for the time, in UTC; none when it is "".
+func wantTimes(t *testing.T, name string, want map[string]string) {
+	t.Helper()
+	for text, at := range want {
+		asked, err := logsArgs([]string{name, text})
+		got := asked.query.Since
+		if name == "--until" {
+			got = asked.query.Until
+		}
+		if at == "" {
+			if err == nil {
+				t.Errorf("%s %q is taken for %v", name, text, got.UTC())
+			}
+		} else if err != nil || got.UTC().Format("2006-01-02T15:04:05.000Z") != at {
+			t.Errorf("%s %q: %v %v, want %s", name, text, got.UTC(), err, at)
+		}
+	}
+}
+
 func TestALocalTimeIsReadInTheFormsOfTheCommands(t *testing.T) {
-	now := time.Now()
-	for s, want := range map[string]time.Time{
-		"2027-01-02":               time.Date(2027, 1, 2, 0, 0, 0, 0, time.Local),
-		"2027-01-02 12:04":         time.Date(2027, 1, 2, 12, 4, 0, 0, time.Local),
-		"2027-01-02T12:04:05.678":  time.Date(2027, 1, 2, 12, 4, 5, 678e6, time.Local),
-		"2027-01-02T03:04:05.678Z": time.Date(2027, 1, 2, 3, 4, 5, 678e6, time.UTC),
-		"12:04":                    time.Date(now.Year(), now.Month(), now.Day(), 12, 4, 0, 0, time.Local),
+	in(t, "Asia/Tokyo")
+	wantTimes(t, "--since", map[string]string{
+		"2027-01-02":               "2027-01-01T15:00:00.000Z",
+		"2027-01-02 12:04":         "2027-01-02T03:04:00.000Z",
+		"2027-01-02T12:04:05.678":  "2027-01-02T03:04:05.678Z",
+		"2027-01-02T03:04:05.678Z": "2027-01-02T03:04:05.678Z",
+		"12:04":                    time.Now().Format(time.DateOnly) + "T03:04:00.000Z",
+	})
+	wantTimes(t, "--until", map[string]string{"2027-01-02": "2027-01-02T15:00:00.000Z", "2027-01-02 00:00": "2027-01-01T15:00:00.000Z"})
+}
+
+// A day begins at its first moment where the clocks have no midnight: in Santiago they go from 24:00 of 2026-09-05 to 01:00,
+// and in Apia there was no 2011-12-30.
+func TestADayBeginsAtItsFirstMoment(t *testing.T) {
+	in(t, "America/Santiago")
+	wantTimes(t, "--since", map[string]string{
+		"2026-09-05": "2026-09-05T04:00:00.000Z", "2026-09-06": "2026-09-06T04:00:00.000Z", "2026-09-07": "2026-09-07T03:00:00.000Z",
+		"2026-09-06 01:00": "2026-09-06T04:00:00.000Z", "2026-09-06 00:00": "", "2026-09-06 00:59:59.999": "",
+		// They are set back at midnight, which is shown twice.
+		"2026-04-05": "2026-04-05T04:00:00.000Z",
+	})
+	wantTimes(t, "--until", map[string]string{
+		"2026-09-05": "2026-09-06T04:00:00.000Z", "2026-09-06": "2026-09-07T03:00:00.000Z", "2026-09-06 00:30": "",
+	})
+	in(t, "Pacific/Apia")
+	wantTimes(t, "--since", map[string]string{"2011-12-30": "2011-12-30T10:00:00.000Z", "2011-12-31": "2011-12-30T10:00:00.000Z"})
+}
+
+// Of a time that the clocks show twice, the wider is taken, and one that they skip is none: in New York they go from 02:00 to
+// 03:00 on 2027-03-14, and from 02:00 back to 01:00 on 2027-11-07.
+func TestATimeSkippedIsNoneAndOneShownTwiceIsTheWider(t *testing.T) {
+	in(t, "America/New_York")
+	for name, twice := range map[string]string{"--since": "2027-11-07T05:30:00.000Z", "--until": "2027-11-07T06:30:00.000Z"} {
+		wantTimes(t, name, map[string]string{
+			"2027-03-14 01:59:59.999": "2027-03-14T06:59:59.999Z", "2027-03-14 03:00": "2027-03-14T07:00:00.000Z",
+			"2027-03-14 02:00": "", "2027-03-14 02:30": "", "2027-03-14T02:59:59.999": "",
+			"2027-11-07 01:30": twice,
+			"2027-11-07 00:59": "2027-11-07T04:59:00.000Z", "2027-11-07 02:00": "2027-11-07T07:00:00.000Z",
+		})
+	}
+}
+
+// What of the log cannot be read is told of in a line; when that is all there is, it has failed.
+func TestLogsTellsOfFilesThatCannotBeRead(t *testing.T) {
+	line := logged("2026-01-02T12:00:00.000Z", "info", "x", "one")
+	// Cut in its middle: its first lines can be read, or none.
+	var long strings.Builder
+	for i := range 20000 {
+		long.WriteString(logged("2026-01-01T12:00:00.000Z", "info", "x", fmt.Sprintf("%d %x", i, sha256.Sum256(fmt.Append(nil, i)))))
+	}
+	var b bytes.Buffer
+	z := gzip.NewWriter(&b)
+	_, _ = io.WriteString(z, long.String())
+	_ = z.Close()
+	half, none := b.String()[:b.Len()/2], b.String()[:5]
+	for name, c := range map[string]struct {
+		files map[string]string
+		args  []string
+		code  int
+		lines int
+		// tells is what of the log it tells of: "" when it says nothing.
+		tells string
+	}{
+		"all read":              {map[string]string{"20260102-000.jsonl": line}, nil, 0, 1, ""},
+		"one not":               {map[string]string{"20260102-000.jsonl": line, "20260101-000.jsonl.gz": none}, nil, 0, 1, "20260101-000"},
+		"two not":               {map[string]string{"20260102-000.jsonl": line, "20260101-000.jsonl.gz": none, "20260101-001.jsonl.gz": none}, nil, 0, 1, "20260101-001"},
+		"some of one":           {map[string]string{"20260101-000.jsonl.gz": half}, nil, 0, 200, "20260101-000"},
+		"not looked at":         {map[string]string{"20260102-000.jsonl": line, "20260101-000.jsonl.gz": none}, []string{"--limit", "1"}, 0, 1, ""},
+		"none":                  {map[string]string{"20260101-000.jsonl.gz": none}, nil, 1, 0, "20260101-000"},
+		"none of two":           {map[string]string{"20260101-000.jsonl.gz": none, "20260101-001.jsonl.gz": none}, []string{"--json"}, 1, 0, "20260101-001"},
+		"one not and one empty": {map[string]string{"20260102-000.jsonl": "", "20260101-000.jsonl.gz": none}, nil, 0, 0, "20260101-000"},
 	} {
-		if at, day, err := localTime(s); err != nil || !at.Equal(want) || day != (len(s) == 10) {
-			t.Errorf("%q: %v %v %v, want %v", s, at, day, err, want)
+		home := t.TempDir()
+		for file, content := range c.files {
+			putLog(t, home, file, content)
+		}
+		out, errs, code := logsOf(t, home, c.args)
+		told := strings.Count(errs, "cannot read")
+		if code != c.code || strings.Count(out, "\n") != c.lines || told != min(len(c.tells), 1) || !strings.Contains(errs, c.tells) {
+			t.Errorf("%s: %d, %d lines, %q", name, code, strings.Count(out, "\n"), errs)
 		}
 	}
 }

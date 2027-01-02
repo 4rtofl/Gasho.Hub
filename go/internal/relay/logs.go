@@ -161,7 +161,7 @@ func (q logQuery) message(id string) map[string]any {
 
 // own is the query for gasho-hub's own log; false when its cursor is none.
 func (q logQuery) own() (hublog.Query, bool) {
-	own := hublog.Query{Limit: q.limit, Contains: q.text, Shown: hublog.Redact, TextBytes: maxLogTexts}
+	own := hublog.Query{Limit: q.limit, Contains: q.text, TextBytes: maxLogTexts}
 	if q.cursor != "" {
 		c, err := hublog.ParseCursor(q.cursor)
 		if err != nil {
@@ -461,7 +461,7 @@ func readOwnPage(r *hublog.Reader, q hublog.Query) (page logPage) {
 			page = refusedLog(logUnreadable, "ログを読んでいるときに問題が起きました。")
 		}
 	}()
-	found, err := r.Page(q)
+	found, err := r.PageRedacted(q)
 	if err != nil {
 		// Not with the path that the error has.
 		why := "ログのファイルを読めませんでした。"

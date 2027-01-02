@@ -64,9 +64,8 @@ type Query struct {
 	// it gives are together, with their sources (512 KiB when 0), as of gasho-log. A page looks through one line at
 	// least, and gives it however long.
 	ScanBytes, TextBytes int64
-	// Shown, if any, is what is given of a text or a source, and what Contains is looked for in: for who is not to have
-	// them as they are, as what they ask for and is found would tell of the rest.
-	Shown func(string) string
+	// shown, if any, is what is given of a text or a source, and what Contains is looked for in (PageRedacted).
+	shown func(string) string
 	// Raw has the page give the lines as they are in the files too (Page.Raw).
 	Raw bool
 }
@@ -163,6 +162,19 @@ func (r *Reader) Page(q Query) (Page, error) {
 		}
 	}
 	return p.page, nil
+}
+
+// PageRedacted reads a page for who is not to know what Redact hides, though the files have it: a line is found, and
+// counted, by what is left of it. Else who asks for one text after another would learn what was hidden by which is found.
+func (r *Reader) PageRedacted(q Query) (Page, error) {
+	_, redactor, _ := target()
+	return r.pageWithout(q, redactor, redactor.Redact)
+}
+
+// pageWithout is PageRedacted of a Redactor, whose Redact is redact.
+func (r *Reader) pageWithout(q Query, _ *Redactor, redact func(string) string) (Page, error) {
+	q.shown = redact
+	return r.Page(q)
 }
 
 // isOlder says whether a segment was last written to before at.
@@ -315,8 +327,8 @@ func (q *Query) takes(l *Line, at time.Time) bool {
 	if q.MinLevel != 0 && l.Level > q.MinLevel || !q.Since.IsZero() && at.Before(q.Since) || !q.Until.IsZero() && !at.Before(q.Until) {
 		return false
 	}
-	if q.Shown != nil {
-		l.Text, l.From = q.Shown(l.Text), q.Shown(l.From)
+	if q.shown != nil {
+		l.Text, l.From = q.shown(l.Text), q.shown(l.From)
 	}
 	return q.Contains == "" || strings.Contains(lowerASCII(l.Text), q.Contains) || strings.Contains(lowerASCII(l.From), q.Contains)
 }
