@@ -228,8 +228,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 		return nil
 	}
 	if c.machine != "" && c.machine != device.ID {
-		h.anotherRegistration(c, "gasho-daemon")
-		return nil
+		return h.anotherRegistration(c, "gasho-daemon", h.onDaemonClose)
 	}
 	if previous := h.daemons[device.ID]; previous != nil && previous != c && h.daemonConns[previous] {
 		h.close(previous, CloseReplaced, "replaced by a new connection")

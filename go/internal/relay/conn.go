@@ -423,10 +423,12 @@ func (h *Hub) turnAway(c *conn, what, why string) {
 }
 
 // anotherRegistration closes a connection that said hello as another than it is: a connection is of one registration, or
-// what is asked of the first would go to the other. It stays the first's until it is gone, which is then offline.
-func (h *Hub) anotherRegistration(c *conn, what string) {
-	h.failLogs(c, "接続が閉じられました。")
+// what is asked of the first would go to the other. It is over at once (gone is onDaemonClose or onSenjuClose, which does
+// nothing more once the connection ends): the first is offline until it connects anew, and what the connection sent
+// before it knew is dropped, as of one that is gone. Else its next hello would take the place of that new connection.
+func (h *Hub) anotherRegistration(c *conn, what string, gone func(*conn) error) error {
 	h.turnAway(c, what, "another registration on the same connection")
+	return gone(c)
 }
 
 // pings pings the peer every heartbeat; one that did not answer within it is cut (the heartbeat of the TypeScript

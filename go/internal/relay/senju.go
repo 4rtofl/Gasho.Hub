@@ -320,8 +320,7 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 		return nil
 	}
 	if c.senjuDevice != "" && c.senjuDevice != device.ID {
-		h.anotherRegistration(c, "gasho-senju")
-		return nil
+		return h.anotherRegistration(c, "gasho-senju", h.onSenjuClose)
 	}
 	s := h.senjus[device.ID]
 	if s == nil {
