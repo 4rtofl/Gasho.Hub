@@ -26,6 +26,8 @@ func dataDir(getenv func(string) string) string {
 
 func cacheDir(getenv func(string) string) string { return filepath.Join(getenv(homeEnv), ".cache") }
 
+func nobodyReads(err error) bool { return errors.Is(err, syscall.EPIPE) }
+
 func realPath(path string) (string, error) { return filepath.EvalSymlinks(path) }
 
 func isLink(_ string, st fs.FileInfo) bool { return st.Mode()&fs.ModeSymlink != 0 }

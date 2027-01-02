@@ -63,11 +63,15 @@ type Query struct {
 	// it gives are together, with their sources (512 KiB when 0), as of gasho-log. A page looks through one line at
 	// least, and gives it however long.
 	ScanBytes, TextBytes int64
+	// Raw has the page give the lines as they are in the files too (Page.Raw).
+	Raw bool
 }
 
 // Page is some lines of the log, the newest first.
 type Page struct {
 	Lines []Line
+	// Raw is each of Lines as it is in its file, without its line end, when it is asked for (Query.Raw).
+	Raw [][]byte
 	// Next is where to go on from, to older lines: nil when there are none. A page may have a Next and no lines, when
 	// what it looked through had none that the query asks for.
 	Next *Cursor
@@ -190,9 +194,9 @@ func (p *paging) read(content io.ReaderAt, pos int64) (at int64, done bool, err 
 		}
 		if isLine && start < end {
 			line, at, ok := Line{}, time.Time{}, false
+			var text []byte
 			if found && pos-start <= longestLine {
-				text, err := w.bytes(start, end)
-				if err != nil {
+				if text, err = w.bytes(start, end); err != nil {
 					return pos, false, err
 				}
 				line, at, ok = parseLine(text)
@@ -206,6 +210,9 @@ func (p *paging) read(content io.ReaderAt, pos int64) (at int64, done bool, err 
 				}
 				p.given += size
 				p.page.Lines = append(p.page.Lines, line)
+				if p.q.Raw {
+					p.page.Raw = append(p.page.Raw, bytes.Clone(text))
+				}
 			}
 		}
 		p.scanned += pos - start

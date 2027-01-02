@@ -16,6 +16,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
 // `gasho-hub logs` (4rtofl/Gasho.Hub#467): what is left of the run log, the newest line last, in the form of
@@ -115,7 +119,9 @@ func TestLogsReadsTheLogOfTheGashoHubThatRuns(t *testing.T) {
 	home := t.TempDir()
 	stop := newHubProcess(t, home, "start").serves(t)
 	started := func() bool {
-		return slices.ContainsFunc(said(t, home, nil), func(l string) bool { return strings.Contains(l, " info main: gasho-hub ") })
+		return slices.ContainsFunc(said(t, home, nil), func(l string) bool {
+			return strings.Contains(l, " info gasho-hub: gasho-hub "+version.Version+" started ")
+		})
 	}
 	if !started() {
 		t.Error("no line of the start while it runs")
@@ -170,16 +176,21 @@ func TestLogsWritesWhatIsAskedForAlone(t *testing.T) {
 		// The newest of them.
 		{[]string{"--limit", "2"}, "三つめ <four>"},
 		{[]string{"--limit", "1", "--level", "error"}, "two"},
-		{[]string{"--grep", "nowhere"}, ""},
 	} {
 		if got := ends(said(t, home, c.args)); got != c.want {
 			t.Errorf("%q: %q, want %q", c.args, got, c.want)
 		}
 	}
-	// As it is in the file.
+	// As it is in the file, with what a later version adds.
+	later := `{"at":"2026-01-03T00:00:00.000Z","level":"info","from":"x","text":"<five>","later": [1]}`
+	putLog(t, home, "20260103-000.jsonl", later+"\n")
 	want := strings.TrimSuffix(logged("2026-01-02T12:00:00.000Z", "info", "Wayland", "<four>"), "\n")
-	if got := said(t, home, []string{"--json", "--limit", "1"}); !slices.Equal(got, []string{want}) {
-		t.Errorf("%q, want %q", got, want)
+	if got := said(t, home, []string{"--json", "--limit", "2"}); !slices.Equal(got, []string{want, later}) {
+		t.Errorf("%q, want %q", got, []string{want, later})
+	}
+	// It says when there is none.
+	if out, errs, code := logsOf(t, home, []string{"--grep", "nowhere"}); code != 0 || out != "" || errs == "" {
+		t.Errorf("%d %q %q", code, out, errs)
 	}
 }
 
@@ -221,9 +232,39 @@ func TestLogsSaysSoWhereThereIsNoLog(t *testing.T) {
 func TestLogsTellsOfWhatItDoesNotKnow(t *testing.T) {
 	home := twoDays(t)
 	for _, args := range [][]string{{"--path", "x"}, {"hub.db"}, {"--level", "loud"}, {"--since", "someday"}, {"--since", "2026-02-30"},
-		{"--limit", "-1"}, {"--limit", "many"}, {"--limit"}, {"--json=yes"}} {
+		{"--limit", "-1"}, {"--limit", "many"}, {"--limit"}, {"--json=yes"},
+		{"--until", "24:00"}, {"--until", "2027-01-02 1:00"}, {"--until", "12:04:05,6"}, {"--since", ""}, {"--since", "2027-01-02 "}} {
 		if out, errs, code := logsOf(t, home, args); code != 2 || out != "" || errs == "" {
 			t.Errorf("%q: %d %q %q", args, code, out, errs)
+		}
+	}
+}
+
+// A text of more lines is set in, and what a terminal acts on is not written: as gasho-log's line_text has it.
+func TestALineIsForAPersonToRead(t *testing.T) {
+	for text, want := range map[string]string{
+		"a\nb\r\n\nc":                "a\n    b\n    \n    c",
+		"a\ttab and あ":               "a\ttab and あ",
+		"\x1b[31mred\a\u009b\rx\x7f": "\ufffd[31mred\ufffd\ufffd\ufffdx\ufffd",
+	} {
+		got := lineText(hublog.Line{At: "2027-01-02T03:04:05.678Z", Level: hublog.LevelInfo, From: "a\n\x1bb", Text: text})
+		if _, rest, _ := strings.Cut(got, ".678 "); rest != "info a\ufffd\ufffdb: "+want {
+			t.Errorf("%q: %q", text, got)
+		}
+	}
+}
+
+func TestALocalTimeIsReadInTheFormsOfTheCommands(t *testing.T) {
+	now := time.Now()
+	for s, want := range map[string]time.Time{
+		"2027-01-02":               time.Date(2027, 1, 2, 0, 0, 0, 0, time.Local),
+		"2027-01-02 12:04":         time.Date(2027, 1, 2, 12, 4, 0, 0, time.Local),
+		"2027-01-02T12:04:05.678":  time.Date(2027, 1, 2, 12, 4, 5, 678e6, time.Local),
+		"2027-01-02T03:04:05.678Z": time.Date(2027, 1, 2, 3, 4, 5, 678e6, time.UTC),
+		"12:04":                    time.Date(now.Year(), now.Month(), now.Day(), 12, 4, 0, 0, time.Local),
+	} {
+		if at, day, err := localTime(s); err != nil || !at.Equal(want) || day != (len(s) == 10) {
+			t.Errorf("%q: %v %v %v, want %v", s, at, day, err, want)
 		}
 	}
 }

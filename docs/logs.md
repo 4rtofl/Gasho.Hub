@@ -10,6 +10,8 @@ gasho-hub は、動いているあいだ（`gasho-hub start`）、何が起き�
 
 `gasho-hub pair` などのほかのコマンドは、このファイルに書きません。
 
+読み方は 2 つあります。gasho-hub のマシンでは `gasho-hub logs`（下の「コマンドで読む」）、登録した端末では Gasho の画面です（下の「画面から読む」）。
+
 ## 置き場
 
 | OS | フォルダー |
@@ -43,6 +45,8 @@ Windows の `gasho-hub uninstall` は、実行ログのフォルダーを残し�
 
 同じフォルダーに 2 つの gasho-hub が書くとき（更新で入れ替わるときなど）は、それぞれ別の番号のファイルに書きます。`.new` と `.sweep` は、番号を決めるときと掃除のときに、ほかの gasho-hub を待たせるためのファイルです。ファイルをまたぐ行の順は、時刻で見ます。
 
+ファイルを直に読むこともできます。
+
 ```sh
 cd ~/.local/state/gasho/logs/gasho-hub
 tail -f "$(ls *.jsonl | tail -n 1)"      # いまのログ
@@ -55,6 +59,55 @@ Get-Content -Wait -Encoding utf8 (Get-ChildItem *.jsonl | Select-Object -Last 1)
 ```
 
 Windows では、ほかのプログラムが開いているファイルを消せません。書き終えたファイルを `Get-Content -Wait` などで開いたままにすると、圧縮と削除は、閉じたあとの掃除（次のファイルに移るときと、gasho-hub が起動するとき）まで延びます。そのあいだも行は失われず、次の行も書けます。
+
+## コマンドで読む
+
+`gasho-hub logs` は、gasho-hub が止まっていても、動いていても、残っているログを読みます。圧縮した前の日の分も続けて出します。`gasho-daemon logs`・`gasho-senju logs` と、引数も出方も同じです。
+
+```sh
+gasho-hub logs                                    # 新しい 200 行を、古い順に出す（最後が最新）
+gasho-hub logs --since 2027-01-01 --level warn    # その日からの、warn と error
+gasho-hub logs --grep relay --limit 0             # 「relay」を含む行を、すべて
+```
+
+| 引数 | 意味 |
+|---|---|
+| `--since <日付か時刻>`・`--until <日付か時刻>` | その時刻から・その時刻より前の行。そのマシンの時刻帯で読む。`2027-01-02`・`"2027-01-02 12:04:05"`・`12:04`（今日）。日付だけの `--until` は、その日の終わりまで |
+| `--level <error\|warn\|info\|debug>` | その重さ以上の行 |
+| `--grep <文>` | 文か出どころにその文を含む行（英字の大文字と小文字は分けない） |
+| `--limit <行数>` | 出す行の数（既定は 200。0 ならすべて） |
+| `--json` | ファイルの行のまま（1 行に 1 つの JSON）出す |
+
+- 1 行は `2027-01-02 12:04:05.678 warn relay: 文` の形です。文の 2 行目からは字下げし、端末の表示を変える制御文字は `�` に替えます
+- ログや当てはまる行が無いときは、そのことを標準エラーに書いて、0 で終わります。引数が正しくないときは 2 で終わります
+- 読む場所は、`hub.env` の `GASHO_HUB_RUNLOG` も含めて、gasho-hub と同じ決め方です
+
+## 画面から読む
+
+登録した端末が頼むと、gasho-hub が、gasho-daemon・gasho-senju に取り次ぐか、自分のログを読んで、頼んだ画面にだけ返します（4rtofl/Gasho.Epic#2233、4rtofl/Gasho.Hub#467）。型の正は Gasho.Daemon の `protocol/schema/protocol.ts`（`LogQuery`・`LogPage`）、gasho-hub の実装は `go/internal/relay/logs.go`、試験は `logs_test.go` です。
+
+| どこ | 形 |
+|---|---|
+| 画面 → gasho-hub | `{ type: "log.get", requestId, target, machine?, device?, cursor?, since?, until?, level?, text?, limit }`。`target` は `daemon`（`machine` が要る）・`senju`（`device` が要る）・`hub` |
+| gasho-hub → gasho-daemon・gasho-senju | `{ type: "log.get", requestId, cursor?, since?, until?, level?, text?, limit }`。`requestId` は gasho-hub が作る |
+| 答え（どこも同じ） | `{ type: "log.page", requestId, lines, cursor?, skipped?, error?, reason? }`。`lines` は新しい順 |
+
+- 続き（さらに古い行）は、答えの `cursor` を付けて頼みます。`lines` が空でも、`cursor` があれば続きがあります
+- 答えは、送った相手の、送ったときの接続から届いた `log.page` だけを受けます。行の数が頼んだ数を超えるもの、1 MiB を超えるもの、形の正しくないものは渡さず、`unreadable` を返します
+- 断るときは `lines` を空にし、`reason` と、人が読む `error` を付けます
+
+| `reason` | いつ |
+|---|---|
+| `offline` | 相手がつながっていない。答える前に切れた・つなぎ直した・登録が外れた |
+| `unsupported` | 相手が `canReadLogs` を言っていない（古い版）。頼みは送らない |
+| `invalid` | 頼みの形が正しくない。知らない `machine`・`device` |
+| `off` | ログをファイルに残さない設定（`GASHO_HUB_RUNLOG=off` など）で動いている |
+| `unreadable` | ファイルか、届いた答えを読めない |
+| `timeout` | 15 秒のあいだに答えが無い。頼みが重なりすぎた |
+
+- gasho-hub 自身のログは、1 回に 500 行・文が合わせて 64 KiB まで（1 行だけは超えてよい）返します。1 ページずつ読み、待つのは 8 つまでです。返す前に、トークンなどをもう一度伏せます
+- ログを頼まれたことと断ったことは、実行ログに書きません。読むたびに行が増えるためです
+- gasho-senju の操作の記録（`senju.jsonl`）は、実行ログではないので、この口では読めません
 
 ## 残さないもの
 

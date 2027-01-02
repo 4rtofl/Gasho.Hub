@@ -71,6 +71,16 @@ func (h *logsHub) readableSenju() *peer {
 	return s
 }
 
+// comeAndGone has the gasho-daemon and the gasho-senju connect once, and go: the hub knows both from then on.
+func (h *logsHub) comeAndGone() {
+	h.t.Helper()
+	h.readable().c.CloseNow()
+	for h.screen.next("machine")["machine"].(map[string]any)["connected"] != false {
+	}
+	h.readableSenju().c.CloseNow()
+	toldSenju(h.t, h.screen, h.senju, func(s map[string]any) bool { return s["connected"] == false })
+}
+
 // allTaken is once all the gasho-daemon sent was taken; it was sent no log.get meanwhile.
 func allTaken(daemon *peer) {
 	daemon.t.Helper()
@@ -246,6 +256,19 @@ func TestTheRequestOfAScreenGoneIsForgotten(t *testing.T) {
 	d.send(logPage(first, logLine(1, "of the one gone")))
 	d.send(logPage(second, logLine(2, "x")))
 	wantPage(h.screen, logPage("1", logLine(2, "x")))
+	wantNoPage(h.screen)
+}
+
+// One that does not answer is given up (after requestTimeout), and its late answer is not taken.
+func TestALogNotAnsweredInTimeIsGivenUp(t *testing.T) {
+	h := startLogs(t)
+	d := h.readable()
+	h.screen.send(h.ask("1", "daemon", nil))
+	rid := d.next("log.get")["requestId"]
+	h.hub.LogsTimeUp()
+	wantNoLog(h.screen, "1", "timeout")
+	d.send(logPage(rid, logLine(1, "late")))
+	allTaken(d)
 	wantNoPage(h.screen)
 }
 
@@ -484,6 +507,7 @@ func TestAnOlderOneIsNotAskedForItsLog(t *testing.T) {
 func TestTheLogOfOneNotConnectedIsRefused(t *testing.T) {
 	h := startLogs(t)
 	a := h.screen
+	h.comeAndGone()
 	for _, target := range []string{"daemon", "senju"} {
 		a.send(h.ask(target, target, nil))
 		wantNoLog(a, target, "offline")
@@ -682,6 +706,7 @@ func TestAGashoDaemonIsNotToldWhichSenjuReadsItsLog(t *testing.T) {
 // That a log was asked for, answered or refused is not logged: each page would add to what is read.
 func TestNothingIsLoggedOfReadingALog(t *testing.T) {
 	h := startLogs(t)
+	h.comeAndGone()
 	d := h.readable()
 	a := h.screen
 	heard(a)

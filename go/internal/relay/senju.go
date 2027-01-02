@@ -79,6 +79,8 @@ type senju struct {
 	// gasho-senju that told none: it does not know update. Kept while it is not connected (it restarts into the new
 	// version), until it says hello again.
 	update map[string]any
+	// canReadLogs: it last told that it sends its log (logs.go); kept as update is.
+	canReadLogs bool
 }
 
 // screenSession is a session of a working server.
@@ -179,7 +181,7 @@ func (h *Hub) addSenju(d store.SenjuDevice) *senju {
 }
 
 // senjuInfo is a Senju as gasho-daemons and browsers are told it (SenjuInfo). browsers: with what only they are told,
-// what it told of updating it and of its machine: a gasho-daemon drops a message with a field it does not know.
+// what it told of updating it, of its log and of its machine: a gasho-daemon drops a message with a field it does not know.
 func (h *Hub) senjuInfo(s *senju, browsers bool) map[string]any {
 	info := obj("id", s.id, "name", s.name, "connected", s.conn != nil, "screens", s.screens, "policy", s.policy)
 	if s.lastSeen > 0 {
@@ -205,6 +207,9 @@ func (h *Hub) senjuInfo(s *senju, browsers bool) map[string]any {
 	}
 	if browsers && s.update != nil {
 		info["update"] = s.update
+	}
+	if browsers && s.canReadLogs {
+		info["canReadLogs"] = true
 	}
 	if browsers && s.host != nil {
 		info["host"] = s.host
@@ -245,7 +250,7 @@ func (h *Hub) senjuSnapshot() any {
 }
 
 // broadcastSenju tells the browsers, and the gasho-daemons told the Senjus, of the Senjus, when they changed: each of
-// what it is told (the gasho-daemons are not told `update` and `host`, nor again when only those changed).
+// what it is told (the gasho-daemons are not told `update`, `canReadLogs` and `host`, nor again when only those changed).
 func (h *Hub) broadcastSenju() {
 	if text := encode(h.senjuMessage(true)); !slices.Equal(text, h.senjuLast) {
 		h.senjuLast = text
@@ -294,6 +299,8 @@ func (h *Hub) onSenjuMessage(c *conn, msg map[string]any) error {
 		h.send(r.daemon, screenResultMessage(r.requestID, screenResultOf(get(msg, "result"))))
 	case "update.result":
 		h.senjuUpdateResult(s, msg)
+	case "log.page":
+		h.logPageSaid(c, msg)
 	}
 	return nil
 }
@@ -318,6 +325,7 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 	}
 	if s.conn != nil && s.conn != c {
 		h.close(s.conn, CloseReplaced, "replaced by a new connection")
+		h.failLogs(s.conn, connectedAgain)
 		delete(h.senjuConns, s.conn)
 		h.senjuGone(s)
 	}
@@ -343,6 +351,7 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), loggedVersion(s.version))
 	// Said again in its status; an update that ended with the restart is over.
 	s.update = nil
+	s.canReadLogs = false
 	s.lastSeen = now()
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, s.lastSeen))
 	h.send(c, map[string]any{"type": "welcome"})
@@ -375,11 +384,13 @@ func (h *Hub) senjuStatus(s *senju, msg map[string]any) {
 		}
 	}
 	s.update = senjuUpdateOf(get(msg, "update"))
+	s.canReadLogs = isTrue(get(msg, "canReadLogs"))
 	h.broadcastSenju()
 }
 
 // senjuGone is a Senju whose connection went: the commands it was given are refused.
 func (h *Hub) senjuGone(s *senju) {
+	h.failLogs(s.conn, "Senju との接続が切れました。")
 	s.conn = nil
 	s.told = false
 	s.stopped = false
@@ -415,6 +426,7 @@ func (h *Hub) senjuRevoked(id string) {
 	if s.conn != nil {
 		h.close(s.conn, CloseInvalidCredentials, "registration revoked")
 		delete(h.senjuConns, s.conn)
+		h.failLogs(s.conn, "Senju の登録が外されました。")
 		s.conn = nil
 	}
 	h.failScreenRequests(func(r *screenRequest) bool { return r.device == id }, "offline", "Senju の登録が外されました。")

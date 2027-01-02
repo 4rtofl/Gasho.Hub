@@ -45,6 +45,9 @@ func Executable(file string) bool {
 	return err == nil && st.Mode().IsRegular() && executable(file)
 }
 
+// NobodyReads says whether err, of writing to a pipe, is that what read it is gone.
+func NobodyReads(err error) bool { return nobodyReads(err) }
+
 // AddrInUse says whether err, of listening on a port, is that another program has it.
 func AddrInUse(err error) bool { return addrInUse(err) }
 

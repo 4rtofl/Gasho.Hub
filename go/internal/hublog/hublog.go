@@ -155,6 +155,12 @@ func toStderr(line string) {
 	fmt.Fprintf(out, "[gasho-hub] %s\n", line)
 }
 
+// Redact is a text without what is secret, as it is written to the log.
+func Redact(text string) string {
+	_, redactor, _ := target()
+	return redactor.Redact(text)
+}
+
 func target() (*File, *Redactor, bool) {
 	if f := to.Load(); f != nil {
 		return f.File, f.opts.Redactor, f.quiet

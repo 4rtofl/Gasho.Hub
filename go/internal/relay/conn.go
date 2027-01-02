@@ -471,6 +471,10 @@ func parse(data []byte, daemon bool) (map[string]any, map[string]json.RawMessage
 	if daemon && bytes.Equal(raw["type"], []byte(`"terminal.output"`)) {
 		return map[string]any{"type": "terminal.output"}, raw, true
 	}
+	// A page of a log is read here, and not in the event loop (logs.go).
+	if bytes.Equal(raw["type"], []byte(`"log.page"`)) {
+		return readLogPage(len(data), raw), nil, true
+	}
 	// So is the load of a working server (monitor.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"monitor"`)) {
 		return map[string]any{"type": "monitor"}, raw, true

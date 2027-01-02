@@ -285,6 +285,11 @@ type Hub struct {
 	senjuDaemonLast []byte
 	// senjuUpdates are the updates passed on to a Senju, waiting for its update.result, by the request id it was sent.
 	senjuUpdates map[string]*senjuUpdateRequest
+
+	// logs are the screens' requests for a page of a log waiting for it, by the id they were passed on with, and ownLog
+	// the reading of gasho-hub's own (logs.go).
+	logs   map[string]*logRequest
+	ownLog ownLog
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -310,6 +315,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		terminals:    map[string]*terminal{},
 		views:        map[string]*browserView{},
 		senjuUpdates: map[string]*senjuUpdateRequest{},
+		logs:         map[string]*logRequest{},
 		senjus:       map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
 		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
 	}

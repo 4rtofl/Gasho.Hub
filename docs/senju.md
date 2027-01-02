@@ -19,8 +19,8 @@ Gasho.Senju（gasho-senju）は、デスクトップのある機械に常駐し�
 
 - 道は `/ws/senju` です。`/ws/daemon` と同じく、Origin は見ません
 - gasho-senju は、つないだらまず `hello {deviceId, token, senjuVersion, platform, host?}` を送ります。Gasho サーバーは `welcome` で答えます。gasho-senju は、続けて `status` を送ります
-- `status {stopped, needsHuman?, screens, commands?, update?}` は、`welcome` のあとと、状態が変わるたびに送ります。`status` を受けるまでは、命令を `offline` で断ります。`update` は、Gasho からの更新を知る gasho-senju が付けます（下の「Gasho から更新する」）
-- Gasho サーバーは、Senju の一覧を、アプリには `snapshot` の `senju` と `{type: "senju", devices}` で、gasho-daemon には `HubToDaemon` の `{type: "senju", devices}` で送ります。どれかの Senju が変わるたびに送り直します（同じ中身は送り直しません）。`SenjuInfo` の `update` と `host`（動いているマシン。[compatibility.md](compatibility.md#マシンの印と-os-の種類)）はアプリにだけ送り、gasho-daemon に送る `devices` には付けません。この 2 つだけが変わったときは、gasho-daemon には送り直しません
+- `status {stopped, needsHuman?, screens, commands?, update?, canReadLogs?}` は、`welcome` のあとと、状態が変わるたびに送ります。`status` を受けるまでは、命令を `offline` で断ります。`update` は、Gasho からの更新を知る gasho-senju が付けます（下の「Gasho から更新する」）。`canReadLogs` は、実行ログを頼まれたら返す gasho-senju が `true` で付けます（[logs.md](logs.md#画面から読む)）
+- Gasho サーバーは、Senju の一覧を、アプリには `snapshot` の `senju` と `{type: "senju", devices}` で、gasho-daemon には `HubToDaemon` の `{type: "senju", devices}` で送ります。どれかの Senju が変わるたびに送り直します（同じ中身は送り直しません）。`SenjuInfo` の `update`・`canReadLogs` と `host`（動いているマシン。[compatibility.md](compatibility.md#マシンの印と-os-の種類)）はアプリにだけ送り、gasho-daemon に送る `devices` には付けません。この 3 つだけが変わったときは、gasho-daemon には送り直しません
 
 ### close のコード
 
