@@ -73,11 +73,19 @@ const (
 	stopTimeout           = 60 * time.Second
 	// gasho-daemon reads up to 3 pages of repositories, each in 20 seconds at most (repo.cloneable).
 	cloneableTimeout = 65 * time.Second
+	// gasho-daemon runs Claude Code's Haiku for up to 30 seconds (github.refs.resolve).
+	resolveGitHubRefsTimeout = 35 * time.Second
+	// gasho-daemon makes the subtask's worktree (git has up to 90 seconds), waits up to 30 for Claude Code to start, and
+	// types its instructions (session.trustFolder).
+	trustTimeout = 150 * time.Second
 	// gasho-daemon waits up to 10 seconds for the URL of a login, 30 for a login to finish with the code given, 60 for
 	// a change of the default account (Codex's app-server is started again), and 15 for the rest.
 	accountTimeout        = 20 * time.Second
 	loginCodeTimeout      = 40 * time.Second
 	defaultAccountTimeout = 70 * time.Second
+	// gasho-daemon looks at the tools of its machine for up to 35 seconds, as it does to answer most of setup.*, and
+	// waits up to 30 for the code of the GitHub CLI's login.
+	setupTimeout = 45 * time.Second
 	// UsageWait is how long a read of a working server's plan usage is waited for.
 	UsageWait = 100 * time.Second
 	// presenceTTL is how long a page said to be on screen is taken to be, without hearing from it.
@@ -246,6 +254,8 @@ type Hub struct {
 	seq      uint64
 	holding  string
 	presence map[*conn]*presence
+	// appFeaturesTold is what the gasho-daemons were told last that the browsers take (app.features, trust.go).
+	appFeaturesTold []string
 	// watching is the conversations each page said it shows (transcript.watch), by watchKey; a page not here never
 	// said it, and is sent every transcript.append (watch.go).
 	watching map[*conn]map[string]bool
@@ -256,9 +266,6 @@ type Hub struct {
 	writes   dbWrites
 
 	inFlight atomic.Int64
-	// lastUserInput is when a person last did something on a screen (Unix ms; 0: not since the start), for the
-	// staging stage (staging.go).
-	lastUserInput atomic.Int64
 
 	// mediaParts are the reads of parts of files for /media/ waiting for their working server's answer (media.go).
 	mediaParts map[string]*pendingMedia
@@ -281,6 +288,10 @@ type Hub struct {
 	screenRequests map[string]*screenRequest
 	// senjuLast is the senju told last (broadcastSenju).
 	senjuLast []byte
+	// senjuDaemonLast is the senju the gasho-daemons were told last: without what the Senjus told of updating them.
+	senjuDaemonLast []byte
+	// senjuUpdates are the updates passed on to a Senju, waiting for its update.result, by the request id it was sent.
+	senjuUpdates map[string]*senjuUpdateRequest
 }
 
 // New makes the relay with the working servers hub.db knows, and starts taking what happens.
@@ -301,12 +312,13 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		daemons:         map[string]*conn{}, daemonConns: map[*conn]bool{},
 		pending: map[string]*pendingRequest{}, commands: map[string]*pendingCommand{},
 		presence: map[*conn]*presence{}, watching: map[*conn]map[string]bool{}, gate: newNotificationGate(),
-		plugins:    newPluginHub(src.PluginHost),
-		mediaParts: map[string]*pendingMedia{},
-		terminals:  map[string]*terminal{},
-		views:      map[string]*browserView{},
-		htmls:      map[string]*browserView{},
-		senjus:     map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
+		plugins:      newPluginHub(src.PluginHost),
+		mediaParts:   map[string]*pendingMedia{},
+		terminals:    map[string]*terminal{},
+		views:        map[string]*browserView{},
+		htmls:        map[string]*browserView{},
+		senjuUpdates: map[string]*senjuUpdateRequest{},
+		senjus:       map[string]*senju{}, senjuConns: map[*conn]bool{}, screenGrants: map[screenGrantKey]string{},
 		screenAllows: map[string]*screenAllow{}, screenRequests: map[string]*screenRequest{},
 	}
 	for _, d := range senjus {
@@ -317,7 +329,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		// What an earlier gasho-hub kept is told to browsers while the working server is offline.
 		sessions, leftOut, _ := sessionsOf(m["sessions"])
 		if leftOut > 0 {
-			hublog.Logf("%s: left out %d kept session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+			hublog.Warnf("%s: left out %d kept session(s) without the fields a session must have", strOr(m["name"]), leftOut)
 		}
 		m["sessions"] = sessions
 		m["sessionsSeq"] = int64(0)
@@ -329,9 +341,9 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 	}
 	// The hub parts of the plugins enabled run from the start (gasho-plugin-host, hubparts.go).
 	h.enqueue(h.hubSync)
-	go h.run()
+	hublog.Go(h.run)
 	// Devices revoked from the command line (another process) are found here, until the event loop ends.
-	go func() {
+	hublog.Go(func() {
 		every := time.NewTicker(heartbeat)
 		defer every.Stop()
 		for {
@@ -342,7 +354,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 				return
 			}
 		}
-	}()
+	})
 	return h, nil
 }
 
@@ -454,7 +466,7 @@ func (h *Hub) enqueue(f func() error) {
 	}
 	h.mu.Unlock()
 	if logged {
-		hublog.Logf("the relay has %d events waiting to be taken", n)
+		hublog.Warnf("the relay has %d events waiting to be taken", n)
 	}
 	h.wakeUp()
 }
@@ -492,7 +504,7 @@ func (h *Hub) run() {
 		}
 		h.mu.Unlock()
 		if err := f(); err != nil {
-			hublog.Logf("relay error %v", err)
+			hublog.Errorf("relay error %v", err)
 		}
 		h.inFlight.Store(int64(len(h.commands) + h.plugins.inFlight()))
 		h.flush()
@@ -502,6 +514,7 @@ func (h *Hub) run() {
 // after takes f in turn after d; f finds nothing to do when what it waited for is over.
 func (h *Hub) after(d time.Duration, f func()) {
 	time.AfterFunc(d, func() {
+		defer hublog.Crash()
 		h.enqueue(func() error {
 			f()
 			return nil
@@ -620,9 +633,9 @@ func (h *Hub) cutIfTooFarBehind(c *conn) {
 	if n <= maxClientQueued || !c.cut.CompareAndSwap(false, true) {
 		return
 	}
-	hublog.Logf("cut the connection of browser %q (%s): %d bytes not written yet, over %d", c.deviceName, c.device, n, maxClientQueued)
+	hublog.Warnf("cut the connection of browser %q (%s): %d bytes not written yet, over %d", c.deviceName, c.device, n, maxClientQueued)
 	// Not in the event loop: CloseNow waits for a write under way to give up.
-	go func() { _ = c.ws.CloseNow() }()
+	hublog.Go(func() { _ = c.ws.CloseNow() })
 }
 
 // ---- helpers ----

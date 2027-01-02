@@ -8,7 +8,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -34,6 +37,11 @@ type conn struct {
 	senju       bool
 	senjuDevice string
 	senjuTold   bool
+	// remote is where it came from, and who what the log calls it, once it is known who it is. turnedAway: it was
+	// closed for its hello (turnAway).
+	remote     string
+	who        string
+	turnedAway bool
 	// machine is the working server's id once it said hello; device is the browser's, deviceName its name.
 	machine    string
 	device     string
@@ -42,7 +50,9 @@ type conn struct {
 	// the instructions from the times of them it is sent (sentAt). A screen that does not ask counts them among the
 	// operations, and is sent those of 48 hours (4rtofl/Gasho.Epic#45).
 	latestOperations bool
-	// sessionDiffs: the browser said it takes machine.sessions (sessions.go).
+	// features are those of appFeatures the browser said it takes (trust.go). sessionDiffs: machine.sessions is one of
+	// them (sessions.go).
+	features     []string
 	sessionDiffs bool
 	// sessionsTold: the gasho-daemon told its whole list of sessions (sessions) on this connection, which what it tells
 	// changed (sessions.changed) is applied to. sessionsAsked: it was asked for the whole list again (sessions.get) and
@@ -64,6 +74,11 @@ type conn struct {
 	betaSent     []byte
 	// refused are the parts of plugins that did not run as the browser asked for what they show (views.go).
 	refused map[viewPart]*refusedPart
+	// monitorMachine is the working server whose load the browser watches (monitor.watch), or "". canMonitor: the
+	// gasho-daemon said on this connection that it can read its load; monitorOn: it was asked to (monitor.go).
+	monitorMachine string
+	canMonitor     bool
+	monitorOn      bool
 
 	mu      sync.Mutex
 	queue   []out
@@ -273,28 +288,33 @@ func (c *conn) terminalWritten(o out) {
 
 // Serve runs a connection that package ws took (ws.Serve).
 func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r *http.Request) {
-	c := &conn{ws: socket, daemon: kind == ws.Daemon, senju: kind == ws.Senju, wake: make(chan struct{}, 1)}
+	c := &conn{ws: socket, daemon: kind == ws.Daemon, senju: kind == ws.Senju, wake: make(chan struct{}, 1), remote: r.RemoteAddr}
 	c.drained = func() { h.enqueue(func() error { return h.onTerminalDrained(c) }) }
 	if kind == ws.Client {
 		device, err := h.browser(r)
 		if err != nil {
-			hublog.Logf("cannot check the cookie: %v", err)
+			hublog.Errorf("cannot check the cookie: %v", err)
 		}
 		if device == nil {
+			if err == nil {
+				hublog.Refused(r.RemoteAddr, "the connection of a browser", "this browser is not registered")
+			}
 			_ = socket.Close(CloseUnauthorized, "this browser is not registered")
 			return
 		}
 		c.device, c.deviceName = device.ID, device.Name
+		c.who = named("browser", device.Name, device.ID)
+		hublog.Logf("%s connected from %s", c.who, hublog.Host(c.remote))
 		c.latestOperations = r.URL.Query().Get("operations") == "latest"
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	written := make(chan struct{})
-	go func() {
+	hublog.Go(func() {
 		defer close(written)
 		c.write(ctx)
-	}()
-	go pings(ctx, socket)
+	})
+	hublog.Go(func() { pings(ctx, socket) })
 	switch {
 	case c.daemon:
 		h.enqueue(func() error {
@@ -309,9 +329,11 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 	default:
 		h.enqueue(func() error { return h.onClientConnect(c) })
 	}
+	var why string
 	for {
 		typ, data, err := socket.Read(ctx)
 		if err != nil {
+			why = endOf(err)
 			break
 		}
 		// Text that is not UTF-8 is a frame it cannot take, as the Rust gasho-hub's WebSocket says: closed with 1007.
@@ -323,7 +345,8 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 			} else if c.senju {
 				who = "senju"
 			}
-			hublog.Logf("%s connection error: text that is not UTF-8", who)
+			hublog.Warnf("%s connection error: text that is not UTF-8", who)
+			why = "text that is not UTF-8"
 			_ = socket.Close(websocket.StatusInvalidFramePayloadData, "")
 			break
 		}
@@ -342,10 +365,17 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 	}
 	switch {
 	case c.daemon:
-		h.enqueue(func() error { return h.onDaemonClose(c) })
+		h.enqueue(func() error {
+			logEnd(c, "gasho-daemon", why)
+			return h.onDaemonClose(c)
+		})
 	case c.senju:
-		h.enqueue(func() error { return h.onSenjuClose(c) })
+		h.enqueue(func() error {
+			logEnd(c, "gasho-senju", why)
+			return h.onSenjuClose(c)
+		})
 	default:
+		logEnd(c, "browser", why)
 		h.enqueue(func() error {
 			h.onClientClose(c)
 			return nil
@@ -354,6 +384,45 @@ func (h *Hub) Serve(ctx context.Context, socket *websocket.Conn, kind ws.Kind, r
 	c.stop()
 	cancel()
 	<-written
+}
+
+// named is what the log calls a device that connected.
+func named(what, name, id string) string { return fmt.Sprintf("%s %q (%s)", what, name, id) }
+
+var versionForm = regexp.MustCompile(`^\d{1,9}(\.\d{1,9}){2}(-[0-9a-z.]{1,20})?$`)
+
+// loggedVersion is the version that the other end says it is, when it has the form of one.
+func loggedVersion(v any) string {
+	if s, ok := v.(string); ok && versionForm.MatchString(s) {
+		return s
+	}
+	return "unknown"
+}
+
+// endOf is how a connection ended, of the error of its last read: the code it was closed with, or what broke it. What the
+// other end said with the code is not given: it may say anything, of a conversation too.
+func endOf(err error) string {
+	if closed, ok := errors.AsType[websocket.CloseError](err); ok {
+		return fmt.Sprintf("closed with %d", closed.Code)
+	}
+	return err.Error()
+}
+
+// logEnd logs the end of a connection (why): of one that never said who it is, only now and then.
+func logEnd(c *conn, what, why string) {
+	switch {
+	case c.who != "":
+		hublog.Logf("%s disconnected: %s", c.who, why)
+	case !c.turnedAway:
+		hublog.Refused(c.remote, "the connection of a "+what, "it ended before its hello")
+	}
+}
+
+// turnAway closes the connection of a gasho-daemon or a gasho-senju (what) for its hello, and logs why.
+func (h *Hub) turnAway(c *conn, what, why string) {
+	c.turnedAway = true
+	hublog.Refused(c.remote, "the connection of a "+what, why)
+	h.close(c, CloseInvalidCredentials, why)
 }
 
 // pings pings the peer every heartbeat; one that did not answer within it is cut (the heartbeat of the TypeScript
@@ -404,6 +473,10 @@ func parse(data []byte, daemon bool) (map[string]any, map[string]json.RawMessage
 	// Terminal output is relayed as it came too, many times a second (terminal.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"terminal.output"`)) {
 		return map[string]any{"type": "terminal.output"}, raw, true
+	}
+	// So is the load of a working server (monitor.go).
+	if daemon && bytes.Equal(raw["type"], []byte(`"monitor"`)) {
+		return map[string]any{"type": "monitor"}, raw, true
 	}
 	// So is a frame of a browser (browser.go), or of the HTML of a reply (html.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"browser.frame"`)) {

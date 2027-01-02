@@ -85,7 +85,7 @@ const named = (label: string) => {
 
 // GitHub counts a skipped job as passed, so macOS's are in a workflow that a pull request does not start, and not
 // skipped in one that it does: no check of macOS is on a pull request, not even a skipped one.
-test("a pull request runs no job of macOS in CI, not even a skipped one, and the jobs of Linux without a condition", () => {
+test("a pull request runs no job of macOS in CI, not even a skipped one, and the jobs of Linux and Windows without a condition", () => {
   assert.equal(on(CI), "  pull_request:\n  push:\n    branches: [main]");
   const names = jobs(CI).map((key) => field(CI, key, "name"));
   assert.deepEqual(names.sort(), [
@@ -99,9 +99,12 @@ test("a pull request runs no job of macOS in CI, not even a skipped one, and the
     "scripts (linux-x64)",
     "tarball (linux-x64)",
     "update (linux-x64)",
-  ]);
+    "windows-x64",
+    "gasho-plugin-host (windows-x64)",
+    "install (windows-x64)",
+  ].sort());
   for (const key of jobs(CI)) {
-    assert.equal(field(CI, key, "runs-on"), "ubuntu-latest", key);
+    assert.equal(field(CI, key, "runs-on"), /windows/.test(field(CI, key, "name")) ? "windows-latest" : "ubuntu-latest", key);
     assert.equal(field(CI, key, "if"), "", `${key} runs on every pull request and push to main`);
     // None waits for macOS.
     const needs = field(CI, key, "needs").replace(/[[\]]/g, "").split(",").map((n) => n.trim()).filter(Boolean);
@@ -112,6 +115,18 @@ test("a pull request runs no job of macOS in CI, not even a skipped one, and the
     const text = read(file);
     if (/^  pull_request/m.test(on(text)) && file !== "perf.yml") assert.ok(!/macos-\d/.test(text), `${file} has no macOS runner`);
   }
+});
+
+// 4rtofl/Gasho.Hub#469: a test that hangs on Windows, which this repository's developers cannot run, is named in the log.
+test("windows-x64 tests Go with a limit of time, and says which test runs", () => {
+  const all = steps(CI, "windows");
+  const tests = all.find((s) => s.label === "go test")!;
+  assert.match(tests.text, /run: go test -count=1 -v -timeout \d+m \.\/\.\.\./);
+  assert.match(tests.text, /timeout-minutes: \d+/);
+  for (const key of ["windows", "plugin-host-windows", "windows-release"]) assert.match(job(CI, key).join("\n"), /^    timeout-minutes: \d+$/m, key);
+  // The user that is refused what is this one's (go/internal/sys), and the files as they are in the repository.
+  assert.match(all.map((s) => s.text).join("\n"), /GASHO_OTHER_USER=/);
+  assert.match(all[0].text, /git config --global core\.autocrlf false/);
 });
 
 // 4rtofl/Gasho.Hub#410: tests/daemon shows what both said when it fails (stage.test.ts).
@@ -193,7 +208,7 @@ test("darwin-arm64 runs everything on every event: Go, the scripts, the signed b
   assert.match(named("go test").text, /run: go test -count=1 -race \.\/\.\.\./);
   assert.match(named("scripts").text, /run: node --test scripts\/\*\.test\.ts scripts\/\*\/\*\.test\.ts/);
   assert.match(named("native").text, /run: node scripts\/native\.ts darwin-arm64\n\s+env:\n\s+GASHO_SIGNING: trial/);
-  assert.match(named("package").text, /run: node scripts\/pack\.ts\n\s+env:\n\s+GASHO_NATIVE_REQUIRED: "1"/);
+  assert.match(named("package").text, /run: node scripts\/pack\.ts\n\s+env:\n\s+GASHO_NATIVE_REQUIRED: "darwin-arm64 linux-x64"/);
   assert.match(named("tarball").text, /run: node scripts\/check-release\.ts\n[\s\S]*GASHO_SIGNING_REQUIRED: trial/);
   assert.match(named("install.sh").text, /run: sh scripts\/check-install\.sh dist\/release$/m);
   const cache = darwin().filter((s) => s.label === "./.github/actions/go-cache");
@@ -238,6 +253,7 @@ test("darwin-arm64 packs Linux's gasho-hub, which a job of Linux builds in the s
 const NOT_KEPT = "steps.built.outputs.cache-hit != 'true'";
 const PLUGIN_HOSTS: [string, string, string, string][] = [
   [CI, "plugin-host-linux", "linux-x64", "steps.daemon.outputs.ref"],
+  [CI, "plugin-host-windows", "windows-x64", "steps.daemon.outputs.ref"],
   [MACOS, "linux", "linux-x64", "steps.daemon.outputs.ref"],
   [MACOS, "darwin", "darwin-arm64", "needs.linux.outputs.daemon"],
 ];

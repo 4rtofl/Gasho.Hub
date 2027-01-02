@@ -12,7 +12,9 @@ SPDX-License-Identifier: MPL-2.0
 
 残枠の閾値と、それによる振り替え・司令塔の引き継ぎの口は、4rtofl/Gasho.Epic#1737（4rtofl/Gasho.Hub#420）で足しました。いつ、どのモデルに替えるかは gasho-daemon が決め、gasho-hub は中継だけをします。
 
-この文書と gasho-hub の実装（`go/internal/relay/orchestration.go`・`handoff.go`）と試験（`orchestration_test.go`・`handoff_test.go`）が、このメッセージの正です。型の名前は、Gasho.Daemon の `protocol/schema/protocol.ts` と同じです。オーケストレーション ON で起動する `session.launch` の `orchestration` は、[compatibility.md](compatibility.md#sessionlaunch-のオーケストレーションと開始モデル) にあります。
+未信頼のフォルダーに任せた子を始めてよいか、利用者に確かめる口（[フォルダーを信頼するかの確認](#フォルダーを信頼するかの確認)）は、4rtofl/Gasho.Epic#2185（4rtofl/Gasho.Hub#458）で足しました。確認を出すのも、答えを受けて子を起動するのも gasho-daemon で、gasho-hub は中継だけをします。
+
+この文書と gasho-hub の実装（`go/internal/relay/orchestration.go`・`handoff.go`・`trust.go`）と試験（`orchestration_test.go`・`handoff_test.go`・`trust_test.go`）が、このメッセージの正です。型の名前は、Gasho.Daemon の `protocol/schema/protocol.ts` と同じです。オーケストレーション ON で起動する `session.launch` の `orchestration` は、[compatibility.md](compatibility.md#sessionlaunch-のオーケストレーションと開始モデル) にあります。
 
 ## 型
 
@@ -50,14 +52,17 @@ interface OrchestrationSettings {
   limits?: OrchestrationLimits;
 }
 
-/** gasho-daemon の組込の既定。Effort はすべて recommended。 */
+/** gasho-daemon の組込の既定。役割の Effort はすべて recommended。 */
 interface OrchestrationDefaults {
+  /** 組込の司令塔。無ければ、言わない（前の版の）gasho-daemon。 */
+  commander?: { agent: AgentKind; account?: string; model?: string };
   models: OrchestrationProfile[];
   roles: {
     name: string;
     /** 推奨の段階。hard は、難しい作業のときの段階。無ければ、司令塔が決め、渡さなければモデルの既定。 */
     recommended?: { effort: OrchestrationLevel; hard?: OrchestrationLevel };
-    candidates: OrchestrationModel[];
+    /** effort は、その候補に固定する段階。無ければ、役割の Effort に従う。 */
+    candidates: OrchestrationCandidate[];
   }[];
   /** これを言う gasho-daemon は、設定の limits に対応している。 */
   limits?: { worker: number; commander: number };
@@ -168,6 +173,8 @@ gasho-daemon は、`welcome` のたびに、前に受けた設定を忘れます
 - `models` か `roles` が配列でなければ、写さない
 - 上の決まりに合わないモデル・役割・候補（gasho-hub の知らないエージェントのものなど）は、それだけを落とし、ほかは写す。型に無い項目も落とす
 - 役割の `recommended` は、`effort` が `OrchestrationLevel` のどれでもなければ、それだけを落とし、役割と候補は写す。`hard` だけが合わなければ、`hard` だけを落とす
+- `commander` は、上の決まりに合わなければ、それだけを落とす
+- 候補の `effort` は、`OrchestrationEffort` のどれでもなければ、それだけを落とし、候補は写す
 - 同じモデルの特徴と、同じ名前の役割は、はじめのものだけを写す。上の数を超えたものは落とす
 - `limits` は、`worker` と `commander` の両方が 1〜100 の整数のときだけ写す
 
@@ -177,6 +184,61 @@ gasho-daemon は、`welcome` のたびに、前に受けた設定を忘れます
 - `handoff`：`id`（1〜100 文字）か `limit` が合わないか、`candidates` が配列でなければ、`handoff` を付けない。合わない候補は、それだけを落とす。候補が無くなっても、「切り替えない」と答えられるので出す
 - `limit`：`agent`・`account`・`window`・`kind` が合わなければ、合わないものとする。`minutes`（1 からの整数）・`name`（1〜100 文字）・`percent`（0 からの数）・`resetsAt`（整数）は、合わなければその項目だけを落とす
 - 型に無い項目は落とす
+
+## フォルダーを信頼するかの確認
+
+司令塔が、利用者のまだ信頼していないフォルダーで Claude Code の子に作業を任せると、gasho-daemon は子を起動せずに待たせ、司令塔のセッションに確認を付けます。画面はそれをカードで出し、利用者の答えを返します。
+
+```ts
+/** SessionInfo.trustRequests の 1 件。古い順に並ぶ。答えたものと取り消したものは、一覧から消える。 */
+interface TrustRequest {
+  id: string;
+  /** 子のセッションの名前。 */
+  name: string;
+  /** フォルダーの実パス。 */
+  folder: string;
+  /** Claude Code が、そのフォルダーについて示した注意書き。 */
+  warnings: string[];
+  /** はじめに尋ねた時刻（ms）。 */
+  at: number;
+}
+```
+
+gasho-hub は、`trustRequests` を確かめずに、そのまま画面に送ります。
+
+### アプリ → gasho-hub
+
+ほかのセッションの操作と同じく `machine` を付けた命令で答え、結果は `command.result` で届きます。
+
+| type | フィールド | 意味 |
+|---|---|---|
+| `session.trustFolder` | `machine`・`sessionId`（司令塔）・`trustRequest`（`TrustRequest` の `id`）・`trust`（真偽値） | `trust` が `true` なら、フォルダーを信頼して子を起動する。起動できたら、結果の `sessionId` に子のセッションの ID が入る。`false` なら、起動せず、フォルダーは未信頼のまま |
+| `features` | `features`（`AppFeature` の配列） | 確認のカードを出せるアプリは、つないだときに `"session.trustFolder"` を入れて送る。送り直すと、前のものと置き換わる |
+
+- gasho-hub は、`requestId` を付け替えて、`machine` を除いてそのまま gasho-daemon に渡し、答えを、送った画面にだけ返す
+- 答えを待つのは 150 秒まで。gasho-daemon が、子の worktree を作り（git を待つのは 90 秒まで）、Claude Code の起動を待ち（30 秒まで）、指示を送り終えるまでかかるため
+- 150 秒を過ぎても、gasho-daemon は起動を続けていることがある。`trust` が `true` のときは、失敗と言い切らずに、`{ ok: false, error: "<working server の名前> からまだ応答がありません。起動が終わると、任せた作業のセッションが一覧に出ます。" }` で答える。`false` のときは、ほかの操作と同じ「working server から応答がありません。」を返す。そのあとに届いた答えは捨てる
+- 次のものは、gasho-daemon に渡さずに断る
+  - `sessionId` が無い・合わない：「セッションの指定が正しくありません。」
+  - `trustRequest` が、制御文字を含まない 1〜100 文字の文字列でない：「フォルダーを信頼するかの確認の指定が正しくありません。」
+  - `trust` が真偽値でない：「信頼の指定が正しくありません。」
+  - `trustRequests` の無いセッション（確認を知らない前の gasho-daemon のセッションを含む）：「このセッションに、フォルダーを信頼するかの確認はありません。」
+- `trustRequest` の ID が今の確認のものかは、gasho-daemon が見る
+- 操作の記録には、「司令塔の名前 → 子の名前 フォルダー」に、信頼したら `[trust]`、しなければ `[not trusted]` を付けて残す
+
+### gasho-hub → gasho-daemon
+
+| type | フィールド | いつ送るか |
+|---|---|---|
+| `app.features` | `features`（`AppFeature` の配列） | つながったとき、`welcome` のあとに（1 つも無ければ `[]`）。アプリが `features` を送る・切れる・登録を外されることで、中身が変わったとき |
+
+- 中身は、いまつながっているアプリのどれかが言った `features` を合わせたもの。`"machine.sessions"`・`"session.trustFolder"` の順に、1 つずつ入れる。この 2 つのほかの値は、gasho-hub が知らないので落とす。`AppFeature` に値を足すときは、gasho-hub の `trust.go` の `appFeatures` にも足す
+- gasho-daemon は、`"session.trustFolder"` があるときだけ、子を確認待ちにする。無いとき、`app.features` を送らない前の gasho-hub のとき、gasho-hub につながっていないときは、今までと同じエラーを司令塔に返す
+- gasho-daemon は、`welcome` のたびに、前に受けたものを忘れる。このメッセージを知らない gasho-daemon は、読み飛ばす
+
+### 確認に対応しているかの見分け方
+
+アプリは、セッションに `trustRequests` があるときだけカードを出し、`session.trustFolder` を送ります。`trustRequests` は、gasho-hub が `app.features` を送り、gasho-daemon がそれを受けたときだけ付くので、あれば、どちらも対応しています。
 
 ## hub.db
 

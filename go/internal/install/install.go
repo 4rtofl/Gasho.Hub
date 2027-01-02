@@ -16,19 +16,22 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
+	"sync"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 const (
 	// TSPackage is the TypeScript gasho-hub's npm package (0.y.z), as a folder of `versions` holds it.
 	TSPackage = "@4rtofl/gasho-hub"
 	// Program is the program of a release (before 1.2.0, the screen in web/ was beside it).
-	Program = "gasho-hub"
+	Program = "gasho-hub" + sys.Exe
 	// PluginHost runs the hub parts of plugins (plugin API 2), beside Program in a release (4rtofl/Gasho.Hub#335):
 	// built from Gasho.Daemon (its plugin-host/), as gasho-hub starts it.
-	PluginHost = "gasho-plugin-host"
+	PluginHost = "gasho-plugin-host" + sys.Exe
+	// Keeper keeps Program running on Windows (package keeper), beside it in a release for Windows.
+	Keeper = "gasho-hub-service" + sys.Exe
 	// LauncherEnv is how the service marks the process it starts (the TypeScript launcher's GASHO_HUB_LAUNCHER): with
 	// INVOCATION_ID (systemd) or XPC_SERVICE_NAME (launchd), the Gasho server knows that it runs as the service.
 	LauncherEnv = "GASHO_HUB_LAUNCHER"
@@ -79,18 +82,23 @@ type Layout struct {
 	LastErrorFile string
 }
 
-// LayoutOf is the layout under GASHO_HUB_HOME, else under $XDG_DATA_HOME/gasho/hub (~/.local/share/gasho/hub), as
-// the TypeScript gasho-hub's layoutOf.
+// LayoutOf is the layout under GASHO_HUB_HOME, else under $XDG_DATA_HOME/gasho/hub (~/.local/share/gasho/hub, or
+// %LOCALAPPDATA%\gasho\hub on Windows), as the TypeScript gasho-hub's layoutOf.
 func LayoutOf() Layout {
 	root := os.Getenv("GASHO_HUB_HOME")
 	if root == "" {
-		data := os.Getenv("XDG_DATA_HOME")
-		if data == "" {
-			data = filepath.Join(HomeDir(), ".local", "share")
-		}
-		root = filepath.Join(data, "gasho", "hub")
+		root = DefaultRoot()
 	}
 	return LayoutIn(root)
+}
+
+// DefaultRoot is the folder of LayoutOf without GASHO_HUB_HOME: one that is gasho-hub's alone.
+func DefaultRoot() string {
+	data := os.Getenv("XDG_DATA_HOME")
+	if data == "" {
+		data = sys.DataDir(os.Getenv)
+	}
+	return filepath.Join(data, "gasho", "hub")
 }
 
 // LayoutIn is the layout under root.
@@ -108,8 +116,8 @@ func LayoutIn(root string) Layout {
 	}
 }
 
-// HomeDir is HOME.
-func HomeDir() string { return os.Getenv("HOME") }
+// HomeDir is this user's folder (HOME, or USERPROFILE on Windows).
+func HomeDir() string { return sys.Home(os.Getenv) }
 
 // IsVersion is a version as a release (and the npm registry) has it, and as a folder of `versions` is named: x.y.z.
 func IsVersion(s string) bool { return latest.IsVersion(s) }
@@ -132,13 +140,7 @@ func BinaryIn(dir string) string { return filepath.Join(dir, Program) }
 func PluginHostIn(dir string) string { return filepath.Join(dir, PluginHost) }
 
 // Executable says whether a file may be run (fs.accessSync(file, X_OK)).
-func Executable(file string) bool {
-	st, err := os.Stat(file)
-	if err != nil || !st.Mode().IsRegular() {
-		return false
-	}
-	return syscall.Access(file, 1) == nil // X_OK
-}
+func Executable(file string) bool { return sys.Executable(file) }
 
 // IsFile says whether path is a file (through links).
 func IsFile(path string) bool {
@@ -174,7 +176,7 @@ func Machine() string {
 // it is a link).
 func VersionsDirs(l Layout) []string {
 	dirs := []string{l.Versions}
-	if real, err := filepath.EvalSymlinks(l.Versions); err == nil && real != l.Versions {
+	if real, err := sys.RealPath(l.Versions); err == nil && real != l.Versions {
 		dirs = append(dirs, real)
 	}
 	return dirs
@@ -196,17 +198,18 @@ func InstallOf(program string, versionsDirs []string) Install {
 	return Repo(program)
 }
 
-// ThisProgram is this program's real path (through ~/.local/bin/gasho-hub and `current`).
-func ThisProgram() string {
+// ThisProgram is this program's real path (through ~/.local/bin/gasho-hub and `current`), as it was when first asked:
+// Windows says the path it was started by, and `current` may lead elsewhere since (main asks first).
+var ThisProgram = sync.OnceValue(func() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
 	}
-	if real, err := filepath.EvalSymlinks(exe); err == nil {
+	if real, err := sys.RealPath(exe); err == nil {
 		return real
 	}
 	return exe
-}
+})
 
 // ThisInstall is how this program was installed.
 func ThisInstall(l Layout) Install { return InstallOf(ThisProgram(), VersionsDirs(l)) }
@@ -221,8 +224,16 @@ func ReleasesBase() string {
 }
 
 // InstallCommand is what runs on the Gasho server's machine to install gasho-hub, to switch from the TypeScript one,
-// or to set it up again.
-func InstallCommand() string { return "curl -fsSL " + ReleasesBase() + "/install.sh | sh" }
+// or to set it up again. On Windows (in PowerShell) it is the .exe of the latest release on GitHub.
+func InstallCommand() string {
+	if runtime.GOOS == "windows" {
+		return `curl.exe -fsSLo "$env:TEMP\gasho-hub-setup.exe" ` + WindowsSetupURL + `; & "$env:TEMP\gasho-hub-setup.exe"`
+	}
+	return "curl -fsSL " + ReleasesBase() + "/install.sh | sh"
+}
+
+// WindowsSetupURL is the .exe that installs the latest release on Windows (cmd/gasho-hub-setup).
+const WindowsSetupURL = "https://github.com/4rtofl/Gasho.Hub/releases/latest/download/gasho-hub-windows-x64.exe"
 
 // ManagedArgv is what the service set up by `gasho-hub install` runs (before "start"), with node for a version without
 // gasho-hub (the TypeScript one).
@@ -230,11 +241,14 @@ func ManagedArgv(node string, l Layout) []string {
 	return []string{"/bin/sh", "-c", ServiceScript, Program, node, l.Root}
 }
 
-// ServiceArgv is what the service runs (before "start"): the version that `current` links to (ServiceScript), or the
-// program built from a clone.
+// ServiceArgv is what the service runs (before "start"): the version that `current` links to (ServiceScript; on
+// Windows, which has no TypeScript version to go back to, its program), or the program built from a clone.
 func ServiceArgv(i Install, node string, l Layout) []string {
 	if !i.Managed {
 		return []string{i.Program}
+	}
+	if runtime.GOOS == "windows" {
+		return []string{BinaryIn(l.Current)}
 	}
 	return ManagedArgv(node, l)
 }

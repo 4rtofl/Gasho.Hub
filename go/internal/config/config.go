@@ -15,10 +15,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"unicode"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 // DefaultPort is the Gasho server's port when GASHO_HUB_PORT is not set: 7742 since gasho-web serves the screen on
@@ -47,9 +47,6 @@ type Config struct {
 	// Origins is which pages may use gasho-hub from a browser: gasho-web's port (GASHO_WEB_PORT) and the origins
 	// added (GASHO_HUB_ALLOW_ORIGINS), beside gasho-hub's own.
 	Origins origins.Policy
-	// Staging is GASHO_STAGING=1: this Gasho server runs in the staging stage of an Epic's PR (4rtofl/Gasho.Epic#614),
-	// and answers GET /staging/idle (docs/staging.md).
-	Staging bool
 }
 
 // FromEnv reads the settings from the environment. It fails when GASHO_HUB_PORT or GASHO_WEB_PORT is not a port, or
@@ -93,14 +90,12 @@ func FromEnv() (Config, error) {
 		PluginHostCacheDir: cacheDir("GASHO_PLUGIN_HOST_CACHE", "hub-plugin-host"),
 		PluginDataDir:      envOr("GASHO_PLUGIN_DATA", filepath.Join(dataDir(), "hub-plugin-data")),
 		Origins:            policy,
-		Staging:            os.Getenv("GASHO_STAGING") == "1",
 	}, nil
 }
 
-func home() string { return os.Getenv("HOME") }
-
-// dataDir is ~/.local/share/gasho, where the TypeScript gasho-hub keeps its database.
-func dataDir() string { return filepath.Join(home(), ".local", "share", "gasho") }
+// dataDir is ~/.local/share/gasho, where the TypeScript gasho-hub keeps its database (%LOCALAPPDATA%\gasho on
+// Windows).
+func dataDir() string { return filepath.Join(sys.DataDir(os.Getenv), "gasho") }
 
 // DBFile is GASHO_DB, or ~/.local/share/gasho/hub.db.
 func DBFile() string {
@@ -121,14 +116,15 @@ func PluginsDir() string {
 // PluginCacheDir is GASHO_PLUGIN_CACHE, or $XDG_CACHE_HOME/gasho/hub-plugins (~/.cache/gasho/hub-plugins).
 func PluginCacheDir() string { return cacheDir("GASHO_PLUGIN_CACHE", "hub-plugins") }
 
-// cacheDir is the variable env, or $XDG_CACHE_HOME/gasho/<name> (~/.cache/gasho/<name>).
+// cacheDir is the variable env, or $XDG_CACHE_HOME/gasho/<name> (~/.cache/gasho/<name>, or %LOCALAPPDATA%\gasho\<name>
+// on Windows).
 func cacheDir(env, name string) string {
 	if d, ok := os.LookupEnv(env); ok {
 		return d
 	}
 	cache := os.Getenv("XDG_CACHE_HOME")
 	if cache == "" {
-		cache = filepath.Join(home(), ".cache")
+		cache = sys.CacheDir(os.Getenv)
 	}
 	return filepath.Join(cache, "gasho", name)
 }
@@ -153,7 +149,7 @@ func EnvFile(getenv func(string) string) string {
 	}
 	config := getenv("XDG_CONFIG_HOME")
 	if config == "" {
-		config = filepath.Join(getenv("HOME"), ".config")
+		config = filepath.Join(sys.Home(getenv), ".config")
 	}
 	return filepath.Join(config, "gasho", "hub.env")
 }
@@ -182,7 +178,7 @@ func ReadEnvFile(file string, set func(name, value string), say func(string)) {
 	// of either.
 	case errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission):
 		return
-	case errors.Is(err, syscall.EISDIR):
+	case isDir(file):
 		say(fmt.Sprintf("could not read %[1]s: Contents of '%[1]s' should be a valid string.", file))
 		return
 	default:
@@ -192,6 +188,11 @@ func ReadEnvFile(file string, set func(name, value string), say func(string)) {
 	for _, kv := range ParseEnv(strings.ToValidUTF8(string(data), "�")) {
 		set(kv[0], kv[1])
 	}
+}
+
+func isDir(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && st.IsDir()
 }
 
 // ParseEnv reads the names and values of an env file, as Node.js's process.loadEnvFile reads one: NAME=value per

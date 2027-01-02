@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,7 +25,7 @@ func env(t *testing.T, vars map[string]string) (home string, getenv func(string)
 	t.Helper()
 	home = t.TempDir()
 	return home, func(name string) string {
-		if name == "HOME" {
+		if name == "HOME" || name == "USERPROFILE" {
 			return home
 		}
 		return vars[name]
@@ -167,7 +168,7 @@ func TestTheWellKnownPathSaysWhereTheGashoServerIs(t *testing.T) {
 func TestOnThePortTakenThereIsNothingOfTheGashoServer(t *testing.T) {
 	s := httptest.NewServer(Only(http.HandlerFunc(page)))
 	defer s.Close()
-	for _, path := range []string{"/api/health", "/api/pair", "/ws/client", "/ws/daemon", "/media/x", "/plugins/x/y/web.js", "/staging/idle", "/%61pi/health"} {
+	for _, path := range []string{"/api/health", "/api/pair", "/ws/client", "/ws/daemon", "/media/x", "/plugins/x/y/web.js", "/%61pi/health"} {
 		if status, _, body := ask(t, "GET", s.URL+path); status != 404 || body == "page" {
 			t.Errorf("%s: %d %q", path, status, body)
 		}
@@ -181,6 +182,9 @@ func TestOnThePortTakenThereIsNothingOfTheGashoServer(t *testing.T) {
 }
 
 func TestGashoWebIsInstalledWhenItsProgramOrItsServiceIsThere(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("there is no gasho-web for Windows")
+	}
 	home, getenv := env(t, nil)
 	if Installed(getenv) {
 		t.Fatal("nothing is there")

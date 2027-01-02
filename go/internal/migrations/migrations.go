@@ -32,6 +32,7 @@ var All = []db.Migration{
 	{Name: "2026_12_15_000000_sidebar_items", Run: sidebarItems},
 	{Name: "2026_12_15_120000_senju_policies", Run: senjuPolicies},
 	{Name: "2026_12_22_000000_pairing_codes_kind", Run: pairingCodesKind},
+	{Name: "2027_01_02_000000_device_hosts", Run: deviceHosts},
 }
 
 const schema7SQL = `
@@ -181,6 +182,22 @@ func pairingCodesKind(ctx context.Context) error {
 	}
 	if version < 13 {
 		_, err = db.Unprepared(ctx, "PRAGMA user_version = 13")
+	}
+	return err
+}
+
+// deviceHosts adds the machine each working server and each Senju runs on, as it last told (MachineHost as JSON;
+// 4rtofl/Gasho.Hub#470): one row by device. A device with no row told none. Its row goes when it is revoked.
+func deviceHosts(ctx context.Context) error {
+	if _, err := db.Unprepared(ctx, "CREATE TABLE device_hosts (device_id TEXT PRIMARY KEY, host TEXT NOT NULL);"); err != nil {
+		return err
+	}
+	version, err := db.SelectOne[int64](ctx, "PRAGMA user_version")
+	if err != nil {
+		return err
+	}
+	if version < 14 {
+		_, err = db.Unprepared(ctx, "PRAGMA user_version = 14")
 	}
 	return err
 }

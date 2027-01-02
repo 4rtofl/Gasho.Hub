@@ -12,12 +12,17 @@ import (
 	"strings"
 
 	"go.laravel.com/db"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 // CopyDB copies the database of ctx (an application's) into the file to with SQLite's VACUUM INTO: a consistent copy
 // while the Gasho server keeps the database open (db::copy_to of the Rust gasho-hub). An update keeps it as
 // hub.db.before-<version>, and checks a new version on another.
 func CopyDB(ctx context.Context, to string) error {
+	if err := sys.OwnFiles(to); err != nil {
+		return err
+	}
 	_, err := db.Exec(ctx, vacuumInto(to))
 	return err
 }
@@ -38,13 +43,21 @@ func ReadOnly(dbFile string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	name := (&url.URL{Scheme: "file", Path: file, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}).String()
+	// On Windows, C:\… is file:///C:/….
+	path := filepath.ToSlash(file)
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	name := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}).String()
 	return sql.Open("sqlite", name)
 }
 
 // CopyFrom copies the database opened by ReadOnly into the file to with VACUUM INTO, which a read-only connection
 // may run.
 func CopyFrom(ctx context.Context, from *sql.DB, to string) error {
+	if err := sys.OwnFiles(to); err != nil {
+		return err
+	}
 	_, err := from.ExecContext(ctx, vacuumInto(to))
 	return err
 }

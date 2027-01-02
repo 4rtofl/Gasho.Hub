@@ -37,12 +37,13 @@ export type SessionProfile = "chat";
 
 ## protocol の置き場と反映の手順
 
-protocol の型の正は、今も Gasho.Daemon の `protocol/schema/protocol.ts` です（4rtofl/Gasho.Hub#2 で Gasho.Hub に移すまでの仮の置き場）。形を足すときは、次の 2 つに同じ変更を入れます。
+protocol の型の正は、Gasho.Daemon の `protocol/schema/protocol.ts`（TypeScript）です（4rtofl/Gasho.Epic#2037）。gasho-daemon と gasho-hub のあいだの型（`HubToDaemon`・`DaemonToHub`）も、画面のアプリと gasho-hub のあいだの型（`HubToClient`・`ClientToHub`）も、ここに書きます。gasho-daemon を通らず、gasho-hub と画面だけで使う形も同じです。形を変えるときは Gasho.Epic の Issue で決めてから、次の順に同じ変更を入れます。
 
-1. **Gasho.Daemon の `protocol/schema/protocol.ts`**：型を足し（整数のフィールドには `Int`）、`protocol/generate.sh` で JSON Schema（`protocol.schema.json`）と Rust の型（`protocol/src/generated.rs`）を作り直して commit する（Gasho.Daemon の `protocol/README.md`）
-2. **Gasho.Hub**：gasho-hub は型を持たず、受けたメッセージを JSON のまま扱う。素通しの項目は変えなくても届くが、検証（`check.go` の `validateCommand`）・起動の可否（`client.go` の `unsupported`）・capabilities の写し（`daemon.go` の `capabilities`）に関わる項目は gasho-hub にも足し、この `docs/` に中継の決まりを書いて試験で確かめる
-
-アプリも、1 の型に合わせます。形を変えるときは Gasho.Epic の Issue で決めてから入れます。
+1. **Gasho.Daemon の `protocol/schema/protocol.ts`**：型を足し（整数のフィールドには `Int`）、`protocol/generate.sh` で JSON Schema と Rust の型を作り直して commit する。作られるのは次の 2 組で、どちらも手では直さない。くわしい手順は Gasho.Daemon の `protocol/README.md` にある
+   - gasho-daemon など、working server の側が使うもの：`protocol/schema/protocol.schema.json` と `protocol/src/generated.rs`（crate `gasho-protocol`）
+   - 画面のアプリが使うもの：`protocol/schema/client.schema.json` と `protocol-client/src/generated.rs`（crate `gasho-client-protocol`）。gasho-hub が先に新しくなっても画面が読めるよう、知らない項目は読み飛ばし、知らない `type` は `Unrecognized` で受ける
+2. **Gasho.Hub**：gasho-hub は型を持たず、受けたメッセージを JSON のまま扱う。素通しの項目は変えなくても届くが、検証（`check.go` の `validateCommand`）・起動の可否（`client.go` の `unsupported`）・capabilities の写し（`daemon.go` の `capabilities`）に関わる項目と、gasho-hub が自分で組み立てて画面に送る項目（`client.go` の `serverInfo` など）は gasho-hub にも足し、この `docs/` に中継の決まりを書いて試験で確かめる
+3. **画面のアプリ**：1 の型に合わせる。Gasho.GPUI は今は手書きの Rust の型を持つので、そこにも同じ形を足す（`gasho-client-protocol` への置き換えは 4rtofl/Gasho.GPUI#2）
 
 ## プラグインからの再開と起こし（プラグイン API 1.24）
 

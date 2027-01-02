@@ -11,6 +11,9 @@
 //   node scripts/hub-client.ts update <url> <cookie> <ver>   asks for the update; prints the result, fails unless ok
 //   node scripts/hub-client.ts wait <url> <cookie> <ver> [s] waits until the server says it is <ver>, not on trial
 //   node scripts/hub-client.ts events <url> <cookie>         prints the operations log (the snapshot's events)
+//   node scripts/hub-client.ts call <url> <cookie> <plugin> <method> <params>
+//                                                            calls a method of a plugin's hub part, once it runs (waits
+//                                                            60 s for it): prints the result
 import { execFileSync } from "node:child_process";
 import { WebSocket } from "ws";
 
@@ -113,7 +116,23 @@ async function wait(url: string, cookie: string, version: string, seconds: numbe
   }
 }
 
-const [command, url, cookie, version, seconds] = process.argv.slice(2);
+async function call(url: string, cookie: string, plugin: string, method: string, params: unknown): Promise<unknown> {
+  const until = Date.now() + 60_000;
+  for (;;) {
+    let answer: Record<string, unknown> = {};
+    await session(url, cookie, (msg, ws) => {
+      if (msg.type === "snapshot") ws.send(JSON.stringify({ type: "plugin.request", requestId: "check", plugin, method, params }));
+      if (msg.type !== "plugin.response" || msg.requestId !== "check") return false;
+      answer = msg;
+      return true;
+    });
+    if (answer.error === undefined) return answer.result;
+    if (Date.now() > until) throw new Error(`${plugin}'s ${method}: ${JSON.stringify(answer.error)}`);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+const [command, url, cookie, version, seconds, params] = process.argv.slice(2);
 switch (command) {
   case "pair":
     console.log(await pair(url));
@@ -130,10 +149,13 @@ switch (command) {
   case "events":
     console.log(JSON.stringify((await snapshot(url, cookie)).events));
     break;
+  case "call":
+    console.log(JSON.stringify(await call(url, cookie, version, seconds, JSON.parse(params ?? "null"))));
+    break;
   case "wait":
     console.log(JSON.stringify(await wait(url, cookie, version, Number(seconds ?? 120))));
     break;
   default:
-    console.error("usage: node scripts/hub-client.ts pair|server|update|wait …");
+    console.error("usage: node scripts/hub-client.ts pair|server|update|wait|events|call …");
     process.exitCode = 2;
 }

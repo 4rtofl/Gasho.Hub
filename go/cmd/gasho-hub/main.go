@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 
 	"go.laravel.com/console"
@@ -26,13 +27,15 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/installer"
+	"github.com/4rtofl/Gasho.Hub/go/internal/keeper"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/serve"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
-const usage = `usage:
+var usage = `usage:
   gasho-hub install          install this release in a folder of its own and keep it running (a systemd user
                              service on Linux, a launchd agent on macOS), taking over from the version installed;
                              install.sh runs it
@@ -55,7 +58,19 @@ The running Gasho server picks up added, changed and removed plugins at once (GA
 GashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in
 hub.env (GASHO_HUB_ENV, or ~/.config/gasho/hub.env; NAME=value per line).`
 
+// usageWindows is what Windows has besides.
+const usageWindows = `
+  gasho-hub uninstall        (Windows) stop gasho-hub and remove it; the registrations, the plugins and hub.env stay`
+
+func init() {
+	if installer.CanUninstall {
+		usage += usageWindows
+	}
+}
+
 func main() {
+	// Where this program is, before an update points `current` elsewhere.
+	install.ThisProgram()
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -77,6 +92,16 @@ func run(args []string) int {
 			return 1
 		}
 		return code
+	case "uninstall":
+		if !installer.CanUninstall || len(args) > 1 {
+			fmt.Fprintln(os.Stderr, usage)
+			return 2
+		}
+		if err := installer.Uninstall(install.LayoutOf()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
 	case "service":
 		return serviceCommand(args[1:])
 	case "version":
@@ -139,10 +164,23 @@ func serviceCommand(args []string) int {
 // start serves until SIGINT or SIGTERM; a second one ends the process at once. As the service, a version on trial
 // first counts its start, or goes back to the version before (package selfupdate).
 func start() int {
+	asService := service.RunAsService()
+	if _, kept := os.LookupEnv(keeper.ServiceEnv); kept {
+		// Its keeper writes its standard error in a file. What gasho-hub starts is not started by it.
+		hublog.KeepNoLocal()
+		_ = os.Unsetenv(keeper.ServiceEnv)
+	}
+	// The log's files are written from here on, and by no other command: what those print is read by others (pair's).
+	defer hublog.Begin()()
+	defer hublog.Crash()
 	l := install.LayoutOf()
 	how := install.ThisInstall(l)
-	asService := service.RunAsService()
-	if how.Managed && asService && selfupdate.StartOnTrial(l, version.Version, hublog.Log, selfupdate.NowMs()) != "" {
+	kind := "not installed"
+	if how.Managed {
+		kind = "installed"
+	}
+	hublog.Start(fmt.Sprintf("gasho-hub %s started (pid %d, %s-%s, %s)", version.Version, os.Getpid(), runtime.GOOS, runtime.GOARCH, kind))
+	if how.Managed && asService && selfupdate.StartOnTrial(l, version.Version, hublog.Warn, selfupdate.NowMs()) != "" {
 		return selfupdate.UpdateExitCode
 	}
 	setup := selfupdate.Setup{Install: how, Layout: l, Service: asService}
@@ -153,14 +191,18 @@ func start() int {
 	}
 	cfg, err := config.FromEnv()
 	if err != nil {
-		hublog.Log(err.Error())
+		hublog.Errorf("%v", err)
 		return 1
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, stop)
+	// Windows has no SIGTERM; what keeps gasho-hub running tells it to end (package keeper).
+	if err := sys.OnTold(hublog.Crash, stop); err != nil {
+		hublog.Warnf("it cannot be told to end: %v", err)
+	}
 	if err := serve.Start(ctx, cfg, setup); err != nil {
-		hublog.Log(err.Error())
+		hublog.Errorf("%v", err)
 		return 1
 	}
 	return 0

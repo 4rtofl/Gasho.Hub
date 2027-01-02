@@ -26,7 +26,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	}
 	id := c.machine
 	if id == "" {
-		h.close(c, CloseInvalidCredentials, "hello first")
+		h.turnAway(c, "gasho-daemon", "hello first")
 		return nil
 	}
 	m := h.machines[id]
@@ -62,6 +62,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		} else {
 			h.forgetMemory(id)
 		}
+	case "monitor":
+		h.monitorSample(c, raw["sample"])
 	case "usage":
 		h.usageRead(id, msg)
 	case "token.days":
@@ -91,8 +93,14 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			h.transcriptTurn(id, msg)
 		}
 	case "capabilities":
+		// A connection replaced is taken from until it has closed: what it says it can do is not what the one in its place
+		// can (hello).
+		if h.daemons[id] != c {
+			return nil
+		}
 		h.capabilities(m, msg)
 		h.broadcastMachine(id)
+		h.monitorSaid(c, msg)
 		// A default model of Claude Code's list is told only once the working server's list has it (launchModelFor).
 		if err := h.sendLaunchDefaultsOnceListed(c); err != nil {
 			return err
@@ -194,6 +202,10 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 			return err
 		}
 		h.send(c, map[string]any{"type": "worktree.name.result", "requestId": rid, "result": result})
+	case "worktree.removed":
+		h.broadcast(map[string]any{"type": "worktree.removed", "machine": id})
+	case "setup.tool":
+		h.onSetupTool(id, msg)
 	case "hook":
 		return h.onHook(id, msg)
 	case "screen.request":
@@ -213,13 +225,19 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 		}
 	}
 	if device == nil {
-		h.close(c, CloseInvalidCredentials, "invalid credentials")
+		h.turnAway(c, "gasho-daemon", "invalid credentials")
 		return nil
 	}
 	if previous := h.daemons[device.ID]; previous != nil && previous != c && h.daemonConns[previous] {
 		h.close(previous, CloseReplaced, "replaced by a new connection")
 	}
+	// The samples of the connection it replaces are over: each starts without being asked for any.
+	if previous := h.daemons[device.ID]; previous != nil {
+		h.monitorEnded(previous)
+	}
 	c.machine = device.ID
+	c.who = named("gasho-daemon", device.Name, device.ID)
+	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), loggedVersion(get(msg, "daemonVersion")))
 	// The views of the connection it replaces ended with it: gasho-daemon starts each connection without any.
 	h.onBrowserDaemonClose(device.ID, browserGone)
 	h.onHTMLDaemonClose(device.ID, browserGone)
@@ -231,6 +249,10 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 		m = map[string]any{"id": device.ID, "name": device.Name, "connected": false, "lastSeen": now(), "sessions": []any{}, "sessionsSeq": int64(0)}
 		h.machines[device.ID] = m
 		h.order = append(h.order, device.ID)
+		// It may have handed them over before it first connects.
+		if err := h.worktreesKept(device.ID); err != nil {
+			return err
+		}
 	}
 	m["name"] = device.Name
 	m["connected"] = true
@@ -240,6 +262,13 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	delete(m, "update")
 	delete(m, "pluginApi")
 	delete(m, "wasmApi")
+	// The screens ask about their worktrees when a connected working server says it can: what the connection before said
+	// would have them ask before this one says it (4rtofl/Gasho.Epic#1082).
+	delete(m, "canCheckWorktrees")
+	// Nor are the tools asked of an older one put back in its place, which would not answer (4rtofl/Gasho.Epic#2163).
+	delete(m, "canSetUpTools")
+	// Nor does a screen watch the load of one that does not read it (4rtofl/Gasho.Epic#2234).
+	delete(m, "canMonitor")
 	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
@@ -247,6 +276,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// the whole list, as before. docs/sessions.md.
 	// plugin.hub: it relays the daemon parts' hub.call to the hub parts (plugin.hub.call, hubparts.go).
 	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed", "plugin.hub"}})
+	// gasho-daemon forgets it at each welcome; one that does not know it passes it by.
+	h.send(c, appFeaturesMessage(h.appFeaturesTaken()))
 	h.sendMachineName(c, device.Name)
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()
@@ -291,7 +322,7 @@ func (h *Hub) sessionsTaken(c *conn, id string, m map[string]any, sessions []any
 	// A working server tells its sessions again on every change: the same left out are logged once.
 	if leftOut != h.leftOutSessions[id] {
 		if leftOut > 0 {
-			hublog.Logf("%s: left out %d session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+			hublog.Warnf("%s: left out %d session(s) without the fields a session must have", strOr(m["name"]), leftOut)
 		}
 		h.leftOutSessions[id] = leftOut
 	}
@@ -362,7 +393,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canBrowser", "canLaunchBrowser", "canHtml", "canLaunchHtml", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canSetUpTools", "canMonitor", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canHtml", "canLaunchHtml", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -374,6 +405,9 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	set(m, "profiles", profilesOf(get(msg, "profiles")))
 	set(m, "orchestrationDefaults", orchestrationDefaultsOf(get(msg, "orchestrationDefaults")))
 	set(m, "update", updateInfoFor(strOr(m["daemonVersion"]), get(msg, "update")))
+	host := machineHostOf(get(msg, "host"))
+	h.keepHost(strOr(m["id"]), m["host"], host)
+	set(m, "host", host)
 }
 
 // isSubscriptionType is ^[a-z][a-z0-9_-]{0,31}$.
@@ -449,7 +483,7 @@ func keptEntries(raw json.RawMessage) (json.RawMessage, int) {
 
 func (h *Hub) logLeftOutEntries(id string, sessionID any, leftOut int) {
 	if leftOut > 0 {
-		hublog.Logf("%s: left out %d entr(ies) of session %s without the fields an entry must have", strOr(get(h.machines[id], "name")), leftOut, jsString(sessionID))
+		hublog.Warnf("%s: left out %d entr(ies) of session %s without the fields an entry must have", strOr(get(h.machines[id], "name")), leftOut, jsString(sessionID))
 	}
 }
 
@@ -509,7 +543,7 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 		}
 	}
 	notify := h.src.Notify
-	go notify(made, label, badge, onScreen)
+	hublog.Go(func() { notify(made, label, badge, onScreen) })
 	return nil
 }
 
@@ -555,10 +589,13 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		// Not kept in the database: kept while offline, it would be shown or not as the Gasho server restarted since.
 		delete(m, "pluginApi")
 		delete(m, "wasmApi")
+		// Nor is there a load to watch until it connects again and says so.
+		delete(m, "canMonitor")
 		h.saveMachine(m)
 		h.broadcastMachine(id)
 	}
 	h.forgetMemory(id)
+	h.monitorEnded(c)
 	// A read under way will not be answered; what was read stays, shown as of its time.
 	for k := range h.usageReads {
 		if k.machine == id {

@@ -264,9 +264,6 @@ func TestWaitEndsTheRelayOnceWhatIsLeftIsTakenOrGivesUpAsItsContextEnds(t *testi
 	if got := h.hub.Media(machine, "s1", "/tmp/a.png", 0, 0); got.Status != 503 || got.Error != relay.ErrStopped.Error() {
 		t.Fatalf("media: %+v", got)
 	}
-	if _, err := h.hub.Idle(context.Background()); !errors.Is(err, relay.ErrStopped) {
-		t.Fatalf("idle: %v", err)
-	}
 	// Stopped: the snapshot is not sent, nor anything after it is taken.
 	browser.send(map[string]any{"type": "ping"})
 	for _, p := range []*peer{page, browser} {
@@ -1977,6 +1974,86 @@ func TestTheIssuesAndPRsOfAReplyAreReadWithTheWorkingServersGh(t *testing.T) {
 	daemon.send(map[string]any{"type": "command.result", "requestId": relayed["requestId"], "result": map[string]any{"ok": false, "error": "gh にログインしていません。", "githubError": "gh-auth"}})
 	if r := browser.next("command.result"); r["requestId"] != "c" || r["result"].(map[string]any)["githubError"] != "gh-auth" {
 		t.Fatalf("error: %v", r)
+	}
+	// Only a read: no operation is recorded.
+	browser.notSent("event")
+}
+
+// 4rtofl/Gasho.Epic#2117 / 4rtofl/Gasho.Hub#448 conditions 1, 2, 3, 4: github.refs.resolve is relayed to a
+// gasho-daemon that says canResolveGitHubRefs, refused for an older one or invalid inputs, only copies the flag to
+// MachineInfo when true, and does not record an operation.
+func TestBareGitHubRefNumbersAreResolvedWithTheWorkingServersHaiku(t *testing.T) {
+	h := start(t)
+	machine, daemon, browser, _ := h.registered("1.169.0")
+
+	ask := map[string]any{
+		"type":       "github.refs.resolve",
+		"requestId":  "a",
+		"machine":    machine,
+		"sessionId":  "s1",
+		"messageKey": "m1",
+		"text":       "#123 と #1",
+		"numbers":    []any{float64(123), float64(1)},
+		"defaultRepo": map[string]any{
+			"owner": "4rtofl",
+			"repo":  "Gasho.Epic",
+		},
+		"repos": []any{
+			map[string]any{"owner": "4rtofl", "repo": "Gasho.GPUI"},
+		},
+		"context": []any{
+			map[string]any{"role": "user", "text": "Gasho.GPUI の話"},
+		},
+	}
+	// Condition 3: older gasho-daemon without canResolveGitHubRefs is refused before relaying.
+	browser.send(ask)
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "この working server の gasho-daemon は古いため、文脈から GitHub のリポジトリを推定できません。gasho-daemon を更新してください。" {
+		t.Fatalf("older: %v", r)
+	}
+
+	// Condition 4: canResolveGitHubRefs is copied to MachineInfo only when true.
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canResolveGitHubRefs": false})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canResolveGitHubRefs"] != nil {
+		t.Fatalf("false capability copied: %v", m)
+	}
+	daemon.send(map[string]any{"type": "capabilities", "canLaunch": true, "canResolveGitHubRefs": true})
+	if m := browser.next("machine")["machine"].(map[string]any); m["canResolveGitHubRefs"] != true {
+		t.Fatalf("capabilities: %v", m)
+	}
+
+	// Condition 2: invalid input is refused before relaying.
+	browser.send(map[string]any{
+		"type":       "github.refs.resolve",
+		"requestId":  "x",
+		"machine":    machine,
+		"sessionId":  "s1",
+		"messageKey": "m1",
+		"text":       "#123",
+		"numbers":    []any{},
+	})
+	if r := browser.next("command.result"); r["result"].(map[string]any)["error"] != "文脈推定の指定が正しくありません。" {
+		t.Fatalf("wrong: %v", r)
+	}
+
+	// Condition 1: valid request is relayed and its answer goes back as-is.
+	ask["requestId"] = "b"
+	browser.send(ask)
+	relayed := daemon.next("github.refs.resolve")
+	if relayed["requestId"] == "b" || relayed["machine"] != nil || relayed["sessionId"] != "s1" || len(relayed["numbers"].([]any)) != 2 {
+		t.Fatalf("relayed: %v", relayed)
+	}
+	resolved := []any{
+		map[string]any{"number": float64(123), "repo": map[string]any{"owner": "4rtofl", "repo": "Gasho.GPUI"}},
+		map[string]any{"number": float64(1), "repo": nil},
+	}
+	daemon.send(map[string]any{
+		"type":      "command.result",
+		"requestId": relayed["requestId"],
+		"result":    map[string]any{"ok": true, "resolvedGitHubRefs": resolved},
+	})
+	r := browser.next("command.result")
+	if r["requestId"] != "b" || r["machine"] != machine || !reflect.DeepEqual(r["result"].(map[string]any)["resolvedGitHubRefs"], resolved) {
+		t.Fatalf("result: %v", r)
 	}
 	// Only a read: no operation is recorded.
 	browser.notSent("event")

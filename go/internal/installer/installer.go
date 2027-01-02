@@ -19,7 +19,9 @@
 //     its place as when there is nothing, with no trial and no way back by itself (4rtofl/Gasho.Epic#1020); the
 //     database is kept as it was
 //
-// Also here: `service install`, `service use` and `service print`.
+// Also here: `service install`, `service use` and `service print`, and, on Windows, `uninstall`. There, the folder of
+// `current` is put on the user's PATH in place of ~/.local/bin's link, and the service is what the sign-in starts
+// (package service).
 package installer
 
 import (
@@ -40,6 +42,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
@@ -110,7 +113,7 @@ func PlaceRelease(l install.Layout, v, from string) (string, error) {
 	if !selfupdate.WholeRelease(from) {
 		return "", fmt.Errorf("%s has no release of gasho-hub beside it (%s): run gasho-hub install from what install.sh unpacked", from, install.Program)
 	}
-	if err := os.MkdirAll(l.Versions, 0o755); err != nil {
+	if err := sys.MkdirAll(l.Versions); err != nil {
 		return "", fmt.Errorf("%s: %v", l.Versions, errText(err))
 	}
 	staged := selfupdate.StagingDir(l, v)
@@ -118,8 +121,9 @@ func PlaceRelease(l install.Layout, v, from string) (string, error) {
 	if err := os.Mkdir(staged, 0o755); err != nil {
 		return "", fmt.Errorf("%s: %v", staged, errText(err))
 	}
-	// The release is gasho-hub, and gasho-plugin-host beside it from 4rtofl/Gasho.Hub#335 on (one before has none).
-	for _, name := range []string{install.Program, install.PluginHost} {
+	// The release is gasho-hub, and gasho-plugin-host beside it from 4rtofl/Gasho.Hub#335 on (one before has none); for
+	// Windows, what keeps it running too.
+	for _, name := range []string{install.Program, install.Keeper, install.PluginHost} {
 		if name != install.Program && !install.IsFile(filepath.Join(from, name)) {
 			continue
 		}
@@ -401,32 +405,6 @@ func waitListening(cfg config.Config, wait time.Duration) bool {
 	}
 }
 
-func linkAndPath(l install.Layout, home string) error {
-	link, taken, err := LinkBin(l, home)
-	if err != nil {
-		return fmt.Errorf("%s: %v", BinDir(home), errText(err))
-	}
-	if taken {
-		fmt.Printf("left %s as it is (it is not a link); run %s instead\n", link, install.BinaryIn(l.Current))
-	} else {
-		fmt.Printf("linked %s to %s\n", link, install.BinaryIn(l.Current))
-	}
-	bin := BinDir(home)
-	if !OnPath(bin, os.Getenv("PATH")) {
-		rc, line := RCFor(home, os.Getenv("SHELL"), os.Getenv("ZDOTDIR"), runtime.GOOS == "darwin")
-		switch added, err := AddLine(rc, line); {
-		case err != nil:
-			fmt.Printf("could not add %s to PATH in %s: %v\n", bin, rc, errText(err))
-		case added:
-			fmt.Printf("added %s to PATH in %s\n", bin, rc)
-		default:
-			fmt.Printf("%s puts %s on PATH already\n", rc, bin)
-		}
-		fmt.Printf("open a new shell to use gasho-hub (or run: %s)\n", line)
-	}
-	return nil
-}
-
 // keepDB copies the database there now (a Gasho server run before) to hub.db.before-<version>, before v migrates it.
 func keepDB(ctx context.Context, dbFile, v string, copyDB selfupdate.CopyDB) error {
 	if _, err := os.Stat(dbFile); err != nil {
@@ -484,6 +462,9 @@ func Install(args []string, l install.Layout) (int, error) {
 	home := install.HomeDir()
 	cfg, err := config.FromEnv()
 	if err != nil {
+		return 0, err
+	}
+	if err := ownFolders(l, cfg); err != nil {
 		return 0, err
 	}
 	from := filepath.Dir(install.ThisProgram())
@@ -634,7 +615,7 @@ func Install(args []string, l install.Layout) (int, error) {
 			putBack(file, old, oldErr)
 			_ = os.Remove(l.Current)
 			if targetErr == nil {
-				_ = os.Symlink(target, l.Current)
+				_ = sys.SetLink(target, l.Current)
 			}
 			if found.ServedScreen != "" {
 				// It may have been stopped to be started again.
@@ -756,7 +737,7 @@ func ServiceUse(args []string, l install.Layout) error {
 	}()
 	if checked != nil {
 		if isNew {
-			_ = os.RemoveAll(dir)
+			_ = sys.RemoveTree(dir)
 		}
 		return checked
 	}
@@ -771,5 +752,5 @@ func ServiceUse(args []string, l install.Layout) error {
 		return err
 	}
 	fmt.Printf("switched %s -> %s (on trial)\n", from, v)
-	return service.RunSteps([]service.Step{{Argv: service.RestartCommand(service.UID())}})
+	return service.RunSteps(service.RestartSteps(service.UID()))
 }

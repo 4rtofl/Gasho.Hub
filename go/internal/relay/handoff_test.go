@@ -228,9 +228,6 @@ func TestTheAnswerToAHandoffIsRelayedAndAnswered(t *testing.T) {
 		}
 	}
 	phone.notSent("command.result")
-	if h.idle().LastUserInputAt == 0 {
-		t.Fatal("answering a handoff does not count as a person")
-	}
 }
 
 // An answer to a handoff no session asks is refused, and so is one that is not as expected: neither reaches

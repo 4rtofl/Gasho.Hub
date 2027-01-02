@@ -23,6 +23,7 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 const (
@@ -99,7 +100,7 @@ func configDir(getenv func(string) string) string {
 	if dir := getenv("XDG_CONFIG_HOME"); dir != "" {
 		return dir
 	}
-	return filepath.Join(getenv("HOME"), ".config")
+	return filepath.Join(sys.Home(getenv), ".config")
 }
 
 // Installed says whether gasho-web is on this machine: its program (`current` of its layout: GASHO_WEB_HOME, or
@@ -109,13 +110,13 @@ func Installed(getenv func(string) string) bool {
 	if root == "" {
 		data := getenv("XDG_DATA_HOME")
 		if data == "" {
-			data = filepath.Join(getenv("HOME"), ".local", "share")
+			data = filepath.Join(sys.Home(getenv), ".local", "share")
 		}
 		root = filepath.Join(data, "gasho", "web")
 	}
 	service := filepath.Join(configDir(getenv), "systemd", "user", "gasho-web.service")
 	if goos == "darwin" {
-		service = filepath.Join(getenv("HOME"), "Library", "LaunchAgents", "local.gasho.web.plist")
+		service = filepath.Join(sys.Home(getenv), "Library", "LaunchAgents", "local.gasho.web.plist")
 	}
 	for _, file := range []string{filepath.Join(root, "current", "gasho-web"), service} {
 		if _, err := os.Stat(file); err == nil {
@@ -189,7 +190,7 @@ func WellKnown(hubURL func(host string) string, next http.Handler) http.Handler 
 }
 
 // ofTheHub are the paths the Gasho server answers on its own port alone.
-var ofTheHub = []string{"/api/", "/ws/", "/media/", "/plugins/", "/staging/"}
+var ofTheHub = []string{"/api/", "/ws/", "/media/", "/plugins/"}
 
 // Only answers 404 to a request for what the Gasho server has on its own port alone (its API, its WebSockets, its
 // files), so that on gasho-web's port there is next only.

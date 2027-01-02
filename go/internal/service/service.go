@@ -8,6 +8,9 @@
 // (src/service.rs). They run install.ServiceScript, which starts the version `current` links to; systemd starts it
 // again when it ends with a failure (an update ends with 75), without giving up. Settings go in hub.env, never in the
 // service's file.
+//
+// On Windows the sign-in starts a program that keeps it running (package keeper, signin.go): a value of the user's
+// registry (HKCU\…\Run) names it and the service's file, service.json in gasho-hub's folder.
 package service
 
 import (
@@ -23,7 +26,9 @@ import (
 	"syscall"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
+	"github.com/4rtofl/Gasho.Hub/go/internal/keeper"
 	"github.com/4rtofl/Gasho.Hub/go/internal/port"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 const (
@@ -175,6 +180,8 @@ func Text(o Input) (string, bool) {
 		return SystemdUnitText(o), true
 	case "darwin":
 		return LaunchdPlist(o), true
+	case "windows":
+		return keeperFile(o), true
 	}
 	return "", false
 }
@@ -190,13 +197,18 @@ func File(home string) (string, bool) {
 		return filepath.Join(config, "systemd", "user", SystemdUnit), true
 	case "darwin":
 		return filepath.Join(home, "Library", "LaunchAgents", LaunchdLabel+".plist"), true
+	case "windows":
+		return filepath.Join(install.LayoutOf().Root, keeper.ServiceFile), true
 	}
 	return "", false
 }
 
 // Argv is what a service's file runs: the words of ExecStart (systemd) or of ProgramArguments (launchd); false when
-// it has neither.
+// it has neither. On Windows, those of its JSON.
 func Argv(text string) ([]string, bool) {
+	if goos == "windows" {
+		return keeperArgv(text)
+	}
 	for _, l := range strings.Split(text, "\n") {
 		line, ok := strings.CutPrefix(strings.TrimSuffix(l, "\r"), "ExecStart=")
 		if !ok {
@@ -257,16 +269,22 @@ func Argv(text string) ([]string, bool) {
 
 // RunsScript says whether the service's file runs install.ServiceScript on l: the form that starts either a Go (or
 // Rust) or a TypeScript version. The TypeScript gasho-hub's own file (`node launcher.mjs start`) cannot start a Go
-// version.
+// version. On Windows, which has neither of those before, whether it runs the gasho-hub of `current`.
 func RunsScript(text string, l install.Layout) bool {
 	argv, ok := Argv(text)
+	if goos == "windows" {
+		return ok && len(argv) == 2 && argv[0] == install.BinaryIn(l.Current) && argv[1] == "start"
+	}
 	return ok && len(argv) >= 6 && argv[0] == "/bin/sh" && argv[1] == "-c" && argv[2] == install.ServiceScript && argv[5] == l.Root
 }
 
-// Step is a command run to (re)load the service; one that MayFail is run quietly and its failure ignored.
+// Step is a command run to (re)load the service; one that MayFail is run quietly and its failure ignored. On Windows,
+// which has no such commands, it is done here (Do), and What says it.
 type Step struct {
 	Argv    []string
 	MayFail bool
+	What    string
+	Do      func() error
 }
 
 // LaunchdReplaceCommands are launchd's commands that replace a loaded agent with the one in file: bootout (it may
@@ -298,6 +316,9 @@ func ActivateCommands(file string, uid int, start bool) []Step {
 		}
 		return nil
 	}
+	if goos == "windows" {
+		return signInSteps(file, start)
+	}
 	steps := []Step{
 		{Argv: []string{"systemctl", "--user", "daemon-reload"}},
 		{Argv: []string{"systemctl", "--user", "enable", unitName()}},
@@ -313,21 +334,31 @@ func StartLater(file string, uid int) string {
 	if goos == "darwin" {
 		return fmt.Sprintf("launchctl bootstrap gui/%d %s", uid, file)
 	}
+	if goos == "windows" {
+		return "gasho-hub service install"
+	}
 	return "systemctl --user start " + unitName()
 }
 
-// RestartCommand is the command that restarts the running service (`service use`).
-func RestartCommand(uid int) []string {
-	if goos == "darwin" {
-		return []string{"launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", uid, LaunchdLabel)}
+// RestartSteps restart the running service (`service use`).
+func RestartSteps(uid int) []Step {
+	switch goos {
+	case "darwin":
+		return []Step{{Argv: []string{"launchctl", "kickstart", "-k", fmt.Sprintf("gui/%d/%s", uid, LaunchdLabel)}}}
+	case "windows":
+		file, _ := File(install.HomeDir())
+		return []Step{startStep(file)}
 	}
-	return []string{"systemctl", "--user", "restart", unitName()}
+	return []Step{{Argv: []string{"systemctl", "--user", "restart", unitName()}}}
 }
 
 // Active says whether the service runs now. On macOS, whether launchd has the agent: KeepAlive has it run then.
 func Active() bool {
 	if goos == "darwin" {
 		return exec.Command("launchctl", "print", fmt.Sprintf("gui/%d/%s", UID(), LaunchdLabel)).Run() == nil
+	}
+	if goos == "windows" {
+		return keeper.Running(install.LayoutOf().Root)
 	}
 	return exec.Command("systemctl", "--user", "is-active", "--quiet", unitName()).Run() == nil
 }
@@ -338,6 +369,12 @@ func UID() int { return os.Getuid() }
 // RunSteps runs the steps; the first that fails (and may not) ends them with why.
 func RunSteps(steps []Step) error {
 	for _, s := range steps {
+		if s.Do != nil {
+			if err := s.Do(); err != nil && !s.MayFail {
+				return fmt.Errorf("%s failed: %v", s.What, err)
+			}
+			continue
+		}
 		c := exec.Command(s.Argv[0], s.Argv[1:]...)
 		if !s.MayFail {
 			c.Stdout, c.Stderr = os.Stdout, os.Stderr
@@ -377,6 +414,8 @@ func RunAsServiceIn(env func(string) (string, bool)) bool {
 		return set("INVOCATION_ID")
 	case "darwin":
 		return set("XPC_SERVICE_NAME")
+	case "windows":
+		return set(keeper.ServiceEnv)
 	}
 	return false
 }
@@ -385,6 +424,9 @@ func RunAsServiceIn(env func(string) (string, bool)) bool {
 func LogHint(home string) string {
 	if goos == "darwin" {
 		return "tail -n 100 " + filepath.Join(home, "Library/Logs/gasho-hub.log")
+	}
+	if goos == "windows" {
+		return `Get-Content -Tail 100 "` + filepath.Join(install.LayoutOf().Root, keeper.LogFile) + `"`
 	}
 	return "journalctl --user -u gasho-hub -n 100"
 }
@@ -448,7 +490,7 @@ func StableNode(node string, realpath func(string) (string, bool)) string {
 }
 
 func realpath(f string) (string, bool) {
-	r, err := filepath.EvalSymlinks(f)
+	r, err := sys.RealPath(f)
 	if err != nil {
 		return "", false
 	}
@@ -461,7 +503,7 @@ func realpath(f string) (string, bool) {
 // Node is the Node.js the service runs a TypeScript version with (when `current` goes back to one): the first node on
 // PATH, as a path Homebrew keeps; "node" when there is none.
 func Node() string {
-	node := Which("node")
+	node := Which("node" + sys.Exe)
 	if node == "" {
 		return "node"
 	}
@@ -500,8 +542,16 @@ func WriteFile(file, text string) (bool, error) {
 		return false, nil
 	}
 	dir := filepath.Dir(file)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := sys.MkdirAll(dir); err != nil {
 		return false, fmt.Errorf("%s: %v", dir, errText(err))
+	}
+	// What it says is run: nobody else may write it, in a folder that others use too.
+	files := []string{file}
+	if hadOld {
+		files = append(files, file+".bak")
+	}
+	if err := sys.OwnFiles(files...); err != nil {
+		return false, fmt.Errorf("%s: %v", file, errText(err))
 	}
 	if hadOld {
 		if err := os.WriteFile(file+".bak", old, 0o644); err != nil {

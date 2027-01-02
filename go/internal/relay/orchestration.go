@@ -83,6 +83,14 @@ func orchestrationAgentError(v any) string {
 	return sessionAccountError(v)
 }
 
+// orchestrationCommanderError checks who gives the work: an agent, with its default model when none is named.
+func orchestrationCommanderError(v any) string {
+	if defined(get(v, "model")) {
+		return orchestrationModelError(v)
+	}
+	return orchestrationAgentError(v)
+}
+
 // orchestrationTextError checks a text of one line (what: its name, for people), which may be empty.
 func orchestrationTextError(v any, what string, most int) string {
 	s, ok := str(v)
@@ -164,14 +172,10 @@ func orchestrationSettingsError(v any) string {
 		return unknown
 	}
 	if c := get(v, "commander"); defined(c) {
-		check := orchestrationAgentError
-		if defined(get(c, "model")) {
-			check = orchestrationModelError
-		}
 		if !hasOnly(c, "agent", "account", "model") {
 			return unknown
 		}
-		if e := check(c); e != "" {
+		if e := orchestrationCommanderError(c); e != "" {
 			return e
 		}
 	}
@@ -299,17 +303,26 @@ func orchestrationDefaultsOf(v any) any {
 		seenRoles[name] = true
 		candidates := []any{}
 		for _, c := range list {
-			if model := orchestrationModelOf(c); len(candidates) < maxOrchestrationCandidates && defined(model) {
-				candidates = append(candidates, model)
+			candidate, ok := orchestrationModelOf(c).(map[string]any)
+			if len(candidates) == maxOrchestrationCandidates || !ok {
+				continue
 			}
+			if orchestrationEffortError(c) == "" {
+				set(candidate, "effort", get(c, "effort"))
+			}
+			candidates = append(candidates, candidate)
 		}
 		keptRoles = append(keptRoles, obj("name", name, "recommended", recommendedEffortOf(get(r, "recommended")), "candidates", candidates))
+	}
+	commander := undefined
+	if c := get(v, "commander"); orchestrationCommanderError(c) == "" {
+		commander = obj("agent", get(c, "agent"), "account", get(c, "account"), "model", get(c, "model"))
 	}
 	limits := undefined
 	if l := get(v, "limits"); isUsePercent(get(l, "worker")) && isUsePercent(get(l, "commander")) {
 		limits = map[string]any{"worker": get(l, "worker"), "commander": get(l, "commander")}
 	}
-	return obj("models", keptModels, "roles", keptRoles, "limits", limits)
+	return obj("commander", commander, "models", keptModels, "roles", keptRoles, "limits", limits)
 }
 
 // recommendedEffortOf is the effort a gasho-daemon recommends for a role: its level and, when it says one, the level

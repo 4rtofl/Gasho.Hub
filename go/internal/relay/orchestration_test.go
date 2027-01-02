@@ -101,10 +101,6 @@ func TestTheSettingsOfTheOrchestrationAreToldToEveryScreenAndGashoDaemon(t *test
 			t.Fatalf("a gasho-daemon: %v", got)
 		}
 	}
-	// A person did it: the staging stage is told so.
-	if h.idle().LastUserInputAt == 0 {
-		t.Fatal("setting them does not count as a person")
-	}
 
 	// Others take their place whole.
 	want = map[string]any{"commander": map[string]any{"agent": "claude", "account": "api-1"}}
@@ -409,5 +405,78 @@ func TestTheEffortAGashoDaemonRecommendsForARoleIsTold(t *testing.T) {
 		if got := told(wrong); got != "none told" {
 			t.Errorf("%v: %v", wrong, got)
 		}
+	}
+}
+
+// Whom a gasho-daemon has give the work, and the effort it holds a candidate of a role to, without settings
+// (4rtofl/Gasho.Epic#2269) are told as it says them.
+func TestTheCommanderAndTheEffortOfACandidateInTheOrchestrationDefaultsAreTold(t *testing.T) {
+	h := start(t)
+	_, daemon, browser, _ := h.registered("1.121.0")
+	type m = map[string]any
+	for _, commander := range []m{
+		{"agent": "antigravity", "model": "gemini-4-neon"},
+		{"agent": "codex"},
+		{"agent": "claude", "account": "api-1", "model": "提供元/モデル 5 (beta)"},
+	} {
+		candidates := []any{m{"agent": "claude", "model": "opus"}}
+		for _, effort := range []string{"recommended", "none", "low", "medium", "high", "xhigh", "max"} {
+			candidates = append(candidates, m{"agent": "codex", "model": "gpt-6-luna", "effort": effort})
+		}
+		defaults := m{"commander": commander, "models": []any{}, "roles": []any{m{"name": "軽量作業", "candidates": candidates}}}
+		daemon.send(m{"type": "capabilities", "canLaunch": true, "orchestrationDefaults": defaults})
+		if got := browser.next("machine")["machine"].(m)["orchestrationDefaults"]; !reflect.DeepEqual(got, defaults) {
+			t.Errorf("%v: %v", commander, got)
+		}
+	}
+}
+
+// A commander or an effort of a candidate that is not as expected is left out alone: the candidate, the others, the
+// roles and the models stay.
+func TestACommanderOrAnEffortOfACandidateNotAsExpectedIsLeftOutOfTheOrchestrationDefaultsAlone(t *testing.T) {
+	h := start(t)
+	_, daemon, browser, _ := h.registered("1.121.0")
+	type m = map[string]any
+	commander := m{"agent": "antigravity", "model": "gemini-4-neon"}
+	// said is the defaults with this commander and this effort of the first candidate, either of which may be absent.
+	const absent = "absent"
+	said := func(commander, effort any) m {
+		first := m{"agent": "codex", "model": "gpt-6-luna"}
+		if effort != absent {
+			first["effort"] = effort
+		}
+		defaults := m{
+			"models": []any{m{"agent": "claude", "model": "opus", "tags": []any{"複雑なコード"}, "note": ""}},
+			"roles": []any{
+				m{"name": "軽量作業", "candidates": []any{first, m{"agent": "claude", "model": "opus", "effort": "high"}}},
+				m{"name": "実装", "candidates": []any{m{"agent": "claude", "model": "opus"}}},
+			},
+		}
+		if commander != absent {
+			defaults["commander"] = commander
+		}
+		return defaults
+	}
+	told := func(defaults m) any {
+		t.Helper()
+		daemon.send(m{"type": "capabilities", "canLaunch": true, "orchestrationDefaults": defaults})
+		return browser.next("machine")["machine"].(m)["orchestrationDefaults"]
+	}
+	for _, wrong := range []any{
+		nil, "claude", []any{}, m{}, m{"model": "opus"}, m{"agent": "gemini", "model": "gemini-4-neon"},
+		m{"agent": "claude", "model": nil}, m{"agent": "claude", "model": "son net"}, m{"agent": "claude", "account": ""},
+	} {
+		if got, want := told(said(wrong, "xhigh")), said(absent, "xhigh"); !reflect.DeepEqual(got, want) {
+			t.Errorf("commander %v: %v", wrong, got)
+		}
+	}
+	for _, wrong := range []any{nil, "ultra", "", 5, m{}} {
+		if got, want := told(said(commander, wrong)), said(commander, absent); !reflect.DeepEqual(got, want) {
+			t.Errorf("effort %v: %v", wrong, got)
+		}
+	}
+	// A field of a commander this Gasho server does not know is left out as any other is.
+	if got, want := told(said(m{"agent": "codex", "since": 1}, "xhigh")), said(m{"agent": "codex"}, "xhigh"); !reflect.DeepEqual(got, want) {
+		t.Errorf("a field not known: %v", got)
 	}
 }

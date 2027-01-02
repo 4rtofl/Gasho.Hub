@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,14 @@ func TestHubEnvIsReadAValueSetInTheShellWinsAndOnlyAFileThereButUnreadableIsRepo
 		t.Fatalf("said: %q", said)
 	}
 
-	of := func(pairs map[string]string) string { return EnvFile(func(k string) string { return pairs[k] }) }
+	of := func(pairs map[string]string) string {
+		return filepath.ToSlash(EnvFile(func(k string) string {
+			if k == "USERPROFILE" {
+				k = "HOME"
+			}
+			return pairs[k]
+		}))
+	}
 	for _, c := range []struct {
 		env  map[string]string
 		want string
@@ -74,12 +82,14 @@ func TestSettingsTakeTheTypeScriptDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Host != "0.0.0.0" || c.Port != 7742 || c.DBFile != "/home/x/.local/share/gasho/hub.db" ||
-		c.PluginsDir != "/home/x/.local/share/gasho/plugins" || c.PluginCacheDir != "/home/x/.cache/gasho/hub-plugins" {
+	// Those of Windows: config_windows_test.go.
+	windows := runtime.GOOS == "windows"
+	if c.Host != "0.0.0.0" || c.Port != 7742 || !windows && (c.DBFile != "/home/x/.local/share/gasho/hub.db" ||
+		c.PluginsDir != "/home/x/.local/share/gasho/plugins" || c.PluginCacheDir != "/home/x/.cache/gasho/hub-plugins") {
 		t.Fatalf("%+v", c)
 	}
 	// gasho-plugin-host (4rtofl/Gasho.Hub#335): the one beside gasho-hub, its own cache, and the hub parts' folders.
-	if c.PluginHost != "" || c.PluginHostCacheDir != "/home/x/.cache/gasho/hub-plugin-host" || c.PluginDataDir != "/home/x/.local/share/gasho/hub-plugin-data" {
+	if c.PluginHost != "" || !windows && (c.PluginHostCacheDir != "/home/x/.cache/gasho/hub-plugin-host" || c.PluginDataDir != "/home/x/.local/share/gasho/hub-plugin-data") {
 		t.Fatalf("gasho-plugin-host: %+v", c)
 	}
 
@@ -118,19 +128,5 @@ func TestTheScreensAllowedAreReadOfTheEnvironment(t *testing.T) {
 				t.Errorf("%v", err)
 			}
 		})
-	}
-}
-
-// GASHO_STAGING=1, and only 1, says this Gasho server runs in the staging stage (4rtofl/Gasho.Epic#614).
-func TestTheStagingStageIsGashoStagingOne(t *testing.T) {
-	for v, want := range map[string]bool{"1": true, "": false, "0": false, "true": false} {
-		t.Setenv("GASHO_STAGING", v)
-		if c, err := FromEnv(); err != nil || c.Staging != want {
-			t.Errorf("GASHO_STAGING=%q: %v %v", v, c.Staging, err)
-		}
-	}
-	os.Unsetenv("GASHO_STAGING")
-	if c, _ := FromEnv(); c.Staging {
-		t.Error("not set: on")
 	}
 }

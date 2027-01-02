@@ -2,11 +2,12 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
-// Package latest is the latest published versions of gasho-daemon and of the Gasho server: latest.ts of the
+// Package latest is the latest published versions of gasho-daemon, of the Gasho server and of gasho-senju: latest.ts of the
 // TypeScript gasho-hub (4rtofl/Gasho.Legacy 3cbef57), which asked npm, and src/latest.rs of the Rust one, which reads
 // them from gasho.4rtofl.org (Gasho.Hub#4): <base>/latest.json is the latest release's manifest.json,
 // {"version": "1.2.3", "platforms": {...}}, and is 404 while there are pre-releases only. Browsers show them beside
-// what each working server and the Gasho server run, and offer the updates.
+// what each working server, the Gasho server and each Senju run, and offer the updates. gasho-senju's was added with
+// the update of the Senjus from Gasho (4rtofl/Gasho.Epic#1979): looked up with the two others, at the same times.
 //
 // The relay puts Check.Latest in snapshot.latest (absent with GASHO_LATEST_CHECK=off: Enabled) and passes each new
 // state on to browsers (Subscribe). A browser's latest.check is Check.Check(ctx, true), which the relay is to call.
@@ -29,6 +30,7 @@ import (
 	"go.laravel.com/httpclient"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
@@ -40,6 +42,9 @@ const (
 	// HubReleasesEnv is where the Gasho server's releases are.
 	HubReleasesEnv     = "GASHO_HUB_RELEASES"
 	DefaultHubReleases = "https://gasho.4rtofl.org/hub"
+	// SenjuReleasesEnv is where gasho-senju's releases are.
+	SenjuReleasesEnv     = "GASHO_SENJU_RELEASES"
+	DefaultSenjuReleases = "https://gasho.4rtofl.org/senju"
 	// CheckEnv set to "off" turns the look-ups off.
 	CheckEnv = "GASHO_LATEST_CHECK"
 )
@@ -64,6 +69,7 @@ type Which int
 const (
 	Daemon Which = iota
 	Hub
+	Senju
 )
 
 // Lookup looks a latest version up: the version, "" while none is published (404), or why it could not be read.
@@ -166,14 +172,18 @@ func base(env, def string) string {
 	return def
 }
 
-// ReleasesLookup is the look-ups of gasho.4rtofl.org (or what GASHO_DAEMON_RELEASES and GASHO_HUB_RELEASES say),
-// read as it is made.
+// ReleasesLookup is the look-ups of gasho.4rtofl.org (or what GASHO_DAEMON_RELEASES, GASHO_HUB_RELEASES and
+// GASHO_SENJU_RELEASES say), read as it is made.
 func ReleasesLookup() Lookup {
 	daemon := base(DaemonReleasesEnv, DefaultDaemonReleases)
 	hub := base(HubReleasesEnv, DefaultHubReleases)
+	senju := base(SenjuReleasesEnv, DefaultSenjuReleases)
 	return func(ctx context.Context, which Which) (string, error) {
-		if which == Daemon {
+		switch which {
+		case Daemon:
 			return FetchLatest(ctx, daemon)
+		case Senju:
+			return FetchLatest(ctx, senju)
 		}
 		return FetchLatest(ctx, hub)
 	}
@@ -187,6 +197,9 @@ type State struct {
 	Error     string `json:"error,omitempty"`
 	Hub       string `json:"hub,omitempty"`
 	HubError  string `json:"hubError,omitempty"`
+	// Senju is gasho-senju's: absent while it could not be looked up yet. It has no error of its own: the screens
+	// offer no update of a Senju without it.
+	Senju string `json:"senju,omitempty"`
 }
 
 // Check is the latest versions, kept and looked up again.
@@ -252,7 +265,7 @@ func (c *Check) emit() {
 
 // Start looks the versions up now, in its own goroutine; the timer looks them up again every Interval.
 func (c *Check) Start(ctx context.Context) {
-	go c.Check(ctx, false)
+	hublog.Go(func() { c.Check(ctx, false) })
 }
 
 // Check looks the versions up, unless a look-up is under way (or, when a browser asked, one was just done: what is
@@ -285,12 +298,17 @@ func (c *Check) lookUp(ctx context.Context) {
 		err     error
 	}
 	daemonCh := make(chan found, 1)
-	go func() {
+	hublog.Go(func() {
 		v, err := c.lookup(ctx, Daemon)
 		daemonCh <- found{v, err}
-	}()
+	})
+	senjuCh := make(chan found, 1)
+	hublog.Go(func() {
+		v, err := c.lookup(ctx, Senju)
+		senjuCh <- found{v, err}
+	})
 	hv, herr := c.lookup(ctx, Hub)
-	d := <-daemonCh
+	d, s := <-daemonCh, <-senjuCh
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -315,6 +333,11 @@ func (c *Check) lookUp(ctx context.Context) {
 		next.HubError = "Gasho サーバーの版は、まだ公開されていません。"
 	default:
 		next.Hub = hv
+	}
+	// gasho-senju's: the one known is kept while it cannot be read, as the two others.
+	next.Senju = before.Senju
+	if s.err == nil && s.version != "" {
+		next.Senju = s.version
 	}
 	c.state = next
 }

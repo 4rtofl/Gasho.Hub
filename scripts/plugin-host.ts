@@ -40,10 +40,14 @@ const EPIC_REPO = "4rtofl/Gasho.Epic";
 export const HOST_SOURCE_FILE = `${PLUGIN_HOST}.json`;
 /** The tests' hub part, as `probe` puts it. */
 export const PROBE = "hub-probe.wasm";
-/** Rust's target for each machine of a release: static on Linux (musl), as gasho-daemon is. */
+/**
+ * Rust's target for each machine of a release: static on Linux (musl), as gasho-daemon is; on Windows too, with the C
+ * runtime in it (RUSTFLAGS in build), which a new machine has not.
+ */
 export const RUST_TARGETS: Record<string, string> = {
   "darwin-arm64": "aarch64-apple-darwin",
   "linux-x64": "x86_64-unknown-linux-musl",
+  "windows-x64": "x86_64-pc-windows-msvc",
 };
 const API = "https://api.github.com";
 
@@ -203,15 +207,17 @@ function hostSource(platform: string, daemon: string): HostSource {
 function build(platform: string, daemon: string, out: string): void {
   const args = cargoArgs(platform, process.env);
   execFileSync("rustup", ["target", "add", RUST_TARGETS[platform]], { stdio: "inherit", cwd: daemon });
-  execFileSync("cargo", args, { stdio: "inherit", cwd: daemon });
+  const env = { ...process.env, CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static" };
+  execFileSync("cargo", args, { stdio: "inherit", cwd: daemon, env });
   const profile = args.includes("--release") ? "release" : args[args.indexOf("--profile") + 1];
   const targetDir = process.env.CARGO_TARGET_DIR ? path.resolve(daemon, process.env.CARGO_TARGET_DIR) : path.join(daemon, "target");
   fs.mkdirSync(out, { recursive: true });
-  fs.copyFileSync(path.join(targetDir, RUST_TARGETS[platform], profile, PLUGIN_HOST), path.join(out, PLUGIN_HOST));
-  fs.chmodSync(path.join(out, PLUGIN_HOST), 0o755);
+  const program = platform.startsWith("windows-") ? `${PLUGIN_HOST}.exe` : PLUGIN_HOST;
+  fs.copyFileSync(path.join(targetDir, RUST_TARGETS[platform], profile, program), path.join(out, program));
+  fs.chmodSync(path.join(out, program), 0o755);
   const source = hostSource(platform, daemon);
   fs.writeFileSync(path.join(out, HOST_SOURCE_FILE), `${JSON.stringify(source)}\n`);
-  console.log(`built ${path.join(out, PLUGIN_HOST)} for ${platform} from Gasho.Daemon ${source.commit} (${source.crates.join(", ")})`);
+  console.log(`built ${path.join(out, program)} for ${platform} from Gasho.Daemon ${source.commit} (${source.crates.join(", ")})`);
 }
 
 /** Builds the tests' hub part of Gasho.Daemon (plugin-host/probe, for wasm32-wasip3) into out/. */
