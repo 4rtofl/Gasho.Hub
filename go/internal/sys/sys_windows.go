@@ -187,6 +187,10 @@ func Errno(err error) (errno syscall.Errno, ok bool) {
 		return syscall.EXDEV, true
 	case windows.ERROR_CANT_RESOLVE_FILENAME:
 		return syscall.ELOOP, true
+	case windows.WSAECONNREFUSED:
+		return syscall.ECONNREFUSED, true
+	case windows.WSAECONNRESET, windows.WSAECONNABORTED:
+		return syscall.ECONNRESET, true
 	}
 	return errno, true
 }

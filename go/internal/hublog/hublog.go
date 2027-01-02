@@ -24,6 +24,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 var (
@@ -233,7 +235,11 @@ func defaultDir(goos string, env func(string) string) string {
 	case "darwin":
 		rest = []string{"Library", "Logs", "gasho", "gasho-hub"}
 	case "windows":
-		home, rest = env("LOCALAPPDATA"), []string{"gasho", "logs", "gasho-hub"}
+		// Beside gasho-hub's other files.
+		home, rest = sys.DataDir(env), []string{"gasho", "logs", "gasho-hub"}
+		if !filepath.IsAbs(home) {
+			return ""
+		}
 	default:
 		if state := env("XDG_STATE_HOME"); filepath.IsAbs(state) {
 			home, rest = state, []string{"gasho", "logs", "gasho-hub"}

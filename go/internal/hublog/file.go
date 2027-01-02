@@ -320,10 +320,7 @@ func (f *File) ready(now time.Time) error {
 // openSegment opens the segment to write to in dir: one that a process left, of the day and not full, or a new one. Its
 // day is today, or the newest day there is when the clock was set back.
 func openSegment(dir, today string, full int64) (seg *segment, err error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	if err := narrow(dir); err != nil {
+	if err := own(dir); err != nil {
 		return nil, err
 	}
 	err = numbering(dir, func() error {
@@ -397,6 +394,9 @@ func pickSegment(dir, today string, full int64) (*segment, error) {
 // takeOver opens a segment that is there, when no process writes to it and it is not full.
 func takeOver(dir string, name segmentName, full int64) *segment {
 	path := filepath.Join(dir, name.file())
+	if !isOwn(path) {
+		return nil
+	}
 	file, err := openPlain(path, os.O_RDWR|os.O_APPEND)
 	if err != nil {
 		return nil

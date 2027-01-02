@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	case "told":
 		told := make(chan struct{})
-		if err := sys.OnTold(func() { close(told) }); err != nil {
+		if err := sys.OnTold(func() {}, func() { close(told) }); err != nil {
 			os.Exit(4)
 		}
 		_, _ = os.Stdout.WriteString("started\n")

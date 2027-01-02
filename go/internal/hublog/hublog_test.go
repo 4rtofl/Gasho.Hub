@@ -277,12 +277,13 @@ func TestTheFolderOfTheLog(t *testing.T) {
 		{"linux", "HOME=/home/u XDG_STATE_HOME=state", "/home/u/.local/state/gasho/logs/gasho-hub"},
 		{"linux", "", ""},
 		{"darwin", "HOME=/Users/u XDG_STATE_HOME=/state", "/Users/u/Library/Logs/gasho/gasho-hub"},
-		// Where gasho-hub's other files are (package sys), which knows its own system alone.
+		// Where gasho-hub's other files are (package sys).
 		{"windows", "LOCALAPPDATA=C:/u/Local", "C:/u/Local/gasho/logs/gasho-hub"},
 		{"windows", "USERPROFILE=C:/u", "C:/u/AppData/Local/gasho/logs/gasho-hub"},
 		{"windows", "HOME=/home/u", ""},
 	} {
-		if c.goos == "windows" && runtime.GOOS != "windows" {
+		// What an absolute path is, a system knows of its own alone.
+		if (c.goos == "windows") != (runtime.GOOS == "windows") {
 			continue
 		}
 		env := map[string]string{}

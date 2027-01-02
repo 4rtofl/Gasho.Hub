@@ -100,5 +100,8 @@ func openPlain(path string, flag int) (*os.File, error) {
 	if !st.Mode().IsRegular() {
 		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
 	}
+	if flag == os.O_RDONLY {
+		return openShared(path)
+	}
 	return os.OpenFile(path, flag, 0)
 }

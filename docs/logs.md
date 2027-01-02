@@ -6,7 +6,7 @@ SPDX-License-Identifier: MPL-2.0
 
 # 実行ログ
 
-gasho-hub は、動いているあいだ（`gasho-hub start`）、何が起きたかを自分のフォルダーのファイルに残します。起動した版、gasho-daemon・gasho-senju・ブラウザーの接続と切断、認証と登録の失敗、データベースやプラグインの失敗、落ちたときの場所と理由が入ります。これまでの標準エラー（Linux は `journalctl --user -u gasho-hub`、Mac は `~/Library/Logs/gasho-hub.log`）にも出します。
+gasho-hub は、動いているあいだ（`gasho-hub start`）、何が起きたかを自分のフォルダーのファイルに残します。起動した版、gasho-daemon・gasho-senju・ブラウザーの接続と切断、認証と登録の失敗、データベースやプラグインの失敗、落ちたときの場所と理由が入ります。これまでの標準エラー（Linux は `journalctl --user -u gasho-hub`、Mac は `~/Library/Logs/gasho-hub.log`、Windows は `%LOCALAPPDATA%\gasho\hub\gasho-hub.log`）にも出します。
 
 `gasho-hub pair` などのほかのコマンドは、このファイルに書きません。
 
@@ -16,8 +16,11 @@ gasho-hub は、動いているあいだ（`gasho-hub start`）、何が起き�
 |---|---|
 | Linux | `~/.local/state/gasho/logs/gasho-hub/`（`XDG_STATE_HOME` が絶対の道なら、`$XDG_STATE_HOME/gasho/logs/gasho-hub/`） |
 | macOS | `~/Library/Logs/gasho/gasho-hub/` |
+| Windows | `%LOCALAPPDATA%\gasho\logs\gasho-hub\` |
 
-`hub.env` に `GASHO_HUB_RUNLOG=<フォルダー>` を書くと置き場が変わり、`GASHO_HUB_RUNLOG=off` でファイルに残すのをやめます。フォルダーは持ち主だけが開ける権限（`0700`。広ければ狭める）、ファイルは `0600` です。
+`hub.env` に `GASHO_HUB_RUNLOG=<フォルダー>` を書くと置き場が変わり、`GASHO_HUB_RUNLOG=off` でファイルに残すのをやめます。フォルダーは持ち主だけが開ける権限（`0700`。広ければ狭める）、ファイルは `0600` です。Windows では、フォルダーもファイルも、本人と SYSTEM だけが開けます。前からあるフォルダーを書いたときも、中のものごと同じ権限に変えるので、ほかのものと一緒のフォルダーは書かないでください。
+
+Windows の `gasho-hub uninstall` は、実行ログのフォルダーを残し、場所を表示します（登録やプラグインと同じ）。要らなければ、手で消します。
 
 ## ファイルの形
 
@@ -41,6 +44,13 @@ tail -f "$(ls *.jsonl | tail -n 1)"      # いまのログ
 zcat -f *.jsonl* | grep '"level":"error"' # 残っているぶん全部から
 ```
 
+```powershell
+cd "$env:LOCALAPPDATA\gasho\logs\gasho-hub"
+Get-Content -Wait -Encoding utf8 (Get-ChildItem *.jsonl | Select-Object -Last 1)   # いまのログ
+```
+
+Windows では、ほかのプログラムが開いているファイルを消せません。書き終えたファイルを `Get-Content -Wait` などで開いたままにすると、圧縮と削除は、閉じたあとの掃除（次のファイルに移るときと、gasho-hub が起動するとき）まで延びます。そのあいだも行は失われず、次の行も書けます。
+
 ## 残さないもの
 
 - トークン・パスワード・登録コード・`Authorization` と `Cookie` の値・URL の `?` から後ろは、書く前に `…` に置き換えます（標準エラーも同じ）。フォルダーの道とセッションの ID は残します
@@ -52,7 +62,7 @@ zcat -f *.jsonl* | grep '"level":"error"' # 残っているぶん全部から
 
 ## 落ちたとき
 
-gasho-hub が panic で落ちるときは、理由・場所・呼び出しの順（引数の値は含まない）を、トークンなどを伏せてから、ファイルと標準エラーに書き、終了コード 2 で終わります。ファイルには改行を 1 つ先に付けて書くので、その前に空の行が入ることがあります。常駐なら、systemd・launchd が起動し直します。
+gasho-hub が panic で落ちるときは、理由・場所・呼び出しの順（引数の値は含まない）を、トークンなどを伏せてから、ファイルと標準エラーに書き、終了コード 2 で終わります。ファイルには改行を 1 つ先に付けて書くので、その前に空の行が入ることがあります。常駐なら、systemd・launchd（Windows は `gasho-hub-service.exe`）が起動し直します。
 
 ## 終わるとき
 
@@ -65,3 +75,5 @@ gasho-hub が終わるときは、書いている途中の行と、掃除が今�
 ## 標準エラー
 
 標準エラーがただのファイルのとき（Mac の常駐の `~/Library/Logs/gasho-hub.log`。だれも古い行を消さない）は、起動と失敗（`warn`・`error`）の行だけを出します。journald や端末のときと、`GASHO_HUB_RUNLOG=off` のときは、全部の行を出します。
+
+Windows では、`gasho-hub-service.exe` が gasho-hub の標準エラーを受け取って `gasho-hub.log` に書き、10 MB で `gasho-hub.log.1` に移します。古い行が消えるので、全部の行を出します。このファイルには、gasho-hub の起動し直しなど、`gasho-hub-service.exe` が書く行も入ります（トークンなどは同じように伏せます）。実行ログのファイルは gasho-hub だけが、`gasho-hub.log` は `gasho-hub-service.exe` だけが書きます。

@@ -192,8 +192,8 @@ func start() int {
 	defer stop()
 	context.AfterFunc(ctx, stop)
 	// Windows has no SIGTERM; what keeps gasho-hub running tells it to end (package keeper).
-	if err := sys.OnTold(stop); err != nil {
-		hublog.Log(err.Error())
+	if err := sys.OnTold(hublog.Crash, stop); err != nil {
+		hublog.Warnf("it cannot be told to end: %v", err)
 	}
 	if err := serve.Start(ctx, cfg, setup); err != nil {
 		hublog.Errorf("%v", err)

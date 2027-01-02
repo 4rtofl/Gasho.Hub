@@ -44,7 +44,7 @@ func gashoHub(file string) int {
 		"args": os.Args[1:], "cwd": cwd, "launcher": os.Getenv("GASHO_HUB_LAUNCHER"), "home": os.Getenv("GASHO_HUB_HOME"), "service": os.Getenv("GASHO_HUB_SERVICE"),
 	})
 	told := make(chan struct{})
-	if err := sys.OnTold(func() { close(told) }); err != nil {
+	if err := sys.OnTold(func() {}, func() { close(told) }); err != nil {
 		return 99
 	}
 	f, err := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)

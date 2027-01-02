@@ -150,7 +150,8 @@ curl.exe -fsSLo "$env:TEMP\gasho-hub-setup.exe" https://github.com/4rtofl/Gasho.
 | 動かす版 | `%LOCALAPPDATA%\gasho\hub\current`。`versions\<版>` を指すジャンクション（作るのに管理者の権限が要らない） |
 | コマンド | `…\hub\current` を、利用者の環境変数 `Path` に足す。すでに開いているターミナルには効かない |
 | 自動起動 | レジストリの `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` の `GashoHub` と、`…\hub\service.json` |
-| ログ | `…\hub\gasho-hub.log`（10 MB で `gasho-hub.log.1` に移す） |
+| ログ | `…\hub\gasho-hub.log`（標準エラー。10 MB で `gasho-hub.log.1` に移す） |
+| 実行ログ | `%LOCALAPPDATA%\gasho\logs\gasho-hub\`（日付ごと。[logs.md](logs.md)） |
 | データ | `%LOCALAPPDATA%\gasho\hub.db` と、同じフォルダーのプラグイン |
 | 設定 | `%USERPROFILE%\.config\gasho\hub.env`。書き方はほかの OS と同じ |
 
@@ -177,7 +178,7 @@ gasho-hub は、サインインすると始まり、サインアウトすると�
 gasho-hub uninstall
 ```
 
-gasho-hub を止め、自動起動の設定、`Path` に足したもの、`%LOCALAPPDATA%\gasho\hub`、プラグインのキャッシュを消します。`GASHO_HUB_HOME` で選んだフォルダーでは、gasho-hub が置いたものだけを消し、ほかのファイルとフォルダーは残します。登録とデータ（`hub.db`）、プラグイン、`hub.env` は、入れ直したときのために残し、場所を表示します。要らなければ、手で消します。足したファイアウォールの規則も残るので、管理者の PowerShell で `Remove-NetFirewallRule -DisplayName "gasho-hub"` を流します。
+gasho-hub を止め、自動起動の設定、`Path` に足したもの、`%LOCALAPPDATA%\gasho\hub`、プラグインのキャッシュを消します。`GASHO_HUB_HOME` で選んだフォルダーでは、gasho-hub が置いたものだけを消し、ほかのファイルとフォルダーは残します。登録とデータ（`hub.db`）、プラグイン、`hub.env` は、入れ直したときのために残します。実行ログも残します。残したものは場所を表示します。要らなければ、手で消します。足したファイアウォールの規則も残るので、管理者の PowerShell で `Remove-NetFirewallRule -DisplayName "gasho-hub"` を流します。
 
 ## `http://` を使ってよい場面
 

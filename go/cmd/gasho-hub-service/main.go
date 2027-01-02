@@ -12,16 +12,18 @@ import (
 	"os"
 	"sync"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/keeper"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 func main() {
+	defer hublog.Crash()
 	if len(os.Args) != 2 {
 		os.Exit(2)
 	}
 	stop := make(chan struct{})
-	if err := sys.OnTold(sync.OnceFunc(func() { close(stop) })); err != nil {
+	if err := sys.OnTold(hublog.Crash, sync.OnceFunc(func() { close(stop) })); err != nil {
 		os.Exit(3)
 	}
 	// One that runs already is the one that the sign-in would start.

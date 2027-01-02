@@ -32,11 +32,24 @@ func lockFile(f *os.File) lockState {
 // removeLocked removes a file held locked.
 func removeLocked(_ *os.File, path string) error { return os.Remove(path) }
 
-// narrow leaves a folder to its owner alone.
-func narrow(dir string) error {
+// own makes a folder that is its owner's alone, or leaves the one there to its owner alone.
+func own(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
 	st, err := os.Stat(dir)
 	if err != nil || st.Mode().Perm()&0o077 == 0 {
 		return err
 	}
 	return os.Chmod(dir, st.Mode().Perm()&0o700)
 }
+
+// isOwn says whether a file of a folder left to its owner alone (own) is so too: nobody else comes to it.
+func isOwn(string) bool { return true }
+
+func openShared(path string) (*os.File, error) { return os.Open(path) }
+
+func rename(from, to string) error { return os.Rename(from, to) }
+
+// inUse: a file that a program has open can be renamed and removed all the same.
+func inUse(error) bool { return false }

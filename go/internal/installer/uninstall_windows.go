@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/config"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
@@ -25,7 +26,7 @@ const CanUninstall = true
 
 // Uninstall is `uninstall` (4rtofl/Gasho.Hub#469): it ends gasho-hub and takes away what starts it, its folder on the
 // PATH, its versions and what can be made again. The registrations (hub.db), the plugins with what they keep, and
-// hub.env stay, for gasho-hub installed again.
+// hub.env stay, for gasho-hub installed again, and its run log, which may say why it was taken away.
 func Uninstall(l install.Layout) error {
 	cfg, err := config.FromEnv()
 	if err != nil {
@@ -56,7 +57,7 @@ func Uninstall(l install.Layout) error {
 	}
 	fmt.Printf("removed gasho-hub from %s\n", l.Root)
 	fmt.Println("kept, for gasho-hub installed again (remove them by hand if they are not needed):")
-	for _, path := range []string{cfg.DBFile, cfg.PluginsDir, cfg.PluginDataDir, config.EnvFile(os.Getenv)} {
+	for _, path := range []string{cfg.DBFile, cfg.PluginsDir, cfg.PluginDataDir, config.EnvFile(os.Getenv), hublog.Dir()} {
 		if _, err := os.Stat(path); path != "" && err == nil {
 			fmt.Println("  " + path)
 		}

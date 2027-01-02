@@ -62,11 +62,12 @@ func (f *File) sweepBeside() {
 
 // SweepNow tidies the folder, unless another process (or goroutine) is: the segments whose process ended, or went on to
 // another, are compressed; then those compressed go, past the days kept, and the oldest first while all are over the
-// total. A segment a process writes to is left as it is. What fails does not stop the rest; the first error is given. As
-// the log is closed, it goes on to no other file.
+// total. A segment a process writes to is left as it is, and so is, on Windows, one that a program has open: the next
+// tidying finds it. What fails does not stop the rest; the first error is given. As the log is closed, it goes on to no
+// other file.
 func (f *File) SweepNow() (report SweepReport, first error) {
 	failed := func(err error) {
-		if first == nil && err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if first == nil && err != nil && !errors.Is(err, fs.ErrNotExist) && !inUse(err) {
 			first = err
 		}
 	}
@@ -235,7 +236,7 @@ func seal(dir string, name segmentName) (done bool, err error) {
 		return false, err
 	}
 	err = numbering(dir, func() error {
-		if err := os.Rename(tmp, path+".gz"); err != nil {
+		if err := rename(tmp, path+".gz"); err != nil {
 			return err
 		}
 		// By its time, a search knows that it has no line as new (Reader.Page); without it, it is only read for nothing.

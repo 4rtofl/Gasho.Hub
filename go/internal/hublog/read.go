@@ -325,7 +325,8 @@ func (r *Reader) open(name segmentName) (content segmentContent, size int64, who
 			return nil, 0, false, err
 		}
 		// An empty one beside its compressed one is nothing (seal).
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	} else if !errors.Is(err, fs.ErrNotExist) && !isThere(path+".gz") {
+		// With the compressed one there, it may be going: Windows refuses to open such a file.
 		return nil, 0, false, err
 	}
 	if r.data == nil || r.kept != name {
