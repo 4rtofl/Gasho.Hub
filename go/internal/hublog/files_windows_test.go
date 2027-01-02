@@ -5,40 +5,102 @@
 package hublog
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
-
-	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 // What is otherwise on Windows: who may open the log's files, and files that others have open, which cannot be renamed
 // over or removed.
 
-// alone fails the test for each of paths that is not this user's alone (and the system's).
+const (
+	system           = "S-1-5-18"
+	administrators   = "S-1-5-32-544"
+	users            = "S-1-5-32-545"
+	trustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+)
+
+func thisUser(t *testing.T) string {
+	t.Helper()
+	me, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return me.User.Sid.String()
+}
+
+// security is whose path is and who may open it, as Windows has it: not by package sys, whose view of it is checked here.
+func security(t *testing.T, path string) *windows.SECURITY_DESCRIPTOR {
+	t.Helper()
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return sd
+}
+
+// letIn is who the list of path lets in.
+func letIn(t *testing.T, path string) (who []string) {
+	t.Helper()
+	dacl, _, err := security(t, path).DACL()
+	if err != nil || dacl == nil {
+		t.Fatalf("%s lets in everybody (%v)", path, err)
+	}
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			t.Fatal(err)
+		}
+		who = append(who, (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String())
+	}
+	slices.Sort(who)
+	return slices.Compact(who)
+}
+
+// alone fails the test for each of paths that lets in another than this user and the system.
 func alone(t *testing.T, paths ...string) {
 	t.Helper()
+	want := []string{thisUser(t), system}
+	slices.Sort(want)
 	for _, path := range paths {
-		if own, err := sys.Own(path); err != nil || !own {
-			t.Errorf("%s lets in others (%v)", path, err)
-		}
+		same(t, path+" lets in", letIn(t, path), want)
+	}
+}
+
+func icacls(t *testing.T, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("icacls", args...).CombinedOutput(); err != nil {
+		t.Fatalf("icacls %q: %v: %s", args, err, out)
 	}
 }
 
 // grant lets every user of the machine into path, as by hand.
 func grant(t *testing.T, path, rights string) {
 	t.Helper()
-	if out, err := exec.Command("icacls", path, "/grant", "*S-1-5-32-545:"+rights).CombinedOutput(); err != nil {
-		t.Fatalf("icacls: %v: %s", err, out)
+	icacls(t, path, "/grant", "*"+users+":"+rights)
+}
+
+// folderFor makes a folder that is there before the log, and lets in this user, the system and others.
+func folderFor(t *testing.T, others ...string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "作業 の フォルダー")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if own, err := sys.Own(path); err != nil || own {
-		t.Fatalf("%s is this user's alone still (%v)", path, err)
+	args := []string{dir, "/inheritance:r"}
+	for _, who := range append([]string{thisUser(t), system}, others...) {
+		args = append(args, "/grant:r", "*"+who+":(OI)(CI)F")
 	}
+	icacls(t, args...)
+	return dir
 }
 
 func inDir(dir string, names ...string) (paths []string) {
@@ -63,22 +125,91 @@ func TestTheLogIsThisUsersAlone(t *testing.T) {
 	alone(t, inDir(dir, ".new", ".sweep", "20270101-000.jsonl.gz", "20270102-000.jsonl")...)
 }
 
-// A folder that lets others in is made this user's alone, with what is in it; a file that lets them in by itself is not
-// written to.
-func TestAFolderThatLetsOthersInIsNarrowed(t *testing.T) {
-	dir, c := filepath.Join(t.TempDir(), "logs"), newClock("2027-01-02T00:00:00Z")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
+// A folder that is there before and lets others in is not written to, and nothing of it is changed: neither who may open
+// it and what is in it, nor what is in it. gasho-hub says so once, and how to put it right, and goes on without files.
+func TestAFolderThatLetsOthersInIsLeftAsItIs(t *testing.T) {
+	for name, c := range map[string]struct {
+		made func(t *testing.T) string
+		says string
+	}{
+		"the users": {func(t *testing.T) string { return folderFor(t, users) }, users},
+		"the users, to read": {func(t *testing.T) string {
+			dir := folderFor(t)
+			grant(t, dir, "(OI)(CI)R")
+			return dir
+		}, users},
+		"the installer of Windows": {func(t *testing.T) string { return folderFor(t, trustedInstaller) }, trustedInstaller},
+		"as its owner": {func(t *testing.T) string {
+			dir := folderFor(t)
+			icacls(t, dir, "/setowner", "*"+users)
+			return dir
+		}, users},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := c.made(t)
+			put(t, dir, "notes.txt", []byte("of others"))
+			paths := append(inDir(dir, "notes.txt"), dir)
+			var before []string
+			for _, path := range paths {
+				before = append(before, security(t, path).String())
+			}
+			t.Setenv("GASHO_HUB_RUNLOG", dir)
+			var stderr bytes.Buffer
+			restore := WriteTo(&stderr)
+			defer restore()
+			end := Begin()
+			Log("a line")
+			Log("another")
+			end()
+			lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+			if len(lines) != 3 || !strings.Contains(lines[0], dir) || !strings.Contains(lines[0], c.says) || !strings.Contains(lines[0], "GASHO_HUB_RUNLOG") ||
+				lines[1] != "[gasho-hub] a line" || lines[2] != "[gasho-hub] another" {
+				t.Errorf("standard error: %s", &stderr)
+			}
+			same(t, "files", names(t, dir), []string{"notes.txt"})
+			if _, err := os.Lstat(filepath.Join(dir, ".new")); err == nil {
+				t.Error("there is a .new")
+			}
+			for i, path := range paths {
+				if now := security(t, path).String(); now != before[i] {
+					t.Errorf("%s was %s, and is %s", path, before[i], now)
+				}
+			}
+		})
 	}
-	grant(t, dir, "(OI)(CI)M")
-	put(t, dir, "20270101-000.jsonl.gz", zipped(lineOf("old")))
+}
+
+// One that lets in this user, the system and the administrators, who can take any file all the same, is written to as it
+// is.
+func TestAFolderOfThisUserAndTheAdministratorsIsWrittenTo(t *testing.T) {
+	dir := folderFor(t, administrators)
+	put(t, dir, "notes.txt", []byte("mine"))
+	before := security(t, dir).String()
+	f := openAt(t, dir, newClock("2027-01-02T00:00:00Z"), Limits{})
+	if !f.Write(LevelInfo, "x", "a") {
+		t.Fatal(f.why)
+	}
+	if now := security(t, dir).String(); now != before {
+		t.Errorf("it was %s, and is %s", before, now)
+	}
+	for _, path := range inDir(dir, ".new", "20270102-000.jsonl") {
+		for _, who := range letIn(t, path) {
+			if who != thisUser(t) && who != system && who != administrators {
+				t.Errorf("%s lets in %s", path, who)
+			}
+		}
+	}
+}
+
+// A file that lets others in by itself is not written to, though its folder does not.
+func TestAFileThatLetsOthersInIsNotWrittenTo(t *testing.T) {
+	dir := folderFor(t)
 	put(t, dir, "20270102-000.jsonl", []byte(lineOf("theirs")))
 	grant(t, filepath.Join(dir, "20270102-000.jsonl"), "M")
-	openAt(t, dir, c, Limits{}).Write(LevelInfo, "x", "a")
-	alone(t, dir)
-	alone(t, inDir(dir, ".new", "20270101-000.jsonl.gz", "20270102-001.jsonl")...)
+	openAt(t, dir, newClock("2027-01-02T00:00:00Z"), Limits{}).Write(LevelInfo, "x", "a")
 	same(t, "the one open to others", texts(t, filepath.Join(dir, "20270102-000.jsonl")), []string{"theirs"})
 	same(t, "the one written to", texts(t, filepath.Join(dir, "20270102-001.jsonl")), []string{"a"})
+	alone(t, inDir(dir, "20270102-001.jsonl")...)
 }
 
 // held opens a file as most programs do (Get-Content, an editor): others may read and write it, and not remove it.

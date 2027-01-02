@@ -57,7 +57,6 @@ func gashoHub(file string) int {
 	if os.Getenv(runLogEnv) != "" {
 		defer hublog.Begin()()
 		hublog.Logf("line %d of the run log", n)
-		hublog.Local("what a plugin said")
 	}
 	ends := strings.Split(os.Getenv(endEnv), ",")
 	end := ends[min(n, len(ends)-1)]
@@ -189,7 +188,8 @@ func TestTheLogIsPutAsideWhenItIsLong(t *testing.T) {
 }
 
 // 4rtofl/Gasho.Hub#466: gasho-hub and what keeps it running write to no file together. gasho-hub's run log is its own, in
-// its folder; what it says on its standard error, every line of it, and what its keeper says are in the keeper's.
+// its folder; what it says on its standard error, and what its keeper says, are in the keeper's. (What a plugin says is in
+// neither: TestWhatAPluginSaysIsInNoFile of cmd/gasho-hub.)
 func TestTheRunLogIsGashoHubsAndTheKeepersLogTheKeepers(t *testing.T) {
 	o, ran := setup(t, "75,0")
 	logs := filepath.Join(t.TempDir(), "logs", "gasho-hub")
@@ -217,7 +217,7 @@ func TestTheRunLogIsGashoHubsAndTheKeepersLogTheKeepers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"line 0 of the run log\n", "line 1 of the run log\n", "what a plugin said\n", "gasho-hub-service: gasho-hub ended with 75"} {
+	for _, want := range []string{"line 0 of the run log\n", "line 1 of the run log\n", "gasho-hub-service: gasho-hub ended with 75"} {
 		if !strings.Contains(string(kept), want) {
 			t.Errorf("the keeper's log has no %q: %s", want, kept)
 		}

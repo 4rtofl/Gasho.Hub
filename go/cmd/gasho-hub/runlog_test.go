@@ -6,6 +6,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/keeper"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
@@ -28,7 +31,30 @@ import (
 // a value) or "panic-runtime" (of Go's own) for one that opens the log as `start` does, and then panics in a goroutine.
 const asHub = "GASHO_HUB_TEST_RUN"
 
+// hostRan names the file in which the gasho-plugin-host of these tests writes that it ran.
+const hostRan = "GASHO_HUB_TEST_HOST_RAN"
+
+// pluginSaid is what a plugin says that a person wrote.
+const pluginSaid = "来週の面談のことは まだ誰にも言わないで"
+
+// asPluginHost is a gasho-plugin-host that says on standard error what a person wrote, and then runs until gasho-hub
+// hangs up.
+func asPluginHost() {
+	_, _ = os.Stderr.WriteString(pluginSaid + "\n")
+	_, marked := os.LookupEnv(keeper.ServiceEnv)
+	_ = os.WriteFile(os.Getenv(hostRan), []byte(strconv.FormatBool(marked)), 0o600)
+	hub := os.Stdin
+	if runtime.GOOS != "windows" {
+		hub = os.NewFile(3, "gasho-hub")
+	}
+	_, _ = io.Copy(io.Discard, hub)
+}
+
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "--cache-dir" {
+		asPluginHost()
+		os.Exit(0)
+	}
 	switch command := os.Getenv(asHub); command {
 	case "":
 		os.Exit(m.Run())
@@ -150,7 +176,7 @@ func TestStartLeavesALineWithItsVersion(t *testing.T) {
 }
 
 // Condition 5, of the whole of gasho-hub: with a file in the place of the log's folder, it serves all the same, and
-// says on standard error what it would have said in the log.
+// says on standard error why, once, and what it would have said in the log.
 func TestStartServesWhereTheLogCannotBeWritten(t *testing.T) {
 	p := newHubProcess(t, t.TempDir(), "start")
 	if err := os.WriteFile(p.logs, nil, 0o600); err != nil {
@@ -163,7 +189,7 @@ func TestStartServesWhereTheLogCannotBeWritten(t *testing.T) {
 	defer stderr.Close()
 	p.Stderr = stderr
 	p.serves(t)()
-	if said, err := os.ReadFile(stderr.Name()); err != nil || !strings.Contains(string(said), "[gasho-hub] stopped\n") {
+	if said, err := os.ReadFile(stderr.Name()); err != nil || !strings.Contains(string(said), "[gasho-hub] stopped\n") || strings.Count(string(said), "[gasho-hub] cannot write the run log: ") != 1 {
 		t.Errorf("standard error: %s %v", said, err)
 	}
 }
@@ -210,4 +236,113 @@ func TestPairPrintsWhatItDidAndKeepsNoLog(t *testing.T) {
 	if _, err := os.Stat(p.logs); !os.IsNotExist(err) {
 		t.Errorf("a log: %v", err)
 	}
+}
+
+// withPlugin gives the gasho-hub of p a plugin with a hub part, and the gasho-plugin-host of these tests, which writes
+// the file ran once it has said pluginSaid.
+func withPlugin(t *testing.T, p *hubProcess) (ran string) {
+	t.Helper()
+	folder := filepath.Join(p.home, "plugins", "talks")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"gasho-plugin.json": `{"id":"talks","name":"Talks","version":"1.0.0","api":"2.2","wasm":{"api":"2.2","hub":"hub.wasm"}}`,
+		"hub.wasm":          "\x00asm\x0d\x00\x01\x00",
+	} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ran = filepath.Join(p.home, "host-ran")
+	p.Env = append(p.Env, "GASHO_PLUGINS_DIR="+filepath.Dir(folder), "GASHO_PLUGIN_CACHE="+filepath.Join(p.home, "cache"),
+		"GASHO_PLUGIN_HOST="+os.Args[0], "GASHO_PLUGIN_HOST_CACHE="+filepath.Join(p.home, "host-cache"), hostRan+"="+ran)
+	return ran
+}
+
+func waitFor(t *testing.T, file string) string {
+	t.Helper()
+	for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if data, err := os.ReadFile(file); err == nil && len(data) > 0 {
+			return string(data)
+		}
+		if time.Now().After(end) {
+			t.Fatalf("there is no %s", file)
+		}
+	}
+}
+
+// What a plugin says may be what a person wrote: it is for who looks on, and is kept in no file. What keeps gasho-hub
+// running on Windows writes its standard error in one, so it is not said there either, with the run log or without. What
+// gasho-hub starts does not take itself for started so.
+func TestWhatAPluginSaysIsInNoFile(t *testing.T) {
+	for name, off := range map[string]bool{"with the run log": false, "without": true} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			p := newHubProcess(t, home, "start")
+			ran := withPlugin(t, p)
+			if off {
+				p.Env = append(p.Env, "GASHO_HUB_RUNLOG=off")
+			}
+			for _, pair := range p.Env {
+				name, value, _ := strings.Cut(pair, "=")
+				t.Setenv(name, value)
+			}
+			root := filepath.Join(home, "hub")
+			if err := os.Mkdir(root, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			text, err := json.Marshal(keeper.Service{Argv: []string{os.Args[0]}, Cwd: home})
+			if err != nil {
+				t.Fatal(err)
+			}
+			file := filepath.Join(root, keeper.ServiceFile)
+			if err := os.WriteFile(file, text, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			stop, ended := make(chan struct{}), make(chan error, 1)
+			go func() { ended <- keeper.Run(keeper.Options{File: file}, stop) }()
+			marked := waitFor(t, ran)
+			close(stop)
+			if err := <-ended; err != nil {
+				t.Error(err)
+			}
+			if marked != "false" {
+				t.Errorf("gasho-plugin-host is given %s", keeper.ServiceEnv)
+			}
+			said, err := os.ReadFile(filepath.Join(root, keeper.LogFile))
+			if err != nil || !strings.Contains(string(said), "gasho-plugin-host started (pid ") {
+				t.Errorf("%s: %s %v", keeper.LogFile, said, err)
+			}
+			if off == (len(linesOf(t, p.logs)) > 0) {
+				t.Errorf("the run log: %+v", linesOf(t, p.logs))
+			}
+			for _, dir := range []string{root, p.logs} {
+				entries, _ := os.ReadDir(dir)
+				for _, e := range entries {
+					if data, err := os.ReadFile(filepath.Join(dir, e.Name())); err != nil || strings.Contains(string(data), pluginSaid) {
+						t.Errorf("%s in %s has what a plugin said (%v): %s", e.Name(), dir, err, data)
+					}
+				}
+			}
+		})
+	}
+	// Run in a terminal, or by another service, it is on standard error, and not in the run log.
+	t.Run("without what keeps it running", func(t *testing.T) {
+		p := newHubProcess(t, t.TempDir(), "start")
+		ran := withPlugin(t, p)
+		var stderr bytes.Buffer
+		p.Stderr = &stderr
+		stop := p.serves(t)
+		waitFor(t, ran)
+		stop()
+		if !strings.Contains(stderr.String(), pluginSaid) {
+			t.Errorf("standard error: %s", &stderr)
+		}
+		for _, l := range linesOf(t, p.logs) {
+			if strings.Contains(l.Text, pluginSaid) {
+				t.Errorf("%+v", l)
+			}
+		}
+	})
 }
