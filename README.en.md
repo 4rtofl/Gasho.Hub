@@ -61,7 +61,11 @@ flowchart LR
 
 ## Install
 
-gasho-hub runs on macOS (Apple Silicon) and Linux (x86_64). To set up your computer and remote machines over SSH together, you can also use [Gasho Installer](https://gasho.app/en/download/).
+gasho-hub runs on macOS (Apple Silicon) and Linux (x86_64).
+
+The setup in the app needs no commands. Install Gasho Canary from the [download page](https://gasho.app/en/download/), open it, and choose **Server setup** under "How to set up". It connects to your macOS and Linux machines over SSH, installs gasho-hub (called the "relay server" in the app) and gasho-daemon on them, and registers the app. To use Gasho on a single computer, choose **Quick setup** instead, which doesn't need gasho-hub.
+
+To install with commands, follow these steps.
 
 ### 1. Install gasho-hub
 

@@ -61,7 +61,11 @@ flowchart LR
 
 ## インストール
 
-macOS（Apple シリコン）・Linux（x86_64）・Windows（x64）で動きます。手元のパソコンと SSH 先のマシンにまとめて入れるときは、[Gasho Installer](https://gasho.app/download/) も使えます。
+macOS（Apple シリコン）・Linux（x86_64）・Windows（x64）で動きます。
+
+アプリの中のセットアップで入れると、コマンドは要りません。[ダウンロードのページ](https://gasho.app/download/)から Gasho Canary を入れて開き、「セットアップの方法」で「サーバーセットアップ」を選びます。SSH でつないだ macOS・Linux のマシンに、gasho-hub（画面では「中継サーバー」）と gasho-daemon を入れて、アプリも登録します。1 台のコンピューターだけで使うときは「クイックセットアップ」を選びます。この場合、gasho-hub は要りません。
+
+コマンドで入れるときは、次の手順で進めます。
 
 ### 1. gasho-hub を入れる
 

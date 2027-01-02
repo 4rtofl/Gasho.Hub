@@ -8,6 +8,8 @@ SPDX-License-Identifier: MPL-2.0
 
 gasho-hub（Gasho サーバーの 1.x。Laravel Go で作っている）は、Gasho サーバーにするマシンで install.sh を流して入れます。動くのは macOS（Apple シリコン）・Linux（x86_64）・Windows（x64）です。Windows では、install.sh の代わりに exe で入れます（[Windows](#windows)）。
 
+Gasho Canary のアプリからも入れられます。[ダウンロードのページ](https://gasho.app/download/)からアプリを入れて開き、「セットアップの方法」で「サーバーセットアップ」を選ぶと、SSH でつないだ macOS・Linux のマシンに、gasho-hub（画面では「中継サーバー」）と gasho-daemon を入れて、アプリも登録します。Windows のマシンを中継サーバーに選んだときは、exe をそのマシンで自分で開きます。1 台のコンピューターだけで使う「クイックセットアップ」では、gasho-hub は要りません。ここからは、コマンドで入れるときの説明です。
+
 画面は、Gasho Canary のアプリです（macOS・Linux・Windows）。gasho-hub は 7742 で動き、アプリも gasho-daemon も 7742 につなぎます。ファイアウォールなどで、このポートを通してください。ブラウザーの画面を配っていた gasho-web（7740）の提供は終わり、install.sh は gasho-web を入れません（4rtofl/Gasho.Epic#1020）。前に入れた gasho-web が残っているマシンは、[gasho-web が使っていたポート（7740）](#gasho-web-が使っていたポート7740) を見てください。
 
 ```sh
@@ -222,7 +224,7 @@ gasho-daemon register --server <新しい URL> --code <登録コード>   # work
 
 ## 新しいマシン
 
-install.sh を流すと、置いてから常駐を始めます。始まったら、アプリやマシンを登録します（アプリは [Gasho Installer](https://github.com/4rtofl/Gasho.Installer/releases) の Desktop の手順で入れ、`http://<ホスト名>:7742` と登録コードを入れる。gasho-daemon は `--server http://<ホスト名>:7742` で登録する。信頼できるネットワークの外からもつなぐ機械の URL は、[`http://` を使ってよい場面](#http-を使ってよい場面)）。hub.db がすでにある（前に手で動かした）ときは、切り替えの前に `hub.db.before-<版>` に写して残します。
+install.sh を流すと、置いてから常駐を始めます。始まったら、アプリやマシンを登録します（アプリは[ダウンロードのページ](https://gasho.app/download/)から Gasho Canary を入れ、初めの画面の「始める」→「Gasho サーバーを構築済み？」から `http://<ホスト名>:7742` と登録コードを入れる。gasho-daemon は `--server http://<ホスト名>:7742` で登録する。信頼できるネットワークの外からもつなぐ機械の URL は、[`http://` を使ってよい場面](#http-を使ってよい場面)）。hub.db がすでにある（前に手で動かした）ときは、切り替えの前に `hub.db.before-<版>` に写して残します。
 
 ```sh
 gasho-hub pair
