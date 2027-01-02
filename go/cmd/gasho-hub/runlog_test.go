@@ -327,7 +327,30 @@ func TestWhatAPluginSaysIsInNoFile(t *testing.T) {
 			}
 		})
 	}
-	// Run in a terminal, or by another service, it is on standard error, and not in the run log.
+	// Nor where standard error is a plain file, as launchd's is: the other lines are there, all of them without the run log.
+	for name, off := range map[string]bool{"a plain file, with the run log": false, "a plain file, without": true} {
+		t.Run(name, func(t *testing.T) {
+			p := newHubProcess(t, t.TempDir(), "start")
+			ran := withPlugin(t, p)
+			if off {
+				p.Env = append(p.Env, "GASHO_HUB_RUNLOG=off")
+			}
+			stderr, err := os.Create(filepath.Join(p.home, "stderr"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer stderr.Close()
+			p.Stderr = stderr
+			stop := p.serves(t)
+			waitFor(t, ran)
+			stop()
+			said, err := os.ReadFile(stderr.Name())
+			if err != nil || strings.Contains(string(said), pluginSaid) || strings.Contains(string(said), "[gasho-hub] stopped\n") != off {
+				t.Errorf("standard error: %s %v", said, err)
+			}
+		})
+	}
+	// On a terminal or a pipe (journald's), it is on standard error, and not in the run log.
 	t.Run("without what keeps it running", func(t *testing.T) {
 		p := newHubProcess(t, t.TempDir(), "start")
 		ran := withPlugin(t, p)
