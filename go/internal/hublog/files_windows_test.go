@@ -95,11 +95,23 @@ func folderFor(t *testing.T, others ...string) string {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{dir, "/inheritance:r"}
-	for _, who := range append([]string{thisUser(t), system}, others...) {
-		args = append(args, "/grant:r", "*"+who+":(OI)(CI)F")
+	who, list := append([]string{thisUser(t), system}, others...), "D:P"
+	for _, sid := range who {
+		list += "(A;OICI;FA;;;" + sid + ")"
 	}
-	icacls(t, args...)
+	sd, err := windows.SecurityDescriptorFromString(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(who)
+	same(t, "the folder lets in", letIn(t, dir), who)
 	return dir
 }
 
