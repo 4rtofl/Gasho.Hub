@@ -256,6 +256,23 @@ func TestALineIsForAPersonToRead(t *testing.T) {
 	}
 }
 
+// What turns the direction of a text would show a line as another than it is; --json has the line as it is in the file.
+func TestALineHasNothingThatTurnsItsDirection(t *testing.T) {
+	const turn = "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+	// Their neighbours are as they are.
+	const others = "\u061b\u200b\u200d\u2010\u2029\u202f\u2065\u206a"
+	home := t.TempDir()
+	line := `{"at":"2026-01-02T12:00:00.000Z","level":"info","from":"x` + turn + `","text":"a` + turn + "b" + others + `"}` + "\n"
+	putLog(t, home, "20260102-000.jsonl", line)
+	hidden := strings.Repeat("\ufffd", 12)
+	if got, want := said(t, home, nil), "2026-01-02 12:00:00.000 info x"+hidden+": a"+hidden+"b"+others; !slices.Equal(got, []string{want}) {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if got := said(t, home, []string{"--json"}); !slices.Equal(got, []string{strings.TrimSuffix(line, "\n")}) {
+		t.Errorf("--json: %q", got)
+	}
+}
+
 // in has the clocks be those of a place, for a test.
 func in(t *testing.T, place string) {
 	t.Helper()
