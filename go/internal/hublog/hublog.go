@@ -69,7 +69,7 @@ func Errorf(format string, args ...any) {
 // Start writes a line of the start, which standard error is always given.
 func Start(line string) { tell(LevelInfo, source(), line, true) }
 
-// stderrKept: standard error is kept in a file (KeepNoLocal).
+// stderrKept: standard error is kept in a file (KeepNoLocal, or a plain file without the log's files: Begin).
 var stderrKept atomic.Bool
 
 // KeepNoLocal has Local write nothing: what reads standard error keeps it in a file.
@@ -212,17 +212,23 @@ func Use(f *File, failuresOnly bool) (restore func()) {
 // Begin has the log written to files too (Dir), for as long as gasho-hub serves: until end is called. The commands,
 // whose output is read by others (pair's), do not call it.
 func Begin() (end func()) {
+	st, err := os.Stderr.Stat()
+	plain := err == nil && st.Mode().IsRegular()
 	dir := Dir()
 	if dir == "" {
-		return func() {}
+		if !plain {
+			return func() {}
+		}
+		// Every line goes to that file, but for Local's.
+		before := stderrKept.Swap(true)
+		return func() { stderrKept.Store(before) }
 	}
 	f := Open(Options{Dir: dir})
 	// A panic before the first line has a file to go to (File.crash).
 	if err := f.begin(); err != nil {
 		toStderr(f.opts.Redactor.Redact(fmt.Sprintf("cannot write the run log: %v", err)))
 	}
-	st, err := os.Stderr.Stat()
-	restore := Use(f, err == nil && st.Mode().IsRegular())
+	restore := Use(f, plain)
 	return func() {
 		restore()
 		f.Close()
