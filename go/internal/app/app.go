@@ -11,7 +11,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -28,6 +27,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/migrations"
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
 )
@@ -38,7 +38,11 @@ func New(dbFile string) (*laravel.App, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(options.Env.String("APP_BASE_PATH", ""), 0o755); err != nil {
+	if err := sys.MkdirAll(options.Env.String("APP_BASE_PATH", "")); err != nil {
+		return nil, err
+	}
+	// The registrations are in it: this user's alone on Windows, which has no umask.
+	if err := sys.OwnFiles(dbFile, dbFile+"-wal", dbFile+"-shm"); err != nil {
 		return nil, err
 	}
 	return laravel.New(options)

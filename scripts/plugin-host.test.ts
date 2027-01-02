@@ -30,8 +30,8 @@ test("gasho-plugin-host is Gasho.Daemon's, signed with an identifier of its own"
   assert.equal(PLUGIN_HOST, "gasho-plugin-host");
   assert.equal(PLUGIN_HOST_IDENTIFIER, "org.4rtofl.gasho-plugin-host");
   assert.equal(DAEMON_REPO, "4rtofl/Gasho.Daemon");
-  // Static on Linux (musl), as gasho-daemon is.
-  assert.deepEqual(RUST_TARGETS, { "darwin-arm64": "aarch64-apple-darwin", "linux-x64": "x86_64-unknown-linux-musl" });
+  // Static on Linux (musl), as gasho-daemon is; on Windows with the C runtime in it, which a new machine has not.
+  assert.deepEqual(RUST_TARGETS, { "darwin-arm64": "aarch64-apple-darwin", "linux-x64": "x86_64-unknown-linux-musl", "windows-x64": "x86_64-pc-windows-msvc" });
 });
 
 test("the parent of a pull request is the Epic its title ends with", () => {

@@ -26,6 +26,9 @@
 # The Gasho server has no release channel any more (4rtofl/Gasho.Hub#333, docs/compatibility.md): GASHO_HUB_CHANNEL
 # is not looked at nor passed on.
 #
+# The temporary folder is in TMPDIR when that is given, else in /tmp. Where programs cannot run in /tmp (some servers
+# mount it noexec), it is beside the folder gasho-hub is installed in.
+#
 # Beside what POSIX sh has, it uses curl, tar, uname, mktemp and sha256sum (shasum -a 256 on macOS) only.
 set -eu
 
@@ -68,6 +71,11 @@ sha256() {
   else
     fail "neither sha256sum nor shasum is installed, so the download cannot be checked"
   fi
+}
+
+# Whether programs in the folder $1 can run: not where it is mounted noexec.
+runs_programs() {
+  printf '#!/bin/sh\nexit 0\n' >"$1/probe" && chmod 700 "$1/probe" && "$1/probe" 2>/dev/null
 }
 
 # Runs the install.sh of the version GASHO_HUB_VERSION names, with the arguments given here.
@@ -120,6 +128,19 @@ main() {
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
+  if ! runs_programs "$tmp"; then
+    if [ -n "${TMPDIR:-}" ]; then
+      fail "programs cannot run in $TMPDIR (is it mounted noexec?), so nothing was changed: set TMPDIR to a folder where they can"
+    fi
+    rm -rf "$tmp"
+    # Where GASHO_HUB_HOME is (LayoutOf in go/internal/install): gasho-hub is to run there in any case.
+    beside=$(dirname "${GASHO_HUB_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/gasho/hub}")
+    mkdir -p "$beside" && tmp=$(mktemp -d "$beside/.gasho-hub.XXXXXX") ||
+      fail "programs cannot run in /tmp (is it mounted noexec?), and no folder could be made in $beside"
+    runs_programs "$tmp" ||
+      fail "programs can run neither in /tmp nor in $beside (are they mounted noexec?), so gasho-hub cannot be installed there"
+    say "programs cannot run in /tmp, so the release is unpacked in $beside"
+  fi
 
   say "downloading gasho-hub $VERSION for $p from $url"
   curl -fsSL -o "$tmp/$file" "$url" || fail "could not download $url"

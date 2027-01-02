@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: MPL-2.0
 
+//go:build !windows
+
 // src/installer.rs's tests of the Rust gasho-hub.
 package installer
 

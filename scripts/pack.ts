@@ -14,18 +14,20 @@
 //                                        "pluginHost" is the commit of Gasho.Daemon gasho-plugin-host was built from,
 //                                        and the crates of it that went in: the plan of the next release compares with
 //                                        it (release.ts, 4rtofl/Gasho.Hub#398).
+//   gasho-hub-windows-x64.exe            what installs the release on Windows (4rtofl/Gasho.Hub#469): opened, or run in a
+//                                        terminal. In gasho-hub-windows-x64.exe.sha256, its SHA-256 as sha256sum writes
+//                                        it. The tarball for Windows, with the .exe of each program, is the update's.
 //   install.sh                           scripts/install.sh with the version and the SHA-256 of each tarball written
 //                                        into it (installScript): it checks what it downloads with them.
 //
 // The version is the one in the source (version.ts), the one gasho-hub says to `version`. With GASHO_NATIVE_REQUIRED=1
-// (the release and CI), a program missing for one of RELEASE_TARGETS (gasho-hub or gasho-plugin-host, with what it was
-// built from) fails the build;
+// (the release; CI names the machines it built instead: native.ts's requiredPlatforms), a program missing for one of
+// RELEASE_TARGETS (gasho-hub or gasho-plugin-host, with what it was built from) fails the build;
 // without it (by hand), a machine built without gasho-plugin-host has gasho-hub alone.
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { BINARY, NATIVE_DIR, RELEASE_TARGETS, ROOT, SOURCE_FILE, sourceHash } from "./native.ts";
+import { BINARY, KEEPER, NATIVE_DIR, onWindows, programFile, RELEASE_TARGETS, requiredPlatforms, ROOT, SETUP, SOURCE_FILE, sourceHash, tarGz } from "./native.ts";
 import { HOST_SOURCE_FILE, type HostSource, parseHostSource, PLUGIN_HOST } from "./plugin-host.ts";
 import { hubVersion as versionIn } from "./version.ts";
 export const OUT = path.join(ROOT, "dist/release");
@@ -35,12 +37,24 @@ export const INSTALL_SH = "install.sh";
 export const INSTALL_TEMPLATE = path.join(ROOT, "scripts", INSTALL_SH);
 /** What a tarball of a release has at its top, and nothing else. */
 export const CONTENTS = [BINARY, PLUGIN_HOST];
+/** The same for one machine: on Windows, the .exe of each, and what keeps gasho-hub running. */
+export function contentsOf(platform: string): string[] {
+  return (onWindows(platform) ? [BINARY, KEEPER, PLUGIN_HOST] : CONTENTS).map((name) => programFile(name, platform));
+}
+/** What a release has for a machine beside its tarball: for Windows, the .exe that installs it, and its SHA-256. */
+export function setupFiles(platform: string): string[] {
+  return onWindows(platform) ? [`gasho-hub-${platform}.exe`, `gasho-hub-${platform}.exe.sha256`] : [];
+}
+/** The machines install.sh installs on. */
+const INSTALL_SH_PLATFORMS = Object.keys(RELEASE_TARGETS).filter((p) => !onWindows(p));
 
 /** The programs of CONTENTS built in dir (native/<platform>): gasho-hub, and gasho-plugin-host, which required needs. */
 export function programsOf(dir: string, platform: string, required: boolean): string[] {
-  const there = CONTENTS.filter((name) => fs.existsSync(path.join(dir, name)));
-  for (const name of CONTENTS) {
-    if ((name === BINARY || required) && !there.includes(name)) throw new Error(`no ${name} built for ${platform} in native/`);
+  const names = contentsOf(platform);
+  const host = programFile(PLUGIN_HOST, platform);
+  const there = names.filter((name) => fs.existsSync(path.join(dir, name)));
+  for (const name of names) {
+    if ((name !== host || required) && !there.includes(name)) throw new Error(`no ${name} built for ${platform} in native/`);
   }
   return there;
 }
@@ -86,7 +100,7 @@ export function sha256(file: string): string {
 
 /** The files of the release in OUT, the manifest and install.sh last: what release.ts puts on the release. */
 export function releaseFiles(manifest: Manifest): string[] {
-  return [...Object.values(manifest.platforms).map((p) => p.file), MANIFEST, INSTALL_SH];
+  return [...Object.values(manifest.platforms).map((p) => p.file), ...Object.keys(manifest.platforms).flatMap(setupFiles), MANIFEST, INSTALL_SH];
 }
 
 /** The placeholder of a platform's SHA-256 in install.sh: darwin-arm64 → @SHA256_DARWIN_ARM64@. */
@@ -97,7 +111,7 @@ export function shaPlaceholder(platform: string): string {
 /** install.sh for the release `manifest` says: the version and each tarball's SHA-256, empty for one not built. */
 export function installScript(template: string, manifest: Manifest): string {
   let text = template.replaceAll("@VERSION@", manifest.version);
-  for (const platform of Object.keys(RELEASE_TARGETS)) text = text.replaceAll(shaPlaceholder(platform), manifest.platforms[platform]?.sha256 ?? "");
+  for (const platform of INSTALL_SH_PLATFORMS) text = text.replaceAll(shaPlaceholder(platform), manifest.platforms[platform]?.sha256 ?? "");
   const left = /@(VERSION|SHA256_[A-Z0-9_]+)@/.exec(text);
   if (left) throw new Error(`${INSTALL_SH}: ${left[0]} is left unfilled (a platform not in RELEASE_TARGETS?)`);
   return text;
@@ -107,19 +121,12 @@ export function installScript(template: string, manifest: Manifest): string {
 export function readInstallScript(text: string): { version: string; sha256: Record<string, string> } {
   const value = (name: string) => new RegExp(`^${name}="([^"]*)"$`, "m").exec(text)?.[1];
   const sha256: Record<string, string> = {};
-  for (const platform of Object.keys(RELEASE_TARGETS)) sha256[platform] = value(shaPlaceholder(platform).slice(1, -1)) ?? "";
+  for (const platform of INSTALL_SH_PLATFORMS) sha256[platform] = value(shaPlaceholder(platform).slice(1, -1)) ?? "";
   return { version: value("VERSION") ?? "", sha256 };
 }
 
 export function readManifest(dir = OUT): Manifest {
   return JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), "utf8")) as Manifest;
-}
-
-/** The same bytes from the same files where GNU tar is there (the release and CI): no owner, no time, sorted. */
-function tar(out: string, dir: string, names: string[]): void {
-  const gnu = /GNU tar/.test(execFileSync("tar", ["--version"], { encoding: "utf8" }));
-  const args = gnu ? ["--sort=name", "--owner=0", "--group=0", "--numeric-owner", "--mtime=@0", "--use-compress-program=gzip -n"] : ["-z"];
-  execFileSync("tar", [...args, "-cf", out, "-C", dir, ...names], { stdio: "inherit" });
 }
 
 export function pack(): Manifest {
@@ -128,12 +135,13 @@ export function pack(): Manifest {
   fs.mkdirSync(OUT, { recursive: true });
 
   const source = sourceHash();
-  const platforms = fs.existsSync(NATIVE_DIR) ? fs.readdirSync(NATIVE_DIR).filter((p) => fs.existsSync(path.join(NATIVE_DIR, p, BINARY))).sort() : [];
+  const platforms = fs.existsSync(NATIVE_DIR) ? fs.readdirSync(NATIVE_DIR).filter((p) => fs.existsSync(path.join(NATIVE_DIR, p, programFile(BINARY, p)))).sort() : [];
   if (platforms.length === 0) throw new Error("no gasho-hub built in native/: build it first (scripts/native.ts)");
-  const missing = Object.keys(RELEASE_TARGETS).filter((p) => !platforms.includes(p));
-  if (process.env.GASHO_NATIVE_REQUIRED === "1" && missing.length > 0) throw new Error(`no gasho-hub built for ${missing.join(", ")} in native/`);
+  const required = requiredPlatforms();
+  const missing = required.filter((p) => !platforms.includes(p));
+  if (missing.length > 0) throw new Error(`no gasho-hub built for ${missing.join(", ")} in native/`);
 
-  const pluginHost = hostSourceOf(platforms.map((p) => path.join(NATIVE_DIR, p)), process.env.GASHO_NATIVE_REQUIRED === "1");
+  const pluginHost = hostSourceOf(platforms.map((p) => path.join(NATIVE_DIR, p)), required.length > 0);
   const manifest: Manifest = { version, gashoWeb: true, ...(pluginHost ? { pluginHost } : {}), platforms: {} };
   const stage = path.join(OUT, ".stage");
   for (const platform of platforms) {
@@ -142,15 +150,20 @@ export function pack(): Manifest {
     if (built !== source) throw new Error(`native/${platform} was built from another source: build it again (scripts/native.ts)`);
     const dir = path.join(stage, platform);
     fs.mkdirSync(dir, { recursive: true });
-    const names = programsOf(path.join(NATIVE_DIR, platform), platform, process.env.GASHO_NATIVE_REQUIRED === "1");
+    const names = programsOf(path.join(NATIVE_DIR, platform), platform, required.includes(platform));
     for (const name of names) {
       fs.copyFileSync(path.join(NATIVE_DIR, platform, name), path.join(dir, name));
       // An artifact of GitHub Actions does not keep the mode.
       fs.chmodSync(path.join(dir, name), 0o755);
     }
     const file = tarballName(platform);
-    tar(path.join(OUT, file), dir, names);
+    tarGz(path.join(OUT, file), dir, names);
     manifest.platforms[platform] = { file, sha256: sha256(path.join(OUT, file)), size: fs.statSync(path.join(OUT, file)).size };
+    const [setup, sum] = setupFiles(platform);
+    if (setup) {
+      fs.copyFileSync(path.join(NATIVE_DIR, platform, programFile(SETUP, platform)), path.join(OUT, setup));
+      fs.writeFileSync(path.join(OUT, sum), `${sha256(path.join(OUT, setup))}  ${setup}\n`);
+    }
   }
   fs.rmSync(stage, { recursive: true, force: true });
   fs.writeFileSync(path.join(OUT, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);

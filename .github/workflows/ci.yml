@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MPL-2.0
 
-# Checks every pull request and every push to main, on Linux. macOS is checked apart (.github/workflows/macos.yml), for
+# Checks every pull request and every push to main, on Linux and Windows. macOS is checked apart (.github/workflows/macos.yml), for
 # main: its runners are few, and pull requests waited for them (4rtofl/Gasho.Epic#1549). No job of macOS is here, not
 # even one that a pull request skips: GitHub counts a skipped job as passed.
 name: CI
@@ -344,3 +344,163 @@ jobs:
           node-version: 24
       - run: npm test
         working-directory: infra/install
+
+  # Windows (4rtofl/Gasho.Hub#469). Every job has the files as the repository has them: a runner's git turns their ends of
+  # lines into Windows's, which would change the hash of the source (native.ts) and what the tests read.
+  #
+  # gasho-hub's own tests, as a user who is an administrator, which a runner has; what installs runs as one who is not
+  # (windows-release). -v: a test that hangs is the last one named.
+  windows:
+    name: windows-x64
+    permissions:
+      contents: read
+      actions: write
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: go
+    steps:
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
+      # Who is refused what is only for the user who runs gasho-hub (go/internal/sys).
+      - name: another user
+        shell: pwsh
+        run: |
+          $password = 'Aa1!' + [guid]::NewGuid().ToString('N')
+          Write-Host "::add-mask::$password"
+          New-LocalUser -Name gasho-other -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          "GASHO_OTHER_USER=gasho-other", "GASHO_OTHER_PASSWORD=$password" | Add-Content $env:GITHUB_ENV
+      - run: go vet ./...
+      - name: go test
+        run: go test -count=1 -v -timeout 12m ./...
+        timeout-minutes: 20
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save
+
+  # gasho-plugin-host for Windows, as plugin-host-linux builds it for Linux.
+  plugin-host-windows:
+    name: gasho-plugin-host (windows-x64)
+    runs-on: windows-latest
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: daemon
+        run: node scripts/plugin-host.ts ref
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TITLE: ${{ github.event.pull_request.title }}
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-windows-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: 4rtofl/Gasho.Daemon
+          ref: ${{ steps.daemon.outputs.ref }}
+          path: gasho-daemon
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: rustup toolchain install
+        working-directory: gasho-daemon
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            gasho-daemon -> target
+            gasho-daemon/plugin-host/probe -> target
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts build windows-x64 gasho-daemon dist/plugin-host
+        env:
+          GASHO_CARGO_PROFILE: ci
+      - if: steps.built.outputs.cache-hit != 'true'
+        run: node scripts/plugin-host.ts probe gasho-daemon dist/plugin-host
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/plugin-host
+          key: gasho-plugin-host-windows-x64-ci-${{ steps.daemon.outputs.ref }}-${{ hashFiles('scripts/plugin-host.ts') }}
+      - run: dist/plugin-host/gasho-plugin-host.exe check dist/plugin-host/hub-probe.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-host-windows-x64
+          path: dist/plugin-host/
+          if-no-files-found: error
+          retention-days: 3
+
+  # The files of a release for Windows, built and checked as the release does, and then what a machine does with them: a
+  # user who is no administrator installs with the .exe, starts what the sign-in starts, updates from Gasho (to this source
+  # as 1.999.0), goes back from a version that does not start, and uninstalls (scripts/check-windows.ps1).
+  windows-release:
+    name: install (windows-x64)
+    permissions:
+      contents: read
+      actions: write
+    needs: [plugin-host-windows]
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: restore
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin-host-windows-x64
+          path: dist/plugin-host
+      - run: node scripts/native.ts windows-x64
+        env:
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host.exe
+      - run: node scripts/pack.ts
+        env:
+          GASHO_NATIVE_REQUIRED: "windows-x64"
+      - run: node scripts/check-release.ts
+      - name: this source
+        run: node scripts/next-release.ts 1.999.0 --platform windows-x64
+        env:
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host.exe
+      - name: install, update and uninstall
+        shell: pwsh
+        run: ./scripts/check-windows-as.ps1
+        timeout-minutes: 15
+      # The .exe to try on a machine.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 3
+      - uses: ./.github/actions/go-cache
+        with:
+          mode: save

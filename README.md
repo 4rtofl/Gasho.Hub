@@ -19,7 +19,7 @@ SPDX-License-Identifier: MPL-2.0
 <p align="center">
   <a href="https://github.com/4rtofl/Gasho.Hub/releases"><img src="https://img.shields.io/github/v/release/4rtofl/Gasho.Hub?label=release&color=08C" alt="最新リリース" /></a>
   <img src="https://img.shields.io/badge/license-MPL--2.0-08C" alt="License: MPL-2.0" />
-  <img src="https://img.shields.io/badge/macOS%20%7C%20Linux-4493F8" alt="対応 OS: macOS, Linux" />
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Linux%20%7C%20Windows-4493F8" alt="対応 OS: macOS, Linux, Windows" />
   <a href="https://github.com/4rtofl/Gasho.Hub"><img src="https://img.shields.io/github/stars/4rtofl/Gasho.Hub?style=flat&label=%E2%98%85&color=08C" alt="GitHub stars" /></a>
 </p>
 
@@ -61,7 +61,7 @@ flowchart LR
 
 ## インストール
 
-macOS（Apple シリコン）と Linux（x86_64）で動きます。手元のパソコンと SSH 先のマシンにまとめて入れるときは、[Gasho Installer](https://gasho.app/download/) も使えます。
+macOS（Apple シリコン）・Linux（x86_64）・Windows（x64）で動きます。手元のパソコンと SSH 先のマシンにまとめて入れるときは、[Gasho Installer](https://gasho.app/download/) も使えます。
 
 ### 1. gasho-hub を入れる
 
@@ -71,6 +71,8 @@ Gasho サーバーにするマシンで実行します。gasho-hub はホーム�
 curl -fsSL https://gasho.4rtofl.org/hub/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
+
+Windows では、[最新のリリース](https://github.com/4rtofl/Gasho.Hub/releases/latest)の `gasho-hub-windows-x64.exe` を落として開きます。管理者の権限は要りません。くわしくは [docs/install.md](docs/install.md#windows) にあります。
 
 既定のポートは 7742 です。ほかのマシンからつなぐときは、ファイアウォールでこのポートを通します。Linux でログアウト中も動かすには、`loginctl enable-linger <ユーザー>` を一度実行しておきます。
 
