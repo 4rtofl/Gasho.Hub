@@ -54,7 +54,7 @@ func logs(args []string) int {
 	asked, err := logsArgs(args)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "gasho-hub logs: %v\n%s\n", err, logsUsage)
-		return 2
+		return 1
 	}
 	dir := hublog.Dir()
 	if dir == "" {
@@ -229,5 +229,5 @@ func lineText(l hublog.Line) string {
 		}, s)
 	}
 	text := strings.ReplaceAll(shown(strings.ReplaceAll(l.Text, "\r\n", "\n"), "\n\t"), "\n", "\n    ")
-	return fmt.Sprintf("%s %s %s: %s", at.Local().Format("2006-01-02 15:04:05.000"), l.Level, shown(l.From, ""), text)
+	return fmt.Sprintf("%s %s %s: %s", at.Local().Format("2006-01-02 15:04:05.000"), l.Level, shown(l.From, "\t"), text)
 }

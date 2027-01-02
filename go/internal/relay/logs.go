@@ -31,8 +31,8 @@ const (
 	// maxLogPage is the most bytes of a page passed on, as JSON: one of 64 KiB of texts is half of it at worst, and one
 	// line may be longer.
 	maxLogPage = 1 << 20
-	// maxLogTexts is the texts of a page of gasho-hub's own log, and maxLogWaiting how many requests for it wait while
-	// a page is read.
+	// maxLogTexts is the bytes of the texts and the sources of a page, as gasho-log counts them: without what is hidden,
+	// and but for one line by itself. maxLogWaiting is how many requests for gasho-hub's own log wait while a page is read.
 	maxLogTexts   = 64 << 10
 	maxLogWaiting = 8
 	// logKept is how long what was unzipped of gasho-hub's own log for a page is kept for the next.
@@ -366,11 +366,16 @@ func logPageOf(raw map[string]json.RawMessage) (page logPage, ok bool) {
 		return page, false
 	}
 	page.lines = make([]any, len(lines))
+	size := 0
 	for i, l := range lines {
 		at, okAt := safeInteger(get(l, "at"))
 		text, okText := str(get(l, "text"))
 		level, source := get(l, "level"), get(l, "source")
 		if _, isString := str(source); !okAt || !okText || !oneOf(level, logLevels) || defined(source) && !isString {
+			return page, false
+		}
+		size += len(text) + len(strOr(source))
+		if len(lines) > 1 && size > maxLogTexts {
 			return page, false
 		}
 		page.lines[i] = obj("at", at, "level", level, "source", source, "text", text)

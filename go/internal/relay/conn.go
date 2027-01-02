@@ -422,6 +422,13 @@ func (h *Hub) turnAway(c *conn, what, why string) {
 	h.close(c, CloseInvalidCredentials, why)
 }
 
+// anotherRegistration closes a connection that said hello as another than it is: a connection is of one registration, or
+// what is asked of the first would go to the other. It stays the first's until it is gone, which is then offline.
+func (h *Hub) anotherRegistration(c *conn, what string) {
+	h.failLogs(c, "接続が閉じられました。")
+	h.turnAway(c, what, "another registration on the same connection")
+}
+
 // pings pings the peer every heartbeat; one that did not answer within it is cut (the heartbeat of the TypeScript
 // gasho-hub, which browsers are told of in the snapshot).
 func pings(ctx context.Context, socket *websocket.Conn) {

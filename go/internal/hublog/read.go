@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Cursor is a place in the log: before the byte offset of a segment, unzipped. As a segment keeps its name and is only
@@ -98,6 +99,9 @@ type Reader struct {
 	// The segment unzipped last, for the pages after it.
 	kept segmentName
 	data []byte
+	// The size and the time of its file: another may be there by the same name since.
+	size    int64
+	written time.Time
 	// whole: all of it could be unzipped.
 	whole bool
 }
@@ -284,13 +288,26 @@ func readAt(r io.ReaderAt, b []byte, at int64) error {
 	return nil
 }
 
-func parseLine(data []byte) (Line, time.Time, bool) {
-	var l Line
-	if err := json.Unmarshal(data, &l); err != nil || l.Level == 0 {
-		return l, time.Time{}, false
+// parseLine reads a line as the log has it, or with more keys, which a later version may write; false for anything else.
+func parseLine(data []byte) (l Line, at time.Time, ok bool) {
+	// Not into a Line, which would take keys in any case, and for "" what is not there.
+	var parts map[string]json.RawMessage
+	if !utf8.Valid(data) || json.Unmarshal(data, &parts) != nil {
+		return l, at, false
 	}
-	at, err := time.Parse(time.RFC3339, l.At)
-	return l, at, err == nil
+	var level string
+	for key, to := range map[string]*string{"at": &l.At, "level": &level, "from": &l.From, "text": &l.Text} {
+		part := parts[key]
+		if len(part) == 0 || part[0] != '"' || json.Unmarshal(part, to) != nil {
+			return l, at, false
+		}
+	}
+	if l.Level.UnmarshalText([]byte(level)) != nil {
+		return l, at, false
+	}
+	at, err := time.Parse(timeForm, l.At)
+	// Parse takes other forms too, as of an hour of one digit.
+	return l, at, err == nil && at.Format(timeForm) == l.At
 }
 
 // takes says whether the query asks for a line, which is as it is shown from then on.
@@ -346,16 +363,19 @@ func (r *Reader) open(name segmentName) (content segmentContent, size int64, who
 		// With the compressed one there, it may be going: Windows refuses to open such a file.
 		return nil, 0, false, err
 	}
-	if r.data == nil || r.kept != name {
-		file, err := openPlain(path+".gz", os.O_RDONLY)
-		if err != nil {
-			return nil, 0, false, err
-		}
-		defer file.Close()
+	if file, err = openPlain(path+".gz", os.O_RDONLY); err != nil {
+		return nil, 0, false, err
+	}
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil {
+		return nil, 0, false, err
+	}
+	if r.data == nil || r.kept != name || r.size != st.Size() || !r.written.Equal(st.ModTime()) {
 		// Given back first, not to have two.
 		r.data = nil
 		r.data, r.whole = unzip(file)
-		r.kept = name
+		r.kept, r.size, r.written = name, st.Size(), st.ModTime()
 	}
 	return inMemory{bytes.NewReader(r.data)}, int64(len(r.data)), r.whole, nil
 }

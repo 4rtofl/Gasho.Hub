@@ -319,6 +319,10 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 		h.turnAway(c, "gasho-senju", "invalid credentials")
 		return nil
 	}
+	if c.senjuDevice != "" && c.senjuDevice != device.ID {
+		h.anotherRegistration(c, "gasho-senju")
+		return nil
+	}
 	s := h.senjus[device.ID]
 	if s == nil {
 		s = h.addSenju(store.SenjuDevice{ID: device.ID, Name: device.Name, Policy: store.DefaultSenjuPolicy})
