@@ -109,3 +109,15 @@ awaiting?: { for: string; then: string; at: number }; // 何を待つか・終�
 ```
 
 gasho-hub は `awaiting` を確かめず、ほかの項目と同じく手を加えずに `machine` と `machine.sessions` で流します。
+
+## サンドボックスの不具合（`sandboxProblem`）
+
+Linux の Codex のセッションで、サンドボックスが起動できないことと原因を画面に出すため（4rtofl/Gasho.Epic#1841）、gasho-daemon は、セッションの開始を待たせずに裏で確かめ、起動できないと分かったら `SessionInfo` に次を載せます。問題が解消するか、サンドボックスを使わない設定に変わると消します。
+
+```ts
+sandboxProblem?: { kind: "bwrap" | "setup"; detail?: string }; // 問題の種類・詳細（エラーの文など。無ければ省く）
+```
+
+gasho-hub は `sandboxProblem` を確かめず、ほかの項目と同じく手を加えずに `machine` と `machine.sessions` で流します。付いたときも消えたときも、そのセッションを変更として送ります。hub.db には、上の「hub.db」の表の「ほかの項目」として書きます。
+
+Gasho（Stable）と古いアプリは、知らない項目として無視します。

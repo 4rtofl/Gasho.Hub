@@ -24,6 +24,8 @@ type sessionsHub struct {
 	daemon  *peer
 	whole   *peer
 	differ  *peer
+	// cookie is the browsers' one, to connect again with.
+	cookie string
 }
 
 func startSessions(t *testing.T) *sessionsHub {
@@ -38,7 +40,7 @@ func startSessions(t *testing.T) *sessionsHub {
 	differ.send(map[string]any{"type": "features", "features": []any{"machine.sessions"}})
 	differ.send(map[string]any{"type": "ping"})
 	differ.next("pong")
-	return &sessionsHub{h: h, machine: machine, daemon: daemon, whole: whole, differ: differ}
+	return &sessionsHub{h: h, machine: machine, daemon: daemon, whole: whole, differ: differ, cookie: cookie}
 }
 
 // kept is the list of the working server kept in hub.db.
@@ -274,5 +276,109 @@ func TestAGashoDaemonIsAskedForTheWholeListWhenWhatChangedCannotBeApplied(t *tes
 	// Applied: nothing asked.
 	if n := asked(t, s.daemon); n != 0 {
 		t.Fatalf("asked %d time(s)", n)
+	}
+}
+
+// A session whose sandbox cannot start (sandboxProblem, docs/sessions.md, 4rtofl/Gasho.Epic#1841).
+
+// sandboxSession is a Codex session, with its sandboxProblem unless it is nil.
+func sandboxSession(id string, problem map[string]any) map[string]any {
+	s := map[string]any{"sessionId": id, "cwd": "/x/" + id, "agent": "codex", "status": "idle"}
+	if problem != nil {
+		s["sandboxProblem"] = problem
+	}
+	return s
+}
+
+func bwrapProblem() map[string]any {
+	return map[string]any{"kind": "bwrap", "detail": "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted"}
+}
+
+// toldSandbox checks what the two browsers are told next: the whole list to the one that takes the machine, and only
+// the session that changed to the one that takes machine.sessions, each just as the gasho-daemon told it.
+func (s *sessionsHub) toldSandbox(what string, list, changed []any) {
+	s.h.t.Helper()
+	if m := s.whole.next("machine")["machine"].(map[string]any); !reflect.DeepEqual(m["sessions"], list) {
+		s.h.t.Fatalf("%s: machine: %v, want %v", what, m["sessions"], list)
+	}
+	if d := s.differ.next("machine.sessions"); !reflect.DeepEqual(d["sessions"], changed) {
+		s.h.t.Fatalf("%s: machine.sessions: %v, want %v", what, d["sessions"], changed)
+	}
+}
+
+// A sandboxProblem is told to the browsers as the gasho-daemon told it, of either kind, with its detail or without, in
+// the whole list and in the sessions that changed; once it is gone, the session is told without it.
+func TestASandboxProblemIsToldToTheBrowsersAsTheGashoDaemonToldIt(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		problem map[string]any
+	}{
+		{"bwrap", bwrapProblem()},
+		{"setup", map[string]any{"kind": "setup", "detail": "codex-linux-sandbox: not found"}},
+		{"setup without detail", map[string]any{"kind": "setup"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := startSessions(t)
+			other := sandboxSession("s2", nil)
+			with, without := sandboxSession("s1", c.problem), sandboxSession("s1", nil)
+
+			s.daemon.send(map[string]any{"type": "sessions", "sessions": []any{with, other}})
+			s.toldSandbox("sessions, with it", []any{with, other}, []any{with, other})
+			s.daemon.send(map[string]any{"type": "sessions", "sessions": []any{without, other}})
+			s.toldSandbox("sessions, gone", []any{without, other}, []any{without})
+			s.daemon.send(map[string]any{"type": "sessions.changed", "sessions": []any{with}})
+			s.toldSandbox("sessions.changed, with it", []any{with, other}, []any{with})
+			s.daemon.send(map[string]any{"type": "sessions.changed", "sessions": []any{without}})
+			s.toldSandbox("sessions.changed, gone", []any{without, other}, []any{without})
+			if n := asked(t, s.daemon); n != 0 {
+				t.Fatalf("asked for the whole list %d time(s)", n)
+			}
+		})
+	}
+}
+
+// A sandboxProblem that comes or goes is a change of a session's details: written to hub.db once the time is up, not at
+// once. A browser that connects again is told the list as it is now, and so is one that connects once gasho-hub
+// started again, from hub.db, while the working server is offline.
+func TestASandboxProblemThatComesOrGoesIsKeptInHubDBAndToldOnceConnectedAgain(t *testing.T) {
+	with, without := sandboxSession("s1", bwrapProblem()), sandboxSession("s1", nil)
+	for _, c := range []struct {
+		name          string
+		before, after map[string]any
+	}{
+		{"comes", without, with},
+		{"goes", with, without},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := startSessions(t)
+			before, after := []any{c.before}, []any{c.after}
+			s.daemon.send(map[string]any{"type": "sessions", "sessions": before})
+			s.toldSandbox("before", before, before)
+			s.daemon.send(map[string]any{"type": "sessions.changed", "sessions": after})
+			s.toldSandbox("after", after, after)
+
+			if got := s.kept(); !reflect.DeepEqual(got, before) {
+				t.Fatalf("written at once: %v", got)
+			}
+			s.h.hub.SessionsWriteTimeUp()
+			if got := s.kept(); !reflect.DeepEqual(got, after) {
+				t.Fatalf("hub.db: %v, want %v", got, after)
+			}
+
+			again := func(what string, connected bool) {
+				t.Helper()
+				browser, err := s.h.dial("/ws/client", http.Header{"Cookie": {s.cookie}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				m := browser.next("snapshot")["machines"].([]any)[0].(map[string]any)
+				if m["connected"] != connected || !reflect.DeepEqual(m["sessions"], after) {
+					t.Fatalf("%s: %v, want %v", what, m, after)
+				}
+			}
+			again("connected again", true)
+			s.h.restart()
+			again("gasho-hub started again", false)
+		})
 	}
 }
