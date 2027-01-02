@@ -95,6 +95,22 @@ working server の CPU・メモリ・GPU・ディスク・ネットワークの�
 - 前の gasho-hub は、`canMonitor` を `MachineInfo` に写さず、`monitor.watch` を読みとばします。アプリは、つながっている working server に `canMonitor` が無ければ、更新すると見られることを出します（切れているあいだは、対応している gasho-daemon でも付きません）
 - 今ある `memory`・`machine.memory` の形と意味は変えていません
 
+### 実行ログを読む
+
+gasho-daemon・gasho-senju・gasho-hub の実行ログを、画面から読む口を足しました（4rtofl/Gasho.Epic#2233、4rtofl/Gasho.Hub#467。くわしくは [logs.md](logs.md#画面から読む)）。使うのは Gasho Canary だけです。
+
+| 口 | 形 | 対応しているかの見方 |
+|---|---|---|
+| 画面 → gasho-hub：`log.get` | `{ requestId, target, machine?, device?, … }`。答えは、頼んだ画面にだけ届く `log.page` | 読む相手の `canReadLogs` が `true` か：`MachineInfo`（`daemon`）・`SenjuInfo`（`senju`）・`ServerInfo`（`hub`） |
+| gasho-hub → gasho-daemon：`log.get` | `target`・`machine`・`device` の無い同じ形。答えは `log.page` | 今の接続の `capabilities` で `canReadLogs: true` を言った gasho-daemon にだけ送る |
+| gasho-hub → gasho-senju：`log.get` | 同じ | 今の接続の `status` で `canReadLogs: true` を言った gasho-senju にだけ送る |
+
+- gasho-hub は、言わない相手への `log.get` を送らずに、`reason: "unsupported"` と理由を返します。つながっていない相手は `offline` です
+- gasho-hub は、`canReadLogs` を、`true` のときだけ `MachineInfo`・`SenjuInfo` に写し、つなぎ直した（`hello`）ときに消します。`MachineInfo` からは、切れたときにも消します
+- gasho-daemon に送る `senju` の `devices` には、`canReadLogs` を付けません。gasho-daemon は、知らないフィールドのあるメッセージを捨てるためです
+- 前の画面は `log.get` を送らないので、動きは変わりません。前の gasho-hub は、`canReadLogs` を写さず、`log.get` を読みとばします。アプリは、`ServerInfo` の `canReadLogs` が無ければ、どのログも頼みません
+- `ServerInfo` の `canReadLogs` は、`GASHO_HUB_RUNLOG=off` でも `true` です。gasho-hub のログを頼むと `off` が返り、ほかのログは取り次ぎます
+
 ### マシンの印と OS の種類
 
 同じマシンの gasho-daemon・gasho-senju・gasho-hub を、画面が 1 台として見せるための口を足しました（4rtofl/Gasho.Epic#2165、4rtofl/Gasho.Hub#470）。使うのは Gasho Canary だけです。

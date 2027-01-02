@@ -31,6 +31,9 @@ import (
 // a value) or "panic-runtime" (of Go's own) for one that opens the log as `start` does, and then panics in a goroutine.
 const asHub = "GASHO_HUB_TEST_RUN"
 
+// asArgs is more arguments for that command line, one on each line, which may have spaces.
+const asArgs = "GASHO_HUB_TEST_ARGS"
+
 // hostRan names the file in which the gasho-plugin-host of these tests writes that it ran.
 const hostRan = "GASHO_HUB_TEST_HOST_RAN"
 
@@ -69,7 +72,11 @@ func TestMain(m *testing.M) {
 		})
 		select {}
 	default:
-		os.Exit(run(strings.Fields(command)))
+		args := strings.Fields(command)
+		if more := os.Getenv(asArgs); more != "" {
+			args = append(args, strings.Split(more, "\n")...)
+		}
+		os.Exit(run(args))
 	}
 }
 

@@ -5,7 +5,7 @@
 // The command line of gasho-hub on Laravel Go (Gasho.Hub#13), as src/main.rs of the Rust gasho-hub (and cli.ts of
 // the TypeScript one, 4rtofl/Gasho.Legacy 3cbef57) has it: `start` (the default) serves; `version` and `check-db` are
 // what an update asks of a version before it switches to it; `pair`, `devices` and `revoke` register devices and take
-// them off; `plugin` adds, lists and removes the installed plugins. The commands that work on hub.db run in Laravel
+// them off; `logs` prints its log; `plugin` adds, lists and removes the installed plugins. The commands that work on hub.db run in Laravel
 // Go's console (App.Call), on an application made on that database; Laravel Go's own commands (serve, migrate, ...) are
 // not gasho-hub's, and are not offered. `install` and `service` put a release in its folder and keep it running
 // (package installer).
@@ -53,6 +53,8 @@ var usage = `usage:
   gasho-hub service print    print the file that keeps the Gasho server running
   gasho-hub service use <version>   switch to another version, on trial as an update is
   gasho-hub check-db <file>  open (and migrate) a hub.db as this version would, and say ok
+  gasho-hub logs [--since <time>] [--until <time>] [--level <level>] [--grep <text>] [--limit <lines>] [--json]
+                             print the newest lines of the Gasho server's own log, also while it is stopped
   gasho-hub version          print the version
 The running Gasho server picks up added, changed and removed plugins at once (GASHO_PLUGINS_DIR). The plugins of
 GashoPlugins (GASHO_PLUGIN_REPO) are added from the plugins screen instead. Settings such as GASHO_HUB_PORT go in
@@ -107,6 +109,8 @@ func run(args []string) int {
 	case "version":
 		fmt.Println(version.Version)
 		return 0
+	case "logs":
+		return logs(args[1:])
 	case "pair":
 		return call(config.DBFile(), append([]string{command}, args[1:]...)...)
 	case "devices":

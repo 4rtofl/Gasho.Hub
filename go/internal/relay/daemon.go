@@ -138,6 +138,8 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 		h.send(cmd.client, obj("type", "command.result", "requestId", cmd.clientRequestID, "machine", id, "result", result))
 	case "transcript.page":
 		h.transcriptPage(id, raw)
+	case "log.page":
+		h.logPageSaid(c, msg)
 	case "git.graph":
 		rid, _ := str(get(msg, "requestId"))
 		req := h.pending[rid]
@@ -225,12 +227,18 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 		h.turnAway(c, "gasho-daemon", "invalid credentials")
 		return nil
 	}
+	if c.machine != "" && c.machine != device.ID {
+		return h.anotherRegistration(c, "gasho-daemon", h.onDaemonClose)
+	}
 	if previous := h.daemons[device.ID]; previous != nil && previous != c && h.daemonConns[previous] {
 		h.close(previous, CloseReplaced, "replaced by a new connection")
 	}
 	// The samples of the connection it replaces are over: each starts without being asked for any.
 	if previous := h.daemons[device.ID]; previous != nil {
 		h.monitorEnded(previous)
+		if previous != c {
+			h.failLogs(previous, connectedAgain)
+		}
 	}
 	c.machine = device.ID
 	c.who = named("gasho-daemon", device.Name, device.ID)
@@ -265,6 +273,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	delete(m, "canSetUpTools")
 	// Nor does a screen watch the load of one that does not read it (4rtofl/Gasho.Epic#2234).
 	delete(m, "canMonitor")
+	// Nor is one asked for its log that did not say that it reads it (4rtofl/Gasho.Epic#2233).
+	delete(m, "canReadLogs")
 	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
@@ -387,7 +397,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canSetUpTools", "canMonitor", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canSetUpTools", "canMonitor", "canReadLogs", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -585,6 +595,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 		delete(m, "wasmApi")
 		// Nor is there a load to watch until it connects again and says so.
 		delete(m, "canMonitor")
+		delete(m, "canReadLogs")
 		h.saveMachine(m)
 		h.broadcastMachine(id)
 	}
@@ -604,6 +615,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	h.failPending(func(r *pendingRequest) bool { return jsEq(r.machine, id) }, gone)
 	h.failCommands(func(c *pendingCommand) bool { return jsEq(c.machine, id) }, gone)
 	h.failMedia(id, gone)
+	h.failLogs(c, gone)
 	h.onTerminalDaemonClose(id, gone)
 	h.onBrowserDaemonClose(id, browserGone)
 	h.onHubDaemonClose(c)

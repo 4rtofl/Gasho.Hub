@@ -422,6 +422,15 @@ func (h *Hub) turnAway(c *conn, what, why string) {
 	h.close(c, CloseInvalidCredentials, why)
 }
 
+// anotherRegistration closes a connection that said hello as another than it is: a connection is of one registration, or
+// what is asked of the first would go to the other. It is over at once (gone is onDaemonClose or onSenjuClose, which does
+// nothing more once the connection ends): the first is offline until it connects anew, and what the connection sent
+// before it knew is dropped, as of one that is gone. Else its next hello would take the place of that new connection.
+func (h *Hub) anotherRegistration(c *conn, what string, gone func(*conn) error) error {
+	h.turnAway(c, what, "another registration on the same connection")
+	return gone(c)
+}
+
 // pings pings the peer every heartbeat; one that did not answer within it is cut (the heartbeat of the TypeScript
 // gasho-hub, which browsers are told of in the snapshot).
 func pings(ctx context.Context, socket *websocket.Conn) {
@@ -470,6 +479,10 @@ func parse(data []byte, daemon bool) (map[string]any, map[string]json.RawMessage
 	// Terminal output is relayed as it came too, many times a second (terminal.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"terminal.output"`)) {
 		return map[string]any{"type": "terminal.output"}, raw, true
+	}
+	// A page of a log is read here, and not in the event loop (logs.go).
+	if bytes.Equal(raw["type"], []byte(`"log.page"`)) {
+		return readLogPage(len(data), raw), nil, true
 	}
 	// So is the load of a working server (monitor.go).
 	if daemon && bytes.Equal(raw["type"], []byte(`"monitor"`)) {

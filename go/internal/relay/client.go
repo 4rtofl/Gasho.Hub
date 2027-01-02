@@ -153,6 +153,8 @@ func (h *Hub) serverInfo() (map[string]any, error) {
 	if info["orchestration"], err = h.orchestrationSettings(); err != nil {
 		return nil, err
 	}
+	// It answers log.get, and has a log of its own (logs.go).
+	info["canReadLogs"] = true
 	if failed := h.writes.info(); failed != nil {
 		info["dbWriteFailed"] = failed
 	}
@@ -415,6 +417,10 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		h.transcriptWatch(c, msg)
 	case "monitor.watch":
 		h.monitorWatch(c, msg)
+	case "log.get":
+		if rid, ok := requestID(); ok {
+			h.logGet(c, rid, msg)
+		}
 	case "transcript.get":
 		h.transcriptGet(c, msg)
 	case "git.graph.get":
@@ -1542,6 +1548,7 @@ func (h *Hub) onClientClose(c *conn) {
 			delete(h.senjuUpdates, id)
 		}
 	}
+	h.forgetLogs(c)
 	h.onPluginClientClose(c)
 	h.onTerminalClientClose(c)
 	h.onBrowserClientClose(c)
@@ -1571,6 +1578,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 		if d := h.daemons[id]; d != nil {
 			delete(h.daemons, id)
 			h.monitorEnded(d)
+			h.failLogs(d, "working server の登録が外されました。")
 			h.forgetScreenMachine(id)
 			if h.daemonConns[d] {
 				h.close(d, CloseInvalidCredentials, "registration revoked")
@@ -1587,6 +1595,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			h.close(c, CloseUnauthorized, "registration revoked")
 			delete(h.presence, c)
 			delete(h.watching, c)
+			h.forgetLogs(c)
 			h.onPluginClientClose(c)
 			h.onTerminalClientClose(c)
 			h.onBrowserClientClose(c)

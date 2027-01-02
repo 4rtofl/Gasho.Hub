@@ -83,6 +83,12 @@ func (h *Hub) CommandsTimeUp() {
 	})
 }
 
+// LogsWait has the requests for a log made from now on wait for d, and returns how long they waited before.
+func (h *Hub) LogsWait(d time.Duration) (before time.Duration) {
+	h.within(func() { before, h.logWait = h.logWait, d })
+	return before
+}
+
 // Stall has the event loop take nothing until release is called: what the connections send meanwhile waits, and waiting
 // returns once n are.
 func (h *Hub) Stall() (waiting func(n int) bool, release func()) {

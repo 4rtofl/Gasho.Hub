@@ -47,7 +47,10 @@ func own(dir string) error {
 // isOwn says whether a file of a folder left to its owner alone (own) is so too: nobody else comes to it.
 func isOwn(string) bool { return true }
 
-func openShared(path string) (*os.File, error) { return os.Open(path) }
+// asItIs has an open fail for a link, and not wait for the other end of a named pipe.
+const asItIs = syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+
+func openShared(path string) (*os.File, error) { return os.OpenFile(path, os.O_RDONLY|asItIs, 0) }
 
 func rename(from, to string) error { return os.Rename(from, to) }
 

@@ -6,6 +6,7 @@ package hublog
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -93,15 +95,33 @@ func segmentsOf(dir string) ([]segmentFiles, error) {
 // openPlain opens a file of the log that is there. What is no plain file is taken for not there: a link may lead anywhere,
 // and some of what else may have the name would be waited for.
 func openPlain(path string, flag int) (*os.File, error) {
+	notThere := &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
 	st, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
 	}
 	if !st.Mode().IsRegular() {
-		return nil, &fs.PathError{Op: "open", Path: path, Err: fs.ErrNotExist}
+		return nil, notThere
 	}
+	var file *os.File
 	if flag == os.O_RDONLY {
-		return openShared(path)
+		file, err = openShared(path)
+	} else {
+		file, err = os.OpenFile(path, flag|asItIs, 0)
 	}
-	return os.OpenFile(path, flag, 0)
+	if err != nil {
+		if errors.Is(err, syscall.ELOOP) {
+			err = notThere
+		}
+		return nil, err
+	}
+	// Another may have taken its place since.
+	if st, err = file.Stat(); err == nil && !st.Mode().IsRegular() {
+		err = notThere
+	}
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }

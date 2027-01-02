@@ -34,6 +34,10 @@ func dataDir(getenv func(string) string) string {
 
 func cacheDir(getenv func(string) string) string { return dataDir(getenv) }
 
+func nobodyReads(err error) bool {
+	return errors.Is(err, windows.ERROR_BROKEN_PIPE) || errors.Is(err, windows.ERROR_NO_DATA)
+}
+
 // realPath asks the system where the file opened at path is: filepath.EvalSymlinks goes through no junction.
 func realPath(path string) (string, error) {
 	name, err := windows.UTF16PtrFromString(path)
