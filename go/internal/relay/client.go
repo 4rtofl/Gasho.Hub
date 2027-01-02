@@ -344,7 +344,7 @@ func succeeded() map[string]any { return map[string]any{"ok": true} }
 // commandTypes are the commands relayed to working servers.
 var commandTypes = []string{
 	"session.launch", "session.input", "session.cancelInput", "session.interrupt", "session.stopTask", "session.rename", "session.pin",
-	"session.switchAccount", "session.handoff", "session.trustFolder",
+	"session.switchAccount", "session.handoff", "session.trustFolder", "session.setPermissions",
 	"schedule.create", "schedule.edit", "schedule.cancel",
 	"session.fork", "session.remove", "session.history", "session.skills", "session.resume", "session.wake", "session.end",
 	"permission.answer", "folder.create", "repo.clone", "repo.register", "repo.unregister", "repo.cloneable", "github.refs", "github.refs.resolve", "file.write",
@@ -1097,6 +1097,13 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			name = pick(session, "title")
 		}
 		return join(name, h.sessionAccountSummary(machine, "claude", cmd))
+	case "session.setPermissions":
+		session := h.session(machine, v("sessionId"))
+		name := pick(session, "name")
+		if name == "" {
+			name = pick(session, "title")
+		}
+		return join(name, tagged("permission", "[permission: %s]"))
 	case "session.handoff":
 		session := h.session(machine, v("sessionId"))
 		name := pick(session, "name")
@@ -1375,6 +1382,11 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 			return ""
 		}
 		return old("セッションのアカウントを切り替えられません。gasho-daemon を更新してください。")
+	case "session.setPermissions":
+		if !known || truthy(mf("canSetPermissions")) {
+			return ""
+		}
+		return old("セッションの権限を変えられません。gasho-daemon を更新してください。")
 	case "session.handoff":
 		// One not as expected was left out of the session (handoffOf): it is on no screen.
 		if known && !defined(get(h.session(machine, cmd["sessionId"]), "handoff")) {

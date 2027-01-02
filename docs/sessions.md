@@ -109,3 +109,25 @@ awaiting?: { for: string; then: string; at: number }; // 何を待つか・終�
 ```
 
 gasho-hub は `awaiting` を確かめず、ほかの項目と同じく手を加えずに `machine` と `machine.sessions` で流します。
+
+## セッションの権限（`permissions`・`session.setPermissions`）
+
+動いている Codex のセッションの権限の設定（サンドボックスと承認の求め方）を、会話を保ったまま画面から変えます（4rtofl/Gasho.Epic#1842、4rtofl/Gasho.Hub#484）。gasho-hub の実装は `go/internal/relay/check.go`・`client.go`・`daemon.go`、試験は `check_test.go`・`permissions_test.go` です。
+
+| 口 | 形 | 意味 |
+|---|---|---|
+| `capabilities`（gasho-daemon → gasho-hub）と `MachineInfo` の `canSetPermissions` | `true` | `session.setPermissions` を受けるか |
+| `SessionInfo` の `permissions` | `SessionPermissions` | そのセッションの今の権限の設定と、選べるもの。中の項目は Gasho.Daemon の `protocol/schema/protocol.ts` にある |
+| `session.setPermissions`（画面 → gasho-hub → gasho-daemon） | `requestId`・`machine`・`sessionId`・`permission` | セッションの権限を `permission` の設定に変える。答えは `command.result`（`{ ok: true }`、または `{ ok: false, error }`） |
+
+`permission` は、権限の設定の ID です。`read-only`・`ask`・`workspace-write`・`full-access-ask`・`full-access` のほか、codex-acp の `permission-profile:<id>` もあります。
+
+- gasho-hub は、`canSetPermissions` を、`true` のときだけ `MachineInfo` へ写す
+- gasho-hub は `permissions` を確かめず、ほかの項目と同じく手を加えずに `machine` と `machine.sessions` で流す
+- `session.setPermissions` は、次のときに gasho-daemon へ送らずに断り、ほかはそのまま中継する
+  - `sessionId` が無いか正しくない：「セッションの指定が正しくありません。」
+  - `permission` が、英数字で始まる 128 文字までの、英数字と `.` `_` `:` `/` `-` の文字列でない（空・空白・改行・制御文字など）：「権限の指定が正しくありません。」
+  - その working server が `canSetPermissions` を言わない：「この working server の gasho-daemon は古いため、セッションの権限を変えられません。gasho-daemon を更新してください。」
+- そのセッションで選べる ID かと、権限を変えられるセッションか（Codex か、など）は、gasho-daemon が確かめる
+- 中継した `session.setPermissions` は、操作の記録に `Gasho:session.setPermissions` として残す。記録の文は、セッションの名前（無ければ題）と `[permission: <ID>]`
+- プラグインからは送れない（manifest の `permissions` に書くと断る）
