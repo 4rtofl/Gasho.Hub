@@ -81,6 +81,20 @@ type Page struct {
 	// Skipped is how many lines could not be read (cut short as gasho-hub was killed, or the disk was full), and how
 	// many segments could not be whole.
 	Skipped int
+	// Unread is the segments among those, and Read whether anything of any segment could be read.
+	Unread []Unread
+	Read   bool
+}
+
+// Unread is a segment of which not all could be read.
+type Unread struct {
+	Name string
+	Why  error
+}
+
+func (p *Page) miss(s segmentName, why error) {
+	p.Skipped++
+	p.Unread = append(p.Unread, Unread{s.String(), why})
 }
 
 const (
@@ -101,8 +115,8 @@ type Reader struct {
 	// The size and the time of its file: another may be there by the same name since.
 	size    int64
 	written time.Time
-	// whole: all of it could be unzipped.
-	whole bool
+	// broken is why data is not all of it, if it is not.
+	broken error
 }
 
 // NewReader reads the log of dir.
@@ -133,16 +147,19 @@ func (r *Reader) Page(q Query) (Page, error) {
 		if q.Before != nil && s.compare(q.Before.segmentName) > 0 {
 			continue
 		}
-		content, end, whole, err := r.open(s.segmentName)
+		content, end, broken, err := r.open(s.segmentName)
 		if errors.Is(err, fs.ErrNotExist) {
 			// It went meanwhile: on to the ones before.
 			continue
 		}
-		if !whole {
-			p.page.Skipped++
-		}
 		if err != nil {
+			p.page.miss(s.segmentName, err)
 			continue
+		}
+		if broken != nil {
+			p.page.miss(s.segmentName, broken)
+		} else if end == 0 {
+			p.page.Read = true
 		}
 		if q.Before != nil && s.segmentName == q.Before.segmentName {
 			end = min(end, q.Before.offset)
@@ -152,7 +169,7 @@ func (r *Reader) Page(q Query) (Page, error) {
 			return p.read(content, end)
 		}()
 		if err != nil {
-			p.page.Skipped++
+			p.page.miss(s.segmentName, err)
 		}
 		if done {
 			if at > 0 || i > 0 {
@@ -171,10 +188,19 @@ func (r *Reader) PageRedacted(q Query) (Page, error) {
 	return r.pageWithout(q, redactor, redactor.Redact)
 }
 
-// pageWithout is PageRedacted of a Redactor, whose Redact is redact.
-func (r *Reader) pageWithout(q Query, _ *Redactor, redact func(string) string) (Page, error) {
+// pageWithout is PageRedacted of a Redactor, whose Redact is redact: a page in which all is hidden that is known to be
+// secret once it is read. It is read from the newest line on. When a secret is told meanwhile, the lines before have it
+// still, and it is read once more; when another is told then, it is an error, as it may go on so.
+func (r *Reader) pageWithout(q Query, redactor *Redactor, redact func(string) string) (Page, error) {
 	q.shown = redact
-	return r.Page(q)
+	for range 2 {
+		known := redactor.secrets.Load()
+		page, err := r.Page(q)
+		if err != nil || redactor.secrets.Load() == known {
+			return page, err
+		}
+	}
+	return Page{}, errors.New("a secret was told each time that the log was read")
 }
 
 // isOlder says whether a segment was last written to before at.
@@ -214,6 +240,7 @@ func (p *paging) read(content io.ReaderAt, pos int64) (at int64, done bool, err 
 		if err != nil {
 			return pos, false, err
 		}
+		p.page.Read = true
 		if isLine && start < end {
 			line, at, ok := Line{}, time.Time{}, false
 			var text []byte
@@ -357,51 +384,51 @@ func (inMemory) Close() error { return nil }
 
 // open opens a segment, whose content is size bytes: the plain file, which is read as far as it is asked for; or, as it goes
 // only once the compressed one is there, that one, unzipped. One that is damaged, or far too large, is read as far as it
-// can be, and is not whole.
-func (r *Reader) open(name segmentName) (content segmentContent, size int64, whole bool, err error) {
+// can be, and broken is why no further.
+func (r *Reader) open(name segmentName) (content segmentContent, size int64, broken, err error) {
 	path := filepath.Join(r.dir, name.file())
 	file, err := openPlain(path, os.O_RDONLY)
 	if err == nil {
 		st, err := file.Stat()
 		if err == nil && (st.Size() > 0 || !isThere(path+".gz")) {
-			return file, st.Size(), true, nil
+			return file, st.Size(), nil, nil
 		}
 		_ = file.Close()
 		if err != nil {
-			return nil, 0, false, err
+			return nil, 0, nil, err
 		}
 		// An empty one beside its compressed one is nothing (seal).
 	} else if !errors.Is(err, fs.ErrNotExist) && !isThere(path+".gz") {
 		// With the compressed one there, it may be going: Windows refuses to open such a file.
-		return nil, 0, false, err
+		return nil, 0, nil, err
 	}
 	if file, err = openPlain(path+".gz", os.O_RDONLY); err != nil {
-		return nil, 0, false, err
+		return nil, 0, nil, err
 	}
 	defer file.Close()
 	st, err := file.Stat()
 	if err != nil {
-		return nil, 0, false, err
+		return nil, 0, nil, err
 	}
 	if r.data == nil || r.kept != name || r.size != st.Size() || !r.written.Equal(st.ModTime()) {
 		// Given back first, not to have two.
 		r.data = nil
-		r.data, r.whole = unzip(file)
+		r.data, r.broken = unzip(file)
 		r.kept, r.size, r.written = name, st.Size(), st.ModTime()
 	}
-	return inMemory{bytes.NewReader(r.data)}, int64(len(r.data)), r.whole, nil
+	return inMemory{bytes.NewReader(r.data)}, int64(len(r.data)), r.broken, nil
 }
 
-func unzip(from io.Reader) (data []byte, whole bool) {
+func unzip(from io.Reader) (data []byte, broken error) {
 	z, err := gzip.NewReader(from)
 	if err != nil {
-		return []byte{}, false
+		return []byte{}, err
 	}
 	var b bytes.Buffer
 	_, err = b.ReadFrom(io.LimitReader(z, mostUnzipped+1))
 	if b.Len() > mostUnzipped {
 		b.Truncate(mostUnzipped)
-		return b.Bytes(), false
+		return b.Bytes(), fmt.Errorf("it is larger than %d bytes", mostUnzipped)
 	}
-	return b.Bytes(), err == nil
+	return b.Bytes(), err
 }

@@ -49,10 +49,15 @@ func (r *Redactor) AddSecret(value string) {
 		if before != nil {
 			all = slices.Clone(*before)
 		}
+		known := len(all)
 		for _, form := range []string{value, percentEncoded(value)} {
 			if !slices.Contains(all, form) {
 				all = append(all, form)
 			}
+		}
+		if len(all) == known {
+			// The list stays the same one (pageWithout).
+			return
 		}
 		if r.secrets.CompareAndSwap(before, &all) {
 			return
