@@ -1021,6 +1021,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 			jsSlice(s("text"), 300), tagged("model", "[model: %s]"), tagged("effort", "[effort: %s]"),
 			tagged("agentModel", "[model: %s]"), tagged("agentEffort", "[effort: %s]"),
 		}
+		// Not gasshoMode: the app sends it with every message, as it does a launch's tables and g2rusl.
 		for _, k := range []string{"ultracode", "fast", "simplify", "plan", "goal", "orchestration"} {
 			if u := v(k); defined(u) {
 				onOff := "off"
@@ -1300,6 +1301,18 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		if known && defined(get(cmd, "orchestration")) && !truthy(mf("canLaunchOrchestration")) {
 			return old("オーケストレーションを指定してセッションを起動できません。gasho-daemon を更新してください。")
 		}
+		if known && defined(get(cmd, "gasshoMode")) {
+			if !slices.Contains(stringsOf(mf("features")), "gasshoMode") {
+				return old("合掌モードを指定してセッションを起動できません。gasho-daemon を更新してください。")
+			}
+			agent := strOr(cmd["agent"])
+			if agent == "" {
+				agent = "claude"
+			}
+			if ops, said := array(get(get(mf("agents"), agent), "operations")); said && !slices.Contains(ops, any("gasshoMode")) {
+				return "このエージェントでは、合掌モードを使えません。"
+			}
+		}
 	case "file.write":
 		if !known || versionAtLeast(daemonVersion, filesSince[0], filesSince[1]) {
 			return ""
@@ -1496,6 +1509,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 		{defined(get(cmd, "ultracode")), slices.Contains(have, "ultracode"), "Ultracode"},
 		{defined(get(cmd, "fast")), slices.Contains(have, "fast"), "Fast"},
 		{defined(get(cmd, "simplify")), slices.Contains(have, "simplify"), "回答を簡略化"},
+		{defined(get(cmd, "gasshoMode")), slices.Contains(have, "gasshoMode"), "合掌モード"},
 		{defined(get(cmd, "plan")), slices.Contains(have, "plan"), "Plan"},
 		{defined(get(cmd, "goal")), slices.Contains(have, "goal"), "ゴール"},
 		{defined(get(cmd, "orchestration")), slices.Contains(have, "orchestration"), "オーケストレーション"},
@@ -1508,7 +1522,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 	if len(missing) == 0 {
 		// The gasho-daemon is new enough, and the session's agent is not one it does these for.
 		for _, x := range []struct{ key, name string }{
-			{"simplify", "回答を簡略化"}, {"plan", "Plan"}, {"goal", "ゴール"}, {"orchestration", "オーケストレーション"},
+			{"simplify", "回答を簡略化"}, {"gasshoMode", "合掌モード"}, {"plan", "Plan"}, {"goal", "ゴール"}, {"orchestration", "オーケストレーション"},
 		} {
 			if defined(get(cmd, x.key)) && said && !slices.Contains(ops, any(x.key)) {
 				missing = append(missing, x.name)
