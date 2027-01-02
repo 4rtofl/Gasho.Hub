@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -217,6 +218,10 @@ func TestAPanicIsWrittenWithoutItsSecretsAndEndsGashoHub(t *testing.T) {
 			if len(lines) != 2 || lines[1].Level != LevelError || lines[1].From != "panic" {
 				t.Fatalf("%+v", lines)
 			}
+			// A pipe, as journald's and that of what keeps gasho-hub running on Windows, is given every line.
+			if !strings.Contains(stderr, "[gasho-hub] before\n") {
+				t.Errorf("standard error: %s", stderr)
+			}
 			for where, text := range map[string]string{"the file": lines[1].Text, "standard error": stderr} {
 				if !strings.Contains(text, why) || strings.Contains(text, "not-to-be-read") || strings.Contains(text, "WXYZ") {
 					t.Errorf("why, in %s: %s", where, text)
@@ -272,9 +277,14 @@ func TestTheFolderOfTheLog(t *testing.T) {
 		{"linux", "HOME=/home/u XDG_STATE_HOME=state", "/home/u/.local/state/gasho/logs/gasho-hub"},
 		{"linux", "", ""},
 		{"darwin", "HOME=/Users/u XDG_STATE_HOME=/state", "/Users/u/Library/Logs/gasho/gasho-hub"},
-		{"windows", "LOCALAPPDATA=/u/Local", "/u/Local/gasho/logs/gasho-hub"},
+		// Where gasho-hub's other files are (package sys), which knows its own system alone.
+		{"windows", "LOCALAPPDATA=C:/u/Local", "C:/u/Local/gasho/logs/gasho-hub"},
+		{"windows", "USERPROFILE=C:/u", "C:/u/AppData/Local/gasho/logs/gasho-hub"},
 		{"windows", "HOME=/home/u", ""},
 	} {
+		if c.goos == "windows" && runtime.GOOS != "windows" {
+			continue
+		}
 		env := map[string]string{}
 		for _, pair := range strings.Fields(c.env) {
 			name, value, _ := strings.Cut(pair, "=")

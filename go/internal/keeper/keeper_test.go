@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/keeper"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
@@ -24,6 +25,8 @@ import (
 const (
 	ranEnv = "GASHO_TEST_RAN"
 	endEnv = "GASHO_TEST_END"
+	// runLogEnv has it write the run log too, as gasho-hub does while it serves.
+	runLogEnv = "GASHO_TEST_RUNLOG"
 )
 
 func TestMain(m *testing.M) {
@@ -51,6 +54,11 @@ func gashoHub(file string) int {
 	_, _ = f.Write(append(line, '\n'))
 	f.Close()
 	fmt.Println("gasho-hub says", n)
+	if os.Getenv(runLogEnv) != "" {
+		defer hublog.Begin()()
+		hublog.Logf("line %d of the run log", n)
+		hublog.Local("what a plugin said")
+	}
 	ends := strings.Split(os.Getenv(endEnv), ",")
 	end := ends[min(n, len(ends)-1)]
 	if end == "told" {
@@ -177,5 +185,88 @@ func TestTheLogIsPutAsideWhenItIsLong(t *testing.T) {
 	before, _ := os.ReadFile(file + ".1")
 	if string(now) != "ABCDEFGH" || string(before) != "abcdefgh" {
 		t.Errorf("the log is %q, the one before %q", now, before)
+	}
+}
+
+// 4rtofl/Gasho.Hub#466: gasho-hub and what keeps it running write to no file together. gasho-hub's run log is its own, in
+// its folder; what it says on its standard error, every line of it, and what its keeper says are in the keeper's.
+func TestTheRunLogIsGashoHubsAndTheKeepersLogTheKeepers(t *testing.T) {
+	o, ran := setup(t, "75,0")
+	logs := filepath.Join(t.TempDir(), "logs", "gasho-hub")
+	t.Setenv(runLogEnv, "1")
+	t.Setenv("GASHO_HUB_RUNLOG", logs)
+	if err := keeper.Run(o, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(ran()); n != 2 {
+		t.Fatalf("gasho-hub was started %d times, not twice", n)
+	}
+	page, err := hublog.NewReader(logs).Page(hublog.Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, l := range page.Lines {
+		texts = append(texts, l.Text)
+	}
+	if want := []string{"line 1 of the run log", "line 0 of the run log"}; !slices.Equal(texts, want) || page.Skipped != 0 {
+		t.Errorf("the run log has %q (%d skipped), not %q", texts, page.Skipped, want)
+	}
+	root := filepath.Dir(o.File)
+	kept, err := os.ReadFile(filepath.Join(root, keeper.LogFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"line 0 of the run log\n", "line 1 of the run log\n", "what a plugin said\n", "gasho-hub-service: gasho-hub ended with 75"} {
+		if !strings.Contains(string(kept), want) {
+			t.Errorf("the keeper's log has no %q: %s", want, kept)
+		}
+	}
+	entries, _ := os.ReadDir(root)
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".jsonl") {
+			t.Errorf("%s is in the keeper's folder", e.Name())
+		}
+	}
+	entries, _ = os.ReadDir(logs)
+	for _, e := range entries {
+		if e.Name() != ".new" && e.Name() != ".sweep" && !strings.Contains(e.Name(), ".jsonl") {
+			t.Errorf("%s is in the run log's folder", e.Name())
+		}
+	}
+}
+
+// What the keeper says has no secret in it, and what gasho-hub's packages say in its process, a panic too, is in its log:
+// it has no standard error.
+func TestTheKeepersLinesHaveNoSecret(t *testing.T) {
+	o, _ := setup(t, "0")
+	root := filepath.Dir(o.File)
+	text, err := json.Marshal(keeper.Service{Argv: []string{filepath.Join(root, "none", "token=not-to-be-read")}, Cwd: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(o.File, text, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stop, ended := make(chan struct{}), make(chan error, 1)
+	go func() { ended <- keeper.Run(o, stop) }()
+	read := func() string {
+		data, _ := os.ReadFile(filepath.Join(root, keeper.LogFile))
+		return string(data)
+	}
+	for until := time.Now().Add(20 * time.Second); !strings.Contains(read(), "could not run gasho-hub") && time.Now().Before(until); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	hublog.Log("said in the keeper's process")
+	close(stop)
+	if err := <-ended; err != nil {
+		t.Error(err)
+	}
+	said := read()
+	if !strings.Contains(said, "could not run gasho-hub") || !strings.Contains(said, "token=…") || strings.Contains(said, "not-to-be-read") {
+		t.Errorf("the log: %s", said)
+	}
+	if !strings.Contains(said, "[gasho-hub] said in the keeper's process\n") {
+		t.Errorf("it is not in the log: %s", said)
 	}
 }

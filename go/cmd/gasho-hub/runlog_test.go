@@ -12,14 +12,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
@@ -65,6 +66,9 @@ func newHubProcess(t *testing.T, home, command string, env ...string) *hubProces
 	p.Env = append([]string{"PATH=" + os.Getenv("PATH"), asHub + "=" + command, "HOME=" + home, "GASHO_HUB_ENV=off",
 		"GASHO_HUB_HOST=127.0.0.1", "GASHO_HUB_PORT=" + port, "GASHO_WEB_PORT=0", "GASHO_DB=" + filepath.Join(home, "hub.db"),
 		"GASHO_LATEST_CHECK=off", "GASHO_GH_BIN=/bin/false", "GASHO_HUB_RUNLOG=" + p.logs}, env...)
+	if runtime.GOOS == "windows" {
+		p.Env = append(p.Env, "USERPROFILE="+home, "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"), "SYSTEMROOT="+os.Getenv("SYSTEMROOT"), "TEMP="+os.TempDir(), "TMP="+os.TempDir())
+	}
 	return p
 }
 
@@ -88,7 +92,7 @@ func (p *hubProcess) serves(t *testing.T) (stop func()) {
 	}
 	return func() {
 		t.Helper()
-		if err := p.Process.Signal(syscall.SIGTERM); err != nil {
+		if err := sys.TellToEnd(p.Process.Pid); err != nil {
 			t.Fatal(err)
 		}
 		select {

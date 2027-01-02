@@ -573,12 +573,14 @@ func hangs(t *testing.T, f *File) (r *os.File) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Full.
-	_ = w.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
-	if _, err := w.Write(make([]byte, 4<<20)); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatal(err)
-	}
-	_ = w.SetWriteDeadline(time.Time{})
+	// More than it holds: what is written after it waits.
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		_, _ = w.Write(make([]byte, 4<<20))
+	}()
+	<-started
+	time.Sleep(100 * time.Millisecond)
 	f.seg.file = w
 	_ = f.raw.Swap(w).Close()
 	return r

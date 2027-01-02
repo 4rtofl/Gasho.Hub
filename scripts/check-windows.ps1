@@ -12,12 +12,12 @@
 #   2  everything of gasho-hub ended, and the registry's command started: it answers again, once however often it is run
 #   3  a screen registers, as Gasho.GPUI does; it stays registered through 4-9
 #   4  a plugin with a hub part, from a folder with a space and Japanese in its name: the part runs and answers
-#   5  another user of the machine who reads what holds the registrations is refused
+#   5  another user of the machine who reads what holds the registrations, or the run log, is refused
 #   6  update from Gasho to a release that does not match its manifest.json: nothing changes
 #   7  update to <to>, told to fail as it starts: <from> runs again, and says why
 #   8  update to <to>: confirmed, with the registration, the plugin and the database from before
-#   9  uninstall: what starts with the sign-in and the files are gone, the database and the plugins are not; installed
-#      again, the screen is registered still
+#   9  uninstall: what starts with the sign-in and the files are gone, the database, the plugins and the run log are not;
+#      installed again, the screen is registered still
 #   10 installed in a folder of the user's that others use too (GASHO_HUB_HOME): who may open it and its files stays as it
 #      is, another user can neither read nor change what gasho-hub puts there, and uninstalled, only that is gone
 #
@@ -37,6 +37,7 @@ $db = Join-Path $data 'hub.db'
 $root = Join-Path $data 'hub'
 $bin = Join-Path $root 'current\gasho-hub.exe'
 $log = Join-Path $root 'gasho-hub.log'
+$runLog = Join-Path $data 'logs\gasho-hub'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runName = 'GashoHub'
 $url = 'http://127.0.0.1:7742'
@@ -78,6 +79,9 @@ function Alone([string[]]$files) {
         if ($others) { Fail "$f lets in $($others -join ', ')" }
     }
 }
+# The files of the run log (docs/logs.md), and the texts of the lines of those not compressed.
+function Run-Log-Files { @(Get-ChildItem $runLog -Filter '*.jsonl*' | ForEach-Object FullName) }
+function Run-Log { @(Run-Log-Files | Where-Object { $_ -like '*.jsonl' } | ForEach-Object { Get-Content $_ -Encoding utf8 } | Where-Object { $_ } | ForEach-Object { ($_ | ConvertFrom-Json).text }) }
 # Has the other user do each of may, which goes, and each of not, which is refused.
 function Other-User([string[]]$may, [string[]]$not) {
     if (-not $env:GASHO_OTHER_USER) { return }
@@ -169,7 +173,9 @@ try {
 
     '--- 5 another user'
     $holds = $db, "$db-wal", $envFile, (Join-Path $root 'service.json'), $log
-    Alone $holds
+    if (-not (Run-Log-Files)) { Fail "there is no run log in $runLog" }
+    $holds += Run-Log-Files
+    Alone ($holds + (Join-Path $data 'logs') + $runLog)
     Other-User @("read $PSScriptRoot\hub-client.ts") @($holds | ForEach-Object { "read $_" })
 
     '--- 6 a release that does not match'
@@ -200,10 +206,17 @@ try {
     if ((Registered) -ne $starts) { Fail 'what the sign-in starts changed with the update' }
     Plugin-Answers
     if (-not (Test-Path (Join-Path $own 'a.txt'))) { Fail "what the hub part wrote is gone" }
+    # Both versions wrote it, each time in a file that no other process had; what keeps them running wrote its own.
+    foreach ($v in $From, $To) { if (-not ((Run-Log) -match "^gasho-hub $([regex]::Escape($v)) started \(pid ")) { Fail "the run log has no start of $v" } }
+    if ((Run-Log) -match 'gasho-hub-service') { Fail 'the run log has lines of gasho-hub-service' }
+    if ((Get-Content -Raw $log) -notmatch 'gasho-hub-service: gasho-hub ended with 75') { Fail "$log does not say that gasho-hub ended to be updated" }
 
     '--- 9 uninstall'
-    & $bin uninstall
+    $said = & $bin uninstall | Out-String
+    Write-Host $said
     if ($LASTEXITCODE -ne 0) { Fail "uninstall ended with $LASTEXITCODE" }
+    if (-not $said.Contains($runLog)) { Fail 'it does not say that the run log is kept' }
+    if (-not (Run-Log-Files)) { Fail 'the run log is gone' }
     if (Registered) { Fail 'the sign-in still starts gasho-hub' }
     if (OnPath) { Fail 'the PATH still has gasho-hub' }
     Wait-For 'the end of every process of gasho-hub' { @(Processes).Count -eq 0 } 20
