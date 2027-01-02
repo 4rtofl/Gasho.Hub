@@ -272,6 +272,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	// the whole list, as before. docs/sessions.md.
 	// plugin.hub: it relays the daemon parts' hub.call to the hub parts (plugin.hub.call, hubparts.go).
 	h.send(c, map[string]any{"type": "hub.features", "features": []any{"sessions.changed", "plugin.hub"}})
+	// gasho-daemon forgets it at each welcome; one that does not know it passes it by.
+	h.send(c, appFeaturesMessage(h.appFeaturesTaken()))
 	h.sendMachineName(c, device.Name)
 	// Nothing to tell when neither is set: gasho-daemon starts each connection without them.
 	effort, err := h.defaultEffort()

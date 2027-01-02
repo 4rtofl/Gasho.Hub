@@ -111,6 +111,20 @@ working server の CPU・メモリ・GPU・ディスク・ネットワークの�
 - 送らない前の版の gasho-daemon と gasho-senju には `host` が付かず、今までどおり一覧に出ます。前の版に戻したときは、残していた `host` も消します
 - gasho-daemon に送る `senju` の `devices` には、`host` を付けません（`update` と同じわけです）
 
+### アプリが対応しているかを gasho-daemon に伝える
+
+gasho-daemon が自分から動きを変える機能のうち、`session.launch` のように頼む口の無いものは、アプリが `features` で対応を言い、gasho-hub がそれを `app.features` で gasho-daemon に伝えます（4rtofl/Gasho.Epic#2185、4rtofl/Gasho.Hub#458。くわしくは [orchestration.md](orchestration.md#フォルダーを信頼するかの確認)）。使うのは Gasho Canary だけです。
+
+| 口 | 形 | 対応していないときの動き |
+|---|---|---|
+| アプリ → gasho-hub：`features` の `"session.trustFolder"` | 文字列。フォルダーを信頼するかの確認のカードを出せること | 前の gasho-hub は、知らない値を読み飛ばす |
+| gasho-hub → gasho-daemon：`app.features` | `{ features }`。いまつながっているアプリのどれかが言ったもの。`welcome` のあとと、中身が変わったときに送る | 前の gasho-daemon は読み飛ばす。前の gasho-hub は送らないので、gasho-daemon は対応するアプリがいないとみなす |
+| gasho-daemon → アプリ：`SessionInfo` の `trustRequests` | 答えを待つ確認の一覧 | 対応するアプリがいないときと、前の gasho-daemon では付かない |
+| アプリ → gasho-daemon：`session.trustFolder` | `{ sessionId, trustRequest, trust }`。答えは `command.result` | `trustRequests` の無いセッションへのものは、gasho-hub が送らずに理由を返す |
+
+- 1 つでも対応するアプリがつながっていれば、gasho-daemon は確認を出します。前のアプリが一緒につながっていても、そのアプリは `trustRequests` を読まないので、動きは変わりません
+- 対応するアプリがつながっていないときは、今までと同じエラーが司令塔に返ります
+
 ### 口は、使うアプリが残っていないときだけ消す
 
 - 口（メッセージ、フィールド、`capabilities` の項目、配信の道）を消すのは、その口を使う Stable のアプリと、出回っている gasho-daemon が残っていないときだけです

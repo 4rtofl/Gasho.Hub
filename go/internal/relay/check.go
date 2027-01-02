@@ -1192,6 +1192,8 @@ func validateCommand(cmd any) string {
 		return ""
 	case "session.handoff":
 		return handoffError(cmd)
+	case "session.trustFolder":
+		return trustFolderError(cmd)
 	case "session.fork":
 		if e := nameError(v("name"), false); e != "" {
 			return e

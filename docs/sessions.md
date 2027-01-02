@@ -16,7 +16,7 @@ gasho-daemon は、セッションのどれかが変わるたびに、一覧を�
 
 | type | フィールド | 意味 |
 |---|---|---|
-| `features` | `features`（文字列の配列） | すべての画面が受けるもの以外に、この画面が受けられるもの。`"machine.sessions"` があれば、この接続には以後 `machine.sessions` を送る。つないだ直後に送る |
+| `features` | `features`（文字列の配列） | すべての画面が受けるもの以外に、この画面が受けられるもの。`"machine.sessions"` があれば、この接続には以後 `machine.sessions` を送る。`"session.trustFolder"` は [orchestration.md](orchestration.md#フォルダーを信頼するかの確認) にある。つないだ直後に送る |
 | `machine.get` | `machine` | そのマシンの全体を `machine` で送り直す。通し番号の抜けに気づいたときに使う |
 
 古い gasho-hub は、どちらも読み飛ばします（`machine.sessions` も送りません）。
