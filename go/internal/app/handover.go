@@ -12,6 +12,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/handover"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
 
@@ -21,21 +22,24 @@ const maxHandover = 8 << 20
 // machine is the registered gasho-daemon asking (Authorization: Bearer <machine id>.<token>, the id and token of its
 // hello), or the answer to give when it is not one (401).
 func machine(r *web.Request) (*store.Device, *web.Response) {
-	refused := Error(http.StatusUnauthorized, "this working server is not registered")
+	refused := func() (*store.Device, *web.Response) {
+		hublog.Refused(r.RemoteAddr, "a handover", "this working server is not registered")
+		return nil, Error(http.StatusUnauthorized, "this working server is not registered")
+	}
 	credentials, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
-		return nil, refused
+		return refused()
 	}
 	id, token, ok := strings.Cut(credentials, ".")
 	if !ok || id == "" || token == "" {
-		return nil, refused
+		return refused()
 	}
 	d, err := store.VerifyDevice(r.Context(), id, token, store.Machine)
 	if err != nil {
 		return nil, internalError(err)
 	}
 	if d == nil {
-		return nil, refused
+		return refused()
 	}
 	return d, nil
 }
@@ -65,7 +69,7 @@ func handOver(r *web.Request) *web.Response {
 	if err := handover.Take(r.Context(), d.ID, record); err != nil {
 		return internalError(err)
 	}
-	logError("%s: took the headings and the settings of when it had no Gasho server", d.Name)
+	hublog.Logf("%s: took the headings and the settings of when it had no Gasho server", d.Name)
 	if deviceEvents.HandedOver != nil {
 		deviceEvents.HandedOver(d.ID)
 	}

@@ -67,6 +67,7 @@ PR を出す前に、次を流します。CI の `go` と `install-worker` の j
 gofmt -l go                          # 何も出なければよい
 pipx run reuse==6.3.0 lint
 go -C go vet ./...
+GOOS=windows go -C go vet ./internal/hublog
 go -C go test -count=1 -race ./...
 node --test scripts/*.test.ts scripts/*/*.test.ts
 (cd infra/install && npm test)       # install-worker の job と同じ

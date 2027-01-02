@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
@@ -28,11 +29,13 @@ import (
 const (
 	// ServiceFile, in gasho-hub's folder (install.Layout's Root), says what to start (Service).
 	ServiceFile = "service.json"
-	// LogFile, beside it, is what gasho-hub and its keeper say; the one before is LogFile + ".1".
+	// LogFile, beside it, is what gasho-hub says on its standard error, and its keeper; the one before is LogFile + ".1".
+	// The keeper alone writes it, and nothing else: gasho-hub's run log is in a folder of its own (hublog.Dir).
 	LogFile = "gasho-hub.log"
 	// PidFile, beside it, is held by the keeper that runs, with its process's number in it.
 	PidFile = "service.pid"
-	// ServiceEnv marks the gasho-hub it starts, with its process's number.
+	// ServiceEnv marks the gasho-hub it starts, with its process's number. gasho-hub takes it away as it starts, so that
+	// what it starts has none.
 	ServiceEnv = "GASHO_HUB_SERVICE"
 
 	maxLog = 10 << 20
@@ -98,8 +101,12 @@ func Run(o Options, stop <-chan struct{}) error {
 	}
 	log := NewLog(filepath.Join(root, LogFile), maxLog)
 	defer log.Close()
+	// This process has no standard error: what its packages say there, a panic above all, goes to the log too.
+	defer hublog.WriteTo(log)()
+	defer hublog.Crash()
+	secrets := hublog.NewRedactor()
 	say := func(format string, a ...any) {
-		fmt.Fprintf(log, "%s gasho-hub-service: %s\n", time.Now().Format(time.RFC3339), fmt.Sprintf(format, a...))
+		fmt.Fprintf(log, "%s gasho-hub-service: %s\n", time.Now().Format(time.RFC3339), secrets.Redact(fmt.Sprintf(format, a...)))
 	}
 	for {
 		code, err := once(o, root, log, stop)
@@ -151,7 +158,7 @@ func once(o Options, root string, log io.Writer, stop <-chan struct{}) (int, err
 	}
 	defer group.Close()
 	ended := make(chan struct{})
-	go func() {
+	hublog.Go(func() {
 		select {
 		case <-ended:
 			return
@@ -168,7 +175,7 @@ func once(o Options, root string, log io.Writer, stop <-chan struct{}) (int, err
 			}
 		}
 		group.Kill()
-	}()
+	})
 	err = c.Wait()
 	close(ended)
 	if _, exited := errors.AsType[*exec.ExitError](err); err != nil && !exited && !errors.Is(err, exec.ErrWaitDelay) {

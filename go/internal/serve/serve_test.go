@@ -428,7 +428,7 @@ func TestWhatTheRelayWritesAsItsConnectionsEndIsKeptWhenTheServerStops(t *testin
 	err = stop(application, server, func() {
 		hub.Stop()
 		stopRelay()
-	}, r, hub.Wait, timers.Start(appCtx, hublog.Slog()))
+	}, r, hub.Wait, timers.Start(appCtx, hublog.Slog(), hublog.Crash))
 	took := time.Since(started)
 	restore()
 	if err != nil {

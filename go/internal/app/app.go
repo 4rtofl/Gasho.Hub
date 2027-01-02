@@ -75,7 +75,9 @@ func Options(dbFile string) (laravel.Options, error) {
 		"APP_BASE_PATH": filepath.Dir(file),
 	}
 	return laravel.Options{
-		Env:        config.NewEnv(vars),
+		Env: config.NewEnv(vars),
+		// What it reports (a request that failed, or panicked) is said as the rest is.
+		Logger:     hublog.Slog(),
 		Drivers:    []db.Driver{sqlite.Driver},
 		Migrations: migrations.All,
 		Commands:   []laravel.Command{&CheckDB{}, &Pair{}, &Devices{}, &Revoke{}},
@@ -181,7 +183,7 @@ func JSON(status int, body any) *web.Response {
 		WithHeader("Cache-Control", "no-store")
 }
 
-func logError(format string, args ...any) { hublog.Logf(format, args...) }
+func logError(format string, args ...any) { hublog.Errorf(format, args...) }
 
 func notFound(*web.Request) *web.Response { return Error(http.StatusNotFound, "not found") }
 

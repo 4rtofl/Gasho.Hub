@@ -321,7 +321,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 		// What an earlier gasho-hub kept is told to browsers while the working server is offline.
 		sessions, leftOut, _ := sessionsOf(m["sessions"])
 		if leftOut > 0 {
-			hublog.Logf("%s: left out %d kept session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+			hublog.Warnf("%s: left out %d kept session(s) without the fields a session must have", strOr(m["name"]), leftOut)
 		}
 		m["sessions"] = sessions
 		m["sessionsSeq"] = int64(0)
@@ -333,9 +333,9 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 	}
 	// The hub parts of the plugins enabled run from the start (gasho-plugin-host, hubparts.go).
 	h.enqueue(h.hubSync)
-	go h.run()
+	hublog.Go(h.run)
 	// Devices revoked from the command line (another process) are found here, until the event loop ends.
-	go func() {
+	hublog.Go(func() {
 		every := time.NewTicker(heartbeat)
 		defer every.Stop()
 		for {
@@ -346,7 +346,7 @@ func New(ctx context.Context, src Sources) (*Hub, error) {
 				return
 			}
 		}
-	}()
+	})
 	return h, nil
 }
 
@@ -458,7 +458,7 @@ func (h *Hub) enqueue(f func() error) {
 	}
 	h.mu.Unlock()
 	if logged {
-		hublog.Logf("the relay has %d events waiting to be taken", n)
+		hublog.Warnf("the relay has %d events waiting to be taken", n)
 	}
 	h.wakeUp()
 }
@@ -496,7 +496,7 @@ func (h *Hub) run() {
 		}
 		h.mu.Unlock()
 		if err := f(); err != nil {
-			hublog.Logf("relay error %v", err)
+			hublog.Errorf("relay error %v", err)
 		}
 		h.inFlight.Store(int64(len(h.commands) + h.plugins.inFlight()))
 		h.flush()
@@ -506,6 +506,7 @@ func (h *Hub) run() {
 // after takes f in turn after d; f finds nothing to do when what it waited for is over.
 func (h *Hub) after(d time.Duration, f func()) {
 	time.AfterFunc(d, func() {
+		defer hublog.Crash()
 		h.enqueue(func() error {
 			f()
 			return nil
@@ -624,9 +625,9 @@ func (h *Hub) cutIfTooFarBehind(c *conn) {
 	if n <= maxClientQueued || !c.cut.CompareAndSwap(false, true) {
 		return
 	}
-	hublog.Logf("cut the connection of browser %q (%s): %d bytes not written yet, over %d", c.deviceName, c.device, n, maxClientQueued)
+	hublog.Warnf("cut the connection of browser %q (%s): %d bytes not written yet, over %d", c.deviceName, c.device, n, maxClientQueued)
 	// Not in the event loop: CloseNow waits for a write under way to give up.
-	go func() { _ = c.ws.CloseNow() }()
+	hublog.Go(func() { _ = c.ws.CloseNow() })
 }
 
 // ---- helpers ----

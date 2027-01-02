@@ -24,6 +24,7 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/catalog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
@@ -733,7 +734,7 @@ func (h *Hub) pluginManage(c *conn, rid string, cmd map[string]any) {
 	}
 	h.plugins.busy[id] = true
 	kind, device, manager := strOr(get(cmd, "type")), c.device, h.src.PluginManager
-	go func() {
+	hublog.Go(func() {
 		audit := func(event map[string]any) {
 			h.enqueue(func() error {
 				h.audit(event)
@@ -752,5 +753,5 @@ func (h *Hub) pluginManage(c *conn, rid string, cmd map[string]any) {
 			h.send(c, pluginResult(rid, answer))
 			return nil
 		})
-	}()
+	})
 }

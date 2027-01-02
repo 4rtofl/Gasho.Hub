@@ -414,7 +414,7 @@ func (r *Registry) Scan() {
 	next, folders, again, made, err := scanOnce(r.Dir, r.CacheDir, before)
 	if err != nil {
 		if !r.unreadable && !r.Quiet {
-			hublog.Logf("cannot read %s: %v", r.Dir, err)
+			hublog.Warnf("cannot read %s: %v", r.Dir, err)
 		}
 		r.unreadable = true
 		r.later(2 * time.Second)
@@ -467,7 +467,7 @@ func (r *Registry) Scan() {
 		for _, e := range r.Entries() {
 			switch {
 			case e.Error != "":
-				hublog.Logf("plugin %s: %s", e.ID, e.Error)
+				hublog.Warnf("plugin %s: %s", e.ID, e.Error)
 			case e.Revision != nil:
 				version, _ := e.Revision.Manifest.Get("version")
 				dev := ""
@@ -493,7 +493,7 @@ func (r *Registry) Start(ctx context.Context) {
 	if !r.noFsnotify && !r.polls {
 		fsw, err := fsnotify.NewWatcher()
 		if err != nil {
-			hublog.Logf("cannot watch %s: %v", r.Dir, err)
+			hublog.Warnf("cannot watch %s: %v", r.Dir, err)
 		}
 		r.fsw = fsw
 	}
@@ -502,7 +502,7 @@ func (r *Registry) Start(ctx context.Context) {
 	links := r.links()
 	r.Scan()
 	r.rewatch()
-	go r.watch(ctx, links)
+	hublog.Go(func() { r.watch(ctx, links) })
 }
 
 // rewatch watches the plugins folder (what is in it, not under it), and the plugins' folders and those the links point
@@ -549,7 +549,7 @@ func (r *Registry) rewatch() {
 		}
 		if err := r.add(dir); err != nil {
 			if !r.Quiet {
-				hublog.Logf("cannot watch %s: %v", dir, err)
+				hublog.Warnf("cannot watch %s: %v", dir, err)
 			}
 			continue
 		}
@@ -714,7 +714,7 @@ func (r *Registry) watch(ctx context.Context, links map[string]link) {
 				continue
 			}
 			if !r.Quiet {
-				hublog.Logf("watching plugins: %v", err)
+				hublog.Warnf("watching plugins: %v", err)
 			}
 			wait(settle)
 		case d := <-r.again:

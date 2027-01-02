@@ -8,6 +8,7 @@ import (
 	"context"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/catalog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/push"
@@ -107,7 +108,7 @@ func (f *features) start(ctx, appCtx context.Context, hub *relay.Hub) {
 	follow(ctx, f.catalog.Subscribe, hub.CatalogChanged)
 	if f.latest != nil {
 		changes, stop := f.latest.Subscribe()
-		go func() {
+		hublog.Go(func() {
 			defer stop()
 			for {
 				select {
@@ -117,7 +118,7 @@ func (f *features) start(ctx, appCtx context.Context, hub *relay.Hub) {
 					hub.LatestChanged(v)
 				}
 			}
-		}()
+		})
 		f.latest.Start(appCtx)
 	}
 	f.catalog.Start(appCtx)
@@ -125,7 +126,7 @@ func (f *features) start(ctx, appCtx context.Context, hub *relay.Hub) {
 
 func follow(ctx context.Context, subscribe func() (<-chan struct{}, func()), changed func()) {
 	changes, stop := subscribe()
-	go func() {
+	hublog.Go(func() {
 		defer stop()
 		for {
 			select {
@@ -135,5 +136,5 @@ func follow(ctx context.Context, subscribe func() (<-chan struct{}, func()), cha
 				changed()
 			}
 		}
-	}()
+	})
 }

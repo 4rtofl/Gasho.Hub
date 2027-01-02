@@ -86,7 +86,7 @@ func Errno(err error) (errno syscall.Errno, ok bool) {
 
 // OnTold calls end when another process tells this one to end (TellToEnd). On macOS and Linux that is a signal
 // (SIGTERM), which the caller takes: nothing is done.
-func OnTold(func()) error { return nil }
+func OnTold(_, _ func()) error { return nil }
 
 // TellToEnd tells the process pid to end.
 func TellToEnd(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }

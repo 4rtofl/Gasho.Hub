@@ -37,7 +37,7 @@ func refused(logged *sync.Map, peer netip.Addr, ok bool) {
 		address = netallow.Normalize(peer).String()
 	}
 	if _, seen := logged.LoadOrStore(address, true); !seen {
-		hublog.Logf("refused a connection from %s (not in GASHO_ALLOW_NETS)", address)
+		hublog.Warnf("refused a connection from %s (not in GASHO_ALLOW_NETS)", address)
 	}
 }
 

@@ -127,6 +127,7 @@ GASHO_ALLOW_NETS=lan,tailscale
 Gasho はポリレポ構成です。Issue の管理と全リポジトリ共通の決まりは [4rtofl/Gasho.Epic](https://github.com/4rtofl/Gasho.Epic) にあります。
 
 - 貢献のルール・必須のチェック：[CONTRIBUTING.md](./CONTRIBUTING.md)
+- 実行ログの置き場と形：[docs/logs.md](./docs/logs.md)
 - フォルダーの中身・ビルド・試験：[docs/development.md](./docs/development.md)
 - リリース・署名・公証の運用：[docs/release.md](./docs/release.md)
 - 古いアプリとの互換：[docs/compatibility.md](./docs/compatibility.md)

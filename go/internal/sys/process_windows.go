@@ -120,8 +120,9 @@ func endEvent(pid int) (*uint16, error) {
 	return windows.UTF16PtrFromString(fmt.Sprintf(`Global\gasho-end-%d`, pid))
 }
 
-// OnTold calls end when another process tells this one to end (TellToEnd).
-func OnTold(end func()) error {
+// OnTold calls end when another process tells this one to end (TellToEnd), in a goroutine that defers crash, for its panic
+// (hublog.Crash, which this package does not know of).
+func OnTold(crash, end func()) error {
 	name, err := endEvent(os.Getpid())
 	if err != nil {
 		return err
@@ -138,6 +139,7 @@ func OnTold(end func()) error {
 		return fmt.Errorf("the event that tells this process to end: %w", err)
 	}
 	go func() {
+		defer crash()
 		// The event stays for as long as the process does.
 		if s, err := windows.WaitForSingleObject(event, windows.INFINITE); err == nil && s == windows.WAIT_OBJECT_0 {
 			end()

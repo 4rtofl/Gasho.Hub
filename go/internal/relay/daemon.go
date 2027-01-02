@@ -26,7 +26,7 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	}
 	id := c.machine
 	if id == "" {
-		h.close(c, CloseInvalidCredentials, "hello first")
+		h.turnAway(c, "gasho-daemon", "hello first")
 		return nil
 	}
 	m := h.machines[id]
@@ -222,7 +222,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 		}
 	}
 	if device == nil {
-		h.close(c, CloseInvalidCredentials, "invalid credentials")
+		h.turnAway(c, "gasho-daemon", "invalid credentials")
 		return nil
 	}
 	if previous := h.daemons[device.ID]; previous != nil && previous != c && h.daemonConns[previous] {
@@ -233,6 +233,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 		h.monitorEnded(previous)
 	}
 	c.machine = device.ID
+	c.who = named("gasho-daemon", device.Name, device.ID)
+	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), loggedVersion(get(msg, "daemonVersion")))
 	// The views of the connection it replaces ended with it: gasho-daemon starts each connection without any.
 	h.onBrowserDaemonClose(device.ID, browserGone)
 	h.daemons[device.ID] = c
@@ -314,7 +316,7 @@ func (h *Hub) sessionsTaken(c *conn, id string, m map[string]any, sessions []any
 	// A working server tells its sessions again on every change: the same left out are logged once.
 	if leftOut != h.leftOutSessions[id] {
 		if leftOut > 0 {
-			hublog.Logf("%s: left out %d session(s) without the fields a session must have", strOr(m["name"]), leftOut)
+			hublog.Warnf("%s: left out %d session(s) without the fields a session must have", strOr(m["name"]), leftOut)
 		}
 		h.leftOutSessions[id] = leftOut
 	}
@@ -475,7 +477,7 @@ func keptEntries(raw json.RawMessage) (json.RawMessage, int) {
 
 func (h *Hub) logLeftOutEntries(id string, sessionID any, leftOut int) {
 	if leftOut > 0 {
-		hublog.Logf("%s: left out %d entr(ies) of session %s without the fields an entry must have", strOr(get(h.machines[id], "name")), leftOut, jsString(sessionID))
+		hublog.Warnf("%s: left out %d entr(ies) of session %s without the fields an entry must have", strOr(get(h.machines[id], "name")), leftOut, jsString(sessionID))
 	}
 }
 
@@ -535,7 +537,7 @@ func (h *Hub) onHook(id string, msg map[string]any) error {
 		}
 	}
 	notify := h.src.Notify
-	go notify(made, label, badge, onScreen)
+	hublog.Go(func() { notify(made, label, badge, onScreen) })
 	return nil
 }
 

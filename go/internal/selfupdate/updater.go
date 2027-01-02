@@ -55,6 +55,8 @@ type Options struct {
 	Now   func() int64
 	// Log writes a line of the log (hublog.Log by default).
 	Log func(string)
+	// Warn is Log for what went wrong (hublog.Warn by default).
+	Warn func(string)
 }
 
 type state struct {
@@ -80,6 +82,9 @@ type Updater struct {
 func New(o Options) *Updater {
 	if o.Log == nil {
 		o.Log = hublog.Log
+	}
+	if o.Warn == nil {
+		o.Warn = hublog.Warn
 	}
 	if o.Now == nil {
 		o.Now = NowMs
@@ -263,7 +268,7 @@ func (u *Updater) Start(version string) map[string]any {
 	u.mu.Unlock()
 	// At once, as the TypeScript one does before its first await: a second start is refused meanwhile.
 	u.step(version, "install")
-	go u.run(version)
+	hublog.Go(func() { u.run(version) })
 	return map[string]any{"ok": true}
 }
 
@@ -294,7 +299,7 @@ func (u *Updater) run(version string) {
 	if err == nil {
 		return
 	}
-	u.o.Log(fmt.Sprintf("update to %s failed: %v", version, err))
+	u.o.Warn(fmt.Sprintf("update to %s failed: %v", version, err))
 	if held {
 		u.hold("")
 	}
@@ -413,7 +418,7 @@ func (u *Updater) Confirm() {
 	}
 	record := object{{"from", trial.From}, {"to", u.o.Version}, {"at", u.o.Now()}}
 	if err := WriteJSON(l.UpdateFile, record); err != nil {
-		u.o.Log(fmt.Sprintf("could not write %s, so %s stays on trial until a later start: %v", l.UpdateFile, u.o.Version, err))
+		u.o.Warn(fmt.Sprintf("could not write %s, so %s stays on trial until a later start: %v", l.UpdateFile, u.o.Version, err))
 		// Not a failure of this version: its next start does not go back, however this one ends.
 		StoppedOnTrial(l, u.o.Version)
 		return
@@ -502,7 +507,7 @@ func (u *Updater) Prune() []string {
 			err = os.Remove(path)
 		}
 		if err != nil {
-			u.o.Log(fmt.Sprintf("could not remove %s: %v", path, err))
+			u.o.Warn(fmt.Sprintf("could not remove %s: %v", path, err))
 			continue
 		}
 		if !leftover {

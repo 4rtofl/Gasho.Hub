@@ -18,14 +18,17 @@ import (
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf16"
 
@@ -34,6 +37,7 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 const (
@@ -393,7 +397,7 @@ func (p *Push) Notify(ctx context.Context, n map[string]any, label string, badge
 	kind, _ := n["kind"].(string)
 	all, err := Subscriptions(ctx)
 	if err != nil {
-		hublog.Logf("web push: cannot read the subscriptions: %v", err)
+		hublog.Warnf("web push: cannot read the subscriptions: %v", err)
 		return
 	}
 	var subs []Subscription
@@ -411,7 +415,10 @@ func (p *Push) Notify(ctx context.Context, n map[string]any, label string, badge
 	}
 	var wg sync.WaitGroup
 	for _, s := range subs {
-		wg.Go(func() { p.sendTo(ctx, s, payload) })
+		wg.Go(func() {
+			defer hublog.Crash()
+			p.sendTo(ctx, s, payload)
+		})
 	}
 	wg.Wait()
 }
@@ -426,17 +433,19 @@ func contains(list []string, s string) bool {
 }
 
 func (p *Push) sendTo(ctx context.Context, s Subscription, payload []byte) {
-	host := s.Endpoint
-	if u, err := url.Parse(s.Endpoint); err == nil {
+	// Of its address, the log has the host alone: the path is a secret of the browser.
+	host := "a push service"
+	if u, err := url.Parse(s.Endpoint); err == nil && u.Host != "" {
 		host = u.Host
 	}
 	authorization, err := VAPIDAuthorization(s.Endpoint, p.keys, p.Subject, auth.NowMs())
-	var body []byte
-	if err == nil {
-		body, err = EncryptFor(payload, s.P256dh, s.Auth)
-	}
 	if err != nil {
-		hublog.Logf("web push: could not send to %s: %v", host, err)
+		hublog.Warnf("web push: could not send to %s: cannot sign for its address", host)
+		return
+	}
+	body, err := EncryptFor(payload, s.P256dh, s.Auth)
+	if err != nil {
+		hublog.Warnf("web push: could not send to %s: cannot encrypt with the browser's keys", host)
 		return
 	}
 	res, err := httpclient.Header("authorization", authorization).
@@ -447,16 +456,40 @@ func (p *Push) sendTo(ctx context.Context, s Subscription, payload []byte) {
 		TotalTimeout(sendTimeout).
 		Post(ctx, s.Endpoint)
 	if err != nil {
-		hublog.Logf("web push: could not send to %s: %v", host, err)
+		hublog.Warnf("web push: could not send to %s: %s", host, whyNotSent(err))
 		return
 	}
 	switch {
 	case res.Status == 404 || res.Status == 410:
 		if err := deleteSubscription(ctx, s.Endpoint); err != nil {
-			hublog.Logf("web push: cannot forget a subscription: %v", err)
+			hublog.Warnf("web push: cannot forget a subscription: %v", err)
 		}
 		hublog.Logf("web push: %s no longer knows a subscription (%d); forgot it", host, res.Status)
 	case res.Status < 200 || res.Status >= 300:
-		hublog.Logf("web push: %s answered %d %s", host, res.Status, jsSlice(res.Text(), 200))
+		// Not what it says with it, which may be anything.
+		hublog.Warnf("web push: %s answered %d", host, res.Status)
 	}
+}
+
+// whyNotSent is what kind of an error kept a message from being sent. The error itself has the address it was sent to.
+func whyNotSent(err error) string {
+	var timeout interface{ Timeout() bool }
+	var dns *net.DNSError
+	var certificate *tls.CertificateVerificationError
+	errno, _ := sys.Errno(err)
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return "it timed out"
+	case errors.Is(err, context.Canceled):
+		return "it was cut short"
+	case errors.As(err, &dns):
+		return "its host was not found"
+	case errno == syscall.ECONNREFUSED:
+		return "the connection was refused"
+	case errno == syscall.ECONNRESET, errors.Is(err, io.EOF):
+		return "the connection was cut"
+	case errors.As(err, &certificate):
+		return "its certificate is not valid"
+	}
+	return "could not connect"
 }

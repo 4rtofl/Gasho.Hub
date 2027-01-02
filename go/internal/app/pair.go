@@ -23,6 +23,7 @@ import (
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
 	"github.com/4rtofl/Gasho.Hub/go/internal/hubdb"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/migrations"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/ws"
@@ -54,6 +55,7 @@ func pair(r *web.Request, limiter *auth.RateLimiter) *web.Response {
 	}
 	ip := peer(r)
 	if limiter.Blocked(ip, auth.NowMs()) {
+		hublog.Refused(r.RemoteAddr, "a registration", "too many wrong codes")
 		return Error(http.StatusTooManyRequests, "too many attempts; wait a few minutes")
 	}
 	body, res := readJSON(r)
@@ -82,6 +84,8 @@ func pair(r *web.Request, limiter *auth.RateLimiter) *web.Response {
 	}
 	if !consumed {
 		limiter.Fail(ip, auth.NowMs())
+		// Not the code, nor the name, in whose place it may have been typed.
+		hublog.Warnf("refused a registration from %s: the code is wrong, used or expired (for a %s)", ip, kind)
 		return Error(http.StatusBadRequest, "the code is wrong, used or expired")
 	}
 	device, token, err := store.CreateDevice(r.Context(), kind, name, auth.NowMs())

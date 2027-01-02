@@ -105,13 +105,17 @@ func Start(c Config, onLine func([]byte), onEnd func(error)) (*Process, error) {
 	var logs sync.WaitGroup
 	for _, said := range []io.Reader{t.said, stderr} {
 		if said != nil {
-			logs.Go(func() { logLines(said) })
+			logs.Add(1)
+			hublog.Go(func() {
+				defer logs.Done()
+				logLines(said)
+			})
 		}
 	}
-	go p.write()
+	hublog.Go(p.write)
 	read := make(chan error, 1)
-	go func() { read <- p.read(onLine) }()
-	go func() {
+	hublog.Go(func() { read <- p.read(onLine) })
+	hublog.Go(func() {
 		readErr := <-read
 		// What it says on its way out is in the log before its end is told.
 		logs.Wait()
@@ -127,7 +131,7 @@ func Start(c Config, onLine func([]byte), onEnd func(error)) (*Process, error) {
 			waitErr = readErr
 		}
 		onEnd(waitErr)
-	}()
+	})
 	return p, nil
 }
 
@@ -207,13 +211,13 @@ func (p *Process) Close() {
 	p.closed = true
 	p.mu.Unlock()
 	p.signal()
-	go func() {
+	hublog.Go(func() {
 		select {
 		case <-p.ended:
 		case <-time.After(Stop):
 			p.Kill()
 		}
-	}()
+	})
 }
 
 // Kill ends it at once, with what it started.
@@ -225,13 +229,14 @@ func (p *Process) Ended() <-chan struct{} { return p.ended }
 // Pid is its process id.
 func (p *Process) Pid() int { return p.cmd.Process.Pid }
 
-// logLines writes what it says to gasho-hub's log, a line each (the first 4 KiB of a longer one).
+// logLines writes what it says on gasho-hub's standard error, a line each (the first 4 KiB of a longer one). It is not
+// kept in the log's files: plugins say what they like in it, what people and agents wrote too.
 func logLines(r io.Reader) {
 	br := bufio.NewReaderSize(r, 4096)
 	for {
 		line, err := br.ReadSlice('\n')
 		if len(line) > 0 {
-			hublog.Logf("gasho-plugin-host: %s", bytes.TrimRight(line, "\r\n"))
+			hublog.Local("gasho-plugin-host: " + string(bytes.TrimRight(line, "\r\n")))
 		}
 		for errors.Is(err, bufio.ErrBufferFull) {
 			_, err = br.ReadSlice('\n')
