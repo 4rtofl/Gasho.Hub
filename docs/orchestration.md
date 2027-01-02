@@ -52,14 +52,17 @@ interface OrchestrationSettings {
   limits?: OrchestrationLimits;
 }
 
-/** gasho-daemon の組込の既定。Effort はすべて recommended。 */
+/** gasho-daemon の組込の既定。役割の Effort はすべて recommended。 */
 interface OrchestrationDefaults {
+  /** 組込の司令塔。無ければ、言わない（前の版の）gasho-daemon。 */
+  commander?: { agent: AgentKind; account?: string; model?: string };
   models: OrchestrationProfile[];
   roles: {
     name: string;
     /** 推奨の段階。hard は、難しい作業のときの段階。無ければ、司令塔が決め、渡さなければモデルの既定。 */
     recommended?: { effort: OrchestrationLevel; hard?: OrchestrationLevel };
-    candidates: OrchestrationModel[];
+    /** effort は、その候補に固定する段階。無ければ、役割の Effort に従う。 */
+    candidates: OrchestrationCandidate[];
   }[];
   /** これを言う gasho-daemon は、設定の limits に対応している。 */
   limits?: { worker: number; commander: number };
@@ -170,6 +173,8 @@ gasho-daemon は、`welcome` のたびに、前に受けた設定を忘れます
 - `models` か `roles` が配列でなければ、写さない
 - 上の決まりに合わないモデル・役割・候補（gasho-hub の知らないエージェントのものなど）は、それだけを落とし、ほかは写す。型に無い項目も落とす
 - 役割の `recommended` は、`effort` が `OrchestrationLevel` のどれでもなければ、それだけを落とし、役割と候補は写す。`hard` だけが合わなければ、`hard` だけを落とす
+- `commander` は、上の決まりに合わなければ、それだけを落とす
+- 候補の `effort` は、`OrchestrationEffort` のどれでもなければ、それだけを落とし、候補は写す
 - 同じモデルの特徴と、同じ名前の役割は、はじめのものだけを写す。上の数を超えたものは落とす
 - `limits` は、`worker` と `commander` の両方が 1〜100 の整数のときだけ写す
 
