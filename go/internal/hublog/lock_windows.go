@@ -6,6 +6,7 @@ package hublog
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"time"
@@ -36,22 +37,24 @@ func removeLocked(f *os.File, path string) error {
 	return os.Remove(path)
 }
 
-// own makes a folder that is this user's alone (and the system's), or makes the one there so, with what is in it. One of
-// another user, who could let others in again, is refused.
+// own makes a folder that is this user's alone (and the system's), with those above it that are not there. One that is
+// there is left as it is, as other things may be in it: where it lets in others than this user, the system and the
+// administrators, who can take any file all the same, it is refused.
 func own(dir string) error {
-	if err := sys.OwnDir(dir); err != nil {
+	if err := sys.MkdirAll(dir); err != nil {
 		return err
 	}
-	if !isOwn(dir) {
-		return &fs.PathError{Op: "open", Path: dir, Err: errors.New("the folder is another user's")}
+	who, err := sys.Others(dir)
+	if err != nil || who == "" {
+		return err
 	}
-	return nil
+	return fmt.Errorf("%s is open to %s, and was left as it is; give GASHO_HUB_RUNLOG a folder that is not there yet, or let only yourself, SYSTEM and Administrators into this one", dir, who)
 }
 
-// isOwn says whether a file or a folder is this user's alone: one may let others in by itself, whatever its folder does.
+// isOwn says whether a file lets in nobody that its folder may not (own): it may by itself, whatever its folder does.
 func isOwn(path string) bool {
-	alone, err := sys.Own(path)
-	return err == nil && alone
+	who, err := sys.Others(path)
+	return err == nil && who == ""
 }
 
 // openShared opens a file to read it, and lets others remove it meanwhile, which os.Open does not.

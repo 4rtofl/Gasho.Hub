@@ -215,13 +215,15 @@ func (f *File) write(level Level, from, text string) bool {
 	return true
 }
 
-// begin opens the segment before there is a line to write.
-func (f *File) begin() {
+// begin opens the segment before there is a line to write. An error is why none could be: it is tried again (ready).
+func (f *File) begin() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.ready(f.opts.Now()); err != nil {
+	err := f.ready(f.opts.Now())
+	if err != nil {
 		f.why = err
 	}
+	return err
 }
 
 // Dropped is how many lines could not be written.

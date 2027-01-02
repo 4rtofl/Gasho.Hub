@@ -69,8 +69,18 @@ func Errorf(format string, args ...any) {
 // Start writes a line of the start, which standard error is always given.
 func Start(line string) { tell(LevelInfo, source(), line, true) }
 
-// Local writes a line on standard error alone, for what others wrote (what plugins say): it is not kept in the files.
+// stderrKept: standard error is kept in a file (KeepNoLocal).
+var stderrKept atomic.Bool
+
+// KeepNoLocal has Local write nothing: what reads standard error keeps it in a file.
+func KeepNoLocal() { stderrKept.Store(true) }
+
+// Local writes a line on standard error alone, for what others wrote (what plugins say, which may be what a person
+// wrote): it is kept in no file.
 func Local(line string) {
+	if stderrKept.Load() {
+		return
+	}
 	_, redactor, quiet := target()
 	if !quiet {
 		toStderr(redactor.Redact(line))
@@ -208,7 +218,9 @@ func Begin() (end func()) {
 	}
 	f := Open(Options{Dir: dir})
 	// A panic before the first line has a file to go to (File.crash).
-	f.begin()
+	if err := f.begin(); err != nil {
+		toStderr(f.opts.Redactor.Redact(fmt.Sprintf("cannot write the run log: %v", err)))
+	}
 	st, err := os.Stderr.Stat()
 	restore := Use(f, err == nil && st.Mode().IsRegular())
 	return func() {

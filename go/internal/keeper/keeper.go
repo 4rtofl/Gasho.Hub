@@ -34,7 +34,8 @@ const (
 	LogFile = "gasho-hub.log"
 	// PidFile, beside it, is held by the keeper that runs, with its process's number in it.
 	PidFile = "service.pid"
-	// ServiceEnv marks the gasho-hub it starts, with its process's number.
+	// ServiceEnv marks the gasho-hub it starts, with its process's number. gasho-hub takes it away as it starts, so that
+	// what it starts has none.
 	ServiceEnv = "GASHO_HUB_SERVICE"
 
 	maxLog = 10 << 20

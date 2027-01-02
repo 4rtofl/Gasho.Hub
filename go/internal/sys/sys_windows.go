@@ -7,6 +7,7 @@ package sys
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -361,6 +362,60 @@ func Own(path string) (bool, error) {
 		return false, err
 	}
 	return ownedByThisUser(sd) && !letsIn(sd, anyRight, true), nil
+}
+
+// Others is another than this user, the system and the administrators whose path is, or whom it lets in, or what is made in
+// it: the first there is, by name and SID; "" for none.
+func Others(path string) (string, error) {
+	sd, err := securityOf(path, 0)
+	if err != nil {
+		return "", err
+	}
+	me, err := userSID()
+	if err != nil {
+		return "", err
+	}
+	other := func(who *windows.SID) bool {
+		sid := who.String()
+		return sid != me && sid != "S-1-5-18" && sid != "S-1-5-32-544"
+	}
+	if owner, _, err := sd.Owner(); err != nil {
+		return "", err
+	} else if other(owner) {
+		return accountOf(owner), nil
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil || dacl == nil {
+		return "everybody", nil
+	}
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return "", err
+		}
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			if who := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); other(who) {
+				return accountOf(who), nil
+			}
+		default:
+			// Of a kind that files have not as a rule: where its user stands differs.
+			return "somebody, by a rule that gasho-hub does not know", nil
+		}
+	}
+	return "", nil
+}
+
+func accountOf(who *windows.SID) string {
+	name, domain, _, err := who.LookupAccount("")
+	if err != nil {
+		return who.String()
+	}
+	if domain != "" {
+		name = domain + `\` + name
+	}
+	return fmt.Sprintf("%s (%s)", name, who)
 }
 
 // OthersMayReplace says whether other users may remove or rename what is in the folder dir, though they may not open it:

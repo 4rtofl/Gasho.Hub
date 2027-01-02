@@ -27,6 +27,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/installer"
+	"github.com/4rtofl/Gasho.Hub/go/internal/keeper"
 	"github.com/4rtofl/Gasho.Hub/go/internal/selfupdate"
 	"github.com/4rtofl/Gasho.Hub/go/internal/serve"
 	"github.com/4rtofl/Gasho.Hub/go/internal/service"
@@ -163,12 +164,17 @@ func serviceCommand(args []string) int {
 // start serves until SIGINT or SIGTERM; a second one ends the process at once. As the service, a version on trial
 // first counts its start, or goes back to the version before (package selfupdate).
 func start() int {
+	asService := service.RunAsService()
+	if _, kept := os.LookupEnv(keeper.ServiceEnv); kept {
+		// Its keeper writes its standard error in a file. What gasho-hub starts is not started by it.
+		hublog.KeepNoLocal()
+		_ = os.Unsetenv(keeper.ServiceEnv)
+	}
 	// The log's files are written from here on, and by no other command: what those print is read by others (pair's).
 	defer hublog.Begin()()
 	defer hublog.Crash()
 	l := install.LayoutOf()
 	how := install.ThisInstall(l)
-	asService := service.RunAsService()
 	kind := "not installed"
 	if how.Managed {
 		kind = "installed"
