@@ -361,8 +361,15 @@ func TestLogsTellsOfFilesThatCannotBeRead(t *testing.T) {
 		"one not and one empty": {map[string]string{"20260102-000.jsonl": "", "20260101-000.jsonl.gz": none}, nil, 0, 0, "20260101-000"},
 	} {
 		home := t.TempDir()
+		dir := filepath.Join(home, "logs")
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
 		for file, content := range c.files {
-			putLog(t, home, file, content)
+			// As it is, which putLog would compress.
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		out, errs, code := logsOf(t, home, c.args)
 		told := strings.Count(errs, "cannot read")
