@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/db"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 func write(t *testing.T, dir string, files map[string]string) {
@@ -442,7 +443,8 @@ func linked(t *testing.T) (r *Registry, work string) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(work, filepath.Join(dir, "hello")); err != nil {
+	// As `plugin add --link` makes it: os.Symlink of a folder that is not there yet is a link to a file on Windows.
+	if err := sys.SetLink(work, filepath.Join(dir, "hello")); err != nil {
 		t.Fatal(err)
 	}
 	r = NewRegistry(dir, filepath.Join(root, "cache"))
@@ -568,6 +570,9 @@ func TestALinkedFolderReplacedAtOnceIsStillWatched(t *testing.T) {
 // What is beside a folder being developed is not watched: on macOS, fsnotify (kqueue) opens every file of a folder it
 // watches, and gasho-hub would run out of files (4rtofl/Gasho.Epic#1482).
 func TestWhatIsBesideALinkedFolderIsNotWatched(t *testing.T) {
+	if !watchesFolders {
+		t.Skip("no folder is watched")
+	}
 	r, work := linked(t)
 	built(t, work, "first")
 	const beside = 300
@@ -1078,5 +1083,44 @@ func TestAVersionOfAPluginForANewerPluginAPI2IsNotInstalledAndTheOneBeforeGoesOn
 	}
 	if e, ok := r.Get("newer"); !ok || e.Revision == nil || e.Error != "" {
 		t.Errorf("the plugin: %+v", e)
+	}
+}
+
+// On a system whose folders are not watched (Windows: watchesFolders), a file changed in a plugin's folder and in one a
+// link points at is seen all the same (4rtofl/Gasho.Hub#469).
+func TestAChangeIsSeenWithoutWatchingTheFolders(t *testing.T) {
+	r, work := linked(t)
+	r.polls = true
+	write(t, work, hello())
+	own := hello()
+	own["gasho-plugin.json"] = strings.Replace(manifest, `"hello"`, `"own"`, 1)
+	write(t, filepath.Join(r.Dir, "own"), own)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r.Start(ctx)
+	if r.fsw != nil {
+		t.Error("it watches the folders")
+	}
+	for id, folder := range map[string]string{"hello": work, "own": filepath.Join(r.Dir, "own")} {
+		e, _ := r.Get(id)
+		if e.Revision == nil {
+			t.Fatalf("%s is not read: %+v", id, e)
+		}
+		write(t, folder, map[string]string{"web.js": "// changed " + id})
+		// A build writes it last (Building).
+		now := time.Now()
+		if err := os.Chtimes(filepath.Join(folder, "gasho-plugin.json"), now, now); err != nil {
+			t.Fatal(err)
+		}
+		limit := time.Now().Add(10 * time.Second)
+		for {
+			if now, _ := r.Get(id); now.Revision != nil && now.Revision.Hash != e.Revision.Hash {
+				break
+			}
+			if time.Now().After(limit) {
+				t.Fatalf("the change of %s was not seen", id)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 }

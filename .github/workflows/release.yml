@@ -142,8 +142,19 @@ jobs:
             runner: macos-15
           - platform: linux-x64
             runner: ubuntu-latest
+          - platform: windows-x64
+            runner: windows-latest
+            exe: .exe
     runs-on: ${{ matrix.runner }}
+    # A tag still to publish from before Windows (Gasho.Hub#469) has no build for it; without one, a release of a commit
+    # that has is not packed (GASHO_NATIVE_REQUIRED).
+    continue-on-error: ${{ matrix.platform == 'windows-x64' }}
+    defaults:
+      run:
+        shell: bash
     steps:
+      # The same bytes on Windows: the source is hashed, and compared on Linux (scripts/native.ts).
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.ref }}
@@ -180,7 +191,16 @@ jobs:
             runner: macos-15
           - platform: linux-x64
             runner: ubuntu-latest
+          - platform: windows-x64
+            runner: windows-latest
+            exe: .exe
     runs-on: ${{ matrix.runner }}
+    # A tag still to publish from before Windows (Gasho.Hub#469) has no build for it; without one, a release of a commit
+    # that has is not packed (GASHO_NATIVE_REQUIRED).
+    continue-on-error: ${{ matrix.platform == 'windows-x64' }}
+    defaults:
+      run:
+        shell: bash
     env:
       PLAN: ${{ needs.plan.outputs.plan }}
       # scripts/native.ts signs darwin-arm64's gasho-hub with Developer ID and has it notarized with them (sign.ts).
@@ -191,6 +211,8 @@ jobs:
       APPLE_NOTARY_KEY_ID: ${{ matrix.platform == 'darwin-arm64' && secrets.APPLE_NOTARY_KEY_ID || '' }}
       APPLE_NOTARY_ISSUER_ID: ${{ matrix.platform == 'darwin-arm64' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
     steps:
+      # The same bytes on Windows: the source is hashed, and compared on Linux (scripts/native.ts).
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.ref }}
@@ -223,12 +245,12 @@ jobs:
         with:
           name: plugin-host-${{ matrix.platform }}
           path: dist/plugin-host
-      - run: chmod +x dist/plugin-host/gasho-plugin-host
+      - run: chmod +x dist/plugin-host/gasho-plugin-host${{ matrix.exe }}
       # Static (CGO_ENABLED=0), on a runner of the machine, which also checks that it says its version. darwin-arm64's
       # is signed (and notarized) before that, or left ad hoc with a warning (above), with gasho-plugin-host beside it.
       - run: node scripts/native.ts ${{ matrix.platform }}
         env:
-          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host
+          GASHO_PLUGIN_HOST: ${{ github.workspace }}/dist/plugin-host/gasho-plugin-host${{ matrix.exe }}
       # The signed gasho-plugin-host runs wasmtime's code under the hardened runtime (the entitlements allow-jit and
       # allow-unsigned-executable-memory, which sign.ts and check-release.ts check it has).
       - if: matrix.platform == 'darwin-arm64'
@@ -312,7 +334,9 @@ jobs:
       - if: steps.tag.outputs.tag != ''
         uses: actions/attest-build-provenance@v2
         with:
-          subject-path: dist/release/*.tar.gz
+          subject-path: |
+            dist/release/*.tar.gz
+            dist/release/*.exe
       - if: steps.tag.outputs.tag != ''
         run: node scripts/release.ts publish
         env:

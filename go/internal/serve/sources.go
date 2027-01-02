@@ -8,6 +8,7 @@ import (
 	"context"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/catalog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
 	"github.com/4rtofl/Gasho.Hub/go/internal/plugins"
 	"github.com/4rtofl/Gasho.Hub/go/internal/push"
@@ -25,6 +26,8 @@ type features struct {
 	push     *push.Push
 	appCtx   context.Context
 	updater  *selfupdate.Updater
+	// host is the machine gasho-hub runs on, for the screens (package machinehost); nil in the tests.
+	host map[string]any
 }
 
 // newFeatures makes them; ctx is the application's (hub.db, and Laravel Go's HTTP client for latest).
@@ -56,6 +59,9 @@ func (f *features) sources() relay.Sources {
 			info := relay.ServerInfo("")
 			if f.updater != nil {
 				info["update"] = f.updater.Info()
+			}
+			if f.host != nil {
+				info["host"] = f.host
 			}
 			return info
 		},
@@ -102,7 +108,7 @@ func (f *features) start(ctx, appCtx context.Context, hub *relay.Hub) {
 	follow(ctx, f.catalog.Subscribe, hub.CatalogChanged)
 	if f.latest != nil {
 		changes, stop := f.latest.Subscribe()
-		go func() {
+		hublog.Go(func() {
 			defer stop()
 			for {
 				select {
@@ -112,7 +118,7 @@ func (f *features) start(ctx, appCtx context.Context, hub *relay.Hub) {
 					hub.LatestChanged(v)
 				}
 			}
-		}()
+		})
 		f.latest.Start(appCtx)
 	}
 	f.catalog.Start(appCtx)
@@ -120,7 +126,7 @@ func (f *features) start(ctx, appCtx context.Context, hub *relay.Hub) {
 
 func follow(ctx context.Context, subscribe func() (<-chan struct{}, func()), changed func()) {
 	changes, stop := subscribe()
-	go func() {
+	hublog.Go(func() {
 		defer stop()
 		for {
 			select {
@@ -130,5 +136,5 @@ func follow(ctx context.Context, subscribe func() (<-chan struct{}, func()), cha
 				changed()
 			}
 		}
-	}()
+	})
 }

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/headings"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinepath"
 	"github.com/4rtofl/Gasho.Hub/go/internal/sidebaritems"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
@@ -412,6 +414,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		}
 	case "transcript.watch":
 		h.transcriptWatch(c, msg)
+	case "monitor.watch":
+		h.monitorWatch(c, msg)
 	case "transcript.get":
 		h.transcriptGet(c, msg)
 	case "git.graph.get":
@@ -438,7 +442,7 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 		h.broadcast(map[string]any{"type": "notification.read", "ids": ids})
 	case "latest.check":
 		if h.src.LatestCheck != nil {
-			go h.src.LatestCheck()
+			hublog.Go(h.src.LatestCheck)
 		}
 	case "usage.get":
 		machine, ok1 := str(get(msg, "machine"))
@@ -631,7 +635,8 @@ func (h *Hub) onClientMessage(c *conn, msg map[string]any) error {
 	case "plugin.catalog.get":
 		// Every browser hears of the catalog read again (plugin.catalog).
 		if h.src.CatalogRead != nil {
-			go h.src.CatalogRead(isTrue(get(msg, "refresh")))
+			refresh := isTrue(get(msg, "refresh"))
+			hublog.Go(func() { h.src.CatalogRead(refresh) })
 		}
 	case "terminal.open", "terminal.input", "terminal.resize", "terminal.close", "terminal.end":
 		return h.onTerminalClientMessage(c, t, msg)
@@ -1053,11 +1058,11 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		return join(s("cwd"), trust, agent, tagged("profile", "[profile: %s]"), model, tagged("effort", "[effort: %s]"),
 			h.sessionAccountSummary(machine, s("agent"), cmd))
 	case "folder.create":
-		return posixJoin(s("parent"), s("name"))
+		return joined(s("parent"), s("name"))
 	case "repo.clone":
 		to := s("parent")
 		if truthy(v("name")) {
-			to = posixJoin(s("parent"), s("name"))
+			to = joined(s("parent"), s("name"))
 		}
 		return s("repo") + " → " + to
 	case "repo.register", "repo.unregister":
@@ -1194,7 +1199,7 @@ func (h *Hub) summaryOf(machine string, cmd map[string]any) string {
 		var inside []string
 		for _, x := range h.sessions(machine) {
 			cwd, ok := str(get(x, "cwd"))
-			if !ok || cwd != path && !strings.HasPrefix(cwd, path+"/") {
+			if !ok || !machinepath.Inside(path, cwd) {
 				continue
 			}
 			name := pick(x, "name")
@@ -1548,6 +1553,7 @@ func (h *Hub) unsupported(machine string, hasMachine bool, cmd map[string]any) s
 func (h *Hub) onClientClose(c *conn) {
 	h.removeClient(c)
 	h.appsChanged()
+	h.monitorSync(c.monitorMachine)
 	delete(h.presence, c)
 	delete(h.watching, c)
 	for id, x := range h.commands {
@@ -1593,6 +1599,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 		h.senjuRevoked(id)
 		if d := h.daemons[id]; d != nil {
 			delete(h.daemons, id)
+			h.monitorEnded(d)
 			h.forgetScreenMachine(id)
 			if h.daemonConns[d] {
 				h.close(d, CloseInvalidCredentials, "registration revoked")
@@ -1606,6 +1613,7 @@ func (h *Hub) disconnectRevoked(ids []string) error {
 			}
 			h.removeClient(c)
 			h.appsChanged()
+			h.monitorSync(c.monitorMachine)
 			h.close(c, CloseUnauthorized, "registration revoked")
 			delete(h.presence, c)
 			delete(h.watching, c)
@@ -1715,6 +1723,14 @@ func (h *Hub) failCommands(match func(*pendingCommand) bool, e string) {
 		delete(h.commands, id)
 		h.send(c.client, map[string]any{"type": "command.result", "requestId": c.clientRequestID, "machine": c.machine, "result": failed(e)})
 	}
+}
+
+// joined is the path of name in the folder parent of a working server.
+func joined(parent, name string) string {
+	if machinepath.OnWindows(parent) {
+		return machinepath.Join(parent, name)
+	}
+	return posixJoin(parent, name)
 }
 
 // posixJoin is path.posix.join(a, b) of Node.js.

@@ -20,6 +20,8 @@ type SenjuDevice struct {
 	Name       string
 	LastSeenAt *int64
 	Policy     string
+	// Host is the machine it runs on, as it last told (SetDeviceHost); nil when it told none.
+	Host map[string]any
 }
 
 type senjuRow struct {
@@ -27,12 +29,13 @@ type senjuRow struct {
 	Name       string         `db:"name"`
 	LastSeenAt sql.NullInt64  `db:"last_seen_at"`
 	Policy     sql.NullString `db:"policy"`
+	Host       sql.NullString `db:"host"`
 }
 
 // ListSenjus is the Senjus not revoked, oldest first, each with its policy (DefaultSenjuPolicy when none was set).
 func ListSenjus(ctx context.Context) ([]SenjuDevice, error) {
-	rows, err := db.Select[senjuRow](ctx, `SELECT d.id AS id, d.name AS name, d.last_seen_at AS last_seen_at, p.policy AS policy
-FROM devices d LEFT JOIN senju_policies p ON p.device_id = d.id
+	rows, err := db.Select[senjuRow](ctx, `SELECT d.id AS id, d.name AS name, d.last_seen_at AS last_seen_at, p.policy AS policy, h.host AS host
+FROM devices d LEFT JOIN senju_policies p ON p.device_id = d.id LEFT JOIN device_hosts h ON h.device_id = d.id
 WHERE d.kind = ? AND d.revoked_at IS NULL ORDER BY d.created_at`, string(Senju))
 	if err != nil {
 		return nil, err
@@ -45,6 +48,9 @@ WHERE d.kind = ? AND d.revoked_at IS NULL ORDER BY d.created_at`, string(Senju))
 		}
 		if r.Policy.Valid {
 			out[i].Policy = r.Policy.String
+		}
+		if r.Host.Valid {
+			out[i].Host, _ = parseJSON(r.Host.String).(map[string]any)
 		}
 	}
 	return out, nil

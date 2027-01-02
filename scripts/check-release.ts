@@ -5,10 +5,12 @@
 // Checks the files of a release that pack.ts built (or that were downloaded from one), as what reads them will:
 //
 //   - manifest.json has the version in the source, "gashoWeb": true (for the versions before that read it: pack.ts), and a
-//     SHA-256 and size that match each tarball; with GASHO_NATIVE_REQUIRED=1, a tarball for each of RELEASE_TARGETS, and
-//     what gasho-plugin-host was built from ("pluginHost": Gasho.Hub#398)
+//     SHA-256 and size that match each tarball; with GASHO_NATIVE_REQUIRED, a tarball for each machine it says
+//     (1: all of RELEASE_TARGETS), and what gasho-plugin-host was built from ("pluginHost": Gasho.Hub#398)
 //   - each tarball has gasho-hub and gasho-plugin-host at its top, and nothing else (gasho-hub alone for one built by
-//     hand without gasho-plugin-host; never with GASHO_NATIVE_REQUIRED=1)
+//     hand without gasho-plugin-host; never with GASHO_NATIVE_REQUIRED); Windows's has the .exe of each, and what keeps
+//     gasho-hub running
+//   - the .exe that installs it on Windows is there, with the SHA-256 its .sha256 says; on Windows, it says the version
 //   - install.sh has the version and the SHA-256 of each tarball of manifest.json, and is scripts/install.sh with them
 //   - the tarball of this machine, unpacked, runs: `gasho-hub version` says the version
 //   - on macOS, gasho-hub's designated requirement (`codesign -d -r-`) and flags are said; with GASHO_SIGNING_REQUIRED,
@@ -23,14 +25,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { designated, details, entitlementProblems, entitlementsOf, IDENTIFIER, SIGNED, signedProblems } from "./sign.ts";
-import { BINARY, RELEASE_TARGETS } from "./native.ts";
+import { BINARY, HERE, programFile, requiredPlatforms } from "./native.ts";
 import { parseHostSource, PLUGIN_HOST } from "./plugin-host.ts";
-import { CONTENTS, hubVersion, INSTALL_SH, INSTALL_TEMPLATE, installScript, MANIFEST, OUT, readInstallScript, readManifest, sha256, tarballName } from "./pack.ts";
+import { contentsOf, hubVersion, INSTALL_SH, INSTALL_TEMPLATE, installScript, MANIFEST, OUT, readInstallScript, readManifest, setupFiles, sha256, tarballName } from "./pack.ts";
 
 function check(dir: string): void {
   const manifest = readManifest(dir);
   const want = hubVersion();
   const problems: string[] = [];
+  const needed = requiredPlatforms();
   const required = process.env.GASHO_SIGNING_REQUIRED ?? "";
   if (required !== "" && required !== "trial" && required !== "developer-id") problems.push(`GASHO_SIGNING_REQUIRED is ${required}: it is trial, developer-id or not set`);
   if (required === "developer-id" && !process.env.APPLE_TEAM_ID?.trim()) problems.push("GASHO_SIGNING_REQUIRED=developer-id needs APPLE_TEAM_ID");
@@ -39,10 +42,10 @@ function check(dir: string): void {
   if (manifest.gashoWeb !== true) problems.push(`${MANIFEST} does not say "gashoWeb": true`);
   const host = parseHostSource(manifest.pluginHost);
   if (host) console.log(`${PLUGIN_HOST}: from Gasho.Daemon ${host.commit} (${host.crates.join(", ")})`);
-  else if (process.env.GASHO_NATIVE_REQUIRED === "1") problems.push(`${MANIFEST} does not say what ${PLUGIN_HOST} was built from`);
+  else if (needed.length > 0) problems.push(`${MANIFEST} does not say what ${PLUGIN_HOST} was built from`);
   const platforms = Object.keys(manifest.platforms).sort();
-  const missing = Object.keys(RELEASE_TARGETS).filter((p) => !platforms.includes(p));
-  if (process.env.GASHO_NATIVE_REQUIRED === "1" && missing.length > 0) problems.push(`no tarball for ${missing.join(", ")}`);
+  const missing = needed.filter((p) => !platforms.includes(p));
+  if (missing.length > 0) problems.push(`no tarball for ${missing.join(", ")}`);
 
   for (const platform of platforms) {
     const p = manifest.platforms[platform];
@@ -56,11 +59,25 @@ function check(dir: string): void {
     const hash = sha256(file);
     if (size !== p.size) problems.push(`${platform}: ${p.file} is ${size} bytes, ${MANIFEST} says ${p.size}`);
     if (hash !== p.sha256) problems.push(`${platform}: ${p.file} has sha256 ${hash}, ${MANIFEST} says ${p.sha256}`);
-    const tops = [...new Set(execFileSync("tar", ["-tzf", file], { encoding: "utf8" }).split("\n").filter(Boolean).map((e) => e.replace(/^\.\//, "").split("/")[0]))].sort();
-    // gasho-hub, and gasho-plugin-host beside it: both in a release (GASHO_NATIVE_REQUIRED=1).
-    const want = process.env.GASHO_NATIVE_REQUIRED === "1" || tops.includes(PLUGIN_HOST) ? CONTENTS : [BINARY];
+    const tops = [...new Set(execFileSync("tar", ["-tzf", "-"], { encoding: "utf8", input: fs.readFileSync(file) }).split("\n").filter(Boolean).map((e) => e.replace(/^\.\//, "").split("/")[0]))].sort();
+    // gasho-hub, and gasho-plugin-host beside it: both in a release (GASHO_NATIVE_REQUIRED).
+    const host = programFile(PLUGIN_HOST, platform);
+    const want = contentsOf(platform).filter((name) => name !== host || needed.includes(platform) || tops.includes(host));
     if (tops.join(" ") !== [...want].sort().join(" ")) problems.push(`${platform}: ${p.file} has ${tops.join(", ")} at its top, not ${want.join(", ")}`);
     console.log(`${platform}: ${p.file} ${size} bytes, sha256 ${hash}`);
+    const [setup, sum] = setupFiles(platform);
+    if (!setup) continue;
+    if (!fs.existsSync(path.join(dir, setup)) || !fs.existsSync(path.join(dir, sum))) {
+      problems.push(`${platform}: ${setup} or ${sum} is not there`);
+      continue;
+    }
+    const said = `${sha256(path.join(dir, setup))}  ${setup}\n`;
+    if (fs.readFileSync(path.join(dir, sum), "utf8") !== said) problems.push(`${platform}: ${sum} does not say ${said.trim()}`);
+    console.log(`${platform}: ${setup} ${fs.statSync(path.join(dir, setup)).size} bytes, sha256 ${said.slice(0, 64)}`);
+    if (platform === HERE) {
+      const version = execFileSync(path.join(dir, setup), ["version"], { encoding: "utf8" }).trim();
+      if (version !== manifest.version) problems.push(`${platform}: ${setup} is of ${version}, not ${manifest.version}`);
+    }
   }
 
   const script = path.join(dir, INSTALL_SH);
@@ -78,15 +95,16 @@ function check(dir: string): void {
     console.log(`${INSTALL_SH}: ${said.version}, ${Object.entries(said.sha256).filter(([, h]) => h).map(([p]) => p).join(", ")}`);
   }
 
-  const here = `${process.platform}-${process.arch}`;
+  const here = HERE;
   const mine = manifest.platforms[here];
   if (mine && fs.existsSync(path.join(dir, mine.file))) {
     const into = fs.mkdtempSync(path.join(os.tmpdir(), "gasho-hub-release-"));
     try {
-      execFileSync("tar", ["-xzf", path.join(dir, mine.file), "-C", into]);
-      const said = execFileSync(path.join(into, "gasho-hub"), ["version"], { encoding: "utf8" }).trim();
+      execFileSync("tar", ["-xzf", "-"], { cwd: into, input: fs.readFileSync(path.join(dir, mine.file)) });
+      const said = execFileSync(path.join(into, programFile(BINARY, here)), ["version"], { encoding: "utf8" }).trim();
       console.log(`${here}: gasho-hub version: ${said}`);
-      if (fs.existsSync(path.join(into, PLUGIN_HOST))) console.log(`${here}: ${PLUGIN_HOST} --version: ${execFileSync(path.join(into, PLUGIN_HOST), ["--version"], { encoding: "utf8" }).trim()}`);
+      const pluginHost = path.join(into, programFile(PLUGIN_HOST, here));
+      if (fs.existsSync(pluginHost)) console.log(`${here}: ${PLUGIN_HOST} --version: ${execFileSync(pluginHost, ["--version"], { encoding: "utf8" }).trim()}`);
       if (said !== want) problems.push(`${here}: gasho-hub version says ${said}, not ${want}`);
       if (process.platform === "darwin") {
         const program = path.join(into, "gasho-hub");

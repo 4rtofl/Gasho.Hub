@@ -37,6 +37,7 @@ import (
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/install"
 	"github.com/4rtofl/Gasho.Hub/go/internal/latest"
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinehost"
 	"github.com/4rtofl/Gasho.Hub/go/internal/media"
 	"github.com/4rtofl/Gasho.Hub/go/internal/netallow"
 	"github.com/4rtofl/Gasho.Hub/go/internal/origins"
@@ -211,7 +212,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	// Old rows are forgotten as the server starts, and every hour after (Timers). They may wait: on a full disk, the
 	// Gasho server starts all the same.
 	if err := store.Prune(appCtx, auth.NowMs()); err != nil {
-		hublog.Logf("hub.db: cannot forget old rows: %v", err)
+		hublog.Warnf("hub.db: cannot forget old rows: %v", err)
 	}
 	// Then the free pages they left, when there are many, are given back to the disk, once, before the relay and the
 	// requests reach hub.db (hubdb.Shrink). They too may wait.
@@ -224,6 +225,7 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	if err != nil {
 		return err
 	}
+	f.host = machinehost.Host()
 
 	// The WebSocket connections end when the server stops (a hijacked connection is not one that Shutdown waits for).
 	relayCtx, stopRelay := context.WithCancel(context.Background())
@@ -241,18 +243,19 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	}
 	w.set(appCtx, hub)
 	f.start(relayCtx, appCtx, hub)
-	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed})
+	app.OnDevices(app.DeviceEvents{Revoked: hub.DeviceRevoked, Renamed: hub.DeviceRenamed, HandedOver: hub.HandedOver})
 	app.AllowOrigins(cfg.Origins)
-	web := webport.Read(os.Getenv, hublog.Log)
+	web := webport.Read(os.Getenv, hublog.Warn)
 	hubURL := func(host string) string { return web.HubURL(host, cfg.Port) }
 	relay := &ws.Relay{Serve: hub.Serve, Context: relayCtx, Permits: cfg.Origins.Permits}
 	server := &http.Server{
 		Handler:           Allow(allow, webport.WellKnown(hubURL, Handler(application, relay, screen(appCtx, hub, f.files(appCtx, hubURL), cfg.Origins)))),
 		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          hublog.HTTPErrors(),
 	}
 	logger := hublog.Slog()
 	// The timers' runs reach the database through the application's context, not through a request's.
-	running := timers.Start(appCtx, logger, append(Timers(),
+	running := timers.Start(appCtx, logger, hublog.Crash, placed(append(Timers(),
 		// Read once as the relay started (f.start); again every interval from now.
 		timers.Timer{Name: "catalog", Every: catalog.ReadEvery, Run: func(ctx context.Context) error {
 			f.catalog.Read(ctx, 0)
@@ -264,9 +267,9 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 			}
 			return nil
 		}},
-	)...)
+	))...)
 
-	hublog.Logf("gasho-hub %s listening on %s (db: %s)", version.Version, listener.Addr(), cfg.DBFile)
+	hublog.Start(fmt.Sprintf("gasho-hub %s listening on %s (db: %s)", version.Version, listener.Addr(), cfg.DBFile))
 	hublog.Logf("allowed networks: %s", strings.Join(allowNets, ", "))
 	hublog.Logf("allowed screens: gasho-web on port %d%s", cfg.Origins.WebPort, strings.Join(append([]string{""}, cfg.Origins.Extra...), ", "))
 	if devices == 0 {
@@ -277,8 +280,9 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 		trialMs := selfupdate.TrialMsFromEnv()
 		hublog.Logf("on trial: confirmed in %d s if all is well", trialMs/1000)
 		trial := time.AfterFunc(time.Duration(trialMs)*time.Millisecond, func() {
+			defer hublog.Crash()
 			if err := selfCheck(cfg); err != nil {
-				hublog.Logf("stopped: %v", err)
+				hublog.Errorf("stopped: %v", err)
 				u.RecordFailure(err.Error())
 				os.Exit(1)
 			}
@@ -291,16 +295,16 @@ func serve(ctx context.Context, cfg config.Config, u *selfupdate.Updater, w *wir
 	// gasho-web's port, once it is free, for as long as this Gasho server serves.
 	takerCtx, stopTaker := context.WithCancel(ctx)
 	taken := make(chan struct{})
-	go func() {
+	hublog.Go(func() {
 		defer close(taken)
 		takeWebPort(takerCtx, cfg, web.Port, OnWebPort(allow, hubURL))
-	}()
+	})
 	defer func() {
 		stopTaker()
 		<-taken
 	}()
 	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
+	hublog.Go(func() { served <- server.Serve(listener) })
 	select {
 	case err := <-served:
 		_ = running.Stop(context.Background())
@@ -323,7 +327,7 @@ func takeWebPort(ctx context.Context, cfg config.Config, port int, handler http.
 	if webport.Installed(os.Getenv) {
 		wait = webport.FreeFor
 	}
-	webport.Taker{Host: cfg.Host, Port: port, Wait: wait, Every: webport.Every, Handler: handler, Log: hublog.Log}.Run(ctx)
+	webport.Taker{Host: cfg.Host, Port: port, Wait: wait, Every: webport.Every, Handler: handler, Log: hublog.Log, Warn: hublog.Warn}.Run(ctx)
 }
 
 // OnWebPort is what gasho-hub answers on gasho-web's port, to the addresses allowed: where the Gasho server is
@@ -398,8 +402,24 @@ func shrink(ctx context.Context) {
 		hublog.Logf("hub.db: gave back %.1f MB of free pages in %d ms", float64(freed)/(1<<20), time.Since(started).Milliseconds())
 	}
 	if err != nil {
-		hublog.Logf("hub.db: cannot give back its free pages: %v", err)
+		hublog.Warnf("hub.db: cannot give back its free pages: %v", err)
 	}
+}
+
+// placed has the error of a run that panics say where it did: package timers goes on after one, and logs it, but knows
+// no other package of gasho-hub.
+func placed(all []timers.Timer) []timers.Timer {
+	for i, t := range all {
+		all[i].Run = func(ctx context.Context) (err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					err = fmt.Errorf("panic: %v (%s)", p, hublog.PanicPlace())
+				}
+			}()
+			return t.Run(ctx)
+		}
+	}
+	return all
 }
 
 // Timers are the timers of gasho-hub (src/timers.rs): old events, notifications and pairing codes forgotten every
@@ -423,21 +443,26 @@ func stop(application *laravel.App, server *http.Server, stopRelay func(), relay
 	var requests, connections, events, runs error
 	var wait sync.WaitGroup
 	wait.Go(func() {
+		defer hublog.Crash()
 		if requests = server.Shutdown(deadline); requests != nil {
 			_ = server.Close()
 		}
 	})
 	wait.Go(func() {
+		defer hublog.Crash()
 		stopRelay()
 		connections = relay.Wait(deadline)
 		// Each connection, as it ends, leaves an event that writes to hub.db (a working server's last time seen): taken
 		// before hub.db is closed, not cut by it (4rtofl/Gasho.Hub#269).
 		events = relayEvents(deadline)
 	})
-	wait.Go(func() { runs = running.Stop(deadline) })
+	wait.Go(func() {
+		defer hublog.Crash()
+		runs = running.Stop(deadline)
+	})
 	wait.Wait()
 	if requests != nil || connections != nil || events != nil || runs != nil {
-		hublog.Logf("stopped with work still in progress (requests: %v, connections: %v, relay: %v, timers: %v)", requests, connections, events, runs)
+		hublog.Warnf("stopped with work still in progress (requests: %v, connections: %v, relay: %v, timers: %v)", requests, connections, events, runs)
 	} else {
 		hublog.Log("stopped")
 	}

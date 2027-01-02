@@ -43,7 +43,7 @@ func TestTheFirstRunIsOneIntervalAfterTheStartAndRunsDoNotOverlap(t *testing.T) 
 	var runs, running, overlapped atomic.Int32
 	started := time.Now()
 	var first atomic.Int64
-	r := Start(context.Background(), log, Timer{Name: "t", Every: 50 * time.Millisecond, Run: func(context.Context) error {
+	r := Start(context.Background(), log, crash, Timer{Name: "t", Every: 50 * time.Millisecond, Run: func(context.Context) error {
 		if running.Add(1) > 1 {
 			overlapped.Store(1)
 		}
@@ -69,10 +69,29 @@ func TestTheFirstRunIsOneIntervalAfterTheStartAndRunsDoNotOverlap(t *testing.T) 
 	}
 }
 
+// crash is what a goroutine defers, in the place of hublog.Crash: a panic is the test's.
+func crash() {}
+
+// A panic that is not of a run is given to crash, which ends gasho-hub.
+func TestAPanicOfTheTimerItselfIsGivenToCrash(t *testing.T) {
+	log, _ := logger()
+	got := make(chan any, 1)
+	// A ticker cannot be made for it.
+	Start(context.Background(), log, func() { got <- recover() }, Timer{Name: "p"})
+	select {
+	case v := <-got:
+		if v == nil {
+			t.Error("no panic")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("not given")
+	}
+}
+
 func TestAPanicIsLoggedAsAFailureAndTheTimerGoesOn(t *testing.T) {
 	log, out := logger()
 	var runs atomic.Int32
-	r := Start(context.Background(), log, Timer{Name: "p", Every: 20 * time.Millisecond, Run: func(context.Context) error {
+	r := Start(context.Background(), log, crash, Timer{Name: "p", Every: 20 * time.Millisecond, Run: func(context.Context) error {
 		if runs.Add(1) == 1 {
 			panic("boom")
 		}
@@ -92,7 +111,7 @@ func TestStopWaitsForTheRunInProgressAndStartsNoMore(t *testing.T) {
 	log, _ := logger()
 	var runs, done atomic.Int32
 	inRun := make(chan struct{}, 1)
-	r := Start(context.Background(), log, Timer{Name: "w", Every: 20 * time.Millisecond, Run: func(context.Context) error {
+	r := Start(context.Background(), log, crash, Timer{Name: "w", Every: 20 * time.Millisecond, Run: func(context.Context) error {
 		runs.Add(1)
 		select {
 		case inRun <- struct{}{}:
@@ -120,7 +139,7 @@ func TestStopCutsARunThatOutlastsItsTimeWithErrShutdown(t *testing.T) {
 	log, out := logger()
 	inRun := make(chan struct{})
 	var cause atomic.Value
-	r := Start(context.Background(), log, Timer{Name: "slow", Every: 10 * time.Millisecond, Run: func(ctx context.Context) error {
+	r := Start(context.Background(), log, crash, Timer{Name: "slow", Every: 10 * time.Millisecond, Run: func(ctx context.Context) error {
 		close(inRun)
 		<-ctx.Done()
 		cause.Store(context.Cause(ctx))
@@ -146,7 +165,7 @@ func TestStopCutsARunThatOutlastsItsTimeWithErrShutdown(t *testing.T) {
 
 func TestWithNothingRunningStopIsAtOnce(t *testing.T) {
 	log, _ := logger()
-	r := Start(context.Background(), log, Timer{Name: "idle", Every: time.Hour, Run: func(context.Context) error { return nil }})
+	r := Start(context.Background(), log, crash, Timer{Name: "idle", Every: time.Hour, Run: func(context.Context) error { return nil }})
 	started := time.Now()
 	if err := r.Stop(context.Background()); err != nil {
 		t.Fatal(err)

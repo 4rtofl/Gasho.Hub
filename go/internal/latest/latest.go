@@ -30,6 +30,7 @@ import (
 	"go.laravel.com/httpclient"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/auth"
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/version"
 )
 
@@ -264,7 +265,7 @@ func (c *Check) emit() {
 
 // Start looks the versions up now, in its own goroutine; the timer looks them up again every Interval.
 func (c *Check) Start(ctx context.Context) {
-	go c.Check(ctx, false)
+	hublog.Go(func() { c.Check(ctx, false) })
 }
 
 // Check looks the versions up, unless a look-up is under way (or, when a browser asked, one was just done: what is
@@ -297,15 +298,15 @@ func (c *Check) lookUp(ctx context.Context) {
 		err     error
 	}
 	daemonCh := make(chan found, 1)
-	go func() {
+	hublog.Go(func() {
 		v, err := c.lookup(ctx, Daemon)
 		daemonCh <- found{v, err}
-	}()
+	})
 	senjuCh := make(chan found, 1)
-	go func() {
+	hublog.Go(func() {
 		v, err := c.lookup(ctx, Senju)
 		senjuCh <- found{v, err}
-	}()
+	})
 	hv, herr := c.lookup(ctx, Hub)
 	d, s := <-daemonCh, <-senjuCh
 

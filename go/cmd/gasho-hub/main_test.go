@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/app"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 // gashoHub runs gasho-hub with args as its command line does, on the hub.db of GASHO_DB: its exit code, and what it
@@ -287,7 +288,7 @@ func TestPluginAddReplacesFromAFolderElsewhere(t *testing.T) {
 					t.Fatalf("%d %q", status, out)
 				}
 				st, err := os.Lstat(target)
-				if err != nil || (st.Mode()&fs.ModeSymlink != 0) != link {
+				if err != nil || sys.IsLink(target) != link {
 					t.Errorf("%v %v", st, err)
 				}
 				if _, err := os.Stat(filepath.Join(target, "src", "main.ts")); err != nil {

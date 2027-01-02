@@ -154,7 +154,7 @@ gasho-daemon → gasho-hub → 画面：
 `wasm.hub` のあるプラグインの hub の part（world `gasho:plugin/hub-plugin`）は、gasho-hub が子のプロセスにした gasho-plugin-host（Gasho.Daemon の `plugin-host/`、4rtofl/Gasho.Daemon#362）で動きます（4rtofl/Gasho.Epic#1176、4rtofl/Gasho.Hub#335）。実装は `go/internal/pluginhost`（プロセス）と `go/internal/relay/hubparts.go`（中継）、試験は `relay/hubparts_test.go` です。メッセージの形の正は Gasho.Daemon の `protocol/schema/protocol.ts` の `HubToPluginHost`・`PluginHostToHub` で、決まりは Gasho.Daemon の `docs/plugin-host.md` にあります。
 
 - 動かすのは、hub.wasm を持つ有効なプラグインがあるときだけです（画面や gasho-daemon の版には依らない）。最後の 1 つを無効にする・消すと、各 part に `plugin.stop` を送り、受けた呼び出しの答えを待って（130 秒まで）socket を閉じます
-- 起動：`gasho-plugin-host --cache-dir <folder>`。socket は fd 3（Unix の socketpair）、stderr の行は gasho-hub の log に出します。gasho-plugin-host は gasho-hub の隣のもの（`GASHO_PLUGIN_HOST` で替えられる）、キャッシュは `GASHO_PLUGIN_HOST_CACHE`（既定 `~/.cache/gasho/hub-plugin-host`）、part のデータは `GASHO_PLUGIN_DATA/<plugin>`（既定 `~/.local/share/gasho/hub-plugin-data/<plugin>`）です
+- 起動：`gasho-plugin-host --cache-dir <folder>`。socket は fd 3（Unix の socketpair）、Windows では標準入力で受け取り、標準出力に送る（メッセージの形は同じ。4rtofl/Gasho.Hub#469）。stderr の行は gasho-hub の標準エラーに出します（実行ログには残さない。Windows の常駐では出さない。[logs.md](logs.md)）。gasho-plugin-host は gasho-hub の隣のもの（`GASHO_PLUGIN_HOST` で替えられる）、キャッシュは `GASHO_PLUGIN_HOST_CACHE`（既定 `~/.cache/gasho/hub-plugin-host`）、part のデータは `GASHO_PLUGIN_DATA/<plugin>`（既定 `~/.local/share/gasho/hub-plugin-data/<plugin>`）です
 - `hello` を受けたら、`daemons` を送ってから、part ごとに `plugin.start`（`path` は component のキャッシュのファイル、`settings` は scope `hub` の値、`shared` は共有の値）を送ります。そのあとは、版か component が変われば `plugin.start`、設定が変われば `plugin.settings`、共有の値が変われば鍵ごとに `plugin.shared`（消えたら `value` 無し）です
 - API 2.2 以上の gasho-plugin-host（`hello` の `api`）には、`plugin.start` に `permissions`（`permissions` と `wasm.permissions` を合わせたもの。`DaemonPluginWasm.permissions` と同じ）も載せます。画面への頼みの権限（`terminal`・`session.input`）を、gasho-plugin-host が確かめるためです
 - `plugin.status`（毎回、全部）を `PluginInfo.hub`（`state`・`error`）にして画面に配ります。gasho-hub が hub の part を動かしていないプラグインには `hub` がありません
@@ -180,4 +180,4 @@ hub の part と daemon の part：
 
 設定：`wasm.settings` は、hub の part の設定です。形は `settings` と同じで、scope は `hub` だけ、名前はトップの `settings` と重ならないこと（`wasm.hub` の無いプラグインには書けない）。値は `PluginInfo.values` に載り、画面の `plugin.setting` で保存します。hub の part の `hub-host.settings` に渡るのは scope `hub` の値だけです。gasho-daemon に送る `plugins` の `settings` には、今までどおり scope `server` の値だけを載せ、scope `hub` の値は載せません。
 
-リリース：gasho-plugin-host は、gasho-hub の tarball（darwin-arm64・linux-x64）に gasho-hub と並んで入ります（[release.md](release.md)）。
+リリース：gasho-plugin-host は、gasho-hub の tarball（darwin-arm64・linux-x64・windows-x64）に gasho-hub と並んで入ります（[release.md](release.md)）。

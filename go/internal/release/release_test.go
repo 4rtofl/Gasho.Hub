@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -106,7 +107,7 @@ func TestAnUnpackStaysInItsFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, err := os.Stat(filepath.Join(into, "gasho-hub")); err != nil || st.Mode().Perm() != 0o755 {
+	if st, err := os.Stat(filepath.Join(into, "gasho-hub")); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o755 {
 		t.Error(st, err)
 	}
 	for _, h := range []*tar.Header{

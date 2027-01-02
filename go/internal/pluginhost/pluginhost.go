@@ -5,8 +5,9 @@
 // Package pluginhost runs gasho-plugin-host, the program that runs the hub parts of plugins (plugin API 2, hub.wasm),
 // as a child process of gasho-hub (4rtofl/Gasho.Epic#1176, 4rtofl/Gasho.Hub#335; docs/wasm-plugins.md). The two say
 // HubToPluginHost and PluginHostToHub of Gasho.Daemon's protocol to each other as gasho-daemon and `node daemon.js` do:
-// one message per line of JSON over a Unix socket the child has at fd 3. It stops its parts and ends when the socket
-// closes. What it writes to stderr (and stdout) goes to gasho-hub's log, a line each.
+// one message per line of JSON over a Unix socket the child has at fd 3, or, on Windows, over its standard input and
+// output (attach). It stops its parts and ends when the socket (its input) closes. What else it writes (stderr, and stdout
+// where that is not the socket) goes to gasho-hub's log, a line each.
 package pluginhost
 
 import (
@@ -15,14 +16,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
-	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
+	"github.com/4rtofl/Gasho.Hub/go/internal/sys"
 )
 
 const (
@@ -45,9 +44,12 @@ type Config struct {
 
 // Process is one gasho-plugin-host that runs.
 type Process struct {
-	cmd  *exec.Cmd
-	conn net.Conn
-	mu   sync.Mutex
+	cmd   *exec.Cmd
+	group *sys.Group
+	conn  io.ReadWriteCloser
+	// hangUp closes gasho-hub's side of conn for writing.
+	hangUp func()
+	mu     sync.Mutex
 	// queue is what is still to write, in order; closed once Close was called.
 	queue  [][]byte
 	closed bool
@@ -55,64 +57,65 @@ type Process struct {
 	ended  chan struct{}
 }
 
+// talk is how gasho-hub and a gasho-plugin-host about to start talk (attach).
+type talk struct {
+	// conn is gasho-hub's side; hangUp closes it for writing.
+	conn   io.ReadWriteCloser
+	hangUp func()
+	// theirs is the other side, which the process gets, to close here once it has it; nil when os/exec does.
+	theirs io.Closer
+	// said is its standard output, for the log; nil when that is conn.
+	said io.Reader
+}
+
+func (t talk) close() {
+	t.conn.Close()
+	if t.theirs != nil {
+		t.theirs.Close()
+	}
+}
+
 // Start starts gasho-plugin-host. Each line it sends goes to onLine (in a goroutine of its own, one at a time, in their
 // order); once it has ended and its lines are all read, onEnd is told why (nil: it exited 0). Neither is called after
 // Start fails.
 func Start(c Config, onLine func([]byte), onEnd func(error)) (*Process, error) {
-	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
-	if err != nil {
-		return nil, fmt.Errorf("socketpair: %w", err)
-	}
-	ours := os.NewFile(uintptr(fds[0]), "gasho-plugin-host socket")
-	theirs := os.NewFile(uintptr(fds[1]), "gasho-plugin-host socket (child)")
-	conn, err := net.FileConn(ours)
-	ours.Close()
-	if err != nil {
-		theirs.Close()
-		return nil, err
-	}
 	cmd := exec.Command(c.Path, c.Args...)
 	cmd.Env = c.Env
-	// fd 3.
-	cmd.ExtraFiles = []*os.File{theirs}
-	cmd.Stdin = nil
-	stdout, err := cmd.StdoutPipe()
+	t, err := attach(cmd)
 	if err != nil {
-		theirs.Close()
-		conn.Close()
 		return nil, err
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		theirs.Close()
-		conn.Close()
+		t.close()
 		return nil, err
 	}
 	// Its own process group: a signal to gasho-hub's group (^C in a terminal) is not one to it; it ends as its socket
 	// closes.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
-		theirs.Close()
-		conn.Close()
+	group, err := sys.StartGroup(cmd)
+	if err != nil {
+		t.close()
 		return nil, fmt.Errorf("%s: %w", c.Path, err)
 	}
-	// The child has its own; ours would keep the socket open after it ended.
-	theirs.Close()
-	p := &Process{cmd: cmd, conn: conn, wake: make(chan struct{}, 1), ended: make(chan struct{})}
+	if t.theirs != nil {
+		// The child has its own; ours would keep the socket open after it ended.
+		t.theirs.Close()
+	}
+	p := &Process{cmd: cmd, group: group, conn: t.conn, hangUp: t.hangUp, wake: make(chan struct{}, 1), ended: make(chan struct{})}
 	var logs sync.WaitGroup
-	logs.Add(2)
-	go func() {
-		defer logs.Done()
-		logLines(stdout)
-	}()
-	go func() {
-		defer logs.Done()
-		logLines(stderr)
-	}()
-	go p.write()
+	for _, said := range []io.Reader{t.said, stderr} {
+		if said != nil {
+			logs.Add(1)
+			hublog.Go(func() {
+				defer logs.Done()
+				logLines(said)
+			})
+		}
+	}
+	hublog.Go(p.write)
 	read := make(chan error, 1)
-	go func() { read <- p.read(onLine) }()
-	go func() {
+	hublog.Go(func() { read <- p.read(onLine) })
+	hublog.Go(func() {
 		readErr := <-read
 		// What it says on its way out is in the log before its end is told.
 		logs.Wait()
@@ -121,13 +124,14 @@ func Start(c Config, onLine func([]byte), onEnd func(error)) (*Process, error) {
 		p.closed = true
 		p.mu.Unlock()
 		p.signal()
-		conn.Close()
+		p.conn.Close()
+		group.Close()
 		close(p.ended)
 		if waitErr == nil && readErr != nil {
 			waitErr = readErr
 		}
 		onEnd(waitErr)
-	}()
+	})
 	return p, nil
 }
 
@@ -164,11 +168,7 @@ func (p *Process) write() {
 		}
 		if closed {
 			// Its end of the socket closes: it stops its parts and ends.
-			if uc, ok := p.conn.(*net.UnixConn); ok {
-				_ = uc.CloseWrite()
-			} else {
-				_ = p.conn.Close()
-			}
+			p.hangUp()
 			return
 		}
 		<-p.wake
@@ -211,21 +211,17 @@ func (p *Process) Close() {
 	p.closed = true
 	p.mu.Unlock()
 	p.signal()
-	go func() {
+	hublog.Go(func() {
 		select {
 		case <-p.ended:
 		case <-time.After(Stop):
 			p.Kill()
 		}
-	}()
+	})
 }
 
-// Kill ends it at once (SIGKILL to its process group).
-func (p *Process) Kill() {
-	if p.cmd.Process != nil {
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-	}
-}
+// Kill ends it at once, with what it started.
+func (p *Process) Kill() { p.group.Kill() }
 
 // Ended is closed once it has ended and its end was told.
 func (p *Process) Ended() <-chan struct{} { return p.ended }
@@ -233,13 +229,14 @@ func (p *Process) Ended() <-chan struct{} { return p.ended }
 // Pid is its process id.
 func (p *Process) Pid() int { return p.cmd.Process.Pid }
 
-// logLines writes what it says to gasho-hub's log, a line each (the first 4 KiB of a longer one).
+// logLines writes what it says on gasho-hub's standard error, a line each (the first 4 KiB of a longer one). It is not
+// kept in the log's files: plugins say what they like in it, what people and agents wrote too.
 func logLines(r io.Reader) {
 	br := bufio.NewReaderSize(r, 4096)
 	for {
 		line, err := br.ReadSlice('\n')
 		if len(line) > 0 {
-			hublog.Logf("gasho-plugin-host: %s", bytes.TrimRight(line, "\r\n"))
+			hublog.Local("gasho-plugin-host: " + string(bytes.TrimRight(line, "\r\n")))
 		}
 		for errors.Is(err, bufio.ErrBufferFull) {
 			_, err = br.ReadSlice('\n')

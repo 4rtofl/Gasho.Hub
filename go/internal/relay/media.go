@@ -7,6 +7,8 @@ package relay
 import (
 	"encoding/base64"
 	"strings"
+
+	"github.com/4rtofl/Gasho.Hub/go/internal/machinepath"
 )
 
 // MaxMediaPart is the most of a file a working server is asked for at once (media.get), for /media/.
@@ -74,7 +76,7 @@ func (h *Hub) media(machine, sessionID, file string, offset, length int64, done 
 		done <- mediaFailed(400, "セッションの指定が正しくありません。")
 		return
 	}
-	if !strings.HasPrefix(file, "/") || jsLen(file) > maxFilePath || strings.ContainsRune(file, 0) {
+	if !machinepath.IsAbs(file) || jsLen(file) > maxFilePath || strings.ContainsRune(file, 0) {
 		done <- mediaFailed(400, "パスの指定が正しくありません。")
 		return
 	}

@@ -223,11 +223,11 @@ jobs:
       - name: package
         run: node scripts/pack.ts
         env:
-          GASHO_NATIVE_REQUIRED: "1"
+          GASHO_NATIVE_REQUIRED: "darwin-arm64 linux-x64"
       - name: tarball
         run: node scripts/check-release.ts
         env:
-          GASHO_NATIVE_REQUIRED: "1"
+          GASHO_NATIVE_REQUIRED: "darwin-arm64 linux-x64"
           GASHO_SIGNING_REQUIRED: trial
       - name: install.sh
         run: sh scripts/check-install.sh dist/release

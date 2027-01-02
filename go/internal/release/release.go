@@ -292,7 +292,7 @@ func Unpack(tarball, into string) error {
 		if name == "." {
 			continue
 		}
-		if filepath.IsAbs(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
+		if !filepath.IsLocal(name) || name == ".." || strings.HasPrefix(name, ".."+string(filepath.Separator)) {
 			return failed(fmt.Sprintf("%s は展開先の外を指しています", h.Name))
 		}
 		target := filepath.Join(into, name)

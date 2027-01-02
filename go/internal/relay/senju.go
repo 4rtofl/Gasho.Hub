@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/4rtofl/Gasho.Hub/go/internal/hublog"
 	"github.com/4rtofl/Gasho.Hub/go/internal/store"
 )
 
@@ -62,6 +63,8 @@ type senju struct {
 	conn *conn
 	// version and platform are as it said them in its hello (kept while it is not connected).
 	version, platform string
+	// host is the machine it runs on, as it said in its hello (MachineHost); nil when it said none. Kept in hub.db.
+	host map[string]any
 	// told: it told its state (status) since it connected. Commands wait for it (refused as offline).
 	told       bool
 	stopped    bool
@@ -169,14 +172,15 @@ func (h *Hub) addSenju(d store.SenjuDevice) *senju {
 	if d.LastSeenAt != nil {
 		s.lastSeen = *d.LastSeenAt
 	}
+	s.host = d.Host
 	h.senjus[d.ID] = s
 	h.senjuOrder = append(h.senjuOrder, d.ID)
 	return s
 }
 
-// senjuInfo is a Senju as gasho-daemons and browsers are told it (SenjuInfo). update: with what it told of updating it,
-// which only the browsers are told: a gasho-daemon drops a message with a field it does not know.
-func (h *Hub) senjuInfo(s *senju, update bool) map[string]any {
+// senjuInfo is a Senju as gasho-daemons and browsers are told it (SenjuInfo). browsers: with what only they are told,
+// what it told of updating it and of its machine: a gasho-daemon drops a message with a field it does not know.
+func (h *Hub) senjuInfo(s *senju, browsers bool) map[string]any {
 	info := obj("id", s.id, "name", s.name, "connected", s.conn != nil, "screens", s.screens, "policy", s.policy)
 	if s.lastSeen > 0 {
 		info["lastSeen"] = s.lastSeen
@@ -199,8 +203,11 @@ func (h *Hub) senjuInfo(s *senju, update bool) map[string]any {
 	if s.operator != nil {
 		info["operator"] = h.screenSessionInfo(*s.operator, "")
 	}
-	if update && s.update != nil {
+	if browsers && s.update != nil {
 		info["update"] = s.update
+	}
+	if browsers && s.host != nil {
+		info["host"] = s.host
 	}
 	return info
 }
@@ -219,17 +226,17 @@ func screenSessionOf(x screenSession, session any, version string) map[string]an
 	return out
 }
 
-// senjuList is the Senjus, for the browsers (update) or for the gasho-daemons (senjuInfo).
-func (h *Hub) senjuList(update bool) []any {
+// senjuList is the Senjus, for the browsers or for the gasho-daemons (senjuInfo).
+func (h *Hub) senjuList(browsers bool) []any {
 	out := make([]any, 0, len(h.senjuOrder))
 	for _, id := range h.senjuOrder {
-		out = append(out, h.senjuInfo(h.senjus[id], update))
+		out = append(out, h.senjuInfo(h.senjus[id], browsers))
 	}
 	return out
 }
 
-func (h *Hub) senjuMessage(update bool) map[string]any {
-	return map[string]any{"type": "senju", "devices": h.senjuList(update)}
+func (h *Hub) senjuMessage(browsers bool) map[string]any {
+	return map[string]any{"type": "senju", "devices": h.senjuList(browsers)}
 }
 
 // senjuSnapshot is the snapshot's senju: always there (4rtofl/Gasho.Hub#333).
@@ -238,7 +245,7 @@ func (h *Hub) senjuSnapshot() any {
 }
 
 // broadcastSenju tells the browsers, and the gasho-daemons told the Senjus, of the Senjus, when they changed: each of
-// what it is told (the gasho-daemons are not told `update`, nor again when only that changed).
+// what it is told (the gasho-daemons are not told `update` and `host`, nor again when only those changed).
 func (h *Hub) broadcastSenju() {
 	if text := encode(h.senjuMessage(true)); !slices.Equal(text, h.senjuLast) {
 		h.senjuLast = text
@@ -267,7 +274,7 @@ func (h *Hub) onSenjuMessage(c *conn, msg map[string]any) error {
 		return h.senjuHello(c, msg)
 	}
 	if c.senjuDevice == "" {
-		h.close(c, CloseInvalidCredentials, "hello first")
+		h.turnAway(c, "gasho-senju", "hello first")
 		return nil
 	}
 	s := h.senjus[c.senjuDevice]
@@ -302,7 +309,7 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 		}
 	}
 	if device == nil {
-		h.close(c, CloseInvalidCredentials, "invalid credentials")
+		h.turnAway(c, "gasho-senju", "invalid credentials")
 		return nil
 	}
 	s := h.senjus[device.ID]
@@ -325,6 +332,15 @@ func (h *Hub) senjuHello(c *conn, msg map[string]any) error {
 	if p, ok := str(get(msg, "platform")); ok && slices.Contains(senjuPlatforms, p) {
 		s.platform = p
 	}
+	var before any
+	if s.host != nil {
+		before = s.host
+	}
+	host := machineHostOf(get(msg, "host"))
+	h.keepHost(s.id, before, host)
+	s.host, _ = host.(map[string]any)
+	c.who = named("gasho-senju", device.Name, device.ID)
+	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), loggedVersion(s.version))
 	// Said again in its status; an update that ended with the restart is over.
 	s.update = nil
 	s.lastSeen = now()

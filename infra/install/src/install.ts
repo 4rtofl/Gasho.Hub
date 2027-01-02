@@ -23,8 +23,11 @@
 
 /** The versions: x.y.z, the way scripts/release.ts makes them (Gasho.Hub#4). */
 export const VERSION_RE = /^\d{1,9}\.\d{1,9}\.\d{1,9}$/;
-/** The machines a release has a tarball for (gasho-hub-<platform>.tar.gz of release.yml, Gasho.Hub#4). */
-export const PLATFORMS = ["darwin-arm64", "linux-x64"];
+/**
+ * The machines a release has a tarball for (gasho-hub-<platform>.tar.gz of release.yml, Gasho.Hub#4). Windows's is the
+ * update's: what installs it, an .exe, is taken from GitHub (Gasho.Hub#469).
+ */
+export const PLATFORMS = ["darwin-arm64", "linux-x64", "windows-x64"];
 
 /** How long an answer from GitHub is kept, in seconds: a file, and the 404 of one that is not there (yet). */
 export const FOUND_TTL = 300;

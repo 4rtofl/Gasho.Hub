@@ -61,11 +61,12 @@ func registered(ctx context.Context, w http.ResponseWriter, r *http.Request) boo
 		device, err = store.VerifyDevice(ctx, id, token, store.Browser)
 	}
 	if err != nil {
-		hublog.Logf("cannot check the cookie: %v", err)
+		hublog.Errorf("cannot check the cookie: %v", err)
 		files.Text(w, http.StatusInternalServerError, "internal error")
 		return false
 	}
 	if device == nil {
+		hublog.Refused(r.RemoteAddr, "a request for a file", "this browser is not registered")
 		files.Text(w, http.StatusUnauthorized, "this browser is not registered")
 		return false
 	}
@@ -191,7 +192,7 @@ func shown(mime string) bool {
 func send(w http.ResponseWriter, start, end int64, read func(offset, length int64) relay.MediaAnswer, same func(relay.MediaAnswer) bool) {
 	ask := func(offset int64) <-chan relay.MediaAnswer {
 		answer := make(chan relay.MediaAnswer, 1)
-		go func() { answer <- read(offset, min(relay.MaxMediaPart, end+1-offset)) }()
+		hublog.Go(func() { answer <- read(offset, min(relay.MaxMediaPart, end+1-offset)) })
 		return answer
 	}
 	next := ask(start)

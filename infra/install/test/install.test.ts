@@ -105,6 +105,10 @@ test("routes the paths of the table in the issue", () => {
 	});
 });
 
+test("windows-x64's tarball is routed as the others, for the update (Gasho.Hub#469)", () => {
+	assert.deepEqual(route("/hub/1.0.0/gasho-hub-windows-x64.tar.gz", RELEASES), { kind: "redirect", url: `${RELEASES}/download/hub-v1.0.0/gasho-hub-windows-x64.tar.gz` });
+});
+
 test("anything else is not routed", () => {
 	for (const path of [
 		"/",
