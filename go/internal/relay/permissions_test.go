@@ -138,3 +138,56 @@ func TestThePermissionsOfASessionReachTheBrowserAsTheyAre(t *testing.T) {
 		t.Errorf("permissions: %v", got)
 	}
 }
+
+// That a gasho-daemon changes permissions ends with its connection: an older one put back in its place, of the same
+// working server, is not sent a setting before it has said what it can do.
+func TestANewConnectionDoesNotKeepThatItSetsPermissions(t *testing.T) {
+	h := start(t)
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "ubuntu"}, nil)
+	_, headers, _ := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "browser", "name": "iPhone"}, nil)
+	browser := h.browserOf(strings.Split(headers.Get("Set-Cookie"), ";")[0])
+	machine := m["deviceId"].(string)
+	connect := func(version string) *peer {
+		t.Helper()
+		d, err := h.dial("/ws/daemon", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.send(map[string]any{"type": "hello", "machineId": machine, "token": m["token"], "daemonVersion": version})
+		d.next("welcome")
+		return d
+	}
+	told := func(version string) map[string]any {
+		t.Helper()
+		for {
+			x := browser.next("machine")["machine"].(map[string]any)
+			if x["connected"] == true && x["daemonVersion"] == version {
+				return x
+			}
+		}
+	}
+	can := map[string]any{"type": "capabilities", "canLaunch": true, "canSetPermissions": true}
+	first := connect("1.200.0")
+	told("1.200.0")
+	first.send(can)
+	if x := told("1.200.0"); x["canSetPermissions"] != true {
+		t.Fatalf("capabilities: %v", x)
+	}
+
+	second := connect("1.199.0")
+	if x := told("1.199.0"); x["canSetPermissions"] != nil {
+		t.Errorf("kept after hello: %v", x)
+	}
+	browser.send(setPermissions("old", machine, "full-access"))
+	if e := refusal(t, browser, "old"); e != "この working server の gasho-daemon は古いため、セッションの権限を変えられません。gasho-daemon を更新してください。" {
+		t.Errorf("before its capabilities: %v", e)
+	}
+
+	// The next setting relayed is the first it hears of.
+	second.send(can)
+	told("1.199.0")
+	browser.send(setPermissions("next", machine, "read-only"))
+	if got := second.next("session.setPermissions"); got["permission"] != "read-only" {
+		t.Errorf("relayed though refused: %v", got)
+	}
+}

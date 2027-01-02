@@ -265,6 +265,8 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	delete(m, "canSetUpTools")
 	// Nor does a screen watch the load of one that does not read it (4rtofl/Gasho.Epic#2234).
 	delete(m, "canMonitor")
+	// Nor is an older one, which would not answer, asked to change a session's permissions (4rtofl/Gasho.Epic#1842).
+	delete(m, "canSetPermissions")
 	h.saveMachine(m)
 	h.kept("devices", store.TouchDevice(h.ctx, device.ID, now()))
 	h.send(c, map[string]any{"type": "welcome"})
