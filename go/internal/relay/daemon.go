@@ -183,6 +183,9 @@ func (h *Hub) onDaemonMessage(c *conn, msg map[string]any, raw map[string]json.R
 	case "browser.opened", "browser.state", "browser.frame", "browser.element", "browser.console", "browser.selection", "browser.select",
 		"browser.ports", "browser.data.cleared", "browser.cursor", "browser.focus", "browser.closed", "browser.refused":
 		h.onBrowserDaemonMessage(c, id, t, msg, raw)
+	case "html.opened", "html.state", "html.frame", "html.blocked", "html.focus", "html.reveal", "html.selection", "html.select",
+		"html.source", "html.closed", "html.refused":
+		h.onHTMLDaemonMessage(c, id, t, msg, raw)
 	case "plugin.code.get", "plugin.response", "plugin.event", "plugin.shared.set", "plugin.hub.call":
 		return h.onPluginDaemonMessage(id, c, msg)
 	case "plugin.operation":
@@ -237,6 +240,7 @@ func (h *Hub) hello(c *conn, msg map[string]any) error {
 	hublog.Logf("%s connected from %s, version %q", c.who, hublog.Host(c.remote), loggedVersion(get(msg, "daemonVersion")))
 	// The views of the connection it replaces ended with it: gasho-daemon starts each connection without any.
 	h.onBrowserDaemonClose(device.ID, browserGone)
+	h.onHTMLDaemonClose(device.ID, browserGone)
 	h.daemons[device.ID] = c
 	// What was recorded of the person's leave for the screens of Senjus lasts while one connection does.
 	h.forgetScreenMachine(device.ID)
@@ -389,7 +393,7 @@ func (h *Hub) capabilities(m, msg map[string]any) {
 	}
 	set(m, "modelsAt", modelsAt)
 	set(m, "features", featuresOf(get(msg, "features")))
-	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canSetUpTools", "canMonitor", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
+	for _, key := range []string{"canResume", "canEnd", "canRemoveWorktree", "canCheckWorktrees", "canSetUpTools", "canMonitor", "canListSkills", "canReadUsage", "canTerminal", "canManageAccounts", "canCancelInput", "canAutomations", "canReactions", "canListCloneable", "canPickAccount", "canPickCodexAccount", "canReadAccountUsage", "canReadAntigravityUsage", "canManageAntigravityAccounts", "canPickAntigravityAccount", "canAddApiAccount", "canPinSessions", "canSwitchAccount", "canScheduleMessages", "canSetAccountCvp", "canSenju", "canLaunchTables", "canLaunchG2rusl", "canBrowser", "canLaunchBrowser", "canHtml", "canLaunchHtml", "canLaunchOrchestration", "canLaunchAgentModel", "canReadGitHubRefs", "canResolveGitHubRefs", "canReadFileEncodings", "canTakePluginCaller"} {
 		v := undefined
 		if isTrue(get(msg, key)) {
 			v = true
@@ -608,6 +612,7 @@ func (h *Hub) onDaemonClose(c *conn) error {
 	h.failMedia(id, gone)
 	h.onTerminalDaemonClose(id, gone)
 	h.onBrowserDaemonClose(id, browserGone)
+	h.onHTMLDaemonClose(id, browserGone)
 	h.onHubDaemonClose(c)
 	return h.onPluginDaemonClose(id)
 }

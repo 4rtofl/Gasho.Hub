@@ -1049,6 +1049,10 @@ func validateCommand(cmd any) string {
 		if has("browser") && !isBool(v("browser")) {
 			return "ブラウザーの道具の指定が正しくありません。"
 		}
+		// Whether it is given the tools that put HTML in its replies (docs/reply-html.md).
+		if has("html") && !isBool(v("html")) {
+			return "返答の HTML の道具の指定が正しくありません。"
+		}
 		// Whether the session is given the tools that delegate to other agents (4rtofl/Gasho.Epic#1735): relayed only to
 		// a gasho-daemon that says canLaunchOrchestration.
 		if has("orchestration") && !isBool(v("orchestration")) {
