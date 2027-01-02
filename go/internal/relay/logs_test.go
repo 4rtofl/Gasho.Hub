@@ -946,3 +946,83 @@ func TestAPageOfMoreThanItMayHoldIsNotPassedOn(t *testing.T) {
 		}
 	}
 }
+
+// A connection that was closed for saying hello as another is over at once, though it is not gone yet: what it sent before
+// it knew is not taken, and does not take the place of the first's new connection; nor is it asked for anything.
+func TestAConnectionOfAnotherRegistrationIsOverAtOnce(t *testing.T) {
+	h := startLogs(t)
+	_, _, m := h.post("/api/pair", map[string]any{"code": h.code(), "kind": "machine", "name": "other"}, nil)
+	otherSenju, senjuToken := h.pairSenju("other")
+	a := h.screen
+	daemonHello := func(id, token any) map[string]any {
+		return map[string]any{"type": "hello", "machineId": id, "token": token, "daemonVersion": "1.300.0"}
+	}
+	senjuHello := func(id, token any) map[string]any {
+		return map[string]any{"type": "hello", "deviceId": id, "token": token, "senjuVersion": "0.1.0", "platform": "x11"}
+	}
+	for target, c := range map[string]struct {
+		path              string
+		connect           func() *peer
+		asItself, asOther map[string]any
+		says              map[string]any
+	}{
+		"daemon": {"/ws/daemon", h.readable, daemonHello(h.machine, h.token), daemonHello(m["deviceId"], m["token"]), canReadLogs(true)},
+		"senju":  {"/ws/senju", h.readableSenju, senjuHello(h.senju, h.senjuToken), senjuHello(otherSenju, senjuToken), senjuReadsLogs(true)},
+	} {
+		dial := func(t *testing.T) *peer {
+			p, err := h.dial(c.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		// inTurn has the relay take what is sent in this order, all at once.
+		inTurn := func(t *testing.T, sends ...func()) {
+			waiting, release := h.hub.Stall()
+			defer release()
+			for i, send := range sends {
+				send()
+				if !waiting(i + 1) {
+					t.Fatalf("%d did not come", i)
+				}
+			}
+		}
+		t.Run(target+", its new connection", func(t *testing.T) {
+			old, next := c.connect(), dial(t)
+			inTurn(t,
+				func() { old.send(c.asOther) },
+				func() { next.send(c.asItself) },
+				func() { next.send(c.says) },
+				func() { old.send(c.asItself) },
+				func() { old.send(c.says) },
+				func() { a.send(h.ask("1", target, nil)) })
+			next.next("welcome")
+			next.send(logPage(next.next("log.get")["requestId"], logLine(1, "x")))
+			wantPage(a, logPage("1", logLine(1, "x")))
+			if code := old.closed(); code != relay.CloseInvalidCredentials {
+				t.Errorf("closed with %d", code)
+			}
+			// Nor is the new one over as the old one goes.
+			a.send(h.ask("2", target, nil))
+			next.send(logPage(next.next("log.get")["requestId"], logLine(2, "y")))
+			wantPage(a, logPage("2", logLine(2, "y")))
+		})
+		t.Run(target+", until it is gone", func(t *testing.T) {
+			// It reads nothing, so that it is not gone for a while. What it was asked would wait for that, or its time.
+			old := c.connect()
+			before := h.hub.LogsWait(200 * time.Millisecond)
+			defer h.hub.LogsWait(before)
+			inTurn(t,
+				func() { old.send(c.asOther) },
+				func() { a.send(h.ask("1", target, nil)) },
+				func() { old.send(c.asItself) },
+				func() { old.send(c.says) },
+				func() { a.send(h.ask("2", target, nil)) })
+			wantNoLog(a, "1", "offline")
+			wantNoLog(a, "2", "offline")
+			if code := old.closed(); code != relay.CloseInvalidCredentials {
+				t.Errorf("closed with %d", code)
+			}
+		})
+	}
+}
