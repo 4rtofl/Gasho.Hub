@@ -45,7 +45,7 @@ const guidePage = `<!doctype html>
 <html lang="ja">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gasho サーバー</title>
+<title>Gasho の中継サーバー</title>
 <style>
   :root { color-scheme: light dark; --line: #d0d0d0; --code: #f3f3f3; }
   @media (prefers-color-scheme: dark) { :root { --line: #444; --code: #2a2a2a; } }
@@ -59,17 +59,18 @@ const guidePage = `<!doctype html>
 </style>
 <body>
 <h1>Gasho の画面は、アプリで開きます</h1>
-<p>ここは Gasho サーバー（gasho-hub）です。ブラウザーの画面（gasho-web）の提供は終わりました。Gasho Canary のアプリからつないでください。</p>
+<p>ここは Gasho の中継サーバー（gasho-hub）です。ブラウザーの画面（gasho-web）の提供は終わりました。Gasho Canary のアプリからつないでください。</p>
 
 <h2>Gasho Canary を入れる</h2>
 <ol>
-  <li>使うコンピューターで <a href="https://github.com/4rtofl/Gasho.Installer/releases">Gasho Installer</a> をダウンロードして開き、Desktop の手順で Gasho Canary を入れます（macOS・Linux・Windows）。</li>
-  <li>Gasho サーバーのマシンで <code>gasho-hub pair --kind browser</code> を実行して、登録コードを出します。</li>
-  <li>Gasho Canary を開き、Gasho サーバーの URL <code>@HUB@</code> と登録コードを入れます。</li>
+  <li>使うコンピューターで<a href="https://gasho.app/download/">ダウンロードのページ</a>を開き、Gasho Canary を入れます（macOS・Windows・Linux）。Windows の MSI にはまだ署名が無いので、開くと SmartScreen の「Windows によって PC が保護されました」が出ることがあります。「詳細情報」→「実行」の順に押すと進みます。</li>
+  <li>中継サーバーのマシンで <code>gasho-hub pair --kind browser</code> を実行して、登録コードを出します。</li>
+  <li>Gasho Canary を開き、「始める」→「Gasho サーバーを構築済み？」の順に押して、中継サーバーのアドレスに <code>@HUB@</code> を入れます。</li>
+  <li>次の画面で登録コードを入れて、登録します。</li>
 </ol>
 
 <h2>残っている gasho-web を止める</h2>
-<p>gasho-web を使っていたマシンでは、次のコマンドで止めます。止めなくても、Gasho サーバーは動きます。</p>
+<p>gasho-web を使っていたマシンでは、次のコマンドで止めます。止めなくても、中継サーバーは動きます。</p>
 <p>Linux</p>
 <pre><code>systemctl --user disable --now gasho-web</code></pre>
 <p>macOS</p>
